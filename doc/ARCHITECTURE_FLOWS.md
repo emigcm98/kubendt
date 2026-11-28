@@ -233,7 +233,9 @@ HealMissingInterfaces(namespace, nodes, links, maxRounds=2)
         │
         ↓
  ┌──────────────────────────────────────┐
- │ Heal Missing Interfaces         │
+ │ Heal Missing Interfaces              │
+ │ - KubeNDT Meshnet: status.links      │
+ │   first, the rest only if unsettled  │
  │ - Progressive multi-round recovery   │
  │ - Restarts pods as needed            │
  │ - Replays driver operations          │

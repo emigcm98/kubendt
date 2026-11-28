@@ -359,7 +359,9 @@ definitions:
   types.BackendPhasesMs:
     properties:
       heal:
-        description: Interface validation and healing after the pods are Ready.
+        description: |-
+          Interface validation and healing after the pods are Ready, or on the
+          fork's path the wait on the Meshnet daemon's status.
         example: 380
         type: integer
       mtu:
@@ -729,6 +731,12 @@ definitions:
     properties:
       link_mtu:
         $ref: '#/definitions/types.LinkMTUDoc'
+      meshnet_path:
+        description: |-
+          How the links were checked: fork when the Meshnet daemon's status showed
+          them wired, stock when KubeNDT's heal pass read the pods.
+        example: fork
+        type: string
       message:
         example: Network infrastructure deployed successfully
         type: string
@@ -769,7 +777,8 @@ definitions:
         type: string
       reconciliation:
         description: |-
-          Duration of the post-deploy heal pass (interface validation and repair).
+          Duration of the post-deploy heal pass (interface validation and repair),
+          or on the fork's path of the wait on the Meshnet daemon's status.
           Key kept for compatibility, same figure as timeline.backend_ms.heal.
         example: 6.18s
         type: string
@@ -1620,8 +1629,9 @@ definitions:
         example: 3.12s
         type: string
       reconciliation:
-        description: Duration of the post-modify heal pass. Key kept for compatibility,
-          same as timeline.backend_ms.heal.
+        description: |-
+          Duration of the post-modify heal pass, or on the fork's path of the wait on
+          the Meshnet daemon's status. Key kept for compatibility, same as timeline.backend_ms.heal.
         example: 2.11s
         type: string
       total:

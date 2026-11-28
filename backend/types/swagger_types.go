@@ -175,7 +175,8 @@ type PeerReplayStatsDoc struct {
 
 // LinkMTUDoc is what the link pass did after the wiring: the MTU it settled
 // on for the namespace, the links it covered, the interfaces it changed and
-// the extra addresses it wrote.
+// the extra addresses it wrote. With KubeNDT Meshnet, changed also counts the
+// Topologies whose declarations it wrote, and the rest is the VM guests'.
 type LinkMTUDoc struct {
 	MTU       int `json:"mtu" example:"1450"`
 	Links     int `json:"links" example:"4"`
@@ -293,7 +294,8 @@ type DeployTimingResponse struct {
 	Total            string `json:"total" example:"51.43s"`
 	ResourceCreation string `json:"resource_creation" example:"0.24s"`
 	NodeRunning      string `json:"node_running" example:"45.01s"`
-	// Duration of the post-deploy heal pass (interface validation and repair).
+	// Duration of the post-deploy heal pass (interface validation and repair),
+	// or on the fork's path of the wait on the Meshnet daemon's status.
 	// Key kept for compatibility, same figure as timeline.backend_ms.heal.
 	Reconciliation string `json:"reconciliation" example:"6.18s"`
 }
@@ -315,7 +317,10 @@ type DeployNetworkResponse struct {
 	TookTime DeployTimingResponse `json:"took_time"`
 	Timeline OperationTimeline    `json:"timeline"`
 	LinkMTU  LinkMTUDoc           `json:"link_mtu"`
-	Warnings []WarningDoc         `json:"warnings"`
+	// How the links were checked: fork when the Meshnet daemon's status showed
+	// them wired, stock when KubeNDT's heal pass read the pods.
+	MeshnetPath string       `json:"meshnet_path" example:"fork"`
+	Warnings    []WarningDoc `json:"warnings"`
 }
 
 // ClearTimingResponse holds the duration for a clear operation.
@@ -356,7 +361,8 @@ type NetworkModifyRequestDoc struct {
 type ModifyTimingResponse struct {
 	Total            string `json:"total" example:"5.23s"`
 	ModifyOperations string `json:"modify_operations" example:"3.12s"`
-	// Duration of the post-modify heal pass. Key kept for compatibility, same as timeline.backend_ms.heal.
+	// Duration of the post-modify heal pass, or on the fork's path of the wait on
+	// the Meshnet daemon's status. Key kept for compatibility, same as timeline.backend_ms.heal.
 	Reconciliation string `json:"reconciliation" example:"2.11s"`
 }
 

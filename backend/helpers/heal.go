@@ -41,8 +41,9 @@ type linkIssue struct {
 // pass is triggered by the backend, does a fixed amount of work and returns.
 // It also returns what it read, per pod the interfaces with their MTU, so
 // the MTU pass that follows does not exec into the same pods again; a pod
-// restarted here, and its neighbours, are dropped until read again.
-func HealMissingInterfaces(namespace string, nodes []types.NodeSpec, links []types.LinkSpec, maxRounds int) (map[string]map[string]int, error) {
+// restarted here, and its neighbours, are dropped until read again. forkPath
+// picks the MTU pass the restarted pods get.
+func HealMissingInterfaces(namespace string, nodes []types.NodeSpec, links []types.LinkSpec, maxRounds int, forkPath bool) (map[string]map[string]int, error) {
 	if maxRounds <= 0 {
 		maxRounds = 2
 	}
@@ -197,7 +198,7 @@ func HealMissingInterfaces(namespace string, nodes []types.NodeSpec, links []typ
 		for _, pod := range toRestart {
 			only[pod] = true
 		}
-		if _, err := ApplyPlatformMTU(namespace, nil, only); err != nil {
+		if _, err := LinkPass(namespace, nil, only, forkPath); err != nil {
 			log.Printf("⚠️ Heal: MTU pass before the replay of restarted pods: %v", err)
 		}
 
