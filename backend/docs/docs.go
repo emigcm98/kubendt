@@ -4093,7 +4093,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "heal": {
-                    "description": "Interface validation and healing after the pods are Ready.",
+                    "description": "Interface validation and healing after the pods are Ready, or on the\nfork's path the wait on the Meshnet daemon's status.",
                     "type": "integer",
                     "example": 380
                 },
@@ -4593,6 +4593,11 @@ const docTemplate = `{
                 "link_mtu": {
                     "$ref": "#/definitions/types.LinkMTUDoc"
                 },
+                "meshnet_path": {
+                    "description": "How the links were checked: fork when the Meshnet daemon's status showed\nthem wired, stock when KubeNDT's heal pass read the pods.",
+                    "type": "string",
+                    "example": "fork"
+                },
                 "message": {
                     "type": "string",
                     "example": "Network infrastructure deployed successfully"
@@ -4644,7 +4649,7 @@ const docTemplate = `{
                     "example": "45.01s"
                 },
                 "reconciliation": {
-                    "description": "Duration of the post-deploy heal pass (interface validation and repair).\nKey kept for compatibility, same figure as timeline.backend_ms.heal.",
+                    "description": "Duration of the post-deploy heal pass (interface validation and repair),\nor on the fork's path of the wait on the Meshnet daemon's status.\nKey kept for compatibility, same figure as timeline.backend_ms.heal.",
                     "type": "string",
                     "example": "6.18s"
                 },
@@ -5788,7 +5793,7 @@ const docTemplate = `{
                     "example": "3.12s"
                 },
                 "reconciliation": {
-                    "description": "Duration of the post-modify heal pass. Key kept for compatibility, same as timeline.backend_ms.heal.",
+                    "description": "Duration of the post-modify heal pass, or on the fork's path of the wait on\nthe Meshnet daemon's status. Key kept for compatibility, same as timeline.backend_ms.heal.",
                     "type": "string",
                     "example": "2.11s"
                 },

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"reflect"
 	"strings"
 
 	"kubendt/kubeclient"
@@ -297,6 +298,10 @@ func peerPodOf(l types.LinkSpec, nodes []types.NodeSpec) string {
 	return ResolvePodNameFromLink(l.PeerNode, nodes)
 }
 
+// SaveLinkAttributes records the declared attributes of links on the
+// Topologies of the pods the topology named. One list finds the pods whose
+// entries change, and only those are written, so a deploy of links that
+// declare nothing costs one read.
 func SaveLinkAttributes(namespace string, links []types.LinkSpec, nodes []types.NodeSpec) error {
 	if err := migrateLinkAttributes(namespace); err != nil {
 		return err
@@ -306,18 +311,36 @@ func SaveLinkAttributes(namespace string, links []types.LinkSpec, nodes []types.
 		node := ResolvePodNameFromLink(l.Node, nodes)
 		byPod[node] = append(byPod[node], l)
 	}
-	for pod, podLinks := range byPod {
-		err := updateLinkAttrs(namespace, pod, func(entries map[string]linkAttrEntry) bool {
+	list, err := topologyObjects(namespace).List(context.TODO(), metav1.ListOptions{})
+	if err != nil {
+		return fmt.Errorf("could not list the Topologies of %s: %w", namespace, err)
+	}
+	for i := range list.Items {
+		pod := list.Items[i].GetName()
+		podLinks, ok := byPod[pod]
+		if !ok {
+			continue
+		}
+		set := func(entries map[string]linkAttrEntry) bool {
+			changed := false
 			for _, l := range podLinks {
+				old, had := entries[l.LocalIntf]
 				if a := attrsOf(l); a.empty() {
-					delete(entries, l.LocalIntf)
-				} else {
-					entries[l.LocalIntf] = entryOf(a, peerPodOf(l, nodes), l.PeerIntf)
+					if had {
+						delete(entries, l.LocalIntf)
+						changed = true
+					}
+				} else if e := entryOf(a, peerPodOf(l, nodes), l.PeerIntf); !had || !reflect.DeepEqual(old, e) {
+					entries[l.LocalIntf] = e
+					changed = true
 				}
 			}
-			return true
-		})
-		if err != nil {
+			return changed
+		}
+		if !set(linkAttrEntries(&list.Items[i])) {
+			continue
+		}
+		if err := updateLinkAttrs(namespace, pod, set); err != nil {
 			return err
 		}
 	}
@@ -335,10 +358,14 @@ func LoadLinkAttributes(namespace string) (map[string]LinkAttrs, error) {
 	if err != nil {
 		return nil, fmt.Errorf("could not list the Topology objects of %s: %w", namespace, err)
 	}
+	return attrsOfTopologies(list.Items), nil
+}
+
+func attrsOfTopologies(items []unstructured.Unstructured) map[string]LinkAttrs {
 	out := map[string]LinkAttrs{}
-	for i := range list.Items {
-		pod := list.Items[i].GetName()
-		for intf, e := range linkAttrEntries(&list.Items[i]) {
+	for i := range items {
+		pod := items[i].GetName()
+		for intf, e := range linkAttrEntries(&items[i]) {
 			a := e.attrs()
 			out[pod+"/"+intf] = a
 			if e.Peer != externalNodeName && e.Peer != "" {
@@ -346,7 +373,7 @@ func LoadLinkAttributes(namespace string) (map[string]LinkAttrs, error) {
 			}
 		}
 	}
-	return out, nil
+	return out
 }
 
 // DeleteLinkAttributesForLinks drops the entries of links removed by a

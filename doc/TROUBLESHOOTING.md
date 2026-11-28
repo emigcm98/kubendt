@@ -58,7 +58,7 @@ A link between two workers carries the lab's packets inside a VXLAN flow that le
 
 ## The deploy fails naming a link's MTU
 
-The response says `KUBENDT_LINK_MTU=N does not fit link a:eth1 ↔ b:eth1: worker X carries at most M over VXLAN`, or the same for a link that declares its own `mtu`, and a deploy rolls back. The two pods landed on different workers, so the link is a VXLAN tunnel, and the value asked for is more than the worker's NIC carries minus the 50 bytes of the encapsulation. Lower the variable or the link's `mtu` to what the message names, or raise the underlay: section 11 of the [cluster guide](How-to-deploy-a-K8s-cluster.md) explains the default of 1450 and the jumbo path. When the default itself does not fit, the backend lowers it with a warning in the response instead of failing, so this only happens with a value you set.
+The response says `KUBENDT_LINK_MTU=N does not fit link a:eth1 ↔ b:eth1: worker X carries at most M over VXLAN`, or the same for a link that declares its own `mtu`, and a deploy rolls back. The two pods landed on different workers, so the link is a VXLAN tunnel, and the value asked for is more than the worker's NIC carries minus the 50 bytes of the encapsulation. Lower the variable or the link's `mtu` to what the message names, or raise the underlay: section 11 of the [cluster guide](How-to-deploy-a-K8s-cluster.md) explains the default of 1450 and the jumbo path. When the default itself does not fit, the backend lowers it with a warning in the response instead of failing, so this only happens with a value you set. With KubeNDT Meshnet it does not happen at all, a link across workers fragments underneath instead.
 
 ## An action fails with "'X' is not in the pod's image"
 
@@ -68,9 +68,9 @@ The command behind the action needs a program the image does not ship and the to
 
 The capability behind the action needs a daemon the FRR image starts only when its line in `/etc/frr/daemons` says `yes`, and the node was started without it (`ospfd=no` is the file's default). FRR does not start daemons on the fly, so the backend checks the daemon's vty socket before the actions of that capability and fails them with this message instead of a vtysh error. It happens on a node that sets its own `commands` without enabling the daemon: when a node sets none, `FRRRouterDriver` enables every daemon behind its capabilities at startup. Enable it in those `commands` (`sed -i 's/^ospfd=no/ospfd=yes/' /etc/frr/daemons` before FRR starts) or drop them, and restart or redeploy the node.
 
-## A modify warns `meshnet_links_unsettled`
+## A deploy or a modify warns `meshnet_links_unsettled`
 
-On a cluster running KubeNDT Meshnet the daemon wires and removes links live, and the modify waits up to 20 seconds for the status of each touched Topology to show them. The warning names the pod and what the daemon says, a plumbing error or a link in `failed`, and for an added link the heal pass ran in its place. `kubectl get topology -n <namespace> <pod> -o yaml` shows the same under `status`. `KUBENDT_MESHNET_PATH=stock` on the backend goes back to recreating pods to wire links.
+On a cluster running KubeNDT Meshnet the daemon wires and removes links live, and the deploy or the modify waits up to 20 seconds for the status of each Topology it touched to show them. The warning names the pod and what the daemon says, a plumbing error, a link in `failed`, a declared MTU not applied yet or, after a deploy, a link still waiting for its peer. The heal pass runs in its place unless the daemon named the cause, a failure it keeps trying on its own. `kubectl get topology -n <namespace> <pod> -o yaml` shows the same under `status`. `KUBENDT_MESHNET_PATH=stock` on the backend goes back to recreating pods to wire links.
 
 ## A modify warns `operations_forgotten`
 

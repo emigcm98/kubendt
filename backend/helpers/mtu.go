@@ -156,6 +156,42 @@ type refusedEnd struct {
 // which Meshnet does not set: idempotent, so they are written every pass,
 // except those the pod's history removed.
 func ApplyPlatformMTU(namespace string, known map[string]map[string]int, only map[string]bool) (MTUPass, error) {
+	return applyLinkMTU(namespace, known, only, false)
+}
+
+// LinkPass is the MTU pass of the path the links take. On the stock one it
+// is ApplyPlatformMTU. On KubeNDT Meshnet's the MTU and the extra addresses
+// are declared in the Topologies and the daemon applies them, checked in its
+// status when anything was written, and only the VM pods are passed, for
+// their taps and guests. A pod end there is a veth that takes any MTU, the
+// node's vxlan underneath fragmenting what it cannot carry, so there is no
+// ceiling to learn or to lower the value to.
+func LinkPass(namespace string, known map[string]map[string]int, only map[string]bool, forkPath bool) (MTUPass, error) {
+	if !forkPath {
+		return ApplyPlatformMTU(namespace, known, only)
+	}
+	written, err := DeclareLinks(namespace, only, nil)
+	var warnings []types.Warning
+	if err != nil {
+		warnings = append(warnings, types.Warning{Kind: "link_mtu_not_set", Detail: err.Error()})
+	}
+	if len(written) > 0 {
+		if unsettled := AwaitForkLinks(namespace, written, false); len(unsettled) > 0 {
+			warnings = append(warnings, types.Warning{Kind: "meshnet_links_unsettled", Detail: UnsettledDetail(unsettled, false)})
+		}
+	}
+	pass, err := applyLinkMTU(namespace, known, only, true)
+	if err != nil {
+		return MTUPass{}, err
+	}
+	pass.Changed += len(written)
+	pass.Warnings = append(warnings, pass.Warnings...)
+	return pass, nil
+}
+
+// applyLinkMTU is the pass; guestsOnly passes the VM pods alone, at the
+// platform value or the link's, with no VXLAN ceiling.
+func applyLinkMTU(namespace string, known map[string]map[string]int, only map[string]bool, guestsOnly bool) (MTUPass, error) {
 	target, explicit, err := PlatformLinkMTU()
 	if err != nil {
 		return MTUPass{}, err
@@ -179,6 +215,13 @@ func ApplyPlatformMTU(namespace string, known map[string]map[string]int, only ma
 	}
 
 	ends, nLinks := linkEnds(links, pods, attrs, only)
+	if guestsOnly {
+		ends = guestEnds(ends, pods)
+		if len(ends) == 0 {
+			setNamespaceMTU(namespace, target)
+			return MTUPass{MTU: target, Links: nLinks, Warnings: []types.Warning{}}, nil
+		}
+	}
 	if len(ends) == 0 {
 		return MTUPass{MTU: target, Warnings: []types.Warning{}}, nil
 	}
@@ -187,15 +230,16 @@ func ApplyPlatformMTU(namespace string, known map[string]map[string]int, only ma
 	// the pods the caller already read.
 	current := readPodMTUs(namespace, endsByPod(ends), known)
 
-	for _, e := range ends {
-		if e.Cross && e.Fresh {
-			recordWorkerCeiling(e.Worker, current[e.Pod][e.Iface])
+	eff, warnings := target, []types.Warning(nil)
+	if !guestsOnly {
+		for _, e := range ends {
+			if e.Cross && e.Fresh {
+				recordWorkerCeiling(e.Worker, current[e.Pod][e.Iface])
+			}
 		}
-	}
-
-	eff, warnings, err := settleMTU(target, explicit, ends)
-	if err != nil {
-		return MTUPass{}, err
+		if eff, warnings, err = settleMTU(target, explicit, ends); err != nil {
+			return MTUPass{}, err
+		}
 	}
 
 	// A second round only happens when the kernel refused the value on a
@@ -208,6 +252,13 @@ func ApplyPlatformMTU(namespace string, known map[string]map[string]int, only ma
 		addressed += nAddr
 		warnings = append(warnings, setWarnings...)
 		if len(refused) == 0 {
+			break
+		}
+		if guestsOnly {
+			// No VXLAN end here, a refusal is only a failed write.
+			for _, r := range refused {
+				warnings = append(warnings, types.Warning{Node: r.Pod, Kind: "link_mtu_not_set", Detail: fmt.Sprintf("could not set the MTU on %s", r.Iface)})
+			}
 			break
 		}
 		for _, r := range refused {
@@ -238,12 +289,27 @@ func ApplyPlatformMTU(namespace string, known map[string]map[string]int, only ma
 		warnings = []types.Warning{}
 	}
 
-	ceilingMu.Lock()
-	namespaceMTU[namespace] = eff
-	ceilingMu.Unlock()
+	setNamespaceMTU(namespace, eff)
 
 	log.Printf("📏 MTU pass in %s: %d links at %d, %d interface(s) changed, %d address(es) written, %d warning(s)", namespace, nLinks, eff, changed, addressed, len(warnings))
 	return MTUPass{MTU: eff, Links: nLinks, Changed: changed, Addresses: addressed, Warnings: warnings}, nil
+}
+
+func setNamespaceMTU(namespace string, mtu int) {
+	ceilingMu.Lock()
+	namespaceMTU[namespace] = mtu
+	ceilingMu.Unlock()
+}
+
+// guestEnds keeps the ends on VM pods.
+func guestEnds(ends []mtuEnd, pods map[string]*v1.Pod) []mtuEnd {
+	var out []mtuEnd
+	for _, e := range ends {
+		if p := pods[e.Pod]; p != nil && IsGuestVM(p.Labels) {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // linkEnds turns the namespace's links into pod interfaces, dropping host

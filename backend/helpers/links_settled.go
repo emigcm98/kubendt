@@ -21,20 +21,33 @@ var (
 	forkSettlePoll    = 500 * time.Millisecond
 )
 
+// Unsettled is why a Topology has not settled. Named says the daemon gave
+// the cause, a failed link or a plumbing error, which a restart of the pod
+// does not change: the daemon keeps trying it on its own.
+type Unsettled struct {
+	Why   string
+	Named bool
+}
+
 // TopologyLinksUnsettled says why a Topology's status does not yet show what
-// its spec declares, or "" when it does: every declared link is in the status
+// its spec declares, an empty Why when it does: every declared link is in the status
 // and none that was removed is still there, none has failed, and the daemon
 // reports no plumbing error. The fork's daemon writes that status after each
 // reconcile, so it is the proof that a link declared or removed on a running
-// pod took effect, with no exec into the pod.
-func TopologyLinksUnsettled(topology map[string]interface{}) string {
+// pod took effect, with no exec into the pod, and that a declared MTU was
+// applied. With peersRunning, as after a
+// deploy whose pods are all Ready, a link still off, its peer not seen yet,
+// does not count either.
+func TopologyLinksUnsettled(topology map[string]interface{}, peersRunning bool) Unsettled {
 	declared := map[int64]string{}
+	declaredMTU := map[int64]int64{}
 	specLinks, _, _ := unstructured.NestedSlice(topology, "spec", "links")
 	for _, raw := range specLinks {
 		link, _ := raw.(map[string]interface{})
 		if uid, ok := linkUID(link["uid"]); ok {
 			intf, _ := link["local_intf"].(string)
 			declared[uid] = intf
+			declaredMTU[uid], _ = linkUID(link["mtu"])
 		}
 	}
 	shown := map[int64]map[string]interface{}{}
@@ -47,7 +60,7 @@ func TopologyLinksUnsettled(topology map[string]interface{}) string {
 	}
 
 	if msg, _, _ := unstructured.NestedString(topology, "status", "plumbing_error"); msg != "" {
-		return "plumbing error: " + msg
+		return Unsettled{Why: "plumbing error: " + msg, Named: true}
 	}
 	uids := make([]int64, 0, len(declared))
 	for uid := range declared {
@@ -57,20 +70,30 @@ func TopologyLinksUnsettled(topology map[string]interface{}) string {
 	for _, uid := range uids {
 		link, ok := shown[uid]
 		if !ok {
-			return fmt.Sprintf("%s is not wired yet", declared[uid])
+			return Unsettled{Why: fmt.Sprintf("%s is not wired yet", declared[uid])}
 		}
-		if state, _ := link["state"].(string); state == "failed" {
+		state, _ := link["state"].(string)
+		if state == "failed" {
 			msg, _ := link["error"].(string)
-			return fmt.Sprintf("%s failed: %s", declared[uid], msg)
+			return Unsettled{Why: fmt.Sprintf("%s failed: %s", declared[uid], msg), Named: true}
+		}
+		if peersRunning && state == "off" {
+			return Unsettled{Why: fmt.Sprintf("%s is still waiting for its peer", declared[uid])}
+		}
+		// A declared MTU shows in the status once applied.
+		if want := declaredMTU[uid]; want > 0 {
+			if got, _ := linkUID(link["mtu"]); got > 0 && got != want {
+				return Unsettled{Why: fmt.Sprintf("%s is at mtu %d, %d declared", declared[uid], got, want)}
+			}
 		}
 	}
 	for uid, link := range shown {
 		if _, ok := declared[uid]; !ok {
 			intf, _ := link["local_intf"].(string)
-			return fmt.Sprintf("%s is still wired though removed", intf)
+			return Unsettled{Why: fmt.Sprintf("%s is still wired though removed", intf)}
 		}
 	}
-	return ""
+	return Unsettled{}
 }
 
 func linkUID(v interface{}) (int64, bool) {
@@ -88,22 +111,22 @@ func linkUID(v interface{}) (int64, bool) {
 // AwaitForkLinks waits for the Topologies of the given pods to settle and
 // returns the pods that did not, with why. A pod with no Topology is not
 // waited for. One list per round covers every pod.
-func AwaitForkLinks(namespace string, pods []string) map[string]string {
+func AwaitForkLinks(namespace string, pods []string, peersRunning bool) map[string]Unsettled {
 	want := make(map[string]struct{}, len(pods))
 	for _, p := range pods {
 		want[p] = struct{}{}
 	}
-	unsettled := map[string]string{}
+	unsettled := map[string]Unsettled{}
 	if len(want) == 0 {
 		return unsettled
 	}
 	deadline := time.Now().Add(forkSettleTimeout)
 	for {
 		list, err := kubeclient.DynamicClient.Resource(TopologyGVR).Namespace(namespace).List(context.TODO(), metav1.ListOptions{})
-		unsettled = map[string]string{}
+		unsettled = map[string]Unsettled{}
 		if err != nil {
 			for p := range want {
-				unsettled[p] = "the Topologies could not be read: " + err.Error()
+				unsettled[p] = Unsettled{Why: "the Topologies could not be read: " + err.Error()}
 			}
 		} else {
 			for i := range list.Items {
@@ -111,8 +134,8 @@ func AwaitForkLinks(namespace string, pods []string) map[string]string {
 				if _, ok := want[name]; !ok {
 					continue
 				}
-				if why := TopologyLinksUnsettled(list.Items[i].Object); why != "" {
-					unsettled[name] = why
+				if u := TopologyLinksUnsettled(list.Items[i].Object, peersRunning); u.Why != "" {
+					unsettled[name] = u
 				}
 			}
 		}
@@ -155,9 +178,20 @@ func ForkSettleSet(addLinks []types.LinkSpec, nodes []types.NodeSpec, include []
 	return out
 }
 
+// NeedsHeal says whether the heal pass should take over: some pod is
+// unsettled for a cause the daemon did not name.
+func NeedsHeal(unsettled map[string]Unsettled) bool {
+	for _, u := range unsettled {
+		if !u.Named {
+			return true
+		}
+	}
+	return false
+}
+
 // UnsettledDetail words the pods AwaitForkLinks gave up on, for a warning,
 // and whether the heal pass took over from it.
-func UnsettledDetail(unsettled map[string]string, healed bool) string {
+func UnsettledDetail(unsettled map[string]Unsettled, healed bool) string {
 	pods := make([]string, 0, len(unsettled))
 	for pod := range unsettled {
 		pods = append(pods, pod)
@@ -165,11 +199,13 @@ func UnsettledDetail(unsettled map[string]string, healed bool) string {
 	sort.Strings(pods)
 	parts := make([]string, 0, len(pods))
 	for _, pod := range pods {
-		parts = append(parts, pod+" ("+unsettled[pod]+")")
+		parts = append(parts, pod+" ("+unsettled[pod].Why+")")
 	}
 	detail := fmt.Sprintf("The Meshnet daemon had not settled the links of %s within %s.", strings.Join(parts, ", "), forkSettleTimeout)
 	if healed {
 		detail += " The heal pass ran in its place."
+	} else if !NeedsHeal(unsettled) {
+		detail += " The daemon keeps trying it."
 	}
 	return detail
 }

@@ -72,7 +72,8 @@ type BackendPhasesMs struct {
 	// that touch the interfaces Meshnet recreated with them. Recovery cost of the
 	// neighbours, kept apart from the pods' own replay.
 	PeerReplay *int64 `json:"peer_replay,omitempty" example:"1800"`
-	// Interface validation and healing after the pods are Ready.
+	// Interface validation and healing after the pods are Ready, or on the
+	// fork's path the wait on the Meshnet daemon's status.
 	Heal *int64 `json:"heal,omitempty" example:"380"`
 	// The platform MTU set on every link once the pods are Ready, both pod
 	// ends and the guest of a VM node.

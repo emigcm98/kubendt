@@ -20,6 +20,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A P4 switch reads every port through a veth pair of its own, not only those on VXLAN links, so it forwards TCP whatever offloads its neighbours keep.
 - A modify on a cluster running KubeNDT Meshnet leaves the pods running and the daemon wires and removes the links, only guest VMs are still recreated. `KUBENDT_MESHNET_PATH=stock` keeps the old passes.
 - A restart on a cluster running KubeNDT Meshnet leaves the neighbours' interfaces as they are, with nothing re-applied on them, and its response says `meshnet_path`.
+- On a cluster running KubeNDT Meshnet each link's MTU and extra addresses are declared in its Topology for the daemon to apply, and a deploy checks its links by the daemon's status and says `meshnet_path`. An MTU above what the underlay carries is no longer refused there, links across workers fragment it.
+- A link the KubeNDT Meshnet daemon reports failed no longer makes a deploy or a modify restart pods, the daemon keeps trying it.
+- Recording a topology's link attributes writes only the Topologies whose attributes change.
 
 ### Fixed
 

@@ -47,21 +47,30 @@ func shownLink(uid int64, intf, state, errMsg string) map[string]interface{} {
 
 func TestTopologyLinksUnsettled(t *testing.T) {
 	for name, tc := range map[string]struct {
-		obj  *unstructured.Unstructured
-		want string // a word of the reason, "" for settled
+		obj          *unstructured.Unstructured
+		peersRunning bool
+		want         string // a word of the reason, "" for settled
 	}{
-		"settled":                   {topology("a", []map[string]interface{}{specLink(1, "eth1")}, []map[string]interface{}{shownLink(1, "eth1", "up", "")}, ""), ""},
-		"a link off with no peer":   {topology("a", []map[string]interface{}{specLink(1, "eth1")}, []map[string]interface{}{shownLink(1, "eth1", "off", "")}, ""), ""},
-		"no links at all":           {topology("a", nil, nil, ""), ""},
-		"declared, not shown yet":   {topology("a", []map[string]interface{}{specLink(1, "eth1"), specLink(2, "eth2")}, []map[string]interface{}{shownLink(1, "eth1", "up", "")}, ""), "eth2 is not wired"},
-		"removed, still shown":      {topology("a", nil, []map[string]interface{}{shownLink(1, "eth1", "up", "")}, ""), "eth1 is still wired"},
-		"failed":                    {topology("a", []map[string]interface{}{specLink(1, "eth1")}, []map[string]interface{}{shownLink(1, "eth1", "failed", "no such netns")}, ""), "no such netns"},
-		"a plumbing error":          {topology("a", []map[string]interface{}{specLink(1, "eth1")}, []map[string]interface{}{shownLink(1, "eth1", "up", "")}, "boom"), "boom"},
-		"a daemon that writes none": {&unstructured.Unstructured{Object: map[string]interface{}{"spec": map[string]interface{}{"links": []interface{}{specLink(1, "eth1")}}}}, "eth1 is not wired"},
+		"settled":                   {topology("a", []map[string]interface{}{specLink(1, "eth1")}, []map[string]interface{}{shownLink(1, "eth1", "up", "")}, ""), false, ""},
+		"a link off with no peer":   {topology("a", []map[string]interface{}{specLink(1, "eth1")}, []map[string]interface{}{shownLink(1, "eth1", "off", "")}, ""), false, ""},
+		"no links at all":           {topology("a", nil, nil, ""), false, ""},
+		"declared, not shown yet":   {topology("a", []map[string]interface{}{specLink(1, "eth1"), specLink(2, "eth2")}, []map[string]interface{}{shownLink(1, "eth1", "up", "")}, ""), false, "eth2 is not wired"},
+		"removed, still shown":      {topology("a", nil, []map[string]interface{}{shownLink(1, "eth1", "up", "")}, ""), false, "eth1 is still wired"},
+		"failed":                    {topology("a", []map[string]interface{}{specLink(1, "eth1")}, []map[string]interface{}{shownLink(1, "eth1", "failed", "no such netns")}, ""), false, "no such netns"},
+		"a plumbing error":          {topology("a", []map[string]interface{}{specLink(1, "eth1")}, []map[string]interface{}{shownLink(1, "eth1", "up", "")}, "boom"), false, "boom"},
+		"off after a deploy":        {topology("a", []map[string]interface{}{specLink(1, "eth1")}, []map[string]interface{}{shownLink(1, "eth1", "off", "")}, ""), true, "eth1 is still waiting for its peer"},
+		"down after a deploy":       {topology("a", []map[string]interface{}{specLink(1, "eth1")}, []map[string]interface{}{shownLink(1, "eth1", "down", "")}, ""), true, ""},
+		"mtu not applied yet":       {topology("a", []map[string]interface{}{{"uid": int64(1), "local_intf": "eth1", "mtu": int64(9000)}}, []map[string]interface{}{{"uid": int64(1), "local_intf": "eth1", "state": "up", "mtu": int64(1450)}}, ""), false, "eth1 is at mtu 1450, 9000 declared"},
+		"mtu applied":               {topology("a", []map[string]interface{}{{"uid": int64(1), "local_intf": "eth1", "mtu": int64(9000)}}, []map[string]interface{}{{"uid": int64(1), "local_intf": "eth1", "state": "up", "mtu": int64(9000)}}, ""), false, ""},
+		"a status with no mtu":      {topology("a", []map[string]interface{}{{"uid": int64(1), "local_intf": "eth1", "mtu": int64(9000)}}, []map[string]interface{}{shownLink(1, "eth1", "up", "")}, ""), false, ""},
+		"a daemon that writes none": {&unstructured.Unstructured{Object: map[string]interface{}{"spec": map[string]interface{}{"links": []interface{}{specLink(1, "eth1")}}}}, false, "eth1 is not wired"},
 	} {
-		got := TopologyLinksUnsettled(tc.obj.Object)
-		if (tc.want == "") != (got == "") || (tc.want != "" && !strings.Contains(got, tc.want)) {
-			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		got := TopologyLinksUnsettled(tc.obj.Object, tc.peersRunning)
+		if (tc.want == "") != (got.Why == "") || (tc.want != "" && !strings.Contains(got.Why, tc.want)) {
+			t.Errorf("%s: got %q, want %q", name, got.Why, tc.want)
+		}
+		if named := name == "failed" || name == "a plumbing error"; got.Named != named {
+			t.Errorf("%s: named %v, want %v", name, got.Named, named)
 		}
 	}
 }
@@ -79,12 +88,12 @@ func TestAwaitForkLinks(t *testing.T) {
 	kubeclient.DynamicClient = client
 
 	// Only the pods asked for count, and a pod with no Topology is left out.
-	got := AwaitForkLinks("lab", []string{"a-0", "gone-0"})
+	got := AwaitForkLinks("lab", []string{"a-0", "gone-0"}, false)
 	if len(got) != 0 {
 		t.Errorf("settled pod reported %v", got)
 	}
-	got = AwaitForkLinks("lab", []string{"a-0", "b-0"})
-	if len(got) != 1 || got["b-0"] == "" {
+	got = AwaitForkLinks("lab", []string{"a-0", "b-0"}, false)
+	if len(got) != 1 || got["b-0"].Why == "" {
 		t.Errorf("got %v, want only b-0 unsettled", got)
 	}
 
@@ -97,7 +106,7 @@ func TestAwaitForkLinks(t *testing.T) {
 	}()
 	forkSettleTimeout = 2 * time.Second
 	start := time.Now()
-	if got := AwaitForkLinks("lab", []string{"b-0"}); len(got) != 0 {
+	if got := AwaitForkLinks("lab", []string{"b-0"}, false); len(got) != 0 {
 		t.Errorf("still unsettled after the daemon caught up: %v", got)
 	}
 	if time.Since(start) > time.Second {
@@ -131,12 +140,19 @@ func TestForkSettleSet(t *testing.T) {
 }
 
 func TestUnsettledDetail(t *testing.T) {
-	unsettled := map[string]string{"b-0": "eth2 is not wired yet", "a-0": "eth1 failed: boom"}
+	unsettled := map[string]Unsettled{"b-0": {Why: "eth2 is not wired yet"}, "a-0": {Why: "eth1 failed: boom", Named: true}}
 	got := UnsettledDetail(unsettled, true)
 	if !strings.Contains(got, "a-0 (eth1 failed: boom), b-0 (eth2 is not wired yet)") {
 		t.Errorf("pods out of order or reasons missing: %q", got)
 	}
 	if !strings.Contains(got, "heal pass ran") || strings.Contains(UnsettledDetail(unsettled, false), "heal pass") {
 		t.Error("the heal pass is named only when it ran")
+	}
+	if !NeedsHeal(unsettled) {
+		t.Error("an unnamed cause needs the heal pass")
+	}
+	named := map[string]Unsettled{"a-0": {Why: "eth1 failed: boom", Named: true}}
+	if NeedsHeal(named) || !strings.Contains(UnsettledDetail(named, false), "keeps trying") {
+		t.Errorf("a cause the daemon named is left to it: %q", UnsettledDetail(named, false))
 	}
 }

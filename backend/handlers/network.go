@@ -559,7 +559,7 @@ func ModifyNetwork(c *gin.Context) {
 		for _, pod := range restartedPods {
 			only[pod] = true
 		}
-		if _, err := helpers.ApplyPlatformMTU(namespace, nil, only); err != nil {
+		if _, err := helpers.LinkPass(namespace, nil, only, forkPath); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
@@ -632,16 +632,17 @@ func ModifyNetwork(c *gin.Context) {
 	//
 	// On the fork's path the daemon's own status is the check: the Topologies of
 	// every pod the modify touched must show their links settled. When one does
-	// not, the heal pass below runs as on the stock path and the response says so.
+	// not for a cause the daemon did not name, the heal pass below runs as on the
+	// stock path, and the response says so.
 	var healReads map[string]map[string]int
-	settled := true
+	heal := !forkPath
 	if forkPath {
 		unsettled := helpers.AwaitForkLinks(namespace, helpers.ForkSettleSet(request.Add.Links, finalNodes,
 			[]map[string]struct{}{newPodsToWait, peersToRestartAlways, peersToRestartIfQemu},
-			[]map[string]struct{}{restartSet, podSet(scaledDownPods)}))
+			[]map[string]struct{}{restartSet, podSet(scaledDownPods)}), false)
 		if len(unsettled) > 0 {
-			settled = false
-			warnings = append(warnings, types.Warning{Kind: "meshnet_links_unsettled", Detail: helpers.UnsettledDetail(unsettled, hasAdd && len(request.Add.Links) > 0)})
+			heal = helpers.NeedsHeal(unsettled)
+			warnings = append(warnings, types.Warning{Kind: "meshnet_links_unsettled", Detail: helpers.UnsettledDetail(unsettled, heal && hasAdd && len(request.Add.Links) > 0)})
 		}
 	}
 	if hasAdd && len(request.Add.Links) > 0 {
@@ -649,10 +650,10 @@ func ModifyNetwork(c *gin.Context) {
 		if nodesErr != nil {
 			log.Printf("⚠️ Modify heal: could not get current nodes: %v", nodesErr)
 		} else {
-			if !forkPath || !settled {
+			if heal {
 				log.Printf("🔁 Modify: verifying %d new link(s)...", len(request.Add.Links))
 				var healErr error
-				if healReads, healErr = helpers.HealMissingInterfaces(namespace, currentNodes, request.Add.Links, 2); healErr != nil {
+				if healReads, healErr = helpers.HealMissingInterfaces(namespace, currentNodes, request.Add.Links, 2, forkPath); healErr != nil {
 					log.Printf("⚠️ Modify heal: %v", healErr)
 				}
 			}
@@ -669,7 +670,7 @@ func ModifyNetwork(c *gin.Context) {
 	// Every recreated pod came back with fresh interfaces at the kernel's
 	// defaults, and so did the ends its neighbours face, so the whole
 	// namespace is passed again; only what differs is written.
-	mtuPass, mtuErr := helpers.ApplyPlatformMTU(namespace, healReads, nil)
+	mtuPass, mtuErr := helpers.LinkPass(namespace, healReads, nil, forkPath)
 	if mtuErr != nil {
 		log.Printf("❌ MTU pass after modify in %s: %v", namespace, mtuErr)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": mtuErr.Error()})
@@ -711,7 +712,8 @@ func ModifyNetwork(c *gin.Context) {
 		"took_time": gin.H{
 			"total":             fmt.Sprintf("%.2fs", time.Since(startedAt).Seconds()),
 			"modify_operations": fmt.Sprintf("%.2fs", modifyOpsDur.Seconds()),
-			// Key kept for API compatibility, this is the heal pass (timeline.backend_ms.heal).
+			// Key kept for API compatibility, this is the heal pass or, on the
+			// fork's path, the wait on the daemon's status (timeline.backend_ms.heal).
 			"reconciliation": fmt.Sprintf("%.2fs", healDur.Seconds()),
 		},
 		"timeline": helpers.BuildOperationTimeline(startedAt, timelines, deleteIssued, types.BackendPhasesMs{
@@ -801,10 +803,12 @@ func DeployNetwork(c *gin.Context) {
 	// failure). Only "missing" blocks. "degraded" (a pod restarting) and
 	// "unknown" (no permission to check) are allowed through. Callers who know
 	// better, or hit a false positive in detection, can override with
-	// ?force=true. This runs for API clients too, not just the UI.
+	// ?force=true. This runs for API clients too, not just the UI. The same
+	// read says which path the links take, the stock one or the fork's.
 	var meshnetWarning *types.Warning
+	m, _ := fullMeshnetStatus(c.Request.Context())
+	forkPath := m.Path == helpers.MeshnetPathFork
 	if c.Query("force") != "true" {
-		m := detectMeshnet(c.Request.Context())
 		if m.State == "missing" {
 			c.JSON(http.StatusPreconditionFailed, gin.H{
 				"error":  "Meshnet CNI not detected in the cluster. Topology links would not be wired. Install Meshnet, or retry with force=true to deploy anyway.",
@@ -1055,6 +1059,18 @@ func DeployNetwork(c *gin.Context) {
 		}
 	}
 
+	// 7a. The links' attributes go on the Topologies, and on the fork's path
+	// the MTU and the extra addresses are declared there before any pod is
+	// made, so the daemon gives each end its own as it wires it.
+	if err := helpers.SaveLinkAttributes(namespace, request.Links, request.Nodes); err != nil {
+		log.Printf("⚠️ Could not save link attributes in namespace '%s': %v", namespace, err)
+	}
+	if forkPath {
+		if _, err := helpers.DeclareLinks(namespace, nil, helpers.GuestPods(request.Nodes)); err != nil {
+			warnings = append(warnings, types.Warning{Kind: "link_mtu_not_set", Detail: err.Error()})
+		}
+	}
+
 	// 7b. Publish the per-pod expected dataplane interface count ConfigMap
 	// BEFORE creating the StatefulSets so that kubelet, when it mounts the
 	// volume for new pods, already sees the correct counts. QEMU entrypoint
@@ -1119,30 +1135,36 @@ func DeployNetwork(c *gin.Context) {
 	nodeRunningDur := time.Since(nodeWaitAt)
 	healAt := time.Now()
 
-	// 10. Validate that every link's interfaces exist and heal what is
-	// missing. The validation itself re-checks before restarting anything, so
-	// no settle delay is needed here.
-	healReads, err := helpers.HealMissingInterfaces(namespace, request.Nodes, request.Links, 2)
-	if err != nil {
-		log.Printf("⚠️ Heal pass ended with remaining issues: %v", err)
-		// Decide: return 500 or just warn. I would warn, not fail deploy.
+	// 10. Every link must be wired. On the fork's path the daemon's status
+	// says so, every link shown and none failed or waiting for its peer. When
+	// it does not settle for a cause the daemon did not name, and on the stock
+	// path, the heal pass checks each pod and restarts what misses an
+	// interface; it re-checks before restarting anything, so no settle delay
+	// is needed. A failure the daemon names it keeps trying, a restart would
+	// not change it.
+	var healReads map[string]map[string]int
+	heal := !forkPath
+	if forkPath {
+		if unsettled := helpers.AwaitForkLinks(namespace, helpers.PodNamesForNodes(request.Nodes), true); len(unsettled) > 0 {
+			heal = helpers.NeedsHeal(unsettled)
+			warnings = append(warnings, types.Warning{Kind: "meshnet_links_unsettled", Detail: helpers.UnsettledDetail(unsettled, heal)})
+		}
+	}
+	if heal {
+		if healReads, err = helpers.HealMissingInterfaces(namespace, request.Nodes, request.Links, 2, forkPath); err != nil {
+			log.Printf("⚠️ Heal pass ended with remaining issues: %v", err)
+		}
 	}
 
 	healDur := time.Since(healAt)
-
-	// 11. The link attributes declared in the topology are recorded first:
-	// the MTU pass reads a link's own mtu from them, the shaping is applied
-	// after it as ordinary operations.
-	if err := helpers.SaveLinkAttributes(namespace, request.Links, request.Nodes); err != nil {
-		log.Printf("⚠️ Could not save link attributes in namespace '%s': %v", namespace, err)
-	}
 	mtuAt := time.Now()
 
-	// 12. One MTU for every link, both pod ends and the guests, from what the
-	// heal pass just read. A value the operator set that the substrate cannot
-	// carry makes the deploy unusable, so it is rolled back like a pod that
-	// never got Ready.
-	mtuPass, mtuErr := helpers.ApplyPlatformMTU(namespace, healReads, nil)
+	// 11. One MTU for every link, both pod ends and the guests, from what the
+	// heal pass just read; on the fork's path the guests alone, the rest was
+	// declared. A value the operator set that the substrate cannot carry
+	// makes the deploy unusable, so it is rolled back like a pod that never
+	// got Ready.
+	mtuPass, mtuErr := helpers.LinkPass(namespace, healReads, nil, forkPath)
 	if mtuErr != nil {
 		log.Printf("❌ MTU pass failed, rolling back created resources: %v", mtuErr)
 		helpers.RollbackNamespaceTopology(namespace)
@@ -1172,7 +1194,7 @@ func DeployNetwork(c *gin.Context) {
 		warnings = append(warnings, crashed...)
 	}
 
-	// 13. The shaping declared on the links, on both ends, persisted like any
+	// 12. The shaping declared on the links, on both ends, persisted like any
 	// operation so a restart replays it.
 	warnings = append(warnings, helpers.ApplyLinkAttributes(namespace, request.Links, request.Nodes)...)
 
@@ -1182,7 +1204,8 @@ func DeployNetwork(c *gin.Context) {
 			"total":             fmt.Sprintf("%.2fs", time.Since(startedAt).Seconds()),
 			"resource_creation": fmt.Sprintf("%.2fs", resourceCreationDur.Seconds()),
 			"node_running":      fmt.Sprintf("%.2fs", nodeRunningDur.Seconds()),
-			// Key kept for API compatibility, this is the heal pass (timeline.backend_ms.heal).
+			// Key kept for API compatibility, this is the heal pass or, on the
+			// fork's path, the wait on the daemon's status (timeline.backend_ms.heal).
 			"reconciliation": fmt.Sprintf("%.2fs", healDur.Seconds()),
 		},
 		"timeline": helpers.BuildOperationTimeline(startedAt, timelines, nil, types.BackendPhasesMs{
@@ -1192,8 +1215,9 @@ func DeployNetwork(c *gin.Context) {
 			Heal:             helpers.MsPtr(healDur),
 			MTU:              helpers.MsPtr(mtuDur),
 		}),
-		"link_mtu": mtuPass,
-		"warnings": warnings,
+		"link_mtu":     mtuPass,
+		"meshnet_path": m.Path,
+		"warnings":     warnings,
 	})
 }
 

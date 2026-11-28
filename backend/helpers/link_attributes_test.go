@@ -11,6 +11,7 @@ import (
 	"kubendt/types"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
 )
 
 func TestValidateLinkAttributes(t *testing.T) {
@@ -244,6 +245,44 @@ func TestLinkAttributesOfDeletedPodsLeaveTheirPeers(t *testing.T) {
 	obj, _ := topologyObjects("lab").Get(context.TODO(), "a-0", metav1.GetOptions{})
 	if _, still := obj.GetAnnotations()[LinkAttrsAnnotation]; still {
 		t.Errorf("a's entry toward the deleted pod should go, and with it the annotation: %v", obj.GetAnnotations())
+	}
+}
+
+func TestSaveLinkAttributesWritesOnlyWhatChanges(t *testing.T) {
+	dyn := fakeTopologies(t,
+		topologyCR("lab", "a-0", map[string]interface{}{"uid": int64(1), "local_intf": "eth1", "peer_pod": "b-0", "peer_intf": "eth1"}),
+		topologyCR("lab", "b-0", map[string]interface{}{"uid": int64(1), "local_intf": "eth1", "peer_pod": "a-0", "peer_intf": "eth1"}))
+	prev := DB
+	DB = nil
+	t.Cleanup(func() { DB = prev })
+	fake := dyn.(*dynamicfake.FakeDynamicClient)
+	updates := func() int {
+		n := 0
+		for _, a := range fake.Actions() {
+			if a.GetVerb() == "update" {
+				n++
+			}
+		}
+		return n
+	}
+	plain := []types.LinkSpec{{Node: "a", LocalIntf: "eth1", PeerNode: "b", PeerIntf: "eth1"}}
+	shaped := []types.LinkSpec{{Node: "a", LocalIntf: "eth1", PeerNode: "b", PeerIntf: "eth1", Delay: "5ms"}}
+	for _, step := range []struct {
+		name  string
+		links []types.LinkSpec
+		want  int
+	}{
+		{"links that declare nothing", plain, 0},
+		{"a delay declared", shaped, 1},
+		{"the same again", shaped, 1},
+		{"the delay taken off", plain, 2},
+	} {
+		if err := SaveLinkAttributes("lab", step.links, attrsNodes); err != nil {
+			t.Fatal(err)
+		}
+		if got := updates(); got != step.want {
+			t.Errorf("%s: %d writes in all, want %d", step.name, got, step.want)
+		}
 	}
 }
 

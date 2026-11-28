@@ -134,6 +134,14 @@ func RestartPod(c *gin.Context) {
 
 	startedAt := time.Now()
 
+	// The daemon gives the new pod's ends what their Topology declares, so a
+	// lab deployed before the declarations has them written first.
+	if forkPath {
+		if _, err := helpers.DeclareLinks(namespace, nil, nil); err != nil {
+			log.Printf("⚠️ Restart: %v", err)
+		}
+	}
+
 	err = helpers.RestartPod(namespace, podName, forkPath)
 	if err != nil {
 		if strings.Contains(err.Error(), "no pertenece a un StatefulSet") {
@@ -175,8 +183,9 @@ func RestartPod(c *gin.Context) {
 	// The pod and the ends its neighbours face came back at the kernel's
 	// defaults and with one address per end: the pass writes the platform
 	// MTU and the declared extra addresses before the replay, so a replayed
-	// route or address action finds them in place.
-	mtuPass, mtuErr := helpers.ApplyPlatformMTU(namespace, nil, nil)
+	// route or address action finds them in place. With KubeNDT Meshnet the
+	// daemon gave them from the declarations, and the pass does the guests.
+	mtuPass, mtuErr := helpers.LinkPass(namespace, nil, nil, forkPath)
 	if mtuErr != nil {
 		log.Printf("❌ MTU pass after restarting %s/%s: %v", namespace, podName, mtuErr)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": mtuErr.Error()})

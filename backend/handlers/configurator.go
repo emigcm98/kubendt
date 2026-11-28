@@ -286,7 +286,8 @@ func ConfigureNetwork(c *gin.Context) {
 
 	response := gin.H{}
 	if len(mtuPods) > 0 {
-		mtuPass, mtuErr := helpers.ApplyPlatformMTU(namespace, nil, mtuPods)
+		meshnet, _ := fullMeshnetStatus(c.Request.Context())
+		mtuPass, mtuErr := helpers.LinkPass(namespace, nil, mtuPods, meshnet.Path == helpers.MeshnetPathFork)
 		if mtuErr != nil {
 			errorList = append(errorList, ErrorEntry{Error: mtuErr.Error()})
 			failures++
