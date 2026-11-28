@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On a cluster running KubeNDT Meshnet each link's MTU and extra addresses are declared in its Topology for the daemon to apply, and a deploy checks its links by the daemon's status and says `meshnet_path`. An MTU above what the underlay carries is no longer refused there, links across workers fragment it.
 - A link the KubeNDT Meshnet daemon reports failed no longer makes a deploy or a modify restart pods, the daemon keeps trying it.
 - Recording a topology's link attributes writes only the Topologies whose attributes change.
+- On a cluster running KubeNDT Meshnet a link end's shaping is declared in its Topology for the daemon to apply, wherever it comes from, and the readback says so. htb, jitter distributions, Gilbert-Elliott loss and uplinks stay in the pod.
 
 ### Fixed
 

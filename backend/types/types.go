@@ -323,6 +323,12 @@ type QdiscState struct {
 	Children []*QdiscState `json:"children,omitempty"`
 	// Raw is what tc printed for this qdisc.
 	Raw string `json:"raw,omitempty"`
+	// Declared is true when KubeNDT Meshnet applies this shaping from the
+	// link's Topology, on the peer's node end, where tc in the pod does not
+	// see it. Error is the daemon's when it could not apply it, the last
+	// valid one staying in place.
+	Declared bool   `json:"declared,omitempty" example:"true"`
+	Error    string `json:"error,omitempty"`
 }
 
 // QdiscClass is one htb class as read back: its rates, priority, the flower

@@ -135,11 +135,11 @@ func RestartPod(c *gin.Context) {
 	startedAt := time.Now()
 
 	// The daemon gives the new pod's ends what their Topology declares, so a
-	// lab deployed before the declarations has them written first.
-	if forkPath {
-		if _, err := helpers.DeclareLinks(namespace, nil, nil); err != nil {
-			log.Printf("⚠️ Restart: %v", err)
-		}
+	// lab deployed before the declarations has them written first. On the
+	// stock path forced on such a cluster the shaping goes back to the pods,
+	// this one getting it from its replay.
+	if err := placeShaping(namespace, meshnet, map[string]bool{podName: true}); err != nil {
+		log.Printf("⚠️ Restart: %v", err)
 	}
 
 	err = helpers.RestartPod(namespace, podName, forkPath)
@@ -171,7 +171,7 @@ func RestartPod(c *gin.Context) {
 		// they get their wiring back now, or a QEMU peer's links stay dead.
 		log.Printf("⚠️ Pod '%s' restarted but not Ready in time, its configuration was not replayed: %v", podName, waitErr)
 		if !forkPath {
-			helpers.ReapplyPeerInterfaceState(namespace, []string{podName})
+			helpers.ReapplyPeerInterfaceState(namespace, []string{podName}, nil)
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("pod %s restarted but was not Ready in time, so its configuration was not replayed; restart it again once it is Ready: %v", podName, waitErr)})
 		return
@@ -194,7 +194,7 @@ func RestartPod(c *gin.Context) {
 	mtuDur := time.Since(mtuAt)
 	replayAt := time.Now()
 
-	replayStats, replayErr := helpers.ReplayDriverOperationsForPodWithStats(namespace, podName)
+	replayStats, replayErr := helpers.ReplayDriverOperationsForPodWithStats(namespace, podName, helpers.DeclaredEndsOnPath(namespace, forkPath)[podName])
 	if replayErr != nil {
 		log.Printf("❌ Pod %s restarted but failed to replay persisted operations: %v", podName, replayErr)
 		c.JSON(http.StatusInternalServerError, gin.H{
@@ -211,7 +211,7 @@ func RestartPod(c *gin.Context) {
 	peerReplayAt := time.Now()
 	var peerStats helpers.PeerReplayStats
 	if !forkPath {
-		peerStats = helpers.ReapplyPeerInterfaceState(namespace, []string{podName})
+		peerStats = helpers.ReapplyPeerInterfaceState(namespace, []string{podName}, nil)
 	}
 	peerReplayDur := time.Since(peerReplayAt)
 

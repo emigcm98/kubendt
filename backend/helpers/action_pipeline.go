@@ -29,6 +29,9 @@ type PlannedAction struct {
 	Precondition *Precondition
 	Skip         string
 	Err          error
+	// Declared marks a qdisc action whose shaping the link's Topology
+	// declares: it succeeds with nothing to run, and is persisted as usual.
+	Declared bool
 }
 
 // Precondition is what the action's capability needs on the pod, checked
@@ -51,6 +54,9 @@ func preconditionGuard(pc *Precondition) string {
 // CommandStrings renders the commands the way the executor runs them, for
 // reports and logs.
 func (p PlannedAction) CommandStrings() []string {
+	if len(p.Commands) == 0 {
+		return nil
+	}
 	structured := executor.CommandsFromLegacyForExecutor(p.Commands, p.Executor)
 	out := make([]string, 0, len(structured))
 	for _, cmd := range structured {
@@ -137,7 +143,7 @@ func RunPlannedActions(namespace, podName string, plans []PlannedAction, opts Ru
 	// planning never touches the cluster.
 	for i := range plans {
 		p := &plans[i]
-		if p.Err != nil || p.Skip != "" || p.Executor != executor.DefaultExecutorName {
+		if p.Err != nil || p.Skip != "" || p.Declared || p.Executor != executor.DefaultExecutorName {
 			continue
 		}
 		class := toolClassOfRows(p.Commands)
@@ -157,6 +163,11 @@ func RunPlannedActions(namespace, podName string, plans []PlannedAction, opts Ru
 	for i < len(plans) {
 		p := plans[i]
 		if p.Skip != "" || p.Err != nil {
+			i++
+			continue
+		}
+		if p.Declared {
+			outcomes[i] = ActionOutcome{Ran: true, Output: declaredShapingOutput}
 			i++
 			continue
 		}

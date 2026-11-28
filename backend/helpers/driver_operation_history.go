@@ -175,7 +175,7 @@ func isTransientExecError(err error) bool {
 }
 
 func ReplayDriverOperationsForPod(namespace, podName string) (int, error) {
-	stats, err := ReplayDriverOperationsForPodWithStats(namespace, podName)
+	stats, err := ReplayDriverOperationsForPodWithStats(namespace, podName, nil)
 	return stats.Replayed, err
 }
 
@@ -202,7 +202,9 @@ func execWithReplayRetry(fn func() error) error {
 	return err
 }
 
-func ReplayDriverOperationsForPodWithStats(namespace, podName string) (DriverReplayStats, error) {
+// ReplayDriverOperationsForPodWithStats runs the pod's history again. declared
+// names its link ends whose shaping the Topology declares, which run nothing.
+func ReplayDriverOperationsForPodWithStats(namespace, podName string, declared map[string]bool) (DriverReplayStats, error) {
 	h, err := OpenPodHistory(namespace, podName)
 	if err != nil {
 		return DriverReplayStats{}, err
@@ -249,6 +251,7 @@ func ReplayDriverOperationsForPodWithStats(namespace, podName string) (DriverRep
 		plans = append(plans, p)
 		planOps = append(planOps, op)
 	}
+	GateDeclaredShaping(plans, declared, ops)
 
 	// ── EXECUTE PHASE ────────────────────────────────────────────────────────
 	// Consecutive ops on one guest commit go as a single batch, like the first
@@ -290,7 +293,9 @@ func ReplayDriverOperationsForPodWithStats(namespace, podName string) (DriverRep
 	return DriverReplayStats{Total: len(ops), Replayed: replayed, Pruned: pruned}, nil
 }
 
-func ReplayDriverOperationsForPods(namespace string, podNames []string) error {
+// ReplayDriverOperationsForPods replays several pods at once, declared being
+// DeclaredEnds on KubeNDT Meshnet's path and nil on the stock one.
+func ReplayDriverOperationsForPods(namespace string, podNames []string, declared map[string]map[string]bool) error {
 	if len(podNames) == 0 {
 		return nil
 	}
@@ -312,7 +317,7 @@ func ReplayDriverOperationsForPods(namespace string, podNames []string) error {
 		go func() {
 			defer wg.Done()
 			for podName := range jobs {
-				if _, err := ReplayDriverOperationsForPodWithStats(namespace, podName); err != nil {
+				if _, err := ReplayDriverOperationsForPodWithStats(namespace, podName, declared[podName]); err != nil {
 					errChan <- err.Error()
 				}
 			}

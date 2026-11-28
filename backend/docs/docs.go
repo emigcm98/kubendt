@@ -7247,6 +7247,11 @@ const docTemplate = `{
                     "type": "string",
                     "example": "0.1%"
                 },
+                "declared": {
+                    "description": "Declared is true when KubeNDT Meshnet applies this shaping from the\nlink's Topology, on the peer's node end, where tc in the pod does not\nsee it. Error is the daemon's when it could not apply it, the last\nvalid one staying in place.",
+                    "type": "boolean",
+                    "example": true
+                },
                 "default_class": {
                     "type": "string",
                     "example": "1:12"
@@ -7263,6 +7268,9 @@ const docTemplate = `{
                 "duplicate": {
                     "type": "string",
                     "example": "0.5%"
+                },
+                "error": {
+                    "type": "string"
                 },
                 "gemodel": {
                     "type": "object",

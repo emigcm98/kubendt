@@ -154,10 +154,12 @@ func LinkAttributeActions(links []types.LinkSpec, nodes []types.NodeSpec) []type
 
 // ApplyLinkAttributes applies the declared attributes once the links are
 // wired. A failure is a warning on the response, the topology is up anyway.
-func ApplyLinkAttributes(namespace string, links []types.LinkSpec, nodes []types.NodeSpec) []types.Warning {
+// declared is DeclaredEndsOnPath: the shaping of those ends goes into their
+// Topology with the next DeclareLinks, nothing runs in the pod.
+func ApplyLinkAttributes(namespace string, links []types.LinkSpec, nodes []types.NodeSpec, declared map[string]map[string]bool) []types.Warning {
 	var warnings []types.Warning
 	for _, t := range LinkAttributeActions(links, nodes) {
-		warnings = append(warnings, ApplyPodActions(namespace, t.Pod, t.Actions)...)
+		warnings = append(warnings, ApplyPodActions(namespace, t.Pod, t.Actions, declared[t.Pod])...)
 	}
 	return warnings
 }
@@ -165,7 +167,7 @@ func ApplyLinkAttributes(namespace string, links []types.LinkSpec, nodes []types
 // ApplyPodActions runs configure actions on one pod outside the configure
 // endpoint and persists each one that succeeds, so a restart replays it.
 // Returns one warning per action that could not be applied.
-func ApplyPodActions(namespace, podName string, actions []types.ActionEntry) []types.Warning {
+func ApplyPodActions(namespace, podName string, actions []types.ActionEntry, declared map[string]bool) []types.Warning {
 	warn := func(action types.ActionEntry, err error) types.Warning {
 		return types.Warning{Node: podName, Kind: "link_attribute_failed", Detail: fmt.Sprintf("%s on %s: %v", action.Type, action.Iface, err)}
 	}
@@ -191,6 +193,7 @@ func ApplyPodActions(namespace, podName string, actions []types.ActionEntry) []t
 	var warnings []types.Warning
 	var saved []types.ActionEntry
 	plans := PlanActions(namespace, podName, driver, nil, actions)
+	GateDeclaredShaping(plans, declared, history.Operations())
 	outcomes, _ := RunPlannedActions(namespace, podName, plans, RunOptions{})
 	for i, o := range outcomes {
 		if o.Err != nil {
