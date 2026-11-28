@@ -49,6 +49,24 @@ func ConfigureNetwork(c *gin.Context) {
 	// One target per pod, in request order, so a pod named twice is one job.
 	req.Targets = helpers.MergeTargetsByPod(namespace, req.Targets)
 
+	// On KubeNDT Meshnet's path the shaping of a link end is declared in its
+	// Topology: the qdisc actions on those ends run nothing in the pod and the
+	// history they leave is declared once they are done.
+	shaping := slices.ContainsFunc(req.Targets, func(t types.PodConfig) bool {
+		return slices.ContainsFunc(t.Actions, func(a types.ActionEntry) bool { return a.Type == "add_qdisc" || a.Type == "del_qdisc" })
+	})
+	var meshnet MeshnetStatus
+	var declared map[string]map[string]bool
+	if shaping || len(mtuPods) > 0 {
+		meshnet, _ = fullMeshnetStatus(c.Request.Context())
+		if err := placeShaping(namespace, meshnet, nil); err != nil {
+			log.Printf("⚠️ Configure: %v", err)
+		}
+		if shaping {
+			declared = helpers.DeclaredEndsOnPath(namespace, meshnet.Path == helpers.MeshnetPathFork)
+		}
+	}
+
 	type ErrorEntry struct {
 		Pod    string `json:"pod"`
 		Driver string `json:"driver"`
@@ -146,6 +164,9 @@ func ConfigureNetwork(c *gin.Context) {
 				continue
 			}
 			earlier = append(earlier, p.Action)
+		}
+		if historyErr == nil {
+			helpers.GateDeclaredShaping(plans, declared[podName], history.Operations())
 		}
 
 		outcomes, _ := helpers.RunPlannedActions(namespace, podName, plans, helpers.RunOptions{})
@@ -285,8 +306,13 @@ func ConfigureNetwork(c *gin.Context) {
 	seqSecs := seqMs / 1000.0
 
 	response := gin.H{}
+	if declared != nil {
+		if _, err := helpers.DeclareLinks(namespace, nil, nil); err != nil {
+			errorList = append(errorList, ErrorEntry{Error: "the shaping is in the history but not declared: " + err.Error()})
+			failures++
+		}
+	}
 	if len(mtuPods) > 0 {
-		meshnet, _ := fullMeshnetStatus(c.Request.Context())
 		mtuPass, mtuErr := helpers.LinkPass(namespace, nil, mtuPods, meshnet.Path == helpers.MeshnetPathFork)
 		if mtuErr != nil {
 			errorList = append(errorList, ErrorEntry{Error: mtuErr.Error()})

@@ -27,7 +27,12 @@ var defaultQdiscs = map[string]bool{"noqueue": true, "pfifo_fast": true, "mq": t
 
 // ReadQdisc returns the shaping state of one interface: its root qdisc, and
 // for an htb root the classes with their leaves and filters, read in one exec.
+// A link end whose Topology declares its shaping answers with the declaration,
+// which tc in the pod does not see.
 func ReadQdisc(namespace, podName, iface string) (*types.QdiscState, error) {
+	if d := declaredQdiscs(namespace, podName)[iface]; d != nil {
+		return d, nil
+	}
 	docs, err := runTCJSONBatch(namespace, podName, []string{"qdisc show dev " + iface, "class show dev " + iface, "filter show dev " + iface})
 	if err != nil {
 		return nil, err
@@ -54,7 +59,8 @@ func ReadQdisc(namespace, podName, iface string) (*types.QdiscState, error) {
 // ReadPodQdiscs returns the shaping state of every interface of a pod. One
 // exec lists the roots; a second one, only when some root is classful, reads
 // the classes and filters of those interfaces. The loopback and the kernel's
-// pseudo-interfaces are left out.
+// pseudo-interfaces are left out, and the link ends that declare their
+// shaping answer with the declaration.
 func ReadPodQdiscs(namespace, podName string) (map[string]*types.QdiscState, error) {
 	stdout, err := runTCJSON(namespace, podName, []string{"tc", "-j", "qdisc", "show"})
 	if err != nil {
@@ -64,10 +70,15 @@ func ReadPodQdiscs(namespace, podName string) (map[string]*types.QdiscState, err
 	if err != nil {
 		return nil, err
 	}
+	declared := declaredQdiscs(namespace, podName)
 	var classful []string
 	for dev, st := range states {
 		if dev == "" || dev == "lo" || types.IsPseudoInterface(dev) {
 			delete(states, dev)
+			continue
+		}
+		if d := declared[dev]; d != nil {
+			states[dev] = d
 			continue
 		}
 		if st.Qdisc == "htb" {

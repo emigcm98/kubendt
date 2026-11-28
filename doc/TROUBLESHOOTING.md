@@ -72,6 +72,10 @@ The capability behind the action needs a daemon the FRR image starts only when i
 
 On a cluster running KubeNDT Meshnet the daemon wires and removes links live, and the deploy or the modify waits up to 20 seconds for the status of each Topology it touched to show them. The warning names the pod and what the daemon says, a plumbing error, a link in `failed`, a declared MTU not applied yet or, after a deploy, a link still waiting for its peer. The heal pass runs in its place unless the daemon named the cause, a failure it keeps trying on its own. `kubectl get topology -n <namespace> <pod> -o yaml` shows the same under `status`. `KUBENDT_MESHNET_PATH=stock` on the backend goes back to recreating pods to wire links.
 
+## A deploy warns `shaping_not_declared`, or a shaping reads back with an `error`
+
+On a cluster running KubeNDT Meshnet the shaping of a link end goes into its Topology for the daemon to apply. `shaping_not_declared` (or the same text in a configure's errors) means the backend could not write it: the history holds it, the link is not shaped, and the next deploy, configure, modify or restart writes it again. An `error` in the readback of `GET /pods/tc` is the daemon's, when it could not apply what was declared; it keeps the last shaping it applied, and `kubectl get topology -n <namespace> <peer> -o yaml` shows the same under `status.links`.
+
 ## A modify warns `operations_forgotten`
 
 Not a failure. A pod had operations configured on a link the modify removed (an address, a bridge port, a route through its subnet) and they went with the interface, so they are out of its history too. A link added back, even with the same name, is a new interface: send the configure again for what is still wanted.

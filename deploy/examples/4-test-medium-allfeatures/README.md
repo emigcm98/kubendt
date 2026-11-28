@@ -265,7 +265,7 @@ Expected: successful replies, translated by `edge-router-0` on `eth0` toward the
 
 ### 13. Apply traffic shaping (TC) and observe bandwidth drop
 
-Traffic shaping is applied from the UI on any node; `tc` runs from the pod's toolbox where the image lacks it, as on these alpine hosts.
+Traffic shaping is applied from the UI on any node; `tc` runs from the pod's toolbox where the image lacks it, as on these alpine hosts. On a cluster running KubeNDT Meshnet the shaping of a link end goes into its Topology instead and the daemon applies it, so no toolbox is needed and `tc` in the pod does not show it; the panel reads it back all the same.
 
 The `dist-sw` to `room-router` link is already shaped from the topology JSON (10 ms, 50 Mbit/s). What follows adds shaping by hand on a user's own interface; both end up as persisted operations and survive a restart alike.
 
@@ -414,4 +414,4 @@ To shape a whole link, name one end in a `links` section and the backend finds t
 - **`web-internal` returns default nginx page**: the file `web_internal/index_internal.html` may have been created after the node was started. Restart `web-internal-0` to re-mount the file.
 - **Internet access not working**: verify the SNAT rule on `edge-router-0 eth0` is active (`iptables -t nat -L POSTROUTING`) and that pods in the cluster can reach the internet at all; the external IP on `eth1` only matters for the DNAT tests.
 
-> Last reviewed: 14 Nov 2026
+> Last reviewed: 28 Nov 2026

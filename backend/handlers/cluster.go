@@ -404,6 +404,21 @@ func fullMeshnetStatus(ctx context.Context) (MeshnetStatus, map[string]string) {
 	return m, nodes
 }
 
+// placeShaping puts a lab's link shaping where the path keeps it: in the
+// Topologies on KubeNDT Meshnet's path, moved there from the pods of a lab
+// that had it in them, and back in the pods when the stock path is forced on
+// a cluster that runs KubeNDT Meshnet. except gets it from its own replay.
+func placeShaping(namespace string, m MeshnetStatus, except map[string]bool) error {
+	switch {
+	case m.Path == helpers.MeshnetPathFork:
+		_, err := helpers.MoveShapingToTopology(namespace, nil)
+		return err
+	case m.CRD == helpers.MeshnetCRDFork:
+		return helpers.ReturnShapingToPods(namespace, except)
+	}
+	return nil
+}
+
 func GetClusterStatus(c *gin.Context) {
 	ctx := c.Request.Context()
 	nodes, err := kubeclient.Clientset.CoreV1().Nodes().List(ctx, metav1.ListOptions{})

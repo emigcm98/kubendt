@@ -202,10 +202,11 @@ func HealMissingInterfaces(namespace string, nodes []types.NodeSpec, links []typ
 			log.Printf("⚠️ Heal: MTU pass before the replay of restarted pods: %v", err)
 		}
 
-		if err := ReplayDriverOperationsForPods(namespace, toRestart); err != nil {
+		declared := DeclaredEndsOnPath(namespace, forkPath)
+		if err := ReplayDriverOperationsForPods(namespace, toRestart, declared); err != nil {
 			log.Printf("❌ Heal: failed replaying persisted driver operations after restarts: %v", err)
 		}
-		ReapplyPeerInterfaceState(namespace, toRestart)
+		ReapplyPeerInterfaceState(namespace, toRestart, declared)
 		forgetReads(reads, toRestart, desired)
 
 		if round == maxRounds {

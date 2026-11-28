@@ -1,0 +1,403 @@
+package helpers
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"sort"
+	"strings"
+
+	"kubendt/kubeclient"
+	"kubendt/types"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+)
+
+// On KubeNDT Meshnet a link end's shaping is declared in its Topology, like
+// its MTU, and the daemon applies it on the peer's node end. The history
+// stays the record: an end declares the add_qdisc its pod's history holds for
+// it when the fork can express it (netem without a jitter distribution or a
+// Gilbert-Elliott loss, or tbf). Anything else stays in the pod.
+
+// declaredShapingOutput is what a qdisc action reports when the declaration
+// does its work and nothing runs in the pod.
+const declaredShapingOutput = "declared in the Topology, KubeNDT Meshnet applies it"
+
+// declaredShaping is the Topology's form of a shaping request. The values are
+// built from the parsed numbers, so they fit the CRD's patterns whatever
+// spelling the request used. ok is false for a request the fork cannot
+// express or that does not validate.
+func declaredShaping(p *types.TCParamEntry) (map[string]interface{}, bool) {
+	if p == nil || len(p.Classes) > 0 || p.Gemodel != nil {
+		return nil, false
+	}
+	if d := strings.ToLower(strings.TrimSpace(p.Distribution)); d != "" && d != "uniform" {
+		return nil, false
+	}
+	qdisc, _, err := buildTCParams(p)
+	if err != nil {
+		return nil, false
+	}
+	out := map[string]interface{}{"qdisc": qdisc}
+	if qdisc == "tbf" {
+		rate, _ := tcRate("rate", p.Rate)
+		out["rate"] = fmtTCRate(rateBits(rate.canon))
+		burst := p.Burst
+		if burst == "" {
+			burst = tcDefaultBurst
+		}
+		b, _ := tcSize("burst", burst)
+		out["burst"] = b.canon
+		latency := p.Latency
+		if latency == "" {
+			latency = tcDefaultLatency
+		}
+		l, _ := tcTime("latency", latency, 1, tcMaxLatencyMs)
+		out["latency"] = fmtTCMs(l.n)
+		return out, true
+	}
+	// buildTCParams validated every field, so the parses below cannot fail.
+	delay, _ := tcTime("delay", p.Delay, 0, tcMaxDelayMs)
+	jitter, _ := tcTime("jitter", p.Jitter, 0, tcMaxJitterMs)
+	if delay.n > 0 {
+		out["delay"] = fmtTCMs(delay.n)
+		if jitter.n > 0 {
+			out["jitter"] = fmtTCMs(jitter.n)
+			if c, _ := tcPercent("delay_correlation", p.DelayCorrelation); c.n > 0 {
+				out["delay_correlation"] = fmtTCPercent(c.n / 100)
+			}
+		}
+	}
+	percent := func(key, s string) float64 {
+		v, _ := tcPercent(key, s)
+		if v.n > 0 {
+			out[key] = fmtTCPercent(v.n / 100)
+		}
+		return v.n
+	}
+	if percent("loss", p.Loss) > 0 {
+		percent("loss_correlation", p.LossCorrelation)
+	}
+	percent("duplicate", p.Duplicate)
+	percent("corrupt", p.Corrupt)
+	if percent("reorder", p.Reorder) > 0 {
+		percent("reorder_correlation", p.ReorderCorrelation)
+	}
+	if rate, _ := tcRate("rate", p.Rate); rate.set {
+		out["rate"] = fmtTCRate(rateBits(rate.canon))
+	}
+	if p.Limit != nil {
+		out["limit"] = int64(*p.Limit)
+	}
+	return out, true
+}
+
+func isQdiscAction(t string) bool { return t == "add_qdisc" || t == "del_qdisc" }
+
+// shapingOfHistory folds a pod's history into what each interface declares
+// and which interfaces carry a qdisc in the pod. The history keeps at most one
+// add_qdisc per interface and a del_qdisc takes it away, so the last one wins.
+func shapingOfHistory(ops []PersistedDriverOperation) (declared map[string]map[string]interface{}, inPod map[string]bool) {
+	declared, inPod = map[string]map[string]interface{}{}, map[string]bool{}
+	for _, op := range ops {
+		a := opAction(op)
+		if a.Type != "add_qdisc" || a.Iface == "" {
+			continue
+		}
+		if d, ok := declaredShaping(a.TCParams); ok {
+			declared[a.Iface] = d
+			delete(inPod, a.Iface)
+		} else {
+			inPod[a.Iface] = true
+			delete(declared, a.Iface)
+		}
+	}
+	return declared, inPod
+}
+
+// GateDeclaredShaping marks the qdisc actions on declared link ends as done
+// by the declaration, so nothing runs in the pod and no toolbox is needed.
+// When the history holds a qdisc on the interface that the fork cannot
+// express, it is in the pod, and the action resets it instead. ends names the
+// pod's declared ends, ops is its history before the actions.
+func GateDeclaredShaping(plans []PlannedAction, ends map[string]bool, ops []PersistedDriverOperation) {
+	if len(ends) == 0 {
+		return
+	}
+	_, inPod := shapingOfHistory(ops)
+	for i := range plans {
+		p := &plans[i]
+		iface := p.Action.Iface
+		if p.Err != nil || p.Skip != "" || !isQdiscAction(p.Action.Type) || !ends[iface] {
+			continue
+		}
+		if p.Action.Type == "add_qdisc" {
+			if _, ok := declaredShaping(p.Action.TCParams); !ok {
+				inPod[iface] = true
+				continue
+			}
+		}
+		if inPod[iface] {
+			p.Commands = [][]string{tcResetCommand(iface)}
+		} else {
+			p.Commands, p.Declared = nil, true
+		}
+		inPod[iface] = false
+	}
+}
+
+// DeclaredEnds lists, per pod, the link ends whose Topology declares their
+// properties (an MTU), which DeclareLinks writes on KubeNDT Meshnet's path.
+// Their shaping goes there too.
+func DeclaredEnds(namespace string) (map[string]map[string]bool, error) {
+	list, err := kubeclient.DynamicClient.Resource(TopologyGVR).Namespace(namespace).List(context.TODO(), metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("could not list the Topologies of %s: %w", namespace, err)
+	}
+	out := map[string]map[string]bool{}
+	for i := range list.Items {
+		links, _, _ := unstructured.NestedSlice(list.Items[i].Object, "spec", "links")
+		for _, raw := range links {
+			link, _ := raw.(map[string]interface{})
+			intf, _ := link["local_intf"].(string)
+			if mtu, ok := linkUID(link["mtu"]); !ok || mtu <= 0 || intf == "" {
+				continue
+			}
+			pod := list.Items[i].GetName()
+			if out[pod] == nil {
+				out[pod] = map[string]bool{}
+			}
+			out[pod][intf] = true
+		}
+	}
+	return out, nil
+}
+
+// DeclaredEndsOnPath is DeclaredEnds on KubeNDT Meshnet's path and nil on the
+// stock one, where every qdisc runs in the pod. A failed read runs them in the
+// pod too.
+func DeclaredEndsOnPath(namespace string, forkPath bool) map[string]map[string]bool {
+	if !forkPath {
+		return nil
+	}
+	ends, err := DeclaredEnds(namespace)
+	if err != nil {
+		log.Printf("⚠️ %v, the shaping runs in the pods", err)
+		return nil
+	}
+	return ends
+}
+
+// namespaceHistories reads every pod's history of a namespace in one list.
+// unreadable names the pods whose history could not be decoded.
+func namespaceHistories(namespace string) (out map[string][]PersistedDriverOperation, unreadable map[string]bool, err error) {
+	if err := migrateDriverHistory(namespace); err != nil {
+		return nil, nil, err
+	}
+	list, err := historyConfigMaps(namespace).List(context.TODO(), metav1.ListOptions{LabelSelector: historySelector})
+	if err != nil {
+		return nil, nil, fmt.Errorf("could not list the history of namespace %s: %w", namespace, err)
+	}
+	out = make(map[string][]PersistedDriverOperation, len(list.Items))
+	unreadable = map[string]bool{}
+	for i := range list.Items {
+		pod := historyPodOf(&list.Items[i])
+		ops, err := decodeHistory(namespace, pod, &list.Items[i])
+		if err != nil {
+			log.Printf("⚠️ %v", err)
+			unreadable[pod] = true
+			continue
+		}
+		out[pod] = ops
+	}
+	return out, unreadable, nil
+}
+
+// specShaping is what a Topology's ends declare as shaping now, by interface.
+func specShaping(obj *unstructured.Unstructured) map[string]map[string]interface{} {
+	out := map[string]map[string]interface{}{}
+	links, _, _ := unstructured.NestedSlice(obj.Object, "spec", "links")
+	for _, raw := range links {
+		link, _ := raw.(map[string]interface{})
+		intf, _ := link["local_intf"].(string)
+		if s, ok := link["shaping"].(map[string]interface{}); ok && intf != "" {
+			out[intf] = s
+		}
+	}
+	return out
+}
+
+// MoveShapingToTopology is DeclareLinks for a lab whose pods may carry
+// shaping in their own netns: one deployed before the declarations, or used
+// while the stock path was forced. An end whose history holds a shaping its
+// Topology does not declare yet is reset in the pod before it is declared, so
+// the two never add up.
+func MoveShapingToTopology(namespace string, only map[string]bool) ([]string, error) {
+	return declareLinks(namespace, only, nil, true)
+}
+
+// ReturnShapingToPods undoes the declared shaping when the stock path is
+// forced on a cluster that runs KubeNDT Meshnet: the shaping leaves the
+// Topologies and the history's goes back into the pods, as the stock path
+// keeps it. The MTU and the addresses stay declared, the daemon and the
+// stock passes agree on them. Pods in except get it from their replay.
+func ReturnShapingToPods(namespace string, except map[string]bool) error {
+	list, err := kubeclient.DynamicClient.Resource(TopologyGVR).Namespace(namespace).List(context.TODO(), metav1.ListOptions{})
+	if err != nil {
+		return fmt.Errorf("could not list the Topologies of %s: %w", namespace, err)
+	}
+	stripped := map[string]map[string]bool{}
+	for i := range list.Items {
+		pod := list.Items[i].GetName()
+		links, _, _ := unstructured.NestedSlice(list.Items[i].Object, "spec", "links")
+		for _, raw := range links {
+			link, _ := raw.(map[string]interface{})
+			if _, ok := link["shaping"]; ok {
+				if stripped[pod] == nil {
+					stripped[pod] = map[string]bool{}
+				}
+				intf, _ := link["local_intf"].(string)
+				stripped[pod][intf] = true
+			}
+		}
+	}
+	if len(stripped) == 0 {
+		return nil
+	}
+	pods := make([]string, 0, len(stripped))
+	for pod := range stripped {
+		pods = append(pods, pod)
+	}
+	sort.Strings(pods)
+	var firstErr error
+	for _, pod := range pods {
+		if _, err := updateTopology(namespace, pod, func(obj *unstructured.Unstructured) (bool, error) {
+			return stripShaping(obj), nil
+		}); err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("could not take the shaping out of the Topology of %s: %w", pod, err)
+			}
+			delete(stripped, pod)
+		}
+	}
+	for _, pod := range pods {
+		if except[pod] || stripped[pod] == nil {
+			continue
+		}
+		h, err := OpenPodHistory(namespace, pod)
+		if err != nil {
+			log.Printf("⚠️ Shaping back in %s/%s: %v", namespace, pod, err)
+			continue
+		}
+		var acts []types.ActionEntry
+		for _, op := range h.Operations() {
+			if a := opAction(op); a.Type == "add_qdisc" && stripped[pod][a.Iface] {
+				acts = append(acts, a)
+			}
+		}
+		if len(acts) == 0 {
+			continue
+		}
+		driver, derr := GetDriverForPod(namespace, pod)
+		outcomes, _ := RunPlannedActions(namespace, pod, PlanActions(namespace, pod, driver, derr, acts), RunOptions{})
+		for i, o := range outcomes {
+			if o.Err != nil {
+				log.Printf("⚠️ Shaping back in %s/%s on %s: %v", namespace, pod, acts[i].Iface, o.Err)
+			}
+		}
+	}
+	if len(pods) > 0 {
+		log.Printf("📏 Shaping back in the pods of %s: %d Topology(ies)", namespace, len(pods))
+	}
+	return firstErr
+}
+
+func stripShaping(obj *unstructured.Unstructured) bool {
+	links, _, _ := unstructured.NestedSlice(obj.Object, "spec", "links")
+	changed := false
+	for i, raw := range links {
+		link, _ := raw.(map[string]interface{})
+		if _, ok := link["shaping"]; ok {
+			delete(link, "shaping")
+			links[i] = link
+			changed = true
+		}
+	}
+	if changed {
+		_ = unstructured.SetNestedSlice(obj.Object, links, "spec", "links")
+	}
+	return changed
+}
+
+// declaredQdiscs reads what a pod's link ends declare, by interface, as the
+// readback shows it, with the daemon's error from the peer's status when it
+// could not apply one.
+func declaredQdiscs(namespace, pod string) map[string]*types.QdiscState {
+	if kubeclient.DynamicClient == nil {
+		return nil
+	}
+	topologies := kubeclient.DynamicClient.Resource(TopologyGVR).Namespace(namespace)
+	obj, err := topologies.Get(context.TODO(), pod, metav1.GetOptions{})
+	if err != nil {
+		return nil
+	}
+	out := map[string]*types.QdiscState{}
+	peers := map[string]*unstructured.Unstructured{}
+	links, _, _ := unstructured.NestedSlice(obj.Object, "spec", "links")
+	for _, raw := range links {
+		link, _ := raw.(map[string]interface{})
+		shaping, ok := link["shaping"].(map[string]interface{})
+		intf, _ := link["local_intf"].(string)
+		if !ok || intf == "" {
+			continue
+		}
+		s := qdiscStateOfDeclaration(shaping)
+		peer, _ := link["peer_pod"].(string)
+		peerIntf, _ := link["peer_intf"].(string)
+		p, seen := peers[peer]
+		if !seen {
+			if p, err = topologies.Get(context.TODO(), peer, metav1.GetOptions{}); err != nil {
+				p = nil
+			}
+			peers[peer] = p
+		}
+		if p != nil {
+			s.Error = shapingErrorOf(p, peerIntf, pod)
+		}
+		out[intf] = s
+	}
+	return out
+}
+
+// The daemon reports a shaping it could not apply on the link of the end that
+// applies it, the peer's, as "shaping from <pod>: ...".
+func shapingErrorOf(peer *unstructured.Unstructured, peerIntf, pod string) string {
+	links, _, _ := unstructured.NestedSlice(peer.Object, "status", "links")
+	for _, raw := range links {
+		l, _ := raw.(map[string]interface{})
+		e, _ := l["error"].(string)
+		if l["local_intf"] == peerIntf && strings.HasPrefix(e, "shaping from "+pod+":") {
+			return e
+		}
+	}
+	return ""
+}
+
+func qdiscStateOfDeclaration(d map[string]interface{}) *types.QdiscState {
+	str := func(k string) string { s, _ := d[k].(string); return s }
+	s := &types.QdiscState{Qdisc: str("qdisc"), Shaped: true, Declared: true, Parent: "root"}
+	if s.Qdisc == "" {
+		s.Qdisc = "netem"
+	}
+	s.Delay, s.Jitter, s.DelayCorrelation = str("delay"), str("jitter"), str("delay_correlation")
+	s.Loss, s.LossCorrelation = str("loss"), str("loss_correlation")
+	s.Duplicate, s.Corrupt = str("duplicate"), str("corrupt")
+	s.Reorder, s.ReorderCorrelation = str("reorder"), str("reorder_correlation")
+	s.Rate, s.Burst, s.Latency = str("rate"), str("burst"), str("latency")
+	if n, ok := linkUID(d["limit"]); ok {
+		limit := int(n)
+		s.Limit = &limit
+	}
+	return s
+}

@@ -105,8 +105,10 @@ func ModifyNetwork(c *gin.Context) {
 	// the layout alone touches no pod, so it passes.
 	var meshnetWarning *types.Warning
 	meshnetPath := helpers.MeshnetPathStock
+	var meshnet MeshnetStatus
 	if hasAdd || hasDelete || hasScale {
 		m, _ := fullMeshnetStatus(c.Request.Context())
+		meshnet = m
 		meshnetPath = m.Path
 		if c.Query("force") != "true" {
 			if m.State == "missing" {
@@ -212,6 +214,11 @@ func ModifyNetwork(c *gin.Context) {
 	if len(existingNodes) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "No previous topology exists in the namespace"})
 		return
+	}
+	if hasAdd || hasDelete || hasScale {
+		if err := placeShaping(namespace, meshnet, nil); err != nil {
+			log.Printf("⚠️ Modify: %v", err)
+		}
 	}
 
 	// Track peer-restart pressure split by source phase: delete/scale-down need
@@ -564,7 +571,7 @@ func ModifyNetwork(c *gin.Context) {
 			return
 		}
 		replayAt := time.Now()
-		if err := helpers.ReplayDriverOperationsForPods(namespace, restartedPods); err != nil {
+		if err := helpers.ReplayDriverOperationsForPods(namespace, restartedPods, helpers.DeclaredEndsOnPath(namespace, forkPath)); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("failed replaying persisted operations after restart: %v", err)})
 			return
 		}
@@ -572,7 +579,7 @@ func ModifyNetwork(c *gin.Context) {
 		// On the fork's path the neighbours kept their ends and what they carry.
 		if !forkPath {
 			peerReplayAt := time.Now()
-			helpers.ReapplyPeerInterfaceState(namespace, restartedPods)
+			helpers.ReapplyPeerInterfaceState(namespace, restartedPods, nil)
 			peerReplayDur = helpers.MsPtr(time.Since(peerReplayAt))
 		}
 	}
@@ -660,7 +667,14 @@ func ModifyNetwork(c *gin.Context) {
 			if err := helpers.SaveLinkAttributes(namespace, request.Add.Links, currentNodes); err != nil {
 				log.Printf("⚠️ Could not save link attributes in namespace '%s': %v", namespace, err)
 			}
-			warnings = append(warnings, helpers.ApplyLinkAttributes(namespace, request.Add.Links, currentNodes)...)
+			// The new ends declare their MTU first, so their shaping goes into
+			// the Topology with the link pass below.
+			if forkPath {
+				if _, err := helpers.DeclareLinks(namespace, nil, nil); err != nil {
+					log.Printf("⚠️ Modify: %v", err)
+				}
+			}
+			warnings = append(warnings, helpers.ApplyLinkAttributes(namespace, request.Add.Links, currentNodes, helpers.DeclaredEndsOnPath(namespace, forkPath))...)
 		}
 	}
 
@@ -1195,8 +1209,14 @@ func DeployNetwork(c *gin.Context) {
 	}
 
 	// 12. The shaping declared on the links, on both ends, persisted like any
-	// operation so a restart replays it.
-	warnings = append(warnings, helpers.ApplyLinkAttributes(namespace, request.Links, request.Nodes)...)
+	// operation so a restart replays it. On KubeNDT Meshnet's path it goes
+	// into the Topologies from the history.
+	warnings = append(warnings, helpers.ApplyLinkAttributes(namespace, request.Links, request.Nodes, helpers.DeclaredEndsOnPath(namespace, forkPath))...)
+	if forkPath {
+		if _, err := helpers.DeclareLinks(namespace, nil, helpers.GuestPods(request.Nodes)); err != nil {
+			warnings = append(warnings, types.Warning{Kind: "shaping_not_declared", Detail: err.Error()})
+		}
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "Network infrastructure deployed successfully",

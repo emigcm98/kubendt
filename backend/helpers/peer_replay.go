@@ -46,7 +46,8 @@ var routeActions = map[string]bool{
 // Only operations naming one of the recreated interfaces are re-run, in their
 // original order, and nothing is pruned from history on failure: "File exists"
 // is the expected outcome when Meshnet already restored an address from the CRD.
-func ReapplyPeerInterfaceState(namespace string, recreated []string) PeerReplayStats {
+// declared is DeclaredEndsOnPath: a shaping their Topology declares runs nothing.
+func ReapplyPeerInterfaceState(namespace string, recreated []string, declared map[string]map[string]bool) PeerReplayStats {
 	var stats PeerReplayStats
 	if len(recreated) == 0 {
 		return stats
@@ -117,7 +118,7 @@ func ReapplyPeerInterfaceState(namespace string, recreated []string) PeerReplayS
 		go func(peer string) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			reapplied, failed := reapplyOpsOnIfaces(namespace, peer, ifacesByPeer[peer])
+			reapplied, failed := reapplyOpsOnIfaces(namespace, peer, ifacesByPeer[peer], declared[peer])
 			mu.Lock()
 			if reapplied+failed > 0 {
 				stats.Peers++
@@ -150,7 +151,7 @@ func ReapplyPeerInterfaceState(namespace string, recreated []string) PeerReplayS
 
 // reapplyOpsOnIfaces re-executes the persisted operations of podName that
 // reference any of ifaces. Failures are logged, never pruned.
-func reapplyOpsOnIfaces(namespace, podName string, ifaces map[string]bool) (reapplied, failed int) {
+func reapplyOpsOnIfaces(namespace, podName string, ifaces, declared map[string]bool) (reapplied, failed int) {
 	ops, err := ListDriverOperationsForPod(namespace, podName)
 	if err != nil || len(ops) == 0 {
 		return 0, 0
@@ -161,6 +162,25 @@ func reapplyOpsOnIfaces(namespace, podName string, ifaces map[string]bool) (reap
 		return 0, 0
 	}
 
+	plans, opIDs := peerReplayPlans(namespace, podName, driver, ops, ifaces, declared)
+	outcomes, _ := RunPlannedActions(namespace, podName, plans, RunOptions{})
+	for i, o := range outcomes {
+		switch {
+		case plans[i].Skip != "":
+		case o.Err != nil:
+			log.Printf("⚠️ Peer replay: op id=%d (%s) on %s/%s not re-applied (kept in history): %v", opIDs[i], plans[i].Action.Type, namespace, podName, o.Err)
+			failed++
+		default:
+			reapplied++
+			log.Printf("✅ Peer replay: re-applied op id=%d (%s) on %s/%s", opIDs[i], plans[i].Action.Type, namespace, podName)
+		}
+	}
+	return reapplied, failed
+}
+
+// peerReplayPlans plans the operations of a pod's history that live on ifaces,
+// with the ids they have there.
+func peerReplayPlans(namespace, podName string, driver any, ops []PersistedDriverOperation, ifaces, declared map[string]bool) ([]PlannedAction, []int64) {
 	var acts []types.ActionEntry
 	var opIDs []int64
 	for _, op := range ops {
@@ -175,25 +195,14 @@ func reapplyOpsOnIfaces(namespace, podName string, ifaces map[string]bool) (reap
 		opIDs = append(opIDs, op.ID)
 	}
 	plans := PlanActions(namespace, podName, driver, nil, acts)
+	GateDeclaredShaping(plans, declared, ops)
 	for i := range plans {
 		// Guest-VM transports keep their own config inside the guest.
 		if plans[i].Err == nil && executor.BatchableExecutors[plans[i].Executor] {
 			plans[i].Skip = "guest keeps its own config"
 		}
 	}
-	outcomes, _ := RunPlannedActions(namespace, podName, plans, RunOptions{})
-	for i, o := range outcomes {
-		switch {
-		case plans[i].Skip != "":
-		case o.Err != nil:
-			log.Printf("⚠️ Peer replay: op id=%d (%s) on %s/%s not re-applied (kept in history): %v", opIDs[i], plans[i].Action.Type, namespace, podName, o.Err)
-			failed++
-		default:
-			reapplied++
-			log.Printf("✅ Peer replay: re-applied op id=%d (%s) on %s/%s", opIDs[i], plans[i].Action.Type, namespace, podName)
-		}
-	}
-	return reapplied, failed
+	return plans, opIDs
 }
 
 // actionTouchesIface says whether an action's effect lives on one of the given

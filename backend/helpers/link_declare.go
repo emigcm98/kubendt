@@ -15,16 +15,17 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
-// On KubeNDT Meshnet the MTU and the extra addresses of a link end are
-// declared in the Topology and the daemon applies them when the end is made
-// and whenever the declaration changes, so nothing execs into a container
-// for them. A VM end gets the MTU only: its guest owns the addresses, and the
-// tap and the guest are still the MTU pass's.
+// On KubeNDT Meshnet the MTU, the extra addresses and the shaping of a link
+// end are declared in the Topology and the daemon applies them when the end
+// is made and whenever the declaration changes, so nothing execs into a
+// container for them. A VM end gets no addresses: its guest owns them, and
+// the tap and the guest are still the MTU pass's.
 
 // endDeclaration is what one link end of a Topology declares.
 type endDeclaration struct {
 	MTU       int
 	Addresses []string
+	Shaping   map[string]interface{}
 }
 
 // GuestPods names the pods of the nodes that run a VM guest, for a caller
@@ -43,12 +44,19 @@ func GuestPods(nodes []types.NodeSpec) map[string]bool {
 }
 
 // DeclareLinks writes on every link end the MTU, the link's own or the
-// platform's, and the addresses the link declares beyond local_ip, less those
-// the pod's history removed, wherever the Topology does not say so already.
-// An uplink is left alone, its MTU is the host's. With only set, just the
-// Topologies of those pods. guests names the VM pods; nil reads them from the
-// running pods. Returns the pods whose Topology it wrote.
+// platform's, the addresses the link declares beyond local_ip, less those the
+// pod's history removed, and the shaping the history holds for the end,
+// wherever the Topology does not say so already. An uplink is left alone, its
+// MTU is the host's. With only set, just the Topologies of those pods. guests
+// names the VM pods; nil reads them from the running pods. Returns the pods
+// whose Topology it wrote.
 func DeclareLinks(namespace string, only map[string]bool, guests map[string]bool) ([]string, error) {
+	return declareLinks(namespace, only, guests, false)
+}
+
+// declareLinks with move resets in the pod a shaping the end is about to
+// declare for the first time, see MoveShapingToTopology.
+func declareLinks(namespace string, only map[string]bool, guests map[string]bool, move bool) ([]string, error) {
 	target, _, err := PlatformLinkMTU()
 	if err != nil {
 		return nil, err
@@ -66,6 +74,12 @@ func DeclareLinks(namespace string, only map[string]bool, guests map[string]bool
 			return nil, err
 		}
 	}
+	// A history that cannot be read leaves the shaping its pod declares as it
+	// is, rather than taking it away.
+	histories, unreadable, err := namespaceHistories(namespace)
+	if err != nil {
+		log.Printf("⚠️ Link declarations: %v, the shaping stays as declared", err)
+	}
 
 	var todo []string
 	wanted := map[string]map[string]endDeclaration{}
@@ -74,11 +88,15 @@ func DeclareLinks(namespace string, only map[string]bool, guests map[string]bool
 		if only != nil && !only[pod] {
 			continue
 		}
-		want := declarationsOf(&list.Items[i], attrs, target, guests[pod], nil)
-		if hasExtraAddresses(want) {
-			want = declarationsOf(&list.Items[i], attrs, target, guests[pod], removedAddresses(namespace, pod))
+		shaping, _ := shapingOfHistory(histories[pod])
+		if histories == nil || unreadable[pod] {
+			shaping = specShaping(&list.Items[i])
 		}
+		want := declarationsOf(&list.Items[i], attrs, target, guests[pod], addressesRemovedBy(histories[pod]), shaping)
 		if !declaresAlready(&list.Items[i], want) {
+			if move {
+				resetMovedShaping(namespace, &list.Items[i], want)
+			}
 			todo = append(todo, pod)
 			wanted[pod] = want
 		}
@@ -138,8 +156,9 @@ func runningGuests(namespace string) (map[string]bool, error) {
 }
 
 // declarationsOf is what each link end of a Topology should declare, by
-// interface. removed holds the "iface cidr" pairs the history took off.
-func declarationsOf(obj *unstructured.Unstructured, attrs map[string]LinkAttrs, target int, guest bool, removed map[string]bool) map[string]endDeclaration {
+// interface. removed holds the "iface cidr" pairs the history took off,
+// shaping what the history declares per interface.
+func declarationsOf(obj *unstructured.Unstructured, attrs map[string]LinkAttrs, target int, guest bool, removed map[string]bool, shaping map[string]map[string]interface{}) map[string]endDeclaration {
 	pod := obj.GetName()
 	out := map[string]endDeclaration{}
 	links, _, _ := unstructured.NestedSlice(obj.Object, "spec", "links")
@@ -150,7 +169,7 @@ func declarationsOf(obj *unstructured.Unstructured, attrs map[string]LinkAttrs, 
 			continue
 		}
 		a := attrs[pod+"/"+intf]
-		d := endDeclaration{MTU: target}
+		d := endDeclaration{MTU: target, Shaping: shaping[intf]}
 		if a.MTU > 0 {
 			d.MTU = a.MTU
 		}
@@ -166,13 +185,25 @@ func declarationsOf(obj *unstructured.Unstructured, attrs map[string]LinkAttrs, 
 	return out
 }
 
-func hasExtraAddresses(want map[string]endDeclaration) bool {
-	for _, d := range want {
-		if len(d.Addresses) > 0 {
-			return true
+// resetMovedShaping clears in the pod the shaping of the ends that are to
+// declare one their Topology lacks: a backend put it in the pod before. An
+// end it cannot reset keeps its shaping in the pod and declares none yet, so
+// the two never add up; the next operation tries again.
+func resetMovedShaping(namespace string, obj *unstructured.Unstructured, want map[string]endDeclaration) {
+	links, _, _ := unstructured.NestedSlice(obj.Object, "spec", "links")
+	for _, raw := range links {
+		link, _ := raw.(map[string]interface{})
+		intf, _ := link["local_intf"].(string)
+		if _, has := link["shaping"]; has || len(want[intf].Shaping) == 0 {
+			continue
+		}
+		if _, stderr, err := RunTC(namespace, obj.GetName(), tcResetCommand(intf)); err != nil {
+			log.Printf("⚠️ Link declarations: could not reset %s on %s/%s, its shaping stays in the pod: %v %s", intf, namespace, obj.GetName(), err, stderr)
+			d := want[intf]
+			d.Shaping = nil
+			want[intf] = d
 		}
 	}
-	return false
 }
 
 // declaresAlready says whether every end of the Topology declares what want
@@ -186,7 +217,7 @@ func declaresAlready(obj *unstructured.Unstructured, want map[string]endDeclarat
 		if !ok {
 			continue
 		}
-		if mtu, _ := linkUID(link["mtu"]); int(mtu) != d.MTU || !reflect.DeepEqual(stringsOf(link["addresses"]), d.Addresses) {
+		if mtu, _ := linkUID(link["mtu"]); int(mtu) != d.MTU || !reflect.DeepEqual(stringsOf(link["addresses"]), d.Addresses) || !sameShaping(link["shaping"], d.Shaping) {
 			return false
 		}
 	}
@@ -221,12 +252,45 @@ func writeDeclarations(obj *unstructured.Unstructured, want map[string]endDeclar
 			}
 			changed = true
 		}
+		if !sameShaping(link["shaping"], d.Shaping) {
+			if len(d.Shaping) == 0 {
+				delete(link, "shaping")
+			} else {
+				link["shaping"] = d.Shaping
+			}
+			changed = true
+		}
 		links[i] = link
 	}
 	if changed {
 		_ = unstructured.SetNestedSlice(obj.Object, links, "spec", "links")
 	}
 	return changed
+}
+
+// sameShaping compares a declared shaping as the API returns it with the one
+// wanted, none on either side being the same as an empty one.
+func sameShaping(have interface{}, want map[string]interface{}) bool {
+	h, _ := have.(map[string]interface{})
+	if len(h) == 0 || len(want) == 0 {
+		return len(h) == len(want)
+	}
+	if len(h) != len(want) {
+		return false
+	}
+	for k, w := range want {
+		switch w := w.(type) {
+		case int64:
+			if n, ok := linkUID(h[k]); !ok || n != w {
+				return false
+			}
+		default:
+			if h[k] != w {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // stringsOf reads a list of strings from an unstructured field, nil for none.
