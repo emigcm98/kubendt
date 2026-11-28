@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The in-cluster backend may write a Topology's status, so a pod added next to a running one gets its links with the stock Meshnet.
 - Removing or adding links retries when the Meshnet daemon writes a Topology's status in between, instead of failing with "the object has been modified". A link a failed modify left at one end can be deleted or added again.
 - A configure of a bridge port, an address or a route that went with a link deleted and added back is applied again, not skipped as already done.
+- `nat64_enable` starts tayga before routing the pool into it, so FRR no longer drops the pool's route at times and BGP keeps announcing it.
 
 ## [1.14.0] - 2026-11-26
 

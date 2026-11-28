@@ -31,6 +31,13 @@ func TestNAT64BaseScript(t *testing.T) {
 			t.Errorf("enable script lacks %q:\n%s", want, script)
 		}
 	}
+	// The routes wait for tayga's carrier, or zebra loses the pool's.
+	start := strings.Index(script, "nohup tayga")
+	carrier := strings.Index(script, "/sys/class/net/nat64/carrier")
+	route := strings.Index(script, "ip route replace")
+	if start < 0 || carrier < start || route < carrier || route > strings.Index(script, "grep -q '^State") {
+		t.Errorf("tayga, its carrier, the routes and the alive check out of order:\n%s", script)
+	}
 	off := b.NAT64Disable()[0][2]
 	if !strings.HasPrefix(off, "pkill -9 -x tayga") || !strings.Contains(off, "tayga --rmtun") || !strings.Contains(off, "ip link del nat64") || !strings.HasSuffix(off, "; true") {
 		t.Errorf("disable script: %s", off)
