@@ -43,6 +43,12 @@ func taygaAddresses(pool string) (v4, v6 string) {
 	return v4, v6
 }
 
+// taygaCarrier waits up to five seconds for tayga to attach to the tun.
+const taygaCarrier = "i=0; while [ $i -lt 50 ] && ! grep -qx 1 /sys/class/net/" + taygaDev + "/carrier 2>/dev/null; do sleep 0.1; i=$((i+1)); done"
+
+// tayga starts before the routes go in: zebra drops an IPv4 kernel route it
+// saw on a tun without carrier once the carrier comes, and BGP's import
+// check would then never find the pool.
 func (NAT64Base) NAT64Enable(prefix, pool string) [][]string {
 	v4, v6 := taygaAddresses(pool)
 	conf := strings.Join([]string{
@@ -59,9 +65,9 @@ func (NAT64Base) NAT64Enable(prefix, pool string) [][]string {
 		"printf '" + conf + "\\n' > " + taygaConf,
 		"tayga --mktun -c " + taygaConf,
 		"ip link set " + taygaDev + " up",
+		"nohup tayga --nodetach --stdout -c " + taygaConf + " >" + taygaLog + " 2>&1 & " + taygaCarrier,
 		"ip route replace " + pool + " dev " + taygaDev,
 		"ip -6 route replace " + prefix + " dev " + taygaDev,
-		"nohup tayga --nodetach --stdout -c " + taygaConf + " >" + taygaLog + " 2>&1 & sleep 1",
 		taygaAlive,
 	}, "; ")
 	return [][]string{{"sh", "-c", script}}
