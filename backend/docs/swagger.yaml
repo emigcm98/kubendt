@@ -2434,6 +2434,13 @@ definitions:
           "Traceroute from here" menu item and is true only for L3-capable drivers.
         example: true
         type: boolean
+      liveLinks:
+        description: |-
+          LiveLinks reports whether a link added or removed reaches the node while
+          it runs, on KubeNDT Meshnet. A node that binds its interfaces at start
+          (a guest VM) is recreated instead.
+        example: true
+        type: boolean
       name:
         example: router1
         type: string

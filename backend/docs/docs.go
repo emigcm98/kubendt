@@ -6892,6 +6892,11 @@ const docTemplate = `{
                     "type": "boolean",
                     "example": true
                 },
+                "liveLinks": {
+                    "description": "LiveLinks reports whether a link added or removed reaches the node while\nit runs, on KubeNDT Meshnet. A node that binds its interfaces at start\n(a guest VM) is recreated instead.",
+                    "type": "boolean",
+                    "example": true
+                },
                 "name": {
                     "type": "string",
                     "example": "router1"

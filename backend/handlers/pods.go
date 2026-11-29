@@ -86,8 +86,10 @@ func ListPods(c *gin.Context) {
 			// rest dimmed.
 			"tools": helpers.PodTools(&pod),
 			// The shells this node offers, mode and label, the pod shell first.
-			"shells":    helpers.PodShells(&pod),
-			"runtime":   helpers.RuntimeOf(pod.Labels),
+			"shells":  helpers.PodShells(&pod),
+			"runtime": helpers.RuntimeOf(pod.Labels),
+			// Whether a link added or removed reaches it running, or recreates it.
+			"liveLinks": helpers.DriverTakesLinksLive(pod.Labels["kubendt/driver"], helpers.IsGuestVM(pod.Labels)),
 			"namespace": pod.Namespace,
 			"image":     pod.Spec.Containers[0].Image,
 			"node":      pod.Spec.NodeName,

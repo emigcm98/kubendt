@@ -70,6 +70,22 @@ func TestParseP4Ports(t *testing.T) {
 	if got := parseP4Ports(p4PortsSample); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v\nwant %v", got, want)
 	}
+	// eth4's link went, its veth pair is still the port.
+	want[3]["status"] = "gone"
+	read := p4PortsSample + p4IfacesMarker + "\neth0\neth1\neth1-p4\neth1-tc\neth2\neth3\neth4-p4\neth4-tc\nlo\n"
+	if got := parseP4Ports(read); !reflect.DeepEqual(got, want) {
+		t.Errorf("with the interfaces: got %v\nwant %v", got, want)
+	}
+}
+
+func TestP4ReleaseInterface(t *testing.T) {
+	got := NewP4SwitchDriver().ReleaseInterface("eth3")
+	if len(got) != 1 || !strings.Contains(got[0][2], "port_remove 3") || !strings.Contains(got[0][2], "ip link del eth3-tc") {
+		t.Errorf("got %v", got)
+	}
+	if got := NewP4SwitchDriver().ReleaseInterface("uplink"); got != nil {
+		t.Errorf("a name without a port number: got %v", got)
+	}
 }
 
 func TestParseP4Tables(t *testing.T) {

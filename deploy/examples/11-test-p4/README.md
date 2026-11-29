@@ -58,6 +58,7 @@ Upload the `files/` folder to the file manager first, deploy, then apply the con
 ## Notable Characteristics
 
 - The switch starts empty: `setup_bridge` gives it the pod's interfaces as ports, `load_program` the compiled program (a file of the namespace by name, read when the action runs), and the entries follow. Nothing of this lives in the image, so the same image runs any program.
+- On a cluster running KubeNDT Meshnet a link added to or removed from a running switch does not recreate it, since its ports are added and removed live. A removed link's port goes with it, and a new link becomes a port with `add_interface_to_bridge`.
 - `basic.p4` has one table, `ipv4_lpm`, keyed by the destination address with longest-prefix match. Its `ipv4_forward` action takes the next hop's MAC and the output port, writes them into the frame and takes one from the TTL; `drop` is the default, so a destination without an entry goes nowhere, ARP included. That is why the hosts need their gateway's MAC as a static neighbor (`add_static_neighbor`) and a MAC the entries can name (`set_mac`), as the tutorials' Mininet does with `arp -s` and a fixed `mac`.
 - The entries are actions like any other: `table_add` with the table, the action, the match key and the action's parameters as `simple_switch_CLI` takes them, kept in the history by table and key, so `table_delete` with the same key clears the add, and a restart replays them in order. `p4_entries` reads them back from the switch, with the handle BMv2 gave each.
 - A program swap is `load_program` on a running switch: BMv2 swaps the new program in without dropping the ports, but its tables come up empty, so the entries must be added again. The action clears the old entries from the history, and `network_conf_ecmp.json` carries the new ones in the same request, under a second of outage in all.
@@ -175,4 +176,4 @@ podman run --rm -v "$PWD:/w" docker.io/p4lang/p4c:1.2.5.19 \
 - `ping 224.1.1.1` reports every packet lost: expected, the hosts do not answer echo requests to a multicast address; the counters of their `eth1` and the capture are the evidence. If they do not climb either, **P4 multicast groups** on the switches shows whether the groups are there with the ports of step 10.
 - A switch pod never becomes ready: the image could not be pulled (`ghcr.io/emigcm98/kubendt-p4`, public), or its CLI port is not answering; the pod's logs show `simple_switch` starting.
 
-> Last reviewed: 28 Nov 2026
+> Last reviewed: 29 Nov 2026

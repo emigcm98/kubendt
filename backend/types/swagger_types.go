@@ -123,6 +123,10 @@ type PodInfo struct {
 	// L3Capable reports whether the node can originate a traceroute. It gates the
 	// "Traceroute from here" menu item and is true only for L3-capable drivers.
 	L3Capable bool `json:"l3capable" example:"true"`
+	// LiveLinks reports whether a link added or removed reaches the node while
+	// it runs, on KubeNDT Meshnet. A node that binds its interfaces at start
+	// (a guest VM) is recreated instead.
+	LiveLinks bool `json:"liveLinks" example:"true"`
 }
 
 // PodsListResponse is returned by GET /pods/:namespace.

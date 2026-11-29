@@ -45,7 +45,7 @@ func TestEndpointsToRestartForNewLinks(t *testing.T) {
 	}
 }
 
-func TestGuestEndpointsToRestartForNewLinks(t *testing.T) {
+func TestStartBoundEndpointsForNewLinks(t *testing.T) {
 	nodes := []types.NodeSpec{
 		{Name: "h", Type: "host", Replicas: 2},
 		{Name: "vm", Type: "router", Replicas: 2, Qemu: true},
@@ -72,7 +72,7 @@ func TestGuestEndpointsToRestartForNewLinks(t *testing.T) {
 		{"an uplink on a container", []types.LinkSpec{link("h-0", "external")}, none, none, nil},
 	}
 	for _, c := range cases {
-		got := GuestEndpointsToRestartForNewLinks(c.links, nodes, c.newPods, c.restarting, isGuest)
+		got := StartBoundEndpointsForNewLinks(c.links, nodes, c.newPods, c.restarting, isGuest)
 		if len(got) == 0 {
 			got = nil
 		}

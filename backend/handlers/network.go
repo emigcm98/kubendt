@@ -413,11 +413,13 @@ func ModifyNetwork(c *gin.Context) {
 	// already applied. On the stock path the replay after the restart would fail
 	// on a bridge that lists a port that is gone and drop the whole operation,
 	// the other ports with it.
+	var removedEnds map[string]*helpers.RemovedEnds
 	if trackRemoved {
 		if linksAfter, err := helpers.BuildLinksFromTopologyCRDs(namespace); err != nil {
 			log.Printf("⚠️ Modify: could not read the links after the changes: %v", err)
 		} else {
-			warnings = append(warnings, helpers.ForgetRemovedInterfaces(namespace, helpers.RemovedLinkEnds(linksBefore, linksAfter), helpers.KeptSubnetsByPod(linksBefore, linksAfter))...)
+			removedEnds = helpers.RemovedLinkEnds(linksBefore, linksAfter)
+			warnings = append(warnings, helpers.ForgetRemovedInterfaces(namespace, removedEnds, helpers.KeptSubnetsByPod(linksBefore, linksAfter))...)
 		}
 	}
 
@@ -439,26 +441,37 @@ func ModifyNetwork(c *gin.Context) {
 		return
 	}
 	isQemuByBase := make(map[string]bool, len(finalNodes))
+	liveByBase := make(map[string]bool, len(finalNodes))
 	for _, n := range finalNodes {
 		isQemuByBase[n.Name] = n.Qemu
+		liveByBase[n.Name] = helpers.DriverTakesLinksLive(n.Driver, n.Qemu)
 	}
-	isQemu := func(podName string) bool {
-		base, _, ok := helpers.SplitIndexedPodName(podName)
-		if !ok {
-			base = podName
+	baseOf := func(podName string) string {
+		if base, _, ok := helpers.SplitIndexedPodName(podName); ok {
+			return base
 		}
-		return isQemuByBase[base]
+		return podName
+	}
+	isQemu := func(podName string) bool { return isQemuByBase[baseOf(podName)] }
+	// On the fork's path the daemon redraws a running pod's links, so only a
+	// node that binds its interfaces when it starts, as a guest VM does with
+	// its NICs, is recreated. On the stock path a touched guest VM is.
+	bindsAtStart := isQemu
+	if forkPath {
+		bindsAtStart = func(podName string) bool {
+			live, known := liveByBase[baseOf(podName)]
+			return known && !live
+		}
 	}
 
 	// Build the effective restart set:
-	//   - peersToRestartAlways → restart regardless of QEMU/non-QEMU.
-	//   - peersToRestartIfQemu → restart only if QEMU.
+	//   - peersToRestartAlways → restart on the stock path, on the fork's
+	//     only a node that binds its interfaces at start.
+	//   - peersToRestartIfQemu → restart only a node that binds them at start.
 	// "Always" wins on conflict.
-	// On the fork's path the daemon redraws a touched peer's links live, so
-	// only a guest VM, whose NICs are fixed when it starts, is recreated.
 	restartSet := make(map[string]struct{})
 	for p := range peersToRestartAlways {
-		if forkPath && !isQemu(p) {
+		if forkPath && !bindsAtStart(p) {
 			continue
 		}
 		restartSet[p] = struct{}{}
@@ -467,7 +480,7 @@ func ModifyNetwork(c *gin.Context) {
 		if _, already := restartSet[p]; already {
 			continue
 		}
-		if isQemu(p) {
+		if bindsAtStart(p) {
 			restartSet[p] = struct{}{}
 		}
 	}
@@ -487,7 +500,7 @@ func ModifyNetwork(c *gin.Context) {
 	if hasAdd && len(request.Add.Links) > 0 {
 		var endpoints []string
 		if forkPath {
-			endpoints = helpers.GuestEndpointsToRestartForNewLinks(request.Add.Links, finalNodes, newPodsToWait, restartSet, isQemu)
+			endpoints = helpers.StartBoundEndpointsForNewLinks(request.Add.Links, finalNodes, newPodsToWait, restartSet, bindsAtStart)
 		} else {
 			endpoints = helpers.EndpointsToRestartForNewLinks(request.Add.Links, finalNodes, newPodsToWait, restartSet)
 		}
@@ -495,6 +508,9 @@ func ModifyNetwork(c *gin.Context) {
 			restartSet[p] = struct{}{}
 			log.Printf("ℹ️ Modify: recreating %s to give it its new link(s)", p)
 		}
+	}
+	if forkPath && len(removedEnds) > 0 {
+		warnings = append(warnings, helpers.ReleaseRemovedInterfaces(namespace, removedEnds, restartSet)...)
 	}
 
 	restartedPods := make([]string, 0, len(restartSet))
