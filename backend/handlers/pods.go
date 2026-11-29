@@ -140,7 +140,7 @@ func RestartPod(c *gin.Context) {
 	// lab deployed before the declarations has them written first. On the
 	// stock path forced on such a cluster the shaping goes back to the pods,
 	// this one getting it from its replay.
-	if err := placeShaping(namespace, meshnet, map[string]bool{podName: true}); err != nil {
+	if _, err := placeShaping(namespace, meshnet, map[string]bool{podName: true}); err != nil {
 		log.Printf("⚠️ Restart: %v", err)
 	}
 

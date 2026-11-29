@@ -331,8 +331,8 @@ func stripShaping(obj *unstructured.Unstructured) bool {
 }
 
 // declaredQdiscs reads what a pod's link ends declare, by interface, as the
-// readback shows it, with the daemon's error from the peer's status when it
-// could not apply one.
+// readback shows it, with what the peer's status says of it: applied, once
+// the daemon reports it there, or its error when it could not.
 func declaredQdiscs(namespace, pod string) map[string]*types.QdiscState {
 	if kubeclient.DynamicClient == nil {
 		return nil
@@ -364,6 +364,11 @@ func declaredQdiscs(namespace, pod string) map[string]*types.QdiscState {
 		}
 		if p != nil {
 			s.Error = shapingErrorOf(p, peerIntf, pod)
+			if uid, ok := linkUID(link["uid"]); ok {
+				if row := statusRow(p, uid); row != nil {
+					s.Applied = sameShaping(shapingSet(row["peer_shaping"]), shapingSet(shaping))
+				}
+			}
 		}
 		out[intf] = s
 	}

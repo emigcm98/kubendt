@@ -215,8 +215,10 @@ func ModifyNetwork(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "No previous topology exists in the namespace"})
 		return
 	}
+	var movedShaping []string
 	if hasAdd || hasDelete || hasScale {
-		if err := placeShaping(namespace, meshnet, nil); err != nil {
+		var err error
+		if movedShaping, err = placeShaping(namespace, meshnet, nil); err != nil {
 			log.Printf("⚠️ Modify: %v", err)
 		}
 	}
@@ -707,6 +709,8 @@ func ModifyNetwork(c *gin.Context) {
 		return
 	}
 	warnings = append(warnings, mtuPass.Warnings...)
+	// What the pass and the move declared is waited for in the daemon's status.
+	warnings = append(warnings, helpers.ShapingWarnings(awaitShaping(namespace, meshnet, movedShaping, mtuPass.Written))...)
 	mtuDur := time.Since(mtuAt)
 
 	// The layout step: shapes added or replaced by id, shapes removed and
@@ -1229,9 +1233,11 @@ func DeployNetwork(c *gin.Context) {
 	// into the Topologies from the history.
 	warnings = append(warnings, helpers.ApplyLinkAttributes(namespace, request.Links, request.Nodes, helpers.DeclaredEndsOnPath(namespace, forkPath))...)
 	if forkPath {
-		if _, err := helpers.DeclareLinks(namespace, nil, helpers.GuestPods(request.Nodes)); err != nil {
+		written, err := helpers.DeclareLinks(namespace, nil, helpers.GuestPods(request.Nodes))
+		if err != nil {
 			warnings = append(warnings, types.Warning{Kind: "shaping_not_declared", Detail: err.Error()})
 		}
+		warnings = append(warnings, helpers.ShapingWarnings(awaitShaping(namespace, m, written))...)
 	}
 
 	c.JSON(http.StatusOK, gin.H{

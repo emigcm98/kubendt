@@ -7,11 +7,13 @@ import (
 	"log"
 	"sort"
 	"strconv"
+	"strings"
 
 	"kubendt/kubeclient"
 	"kubendt/types"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 // Link realizations as Meshnet wires them. The CNI compares the worker IPs
@@ -68,6 +70,7 @@ func BuildLinkStatus(namespace string) ([]types.LinkStatus, error) {
 		}
 		out = append(out, st)
 	}
+	addDaemonStatus(namespace, out)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Node != out[j].Node {
 			return out[i].Node < out[j].Node
@@ -125,4 +128,54 @@ func linkNamesFromTopologyCRDs(namespace string) map[int]string {
 		}
 	}
 	return names
+}
+
+// addDaemonStatus fills in what KubeNDT Meshnet's daemon reports of each end
+// of the links, from the status of the Topologies. With the stock Meshnet
+// there is none and the links stay as they are.
+func addDaemonStatus(namespace string, links []types.LinkStatus) {
+	if kubeclient.DynamicClient == nil {
+		return
+	}
+	list, err := kubeclient.DynamicClient.Resource(TopologyGVR).Namespace(namespace).List(context.TODO(), metav1.ListOptions{})
+	if err != nil {
+		return
+	}
+	byName := make(map[string]*unstructured.Unstructured, len(list.Items))
+	for i := range list.Items {
+		byName[list.Items[i].GetName()] = &list.Items[i]
+	}
+	for i := range links {
+		if links[i].UID == nil {
+			continue
+		}
+		links[i].NodeState, links[i].NodeError, links[i].NodeShaping = endDaemonStatus(byName, links[i].Node, links[i].PeerNode, int64(*links[i].UID))
+		links[i].PeerState, links[i].PeerError, links[i].PeerShaping = endDaemonStatus(byName, links[i].PeerNode, links[i].Node, int64(*links[i].UID))
+	}
+}
+
+// endDaemonStatus reads one end of a link. Its state is on its own row. The
+// shaping of what it sends, and the daemon's reason when it could not apply
+// it, are on the other end's row, whose node end carries it.
+func endDaemonStatus(byName map[string]*unstructured.Unstructured, pod, other string, uid int64) (state, reason string, shaping *types.QdiscState) {
+	if obj := byName[pod]; obj != nil {
+		if row := statusRow(obj, uid); row != nil {
+			state, _ = row["state"].(string)
+			if msg, _ := row["error"].(string); !strings.HasPrefix(msg, "shaping from ") {
+				reason = msg
+			}
+		}
+	}
+	if obj := byName[other]; obj != nil {
+		if row := statusRow(obj, uid); row != nil {
+			if msg, _ := row["error"].(string); reason == "" && strings.HasPrefix(msg, "shaping from "+pod+":") {
+				reason = msg
+			}
+			if carried := shapingSet(row["peer_shaping"]); len(carried) > 0 {
+				shaping = qdiscStateOfDeclaration(carried)
+				shaping.Applied = true
+			}
+		}
+	}
+	return state, reason, shaping
 }

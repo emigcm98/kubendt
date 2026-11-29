@@ -22,6 +22,19 @@ const ICONS = {
   external: externalIcon,
 };
 
+// A shaping as one line, the way the Declared line words the link's own.
+const shapingText = (s) =>
+  [
+    s.delay && `delay ${s.delay}${s.jitter ? ` ±${s.jitter}` : ''}`,
+    s.loss && `loss ${s.loss}`,
+    s.duplicate && `duplicate ${s.duplicate}`,
+    s.corrupt && `corrupt ${s.corrupt}`,
+    s.reorder && `reorder ${s.reorder}`,
+    s.rate && `rate ${s.rate}`,
+  ]
+    .filter(Boolean)
+    .join(', ') || s.qdisc;
+
 const formatPodLabel = (nodeData) => {
   if (!nodeData) return '—';
   return nodeData.label || nodeData.name || '—';
@@ -40,6 +53,8 @@ const LinkInfoPanel = ({
 }) => {
   const [localInfo, setLocalInfo] = useState(null);
   const [peerInfo, setPeerInfo] = useState(null);
+  // What KubeNDT Meshnet reports of the link, by pod. Empty with the stock one.
+  const [daemon, setDaemon] = useState({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const { isClosing, requestClose, handleAnimationEnd } = usePanelClose(onClosePanel, closeSignal);
@@ -82,20 +97,39 @@ const LinkInfoPanel = ({
       }
     };
 
+    // Read when the panel opens, so a shaping applied a moment ago shows.
+    const fetchDaemon = async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/network/links/${namespace}`);
+        if (!res.ok) return {};
+        const st = ((await res.json()).links || []).find((l) => l.uid === link.data?.uid);
+        if (!st) return {};
+        return {
+          [st.node]: { state: st.nodeState, error: st.nodeError, shaping: st.nodeShaping },
+          [st.peerNode]: { state: st.peerState, error: st.peerError, shaping: st.peerShaping },
+        };
+      } catch (err) {
+        return {};
+      }
+    };
+
     const load = async () => {
       setLoading(true);
       setError(null);
       setLocalInfo(null);
       setPeerInfo(null);
+      setDaemon({});
 
       try {
-        const [a, b] = await Promise.all([
+        const [a, b, d] = await Promise.all([
           sourceIsExternal ? Promise.resolve(null) : fetchInterface(link.source, localIntf),
           targetIsExternal ? Promise.resolve(null) : fetchInterface(link.target, peerIntf),
+          fetchDaemon(),
         ]);
         if (aborted) return;
         setLocalInfo(a);
         setPeerInfo(b);
+        setDaemon(d);
       } catch (err) {
         if (!aborted) setError('Error loading link details');
       } finally {
@@ -136,14 +170,17 @@ const LinkInfoPanel = ({
     ] || null;
 
   // Properties declared on the link in the topology, applied by the platform
-  // on both ends after wiring.
+  // on both ends after wiring. Where KubeNDT Meshnet reports the shaping each
+  // end carries now, the ends say it and this line keeps the rest.
   const attrs = link?.data?.attributes;
+  const shapingPerEnd =
+    !sourceIsExternal && !targetIsExternal && Object.values(daemon).some((d) => d.state);
   const declaredText = attrs
     ? [
-        attrs.delay && `delay ${attrs.delay}`,
-        attrs.jitter && `jitter ${attrs.jitter}`,
-        attrs.loss && `loss ${attrs.loss}`,
-        attrs.bandwidth && `bandwidth ${attrs.bandwidth}`,
+        !shapingPerEnd && attrs.delay && `delay ${attrs.delay}`,
+        !shapingPerEnd && attrs.jitter && `jitter ${attrs.jitter}`,
+        !shapingPerEnd && attrs.loss && `loss ${attrs.loss}`,
+        !shapingPerEnd && attrs.bandwidth && `bandwidth ${attrs.bandwidth}`,
         attrs.mtu && `mtu ${attrs.mtu}`,
       ]
         .filter(Boolean)
@@ -157,6 +194,7 @@ const LinkInfoPanel = ({
     const isUp = info?.state === 'up';
     const canCapture = !isExternal && onStartCapture && podName && ifaceName;
     const canTC = !isExternal && onStartTC && podName && ifaceName;
+    const reported = daemon[podName] || {};
 
     return (
       <div className={`link-endpoint link-endpoint-${side}`}>
@@ -225,6 +263,31 @@ const LinkInfoPanel = ({
                 {link?.data?.maxMtus?.[podName] ? ` · max ${link.data.maxMtus[podName]}` : ''}
               </span>
             </div>
+            {reported.state && reported.state !== 'up' && (
+              <div className="link-endpoint-detail">
+                <span className="link-detail-key">link</span>
+                <span className="link-detail-val">{reported.state}</span>
+              </div>
+            )}
+            {reported.shaping && (
+              <div className="link-endpoint-detail">
+                <span className="link-detail-key">shaping</span>
+                <span
+                  className="link-detail-val link-detail-wrap"
+                  title="What this end sends, applied by KubeNDT Meshnet"
+                >
+                  {shapingText(reported.shaping)}
+                </span>
+              </div>
+            )}
+            {reported.error && (
+              <div className="link-endpoint-detail">
+                <span className="link-detail-key">error</span>
+                <span className="link-detail-val link-detail-wrap link-detail-error">
+                  {reported.error}
+                </span>
+              </div>
+            )}
             <div className="link-endpoint-counters">
               <CountersRows samples={side === 'a' ? countersA : countersB} iface={ifaceName} />
             </div>

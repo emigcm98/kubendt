@@ -359,7 +359,7 @@ def ex4():
         ex.check("user-0 add_qdisc netem 30ms 1mbit", st == 200 and r.get("failures") == 0, r.get("errors") if isinstance(r, dict) else r)
         q = (client.qdisc(ex.ns, "user-0", "eth1") or {}).get("tcparams") or {}
         ex.check("user-0 eth1 reads back shaped, 30ms, 1mbit", bool(q.get("shaped")) and q.get("delay") == "30ms" and q.get("rate") == "1mbit", q)
-        # On KubeNDT Meshnet the daemon applies it from the Topology, a moment after the answer.
+        # A KubeNDT Meshnet that does not report the applied shaping yet applies it a moment after the answer.
         ok, det, w = retry(rtt_over("user-0", "192.168.10.10", 30), 30); ex.check("user-0 ping RTT carries the 30 ms delay", ok, det, w)
         st, r = api("POST", f"/network/configure/{ex.ns}", body={"targets": [{"pod": "user-0", "actions": [{"type": "del_qdisc", "iface": "eth1"}]}]})
         q = (client.qdisc(ex.ns, "user-0", "eth1") or {}).get("tcparams") or {}

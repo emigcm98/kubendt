@@ -142,6 +142,17 @@ type LinkStatus struct {
 	// encapsulation), known once a cross-worker link has been wired there.
 	NodeMaxMTU *int `json:"nodeMaxMtu,omitempty" example:"1450"`
 	PeerMaxMTU *int `json:"peerMaxMtu,omitempty" example:"1450"`
+	// What KubeNDT Meshnet reports of each end, absent with the stock Meshnet:
+	// the link's state there (up, down, off while the other pod does not run,
+	// unplugged or failed), why it failed or why the end's shaping could not
+	// be applied, and the shaping the daemon has in place for what the end
+	// sends.
+	NodeState   string      `json:"nodeState,omitempty" example:"up"`
+	PeerState   string      `json:"peerState,omitempty" example:"up"`
+	NodeError   string      `json:"nodeError,omitempty"`
+	PeerError   string      `json:"peerError,omitempty"`
+	NodeShaping *QdiscState `json:"nodeShaping,omitempty"`
+	PeerShaping *QdiscState `json:"peerShaping,omitempty"`
 }
 
 // LinksStatusResponse is returned by GET /network/links/:namespace.
@@ -326,8 +337,11 @@ type QdiscState struct {
 	// Declared is true when KubeNDT Meshnet applies this shaping from the
 	// link's Topology, on the peer's node end, where tc in the pod does not
 	// see it. Error is the daemon's when it could not apply it, the last
-	// valid one staying in place.
+	// valid one staying in place. Applied is true once the daemon reports it
+	// in place. Its absence says nothing: the peer may not run, or the daemon
+	// may be one that does not report it.
 	Declared bool   `json:"declared,omitempty" example:"true"`
+	Applied  bool   `json:"applied,omitempty" example:"true"`
 	Error    string `json:"error,omitempty"`
 }
 

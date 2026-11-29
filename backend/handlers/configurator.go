@@ -57,9 +57,11 @@ func ConfigureNetwork(c *gin.Context) {
 	})
 	var meshnet MeshnetStatus
 	var declared map[string]map[string]bool
+	var moved []string
 	if shaping || len(mtuPods) > 0 {
 		meshnet, _ = fullMeshnetStatus(c.Request.Context())
-		if err := placeShaping(namespace, meshnet, nil); err != nil {
+		var err error
+		if moved, err = placeShaping(namespace, meshnet, nil); err != nil {
 			log.Printf("⚠️ Configure: %v", err)
 		}
 		if shaping {
@@ -306,10 +308,22 @@ func ConfigureNetwork(c *gin.Context) {
 	seqSecs := seqMs / 1000.0
 
 	response := gin.H{}
+	var warnings []types.Warning
 	if declared != nil {
-		if _, err := helpers.DeclareLinks(namespace, nil, nil); err != nil {
+		written, err := helpers.DeclareLinks(namespace, nil, nil)
+		if err != nil {
 			errorList = append(errorList, ErrorEntry{Error: "the shaping is in the history but not declared: " + err.Error()})
 			failures++
+		}
+		// The answer waits for the daemon to carry what was declared. What it
+		// refused is an error, what it has not shown in time a warning.
+		for _, u := range awaitShaping(namespace, meshnet, moved, written) {
+			if u.Why != "" {
+				errorList = append(errorList, ErrorEntry{Pod: u.Pod, Error: u.Detail()})
+				failures++
+			} else {
+				warnings = append(warnings, helpers.ShapingWarnings([]helpers.ShapingUnapplied{u})...)
+			}
 		}
 	}
 	if len(mtuPods) > 0 {
@@ -319,8 +333,11 @@ func ConfigureNetwork(c *gin.Context) {
 			failures++
 		} else {
 			response["link_mtu"] = mtuPass
-			response["warnings"] = mtuPass.Warnings
+			warnings = append(warnings, mtuPass.Warnings...)
 		}
+	}
+	if len(warnings) > 0 {
+		response["warnings"] = warnings
 	}
 
 	status := "success"

@@ -37,11 +37,12 @@ def readback(client, ns, pod, iface):
     rb = {k: tp.get(k) for k in ("qdisc", "delay", "loss", "rate") if tp.get(k)}
     if tp.get("classes"):
         rb["classes"] = len(tp["classes"])
-    # On KubeNDT Meshnet the daemon applies a declared shaping a moment after
-    # the configure answers, and nothing says when, so the measure waits a little.
+    # The configure answers once KubeNDT Meshnet reports a declared shaping
+    # applied. One that does not report it yet gets a moment instead.
     if tp.get("declared"):
         rb["declared"] = True
-        time.sleep(1)
+        if not tp.get("applied"):
+            time.sleep(1)
     return rb
 
 
