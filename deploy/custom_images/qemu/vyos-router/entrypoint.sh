@@ -44,6 +44,10 @@ SEED_DIR="${SEED_DIR:-${WORKDIR}/seed}"
 SEED_ISO="${SEED_ISO:-${WORKDIR}/seed.iso}"
 FINAL_BOOTCFG="${FINAL_BOOTCFG:-${WORKDIR}/config.boot}"
 DISK="${DISK:-${WORKDIR}/disk.qcow2}"
+# QEMU's control socket and the list of wired interfaces, both for
+# kubendt-hotplug, which adds and removes a NIC while the guest runs.
+QMP_SOCKET="${QMP_SOCKET:-/run/kubendt-qmp.sock}"
+REWIRE_PAIRS_FILE="${REWIRE_PAIRS_FILE:-/run/kubendt-rewire-pairs}"
 GUEST_MARK="kubendt-guest-started"
 
 write_ssh_private_key() {
@@ -423,6 +427,7 @@ QEMU_ARGS=(
   -nographic
   -serial mon:stdio
   -nic none
+  -qmp "unix:${QMP_SOCKET},server=on,wait=off"
 )
 
 # The slirp mgmt NIC is appended later: its PCI slot depends on whether the
@@ -566,8 +571,8 @@ if [[ -n "${ETH0_MAC}" ]]; then
   REWIRE_PAIRS="eth0:tap0 "
 
   QEMU_ARGS+=(
-    -netdev "tap,id=p0,ifname=tap0,script=no,downscript=no"
-    -device "${NIC_MODEL},netdev=p0,mac=${ETH0_MAC},bus=pci.0,addr=0x5"
+    -netdev "tap,id=net-eth0,ifname=tap0,script=no,downscript=no"
+    -device "${NIC_MODEL},netdev=net-eth0,id=nic-eth0,mac=${ETH0_MAC},bus=pci.0,addr=0x5"
     -smbios "type=11,value=kubendt-netmap:${ETH0_MAC}=eth0"
   )
   MGMT_PCI_ADDR="0x1e"
@@ -590,9 +595,9 @@ for eth_if in "${DATA_IFACES[@]}"; do
   # Tap name uses the same numeric suffix as the eth it bridges, so that
   # `tc filter show dev tap923` is self-explanatory and the eth↔tap mapping
   # is obvious in logs (eth2↔tap2, eth923↔tap923). tap_idx stays sequential
-  # for the QEMU netdev id and PCI slot, which is what determines guest
-  # enumeration order. Assumes ^eth\d+$, true for every QEMU driver today
-  # (VyOS). If a future QEMU driver allows arbitrary names this needs a fallback.
+  # for the PCI slot, which is what determines guest enumeration order.
+  # Assumes ^eth\d+$, true for every QEMU driver today (VyOS). If a future
+  # QEMU driver allows arbitrary names this needs a fallback.
   tap_if="tap${eth_if#eth}"
   guest_mac="$(get_iface_mac "${eth_if}")"
   pci_addr="$(qemu_pci_addr_for_iface "${tap_idx}")"
@@ -614,9 +619,11 @@ for eth_if in "${DATA_IFACES[@]}"; do
 
   REWIRE_PAIRS="${REWIRE_PAIRS}${eth_if}:${tap_if} "
 
+  # The NIC and its backend are named after the interface, as kubendt-hotplug
+  # names the ones it adds, so one the guest booted with can be removed too.
   QEMU_ARGS+=(
-    -netdev "tap,id=p${tap_idx},ifname=${tap_if},script=no,downscript=no"
-    -device "${NIC_MODEL},netdev=p${tap_idx},mac=${guest_mac},bus=pci.0,addr=${pci_addr}"
+    -netdev "tap,id=net-${eth_if},ifname=${tap_if},script=no,downscript=no"
+    -device "${NIC_MODEL},netdev=net-${eth_if},id=nic-${eth_if},mac=${guest_mac},bus=pci.0,addr=${pci_addr}"
     -smbios "type=11,value=kubendt-netmap:${guest_mac}=${eth_if}"
   )
 done
@@ -631,10 +638,17 @@ done
 # the peer pod). When that happens, our pre-existing TC rules keep
 # pointing at the dead ifindex and silently drop traffic. Re-running this
 # script reattaches them against the live ifindex without restarting QEMU.
+# The pairs live in a file, kubendt-hotplug keeps it current as NICs come
+# and go.
+rm -f "${QMP_SOCKET}"
+: > "${REWIRE_PAIRS_FILE}"
+for pair in ${REWIRE_PAIRS}; do
+  echo "${pair}" >> "${REWIRE_PAIRS_FILE}"
+done
 cat > /usr/local/bin/kubendt-rewire-tc <<EOF
 #!/bin/sh
 set -e
-PAIRS="${REWIRE_PAIRS}"
+PAIRS="\$(cat ${REWIRE_PAIRS_FILE})"
 for pair in \$PAIRS; do
     eth=\${pair%:*}
     tap=\${pair#*:}

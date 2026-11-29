@@ -17,12 +17,26 @@ type RuntimeProvider interface {
 	Runtime() string
 }
 
-// LiveLinksProvider is implemented by a container driver whose nodes bind
-// their interfaces when they start, so a link added or removed while one
-// runs needs it recreated. A QEMU guest never takes one, its NICs are fixed
-// at boot.
+// LiveLinksProvider is implemented by a driver that says for itself whether
+// its nodes work with a link added or removed while they run: a container
+// that binds its interfaces when it starts does not, and a guest VM does
+// only when its image can give the running guest a NIC.
 type LiveLinksProvider interface {
 	TakesLinksLive() bool
+}
+
+// LiveLinksProber is implemented by a driver whose nodes take links live
+// only on an image that can: the command, run in the pod, that succeeds
+// when this one does. An older image fails it and the node is recreated.
+type LiveLinksProber interface {
+	LiveLinksProbe() []string
+}
+
+// InterfaceAttacher is implemented by a driver that has something to do for
+// an interface that appears while its node runs, as a guest VM does to get a
+// NIC for it.
+type InterfaceAttacher interface {
+	AttachInterface(iface string) [][]string
 }
 
 // TakesLinksLive says whether a node of the driver works with a link added or
@@ -38,8 +52,8 @@ func TakesLinksLive(driver any) bool {
 }
 
 // InterfaceReleaser is implemented by a driver that holds something of an
-// interface beyond it, a P4 switch's port, which it has to let go when the
-// interface's link is removed from a running node.
+// interface beyond it, a P4 switch's port or a guest VM's NIC, which it has
+// to let go when the interface's link is removed from a running node.
 type InterfaceReleaser interface {
 	ReleaseInterface(iface string) [][]string
 }

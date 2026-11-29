@@ -139,6 +139,32 @@ func (VyOSRouterDriver) GuestTools() []string {
 // Devices: the VM needs KVM.
 func (VyOSRouterDriver) Devices() []string { return []string{"/dev/kvm"} }
 
+var (
+	_ drivers_meta.LiveLinksProvider = (*VyOSRouterDriver)(nil)
+	_ drivers_meta.LiveLinksProber   = (*VyOSRouterDriver)(nil)
+	_ drivers_meta.InterfaceAttacher = (*VyOSRouterDriver)(nil)
+	_ drivers_meta.InterfaceReleaser = (*VyOSRouterDriver)(nil)
+)
+
+// vyosHotplug is the image's helper that gives the running guest a NIC for a
+// pod interface, or takes it away: the tap, the redirect, the NIC under the
+// interface's name and the guest's interface config.
+const vyosHotplug = "/usr/local/bin/kubendt-hotplug"
+
+// TakesLinksLive: the guest gets and loses NICs while it runs, on an image
+// that carries the helper.
+func (VyOSRouterDriver) TakesLinksLive() bool { return true }
+
+func (VyOSRouterDriver) LiveLinksProbe() []string { return []string{"test", "-x", vyosHotplug} }
+
+func (VyOSRouterDriver) AttachInterface(iface string) [][]string {
+	return [][]string{{vyosHotplug, "add", iface}}
+}
+
+func (VyOSRouterDriver) ReleaseInterface(iface string) [][]string {
+	return [][]string{{vyosHotplug, "del", iface}}
+}
+
 // GuestMTUCommands sets the MTU of a guest interface through the API; the
 // pod's ethN and tapN are set by the platform itself.
 func (VyOSRouterDriver) GuestMTUCommands(iface string, mtu int) [][]string {
