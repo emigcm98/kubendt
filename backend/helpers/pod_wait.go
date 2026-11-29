@@ -7,6 +7,7 @@ import (
 	"log"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"kubendt/kubeclient"
@@ -261,6 +262,15 @@ func ExitedPods(namespace string, podNames []string, since time.Time) (finished 
 	for _, n := range podNames {
 		wanted[n] = true
 	}
+	// A process that ends as it starts leaves the pod Ready for an instant,
+	// and the kubelet records the exit a second or two later. An exec says so
+	// at once, and only then is the record waited for.
+	if gone := endedUnrecorded(namespace, list.Items, wanted, since); len(gone) > 0 {
+		log.Printf("ℹ️ %s: %v read as running and take no exec, waiting for their exit to show", namespace, gone)
+		if later := awaitExitRecorded(namespace, gone, since); later != nil {
+			list = later
+		}
+	}
 	for i := range list.Items {
 		pod := &list.Items[i]
 		if !wanted[pod.Name] {
@@ -279,6 +289,84 @@ func ExitedPods(namespace string, podNames []string, since time.Time) (finished 
 	sort.Strings(finished)
 	sort.Slice(crashed, func(i, j int) bool { return crashed[i].Node < crashed[j].Node })
 	return finished, crashed
+}
+
+// exitRecordTimeout is how long the kubelet gets to record an exit an exec
+// already showed. A variable so a test can shorten it.
+var exitRecordTimeout = 4 * time.Second
+
+// mayEndUnseen says whether a pod's Ready proves nothing about its process:
+// it runs commands of the topology (a node without them keeps the image's
+// shell on a tty) with no readiness probe to vouch for it, and no exit is on
+// record yet.
+func mayEndUnseen(pod *v1.Pod, since time.Time) bool {
+	if len(pod.Spec.Containers) == 0 || pod.DeletionTimestamp != nil {
+		return false
+	}
+	main := pod.Spec.Containers[0]
+	if main.TTY || main.ReadinessProbe != nil {
+		return false
+	}
+	_, _, exited := mainContainerExited(pod, since)
+	return !exited
+}
+
+// endedUnrecorded names the wanted pods whose main container does not take
+// an exec though their status says it runs.
+func endedUnrecorded(namespace string, pods []v1.Pod, wanted map[string]bool, since time.Time) []string {
+	var (
+		mu   sync.Mutex
+		gone []string
+		wg   sync.WaitGroup
+	)
+	sem := make(chan struct{}, 16)
+	for i := range pods {
+		pod := &pods[i]
+		if !wanted[pod.Name] || !mayEndUnseen(pod, since) {
+			continue
+		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(name string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if _, _, err := ExecInPod(namespace, name, []string{"true"}); err != nil {
+				mu.Lock()
+				gone = append(gone, name)
+				mu.Unlock()
+			}
+		}(pod.Name)
+	}
+	wg.Wait()
+	sort.Strings(gone)
+	return gone
+}
+
+// awaitExitRecorded lists the pods again until the status of every named one
+// shows its exit, or the time is up: an exec may fail for other reasons, an
+// image without `true` for one, and then there is nothing to wait for.
+func awaitExitRecorded(namespace string, names []string, since time.Time) *v1.PodList {
+	deadline := time.Now().Add(exitRecordTimeout)
+	for {
+		list, err := kubeclient.Clientset.CoreV1().Pods(namespace).List(context.TODO(), metav1.ListOptions{})
+		if err == nil {
+			pending := map[string]bool{}
+			for _, n := range names {
+				pending[n] = true
+			}
+			for i := range list.Items {
+				if _, _, exited := mainContainerExited(&list.Items[i], since); exited {
+					delete(pending, list.Items[i].Name)
+				}
+			}
+			if len(pending) == 0 || time.Now().After(deadline) {
+				return list
+			}
+		} else if time.Now().After(deadline) {
+			return nil
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 // ExitedPodsError is the user-facing error for the finished pods.

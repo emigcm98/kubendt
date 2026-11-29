@@ -634,6 +634,15 @@ type ClusterNodeInfo struct {
 	Schedulable bool `json:"schedulable" example:"true"`
 }
 
+// DeployFailedResponse is the 500 of a deploy. When the pods are the cause
+// (one never Ready, or one whose process ended) what was created is rolled
+// back, and the end of those pods' logs is kept here, since the pods are gone.
+type DeployFailedResponse struct {
+	Error      string       `json:"error" example:"timeout waiting for pods to be Ready: web-server-0 (running-not-ready, readiness probe failed)"`
+	RolledBack bool         `json:"rolledBack,omitempty" example:"true"`
+	PodLogs    []PodLogTail `json:"pod_logs,omitempty"`
+}
+
 // MeshnetGateResponse is the 412 returned by deploy and modify (add path) when
 // the Meshnet CNI is not detected. Retry with ?force=true to proceed anyway.
 type MeshnetGateResponse struct {

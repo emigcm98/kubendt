@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A modify warns `operations_forgotten` naming what each pod had configured on a link it lost, and a delete from the graph shows the response's warnings.
 - The node panel and `GET /pods/{namespace}` say whether a node takes a link added or removed while it runs (`liveLinks`), which is what decides whether a modify recreates it.
 - `GET /network/links` and the link panel show what KubeNDT Meshnet reports of each end of a link: its state, its error and the shaping in place.
+- A deploy rolled back because of its pods answers with the end of their logs (`pod_logs`), and the error dialog shows them.
 
 ### Changed
 
@@ -35,6 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Removing or adding links retries when the Meshnet daemon writes a Topology's status in between, instead of failing with "the object has been modified". A link a failed modify left at one end can be deleted or added again.
 - A configure of a bridge port, an address or a route that went with a link deleted and added back is applied again, not skipped as already done.
 - `nat64_enable` starts tayga before routing the pool into it, so FRR no longer drops the pool's route at times and BGP keeps announcing it.
+- A node whose command ends as it starts no longer passes a small deploy or modify as if it ran.
 
 ## [1.14.0] - 2026-11-26
 

@@ -138,6 +138,11 @@ def deploy(ex, topo_path, label="deploy"):
     st, r = api("POST", f"/network/deploy-network/{ex.ns}", body=json.load(open(topo_path)))
     ok = st == 200
     ex.check(label, ok, r if not ok else "")
+    # A deploy that rolls back takes its pods with it: what it kept of their logs stays whole.
+    if not ok and isinstance(r, dict) and r.get("pod_logs"):
+        ex.evidence["deploy_pod_logs"] = r["pod_logs"]
+        for t in r["pod_logs"]:
+            log(f"  {t.get('pod')} ({t.get('restarts')} restarts), the end of its log:\n" + "\n".join(x for x in (t.get("previous_log"), t.get("log")) if x))
     if ok:
         ex.timing("deploy.took_time", r.get("took_time")); ex.timing("deploy.backend_ms", r.get("timeline", {}).get("backend_ms"))
         if r.get("warnings"): ex.note(f"deploy warnings: {r['warnings']}")

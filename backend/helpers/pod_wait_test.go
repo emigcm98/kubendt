@@ -60,3 +60,36 @@ func TestMainContainerExited(t *testing.T) {
 		}
 	}
 }
+
+// An exec is spent only on a pod whose Ready says nothing of its process.
+func TestMayEndUnseen(t *testing.T) {
+	since := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
+	pod := func(tty, probe bool, state v1.ContainerState) *v1.Pod {
+		c := v1.Container{Name: "main", TTY: tty}
+		if probe {
+			c.ReadinessProbe = &v1.Probe{}
+		}
+		return &v1.Pod{Spec: v1.PodSpec{Containers: []v1.Container{c}}, Status: v1.PodStatus{ContainerStatuses: []v1.ContainerStatus{{Name: "main", State: state}}}}
+	}
+	running := v1.ContainerState{Running: &v1.ContainerStateRunning{}}
+	dead := v1.ContainerState{Terminated: &v1.ContainerStateTerminated{Reason: "Completed", FinishedAt: metav1.NewTime(since.Add(time.Second))}}
+	for name, c := range map[string]struct {
+		pod  *v1.Pod
+		want bool
+	}{
+		"commands, no probe":            {pod(false, false, running), true},
+		"the image's shell on a tty":    {pod(true, false, running), false},
+		"a probe vouches for it":        {pod(false, true, running), false},
+		"its exit is already on record": {pod(false, false, dead), false},
+		"no containers":                 {&v1.Pod{}, false},
+	} {
+		if got := mayEndUnseen(c.pod, since); got != c.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+	going := pod(false, false, running)
+	going.DeletionTimestamp = &metav1.Time{Time: since}
+	if mayEndUnseen(going, since) {
+		t.Error("a pod being deleted counted")
+	}
+}
