@@ -3,7 +3,9 @@ package executor
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"strings"
+	"time"
 )
 
 // VyOS executors. The guest VM is reachable over two channels, both bridged
@@ -46,6 +48,67 @@ type VyOSAPIExecutor struct{ KubectlBase }
 // configd's persistent session (no vbash session setup per batch).
 // e.g.: kubectl exec <pod> -- vyos_api configure '[{"op":"set","path":["interfaces",...]}]'
 type VyOSAPIApplyExecutor struct{ KubectlBase }
+
+// The guest's HTTP API sits behind an nginx of its own, and for a moment after
+// the API first answers its daemon may be gone again: nginx then says 502,
+// or 503, for a request that never got to it. Nothing was applied, so the
+// request is sent again a few times before it counts as failed. A variable so
+// a test can shorten the pause.
+var (
+	vyosAPIRetries    = 5
+	vyosAPIRetryPause = 2 * time.Second
+)
+
+// vyosAPINotThere tells nginx's answer for a daemon that is not listening, or
+// curl finding nobody on the port, from an answer of the API itself, which is
+// never sent again: a refused commit is refused for good, and one that timed
+// out may have gone in.
+func vyosAPINotThere(output string, err error) bool {
+	if err == nil {
+		return false
+	}
+	text := output + " " + err.Error()
+	for _, sign := range []string{"502 Bad Gateway", "503 Service", "returned error: 502", "returned error: 503", "curl: (7)"} {
+		if strings.Contains(text, sign) {
+			return true
+		}
+	}
+	return false
+}
+
+// retryVyOSAPI runs a request to the guest's API, again while its front says
+// the daemon is not there.
+func retryVyOSAPI(executor, pod, namespace string, run func() (string, error)) (string, error) {
+	out, err := run()
+	for try := 1; try <= vyosAPIRetries && vyosAPINotThere(out, err); try++ {
+		log.Printf("⏳ %s on %s/%s: the guest's API is not answering yet, trying again (%d of %d)", executor, namespace, pod, try, vyosAPIRetries)
+		time.Sleep(vyosAPIRetryPause)
+		out, err = run()
+	}
+	return out, err
+}
+
+func (e VyOSAPIExecutor) ExecCommandAndGet(podName, namespace string, command Command) (string, error) {
+	return retryVyOSAPI(e.Name(), podName, namespace, func() (string, error) {
+		return e.KubectlBase.ExecCommandAndGet(podName, namespace, command)
+	})
+}
+
+func (e VyOSAPIExecutor) ExecCommand(podName, namespace string, command Command) error {
+	_, err := e.ExecCommandAndGet(podName, namespace, command)
+	return err
+}
+
+func (e VyOSAPIApplyExecutor) ExecCommandAndGet(podName, namespace string, command Command) (string, error) {
+	return retryVyOSAPI(e.Name(), podName, namespace, func() (string, error) {
+		return e.KubectlBase.ExecCommandAndGet(podName, namespace, command)
+	})
+}
+
+func (e VyOSAPIApplyExecutor) ExecCommand(podName, namespace string, command Command) error {
+	_, err := e.ExecCommandAndGet(podName, namespace, command)
+	return err
+}
 
 // dispatchAsVyOSApply wraps Command.Args in a configure/commit herestring for
 // vbash. 'source script-template' loads the configure/commit functions first.
