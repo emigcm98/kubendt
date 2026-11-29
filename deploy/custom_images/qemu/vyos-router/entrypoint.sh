@@ -43,6 +43,8 @@ WORKDIR="${WORKDIR:-/run/vyos-seed}"
 SEED_DIR="${SEED_DIR:-${WORKDIR}/seed}"
 SEED_ISO="${SEED_ISO:-${WORKDIR}/seed.iso}"
 FINAL_BOOTCFG="${FINAL_BOOTCFG:-${WORKDIR}/config.boot}"
+DISK="${DISK:-${WORKDIR}/disk.qcow2}"
+GUEST_MARK="kubendt-guest-started"
 
 write_ssh_private_key() {
   mkdir -p "$(dirname "${SSH_PRIVATE_KEY}")"
@@ -389,19 +391,35 @@ EOF
   echo "[INFO] Created helper command: /usr/local/bin/vyos_api"
 }
 
+# A container that starts again in the same pod finds the pod's addresses
+# gone, they went into the first guest's config, and would boot a router with
+# no links that still answers Ready. The mark lives in the pod's network
+# namespace, so only a new pod starts clean.
+if [[ "$(cat /sys/class/net/lo/ifalias 2>/dev/null)" == "${GUEST_MARK}" ]]; then
+  echo "[ERROR] This pod already started a guest once and gave it the pod's addresses, so a second start would boot a router with no links." >&2
+  echo "[ERROR] Recreate the pod: Restart in KubeNDT, or kubectl delete pod ${POD_NAME}." >&2
+  exit 1
+fi
+
 write_ssh_private_key
 write_api_key
 create_ssh_qemu_wrapper
 create_vyos_api_wrapper
 
-# cache=unsafe: the qcow2 is ephemeral (discarded on pod restart), so skip
-# host fsyncs for faster boot and commits.
+# The guest writes to a thin overlay of the image's disk, which stays shared
+# and read-only: opening the image's own file for writing made every pod copy
+# it whole. cache=unsafe: the overlay is ephemeral (discarded on pod restart),
+# so skip host fsyncs for faster boot and commits.
+mkdir -p "${WORKDIR}"
+rm -f "${DISK}"
+qemu-img create -q -f qcow2 -b "${IMAGE}" -F qcow2 "${DISK}"
+
 QEMU_ARGS=(
   -enable-kvm
   -m "${RAM_MB}"
   -smp "${CPU_CORES}"
   -cpu host
-  -drive "file=${IMAGE},if=virtio,format=qcow2,cache=unsafe"
+  -drive "file=${DISK},if=virtio,format=qcow2,cache=unsafe"
   -nographic
   -serial mon:stdio
   -nic none
@@ -487,6 +505,9 @@ NAMESERVERS_TMP="$(mktemp)"
 ETH0_TMP="$(mktemp)"
 
 ENCRYPTED_PASSWORD="$(mkpasswd -m sha-512 -R 656000 -S iQooHUXD1YCIzFZw "${PASSWORD}")"
+
+# From here the pod's addresses move into the guest's config.
+ip link set dev lo alias "${GUEST_MARK}"
 
 generate_eth0_block "${ETH0_TMP}"
 generate_interfaces_block "${INTERFACES_TMP}"
