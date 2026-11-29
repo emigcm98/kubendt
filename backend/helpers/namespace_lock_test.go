@@ -21,7 +21,7 @@ func fakeLockStore(t *testing.T) *fake.Clientset {
 	lockHolder = "backend-a"
 	t.Cleanup(func() {
 		leases, lockNow, lockHolder = prevLeases, prevNow, prevHolder
-		stopRenewer("lab")
+		stopRenewer("lab", LockLeaseName)
 	})
 	return cs
 }
@@ -105,9 +105,49 @@ func TestOperationLockLeavesAnotherHolderAlone(t *testing.T) {
 	if _, err := cs.CoordinationV1().Leases("lab").Get(context.TODO(), LockLeaseName, metav1.GetOptions{}); err != nil {
 		t.Fatalf("another backend's lease must survive our release: %v", err)
 	}
-	if !renewLease("lab") {
+	if !renewLease("lab", LockLeaseName) {
 		t.Log("a renewal finding another holder stops, as it should")
 	} else {
 		t.Error("renewing a lease another backend holds should stop the renewer")
 	}
+}
+
+// A pod's claim is a Lease of its own: it does not get in the way of the
+// namespace's lock nor of another pod's claim, and it is refused while held.
+func TestPodClaim(t *testing.T) {
+	fakeLockStore(t)
+	if _, ok, err := AcquirePodClaim("lab", "r-0", "restart"); err != nil || !ok {
+		t.Fatalf("first claim: %v %v", ok, err)
+	}
+	held, ok, err := AcquirePodClaim("lab", "r-0", "recovery")
+	if err != nil || ok || held.OperationType != "restart" {
+		t.Fatalf("second claim on the same pod: %v %v %+v", ok, err, held)
+	}
+	if _, ok, err := AcquirePodClaim("lab", "r-1", "restart"); err != nil || !ok {
+		t.Errorf("claim on another pod: %v %v", ok, err)
+	}
+	if _, ok, err := AcquireNamespaceOperationLock("lab", "modify-network"); err != nil || !ok {
+		t.Errorf("the namespace lock next to claims: %v %v", ok, err)
+	}
+	if c, err := PodClaim("lab", "r-0"); err != nil || c == nil || c.OperationType != "restart" {
+		t.Errorf("claim in force: %+v %v", c, err)
+	}
+	if err := ReleasePodClaim("lab", "r-0"); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := PodClaim("lab", "r-0"); err != nil || c != nil {
+		t.Errorf("claim after its release: %+v %v", c, err)
+	}
+	if _, ok, err := AcquirePodClaim("lab", "r-0", "recovery"); err != nil || !ok {
+		t.Errorf("claim after the release: %v %v", ok, err)
+	}
+	// Clearing the topology takes the claims with it and leaves the lock.
+	DropPodClaims("lab")
+	if c, err := PodClaim("lab", "r-1"); err != nil || c != nil {
+		t.Errorf("claim after the clear: %+v %v", c, err)
+	}
+	if l, err := GetNamespaceOperationLock("lab"); err != nil || l == nil {
+		t.Errorf("the lock after the clear: %+v %v", l, err)
+	}
+	_ = ReleaseNamespaceOperationLock("lab")
 }

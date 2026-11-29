@@ -601,6 +601,14 @@ func ModifyNetwork(c *gin.Context) {
 			peerReplayDur = helpers.MsPtr(time.Since(peerReplayAt))
 		}
 	}
+	// The pods this modify made carry their configuration from here on,
+	// whatever the rest of it does. The ones it recreated were stamped by
+	// their replay.
+	stamped := make([]string, 0, len(waitSet))
+	for p := range waitSet {
+		stamped = append(stamped, p)
+	}
+	helpers.StampApplied(namespace, stamped)
 
 	// Fast post-modify soft-heal: nudge Pod + Topology updates for impacted pods
 	// and their direct peers, avoiding expensive global heal rounds.
@@ -1247,6 +1255,10 @@ func DeployNetwork(c *gin.Context) {
 		}
 		warnings = append(warnings, helpers.ShapingWarnings(awaitShaping(namespace, m, written))...)
 	}
+
+	// Every pod of the deploy carries what was asked of it, the ones the heal
+	// pass recreated by their replay already.
+	helpers.StampApplied(namespace, helpers.PodNamesForNodes(request.Nodes))
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "Network infrastructure deployed successfully",

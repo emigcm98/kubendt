@@ -78,6 +78,12 @@ func lockOf(l *coordinationv1.Lease) *NamespaceOperationLock {
 // When another operation holds it, the lock comes back with acquired false
 // and the holder's operation and start time for the 409.
 func AcquireNamespaceOperationLock(namespace, operationType string) (*NamespaceOperationLock, bool, error) {
+	return acquireLease(namespace, LockLeaseName, "lock", operationType)
+}
+
+// acquireLease is the lock's mechanism for any Lease of the namespace: the
+// operation lock, or the claim on one pod.
+func acquireLease(namespace, name, kind, operationType string) (*NamespaceOperationLock, bool, error) {
 	if operationType == "" {
 		operationType = "unknown"
 	}
@@ -94,20 +100,20 @@ func AcquireNamespaceOperationLock(namespace, operationType string) (*NamespaceO
 		lockStartedAnnotation:   now.Format(time.RFC3339),
 	}
 	lease := &coordinationv1.Lease{
-		ObjectMeta: metav1.ObjectMeta{Name: LockLeaseName, Namespace: namespace, Labels: internalLabels("lock"), Annotations: annotations},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Labels: internalLabels(kind), Annotations: annotations},
 		Spec:       spec,
 	}
 	created, err := leases(namespace).Create(ctx, lease, metav1.CreateOptions{})
 	if err == nil {
-		startRenewer(namespace)
+		startRenewer(namespace, name)
 		return lockOf(created), true, nil
 	}
 	if !apierrors.IsAlreadyExists(err) {
-		return nil, false, fmt.Errorf("could not acquire the operation lock of %s: %w", namespace, err)
+		return nil, false, fmt.Errorf("could not acquire %s of %s: %w", name, namespace, err)
 	}
-	current, err := leases(namespace).Get(ctx, LockLeaseName, metav1.GetOptions{})
+	current, err := leases(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
-		return nil, false, fmt.Errorf("namespace %s has an operation in progress and its lock could not be read: %w", namespace, err)
+		return nil, false, fmt.Errorf("namespace %s has an operation in progress and %s could not be read: %w", namespace, name, err)
 	}
 	if !leaseExpired(current, now) {
 		return lockOf(current), false, nil
@@ -121,36 +127,40 @@ func AcquireNamespaceOperationLock(namespace, operationType string) (*NamespaceO
 	taken, err := leases(namespace).Update(ctx, current, metav1.UpdateOptions{})
 	if err != nil {
 		if apierrors.IsConflict(err) {
-			if again, getErr := leases(namespace).Get(ctx, LockLeaseName, metav1.GetOptions{}); getErr == nil {
+			if again, getErr := leases(namespace).Get(ctx, name, metav1.GetOptions{}); getErr == nil {
 				return lockOf(again), false, nil
 			}
 		}
-		return nil, false, fmt.Errorf("could not take over the expired operation lock of %s: %w", namespace, err)
+		return nil, false, fmt.Errorf("could not take over the expired %s of %s: %w", name, namespace, err)
 	}
-	log.Printf("ℹ️ Took over the expired operation lock of '%s' (%s held it)", namespace, previous)
-	startRenewer(namespace)
+	log.Printf("ℹ️ Took over the expired %s of '%s' (%s held it)", name, namespace, previous)
+	startRenewer(namespace, name)
 	return lockOf(taken), true, nil
 }
 
 // ReleaseNamespaceOperationLock drops the lock when this backend holds it. A
 // lease another backend took over after ours expired is theirs and stays.
 func ReleaseNamespaceOperationLock(namespace string) error {
-	stopRenewer(namespace)
+	return releaseLease(namespace, LockLeaseName)
+}
+
+func releaseLease(namespace, name string) error {
+	stopRenewer(namespace, name)
 	ctx := context.TODO()
-	current, err := leases(namespace).Get(ctx, LockLeaseName, metav1.GetOptions{})
+	current, err := leases(namespace).Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("could not read the operation lock of %s: %w", namespace, err)
+		return fmt.Errorf("could not read %s of %s: %w", name, namespace, err)
 	}
 	if ptr.Deref(current.Spec.HolderIdentity, "") != lockHolder {
-		log.Printf("ℹ️ The operation lock of '%s' is held by %s now, left alone", namespace, ptr.Deref(current.Spec.HolderIdentity, ""))
+		log.Printf("ℹ️ %s of '%s' is held by %s now, left alone", name, namespace, ptr.Deref(current.Spec.HolderIdentity, ""))
 		return nil
 	}
 	opts := metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &current.UID}}
-	if err := leases(namespace).Delete(ctx, LockLeaseName, opts); err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("could not release the operation lock of %s: %w", namespace, err)
+	if err := leases(namespace).Delete(ctx, name, opts); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("could not release %s of %s: %w", name, namespace, err)
 	}
 	return nil
 }
@@ -175,12 +185,16 @@ func HeldOperationLock() (*NamespaceOperationLock, error) {
 // GetNamespaceOperationLock is the lock in force, nil when there is none or
 // the one there expired.
 func GetNamespaceOperationLock(namespace string) (*NamespaceOperationLock, error) {
-	current, err := leases(namespace).Get(context.TODO(), LockLeaseName, metav1.GetOptions{})
+	return leaseInForce(namespace, LockLeaseName)
+}
+
+func leaseInForce(namespace, name string) (*NamespaceOperationLock, error) {
+	current, err := leases(namespace).Get(context.TODO(), name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("could not read the operation lock of %s: %w", namespace, err)
+		return nil, fmt.Errorf("could not read %s of %s: %w", name, namespace, err)
 	}
 	if leaseExpired(current, lockNow().UTC()) {
 		return nil, nil
@@ -190,13 +204,14 @@ func GetNamespaceOperationLock(namespace string) (*NamespaceOperationLock, error
 
 // startRenewer keeps the lease fresh while the operation runs; a renewal
 // that finds another holder stops, the lease is not ours any more.
-func startRenewer(namespace string) {
+func startRenewer(namespace, name string) {
 	stop := make(chan struct{})
+	key := namespace + "/" + name
 	renewMu.Lock()
-	if prev, ok := renewers[namespace]; ok {
+	if prev, ok := renewers[key]; ok {
 		close(prev)
 	}
-	renewers[namespace] = stop
+	renewers[key] = stop
 	renewMu.Unlock()
 	go func() {
 		t := time.NewTicker(lockRenewEvery)
@@ -206,7 +221,7 @@ func startRenewer(namespace string) {
 			case <-stop:
 				return
 			case <-t.C:
-				if !renewLease(namespace) {
+				if !renewLease(namespace, name) {
 					return
 				}
 			}
@@ -214,11 +229,11 @@ func startRenewer(namespace string) {
 	}()
 }
 
-func renewLease(namespace string) bool {
+func renewLease(namespace, name string) bool {
 	ctx := context.TODO()
-	current, err := leases(namespace).Get(ctx, LockLeaseName, metav1.GetOptions{})
+	current, err := leases(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
-		log.Printf("⚠️ Could not renew the operation lock of '%s': %v", namespace, err)
+		log.Printf("⚠️ Could not renew %s of '%s': %v", name, namespace, err)
 		return !apierrors.IsNotFound(err)
 	}
 	if ptr.Deref(current.Spec.HolderIdentity, "") != lockHolder {
@@ -226,16 +241,56 @@ func renewLease(namespace string) bool {
 	}
 	current.Spec.RenewTime = &metav1.MicroTime{Time: lockNow().UTC()}
 	if _, err := leases(namespace).Update(ctx, current, metav1.UpdateOptions{}); err != nil {
-		log.Printf("⚠️ Could not renew the operation lock of '%s': %v", namespace, err)
+		log.Printf("⚠️ Could not renew %s of '%s': %v", name, namespace, err)
 	}
 	return true
 }
 
-func stopRenewer(namespace string) {
+func stopRenewer(namespace, name string) {
+	key := namespace + "/" + name
 	renewMu.Lock()
 	defer renewMu.Unlock()
-	if stop, ok := renewers[namespace]; ok {
+	if stop, ok := renewers[key]; ok {
 		close(stop)
-		delete(renewers, namespace)
+		delete(renewers, key)
+	}
+}
+
+// A pod's claim is the same kind of Lease, one per pod: whoever is putting
+// the pod's configuration back holds it, a Restart or the recovery of a pod
+// Kubernetes recreated, so the two never work on one pod and neither do two
+// backends. It expires like the lock when its holder dies.
+const podClaimPrefix = "kubendt-internal-recovery-"
+
+// AcquirePodClaim claims a pod for an operation. With the claim taken it
+// comes back with acquired false and the holder's operation.
+func AcquirePodClaim(namespace, pod, operationType string) (*NamespaceOperationLock, bool, error) {
+	return acquireLease(namespace, podClaimPrefix+pod, "claim", operationType)
+}
+
+// ReleasePodClaim drops the claim when this backend holds it.
+func ReleasePodClaim(namespace, pod string) error {
+	return releaseLease(namespace, podClaimPrefix+pod)
+}
+
+// PodClaim is the claim in force on a pod, nil when there is none.
+func PodClaim(namespace, pod string) (*NamespaceOperationLock, error) {
+	return leaseInForce(namespace, podClaimPrefix+pod)
+}
+
+// DropPodClaims removes the claims of a namespace whose topology is cleared:
+// the pods are gone, and one a dead backend left would only sit there expired.
+func DropPodClaims(namespace string) {
+	list, err := leases(namespace).List(context.TODO(), metav1.ListOptions{LabelSelector: "kubendt/kind=claim"})
+	if err != nil {
+		log.Printf("⚠️ Could not list the pod claims of '%s': %v", namespace, err)
+		return
+	}
+	for i := range list.Items {
+		name := list.Items[i].Name
+		stopRenewer(namespace, name)
+		if err := leases(namespace).Delete(context.TODO(), name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			log.Printf("⚠️ Could not delete the pod claim %s/%s: %v", namespace, name, err)
+		}
 	}
 }

@@ -144,7 +144,8 @@ func swaggerListPods() {}
 //	@Description  waits for it to reach Running state, then replays all persisted driver
 //	@Description  operations from its history. The response includes a took_time breakdown
 //	@Description  separating pod_restart (time until Running) from replay (re-execution of
-//	@Description  persisted actions).
+//	@Description  persisted actions). A pod is restarted by one request at a time: a second
+//	@Description  one on the same pod answers 409 until the first ends.
 //	@Tags         pods
 //	@Produce      json
 //	@Param        namespace  path      string  true  "Namespace name"
@@ -152,6 +153,7 @@ func swaggerListPods() {}
 //	@Success      200        {object}  types.RestartPodResponseDoc
 //	@Failure      400        {object}  types.ErrorResponse
 //	@Failure      404        {object}  types.ErrorResponse
+//	@Failure      409        {object}  types.NamespaceOperationConflictResponse
 //	@Failure      500        {object}  types.ErrorResponse
 //	@Router       /pods/restart/{namespace}/{podName} [patch]
 func swaggerRestartPod() {}

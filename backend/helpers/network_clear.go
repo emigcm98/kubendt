@@ -43,6 +43,8 @@ func ClearNamespaceTopologyResources(namespace string, deletePositions, deleteFi
 		return fmt.Errorf("error listing StatefulSets: %w", err)
 	}
 
+	DropPodClaims(namespace)
+
 	configMapsToDelete := make(map[string]struct{})
 	secretsToDelete := make(map[string]struct{})
 	deletedStatefulSets := make(map[string]struct{})

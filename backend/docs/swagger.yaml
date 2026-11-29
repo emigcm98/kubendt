@@ -5506,7 +5506,8 @@ paths:
         waits for it to reach Running state, then replays all persisted driver
         operations from its history. The response includes a took_time breakdown
         separating pod_restart (time until Running) from replay (re-execution of
-        persisted actions).
+        persisted actions). A pod is restarted by one request at a time: a second
+        one on the same pod answers 409 until the first ends.
       parameters:
       - description: Namespace name
         in: path
@@ -5533,6 +5534,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/types.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/types.NamespaceOperationConflictResponse'
         "500":
           description: Internal Server Error
           schema:
