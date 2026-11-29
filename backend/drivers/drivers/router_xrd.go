@@ -19,6 +19,9 @@ type XRDRouterDriver struct {
 	capabilities.L2Base
 }
 
+// XRd maps its interfaces when it starts.
+func (XRDRouterDriver) TakesLinksLive() bool { return false }
+
 func NewXRDRouterDriver() *XRDRouterDriver {
 	return &XRDRouterDriver{
 		Meta: drivers_meta.NewMeta("XRDRouterDriver", "router"),

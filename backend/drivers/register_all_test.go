@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	caps "kubendt/capabilities"
+	drivers_meta "kubendt/drivers/meta"
 	drivers_registry "kubendt/drivers/registry"
 )
 
@@ -41,6 +42,22 @@ func TestRegisterAllDriversSatisfyContract(t *testing.T) {
 			}
 		default:
 			t.Errorf("driver %q has unexpected type %q", d.Name, d.Type)
+		}
+	}
+}
+
+// TestLiveLinksPerDriver pins which nodes take a link added or removed while
+// they run: the guest VMs and a NOS that maps its interfaces at start do not.
+func TestLiveLinksPerDriver(t *testing.T) {
+	RegisterAllDrivers()
+	notLive := map[string]bool{"VyOSRouterDriver": true, "EXOSSwitchDriver": true, "XRDRouterDriver": true}
+	for _, d := range drivers_registry.ListAll() {
+		inst, err := drivers_registry.NewByName(d.Name)
+		if err != nil {
+			t.Fatalf("driver %q: %v", d.Name, err)
+		}
+		if got := drivers_meta.TakesLinksLive(inst); got == notLive[d.Name] {
+			t.Errorf("driver %q takes links live: %v", d.Name, got)
 		}
 	}
 }

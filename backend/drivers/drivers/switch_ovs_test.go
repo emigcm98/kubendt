@@ -36,3 +36,10 @@ func TestOVSAddPortRequestsOfport(t *testing.T) {
 		}
 	}
 }
+
+func TestOVSReleaseInterface(t *testing.T) {
+	want := [][]string{{"ovs-vsctl", "--if-exists", "del-port", "eth3"}}
+	if got := NewOpenVSwitchDriver().ReleaseInterface("eth3"); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}

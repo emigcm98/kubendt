@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The cluster views count Ready and Meshnet as one and mark a node that takes no lab pods, `schedulable` in the API.
 - `GET /cluster/status` and a modify's response say how the links are kept (`meshnet.path`, `meshnet_path`), and a modify the daemon did not settle in time warns `meshnet_links_unsettled`.
 - A modify warns `operations_forgotten` naming what each pod had configured on a link it lost, and a delete from the graph shows the response's warnings.
+- The node panel and `GET /pods/{namespace}` say whether a node takes a link added or removed while it runs (`liveLinks`), which is what decides whether a modify recreates it.
 
 ### Changed
 
@@ -24,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A link the KubeNDT Meshnet daemon reports failed no longer makes a deploy or a modify restart pods, the daemon keeps trying it.
 - Recording a topology's link attributes writes only the Topologies whose attributes change.
 - On a cluster running KubeNDT Meshnet a link end's shaping is declared in its Topology for the daemon to apply, wherever it comes from, and the readback says so. htb, jitter distributions, Gilbert-Elliott loss and uplinks stay in the pod.
+- On a cluster running KubeNDT Meshnet a P4 or Open vSwitch switch drops the port of a link removed while it runs, and the modify warns `interface_not_released` when it cannot. `p4_ports` reads a port whose interface went as `gone`.
 
 ### Fixed
 

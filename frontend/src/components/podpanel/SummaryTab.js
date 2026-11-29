@@ -25,6 +25,14 @@ const SummaryTab = ({
   const shown = capsOpen ? codes : codes.slice(0, 3);
   const hidden = codes.length - shown.length;
   const capTitle = caps.map((cap) => cap.label || cap.id).join(', ');
+  // Whether a link added or removed reaches the node while it runs.
+  const linksLabel = pod.liveLinks === undefined ? '—' : pod.liveLinks ? 'yes' : 'no';
+  const linksNote =
+    pod.liveLinks === undefined
+      ? undefined
+      : pod.liveLinks
+        ? 'On KubeNDT Meshnet a link added or removed reaches the running node'
+        : 'The node binds its interfaces when it starts, so a link added or removed recreates it';
   return (
     <>
       <div className="pod-line">
@@ -53,6 +61,12 @@ const SummaryTab = ({
         <span className="pod-label">Runtime:</span>
         <span className="pod-value" title={runtimeNote}>
           {runtimeLabel}
+        </span>
+      </div>
+      <div className="pod-line">
+        <span className="pod-label">Live links:</span>
+        <span className="pod-value" title={linksNote}>
+          {linksLabel}
         </span>
       </div>
       <div className="pod-line">

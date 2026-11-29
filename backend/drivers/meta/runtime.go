@@ -16,3 +16,30 @@ const (
 type RuntimeProvider interface {
 	Runtime() string
 }
+
+// LiveLinksProvider is implemented by a container driver whose nodes bind
+// their interfaces when they start, so a link added or removed while one
+// runs needs it recreated. A QEMU guest never takes one, its NICs are fixed
+// at boot.
+type LiveLinksProvider interface {
+	TakesLinksLive() bool
+}
+
+// TakesLinksLive says whether a node of the driver works with a link added or
+// removed while it runs.
+func TakesLinksLive(driver any) bool {
+	if p, ok := driver.(LiveLinksProvider); ok {
+		return p.TakesLinksLive()
+	}
+	if rp, ok := driver.(RuntimeProvider); ok && rp.Runtime() == RuntimeQEMU {
+		return false
+	}
+	return true
+}
+
+// InterfaceReleaser is implemented by a driver that holds something of an
+// interface beyond it, a P4 switch's port, which it has to let go when the
+// interface's link is removed from a running node.
+type InterfaceReleaser interface {
+	ReleaseInterface(iface string) [][]string
+}

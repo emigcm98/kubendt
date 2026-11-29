@@ -32,6 +32,7 @@ var _ capabilities.P4Capable = (*P4SwitchDriver)(nil)
 var _ capabilities.P4Inspector = (*P4SwitchDriver)(nil)
 var _ drivers_meta.KnownImagesProvider = (*P4SwitchDriver)(nil)
 var _ drivers_meta.ReadinessProbeProvider = (*P4SwitchDriver)(nil)
+var _ drivers_meta.InterfaceReleaser = (*P4SwitchDriver)(nil)
 
 const (
 	p4ThriftPort   = "9090"
@@ -136,6 +137,17 @@ func (P4SwitchDriver) RemoveInterfaceFromBridge(iface, bridge string) [][]string
 	return [][]string{p4cli("port_remove " + n), {"sh", "-c", portUnwrap(iface)}}
 }
 
+// ReleaseInterface takes away the port and the veth pair of an interface whose
+// link went while the switch runs. The switch keeps both otherwise, a port
+// that reads a pair nothing feeds.
+func (P4SwitchDriver) ReleaseInterface(iface string) [][]string {
+	n := portNumberFromName(iface)
+	if n == "" {
+		return nil
+	}
+	return [][]string{{"sh", "-c", "printf 'port_remove " + n + "\\n' | " + p4CLI + " >/dev/null 2>&1; " + portUnwrap(iface)}}
+}
+
 func (P4SwitchDriver) LoadProgram(content string) [][]string {
 	return [][]string{
 		{"sh", "-c", "mkdir -p /run/kubendt && printf '%s\\n' " + shellSingleQuote(content) + " > " + p4ProgramPath},
@@ -222,20 +234,39 @@ var (
 	p4ActRe   = regexp.MustCompile(`^Action entry:\s*(\S+)\s*-\s*(.*)$`)
 )
 
+// p4IfacesMarker separates the switch's ports from the pod's interfaces in
+// the ports read.
+const p4IfacesMarker = "__kubendt_ifaces__"
+
 func (P4SwitchDriver) P4Ports(namespace, pod string) (capabilities.Rows, error) {
-	out, err := executor.ExecAndGet(namespace, pod, p4read("show_ports"))
+	cmd := p4read("show_ports")
+	cmd[2] += "; echo " + p4IfacesMarker + "; ls /sys/class/net"
+	out, err := executor.ExecAndGet(namespace, pod, cmd)
 	if err != nil {
 		return nil, err
 	}
 	return parseP4Ports(string(out)), nil
 }
 
+// parseP4Ports reads show_ports, and after the marker the pod's interfaces:
+// a port whose interface is no longer there reads as gone, whatever its
+// veth says.
 func parseP4Ports(text string) capabilities.Rows {
+	ports, ifacesText, listed := strings.Cut(text, p4IfacesMarker)
+	ifaces := map[string]bool{}
+	for _, name := range strings.Fields(ifacesText) {
+		ifaces[name] = true
+	}
 	rows := capabilities.Rows{}
-	for _, line := range strings.Split(text, "\n") {
+	for _, line := range strings.Split(ports, "\n") {
 		if m := p4PortRe.FindStringSubmatch(line); m != nil {
 			// A port reads its veth, named after the interface.
-			rows = append(rows, map[string]string{"port": m[1], "iface": strings.TrimSuffix(m[2], "-p4"), "status": strings.ToLower(m[3])})
+			iface := strings.TrimSuffix(m[2], "-p4")
+			status := strings.ToLower(m[3])
+			if listed && !ifaces[iface] {
+				status = "gone"
+			}
+			rows = append(rows, map[string]string{"port": m[1], "iface": iface, "status": status})
 		}
 	}
 	return rows

@@ -80,6 +80,10 @@ On a cluster running KubeNDT Meshnet the shaping of a link end goes into its Top
 
 Not a failure. A pod had operations configured on a link the modify removed (an address, a bridge port, a route through its subnet) and they went with the interface, so they are out of its history too. A link added back, even with the same name, is a new interface: send the configure again for what is still wanted.
 
+## A modify warns `interface_not_released`
+
+On a cluster running KubeNDT Meshnet a modify that removes a link leaves its pods running, and a node that holds something of the interface beyond it lets it go then: a P4 switch its port and the veth pair behind it, an Open vSwitch switch its port. The warning names the interfaces where that failed: the switch still lists the port (`p4_ports` reads it as `gone`), and an Open vSwitch one attaches again an interface that comes back with that name. A Restart of the node clears it.
+
 ## A deploy warns `meshnet_unsupported`
 
 The cluster runs a Meshnet this KubeNDT was not made for: KubeNDT Meshnet older than 1.0.0, a newer major of it, or an image that is neither the stock Meshnet (`networkop/meshnet`) nor KubeNDT Meshnet (`emigcm98/meshnet`). The deploy goes on. The cluster page names what runs. A mirror keeps its name as long as the image keeps the repository's path.

@@ -101,6 +101,15 @@ func (OpenVSwitchDriver) RemoveInterfaceFromBridge(iface, bridge string) [][]str
 	}
 }
 
+var _ drivers_meta.InterfaceReleaser = (*OpenVSwitchDriver)(nil)
+
+// ReleaseInterface takes the port of an interface whose link went while the
+// switch runs off its bridge. OVS keeps the record otherwise and attaches an
+// interface that comes back with that name, which the history no longer has.
+func (OpenVSwitchDriver) ReleaseInterface(iface string) [][]string {
+	return [][]string{{"ovs-vsctl", "--if-exists", "del-port", iface}}
+}
+
 var _ capabilities.VLANCapable = (*OpenVSwitchDriver)(nil)
 
 func (OpenVSwitchDriver) VLANSetAccess(port string, vlan int) [][]string {
