@@ -46,7 +46,7 @@ kubectl -n kubendt-system create configmap kubendt-backend-config \
 kubectl -n kubendt-system rollout restart deploy/kubendt-backend
 ```
 
-The UI's only variable is `BACKEND_HOST`, set in `frontend.yaml` to the backend's Service.
+The UI's only variable is `BACKEND_HOST`, set in `frontend.yaml` to the backend's Service. Its nginx resolves that name through the pod's own DNS server when a request needs it, so the UI starts whether or not the backend's Service answers yet.
 
 Meshnet and, for VM nodes, `/dev/kvm` on the workers are the cluster's side, as for any install; metrics-server is optional.
 
@@ -179,4 +179,4 @@ Programmatic access uses **API tokens** (created in the dashboard or via `POST /
 
 - `REACT_APP_API_BASE_URL`: API base URL, read at build time (`/api` in the published image, which proxies it).
 - `PORT`: frontend dev server port (default `3000`).
-- `BACKEND_HOST`: in the published image, the host its nginx proxies `/api` to (default `backend`, the compose service; `kubendt-backend` in the cluster manifests).
+- `BACKEND_HOST`: in the published image, the host its nginx proxies `/api` to (default `backend`, the compose service; `kubendt-backend` in the cluster manifests). A DNS name, resolved per request with the container's own resolvers, or an address. A short Service name gets the pod's namespace domain at start and a name of `/etc/hosts` its address, since nginx's resolver follows neither.

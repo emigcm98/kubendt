@@ -121,6 +121,7 @@ func applyConfig(cfg *rest.Config) error {
 	// The active cluster just changed: force the next CurrentClusterID() to
 	// re-resolve against it instead of returning the previous cluster's UID.
 	invalidateClusterID()
+	resetReach()
 	return nil
 }
 

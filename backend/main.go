@@ -40,19 +40,15 @@ func main() {
 		log.Printf("ℹ️ Starting without a Kubernetes connection; load a kubeconfig via the UI/API to begin")
 	}
 
-	// Cluster-dependent startup sync only runs when a kubeconfig is loaded. A
-	// transient connection failure is a warning, not a crash.
+	// What the start does on the cluster waits for a cluster that answers.
+	// One that does not is no reason to exit: the UI is served to say so and
+	// the work is done the first time the API answers.
 	if kubeclient.IsConfigured() {
-		if err := helpers.RecordActiveCluster(); err != nil {
-			log.Printf("⚠️ Could not record active cluster in registry: %v", err)
-		}
-		if err := helpers.EnsureSystemNamespace(); err != nil {
-			log.Printf("⚠️ Could not ensure the system namespace: %v", err)
-		}
-		// What an older backend kept in its database or on disk moves into
-		// the cluster now, so the volume behind them can go.
-		if err := helpers.MigrateAllNamespaces(); err != nil {
-			log.Printf("⚠️ Could not move the state kept outside the cluster: %v", err)
+		if err := kubeclient.CheckCluster(context.Background()); err != nil {
+			kubeclient.SetWaiting(true)
+			log.Printf("⚠️ The cluster's API does not answer (%v): serving the UI and the health endpoints until it does", err)
+		} else {
+			startOnCluster()
 		}
 	}
 
@@ -151,6 +147,10 @@ func main() {
 	// Pods Kubernetes recreates on its own get their configuration back.
 	watchCtx, stopWatch := context.WithCancel(context.Background())
 	defer stopWatch()
+	kubeclient.WatchCluster(watchCtx)
+	if kubeclient.Waiting() {
+		go waitForCluster(watchCtx)
+	}
 	handlers.StartRecoveryWatcher(watchCtx)
 	log.Printf("Pod exec transport: %s", kubeclient.ExecTransport())
 	log.Printf("KubeNDT backend listening on :%s", port)
@@ -167,5 +167,47 @@ func main() {
 		log.Printf("⚠️ Forced shutdown after timeout: %v", err)
 	} else {
 		log.Printf("✅ Clean shutdown complete")
+	}
+}
+
+// startOnCluster is what the backend does on its cluster before serving it.
+// A failure of any of these is a warning, they are done again when needed.
+func startOnCluster() {
+	if err := helpers.RecordActiveCluster(); err != nil {
+		log.Printf("⚠️ Could not record active cluster in registry: %v", err)
+	}
+	if err := helpers.EnsureSystemNamespace(); err != nil {
+		log.Printf("⚠️ Could not ensure the system namespace: %v", err)
+	}
+	// What an older backend kept in its database or on disk moves into
+	// the cluster now, so the volume behind them can go.
+	if err := helpers.MigrateAllNamespaces(); err != nil {
+		log.Printf("⚠️ Could not move the state kept outside the cluster: %v", err)
+	}
+}
+
+// waitForCluster does the start's work on the cluster the first time its API
+// answers, for a start that found it silent.
+func waitForCluster(ctx context.Context) {
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if kubeclient.CheckCluster(ctx) != nil {
+			continue
+		}
+		startOnCluster()
+		// The same end a start on an answering cluster has when the accounts
+		// cannot be read.
+		if err := auth.Bind(); err != nil {
+			log.Fatalf("❌ Could not initialize authentication: %v", err)
+		}
+		kubeclient.SetWaiting(false)
+		log.Printf("✅ The cluster's API answers, the backend is bound to it")
+		return
 	}
 }

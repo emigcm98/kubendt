@@ -25,6 +25,11 @@ COPY --from=build /app/build /usr/share/nginx/html
 # cluster names it when set.
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 ENV BACKEND_HOST=backend
+# The template's resolver is the container's own, read from resolv.conf by
+# the image's entrypoint, and backend-host.envsh makes the name one it can
+# resolve.
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
+COPY --chmod=755 backend-host.envsh /docker-entrypoint.d/16-backend-host.envsh
 
 EXPOSE 8080
 

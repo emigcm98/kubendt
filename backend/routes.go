@@ -10,8 +10,10 @@ import (
 
 // Define REST routes
 func SetupRoutes(router *gin.Engine) {
-	// Auth is the outer gate: reject unauthenticated requests first, then the
-	// kubeconfig gate rejects cluster ops until a kubeconfig is loaded.
+	// A backend still waiting for its cluster says so before anything else.
+	// Then auth is the outer gate: reject unauthenticated requests first, then
+	// the kubeconfig gate rejects cluster ops until a kubeconfig is loaded.
+	router.Use(handlers.RequireClusterAnswered())
 	router.Use(handlers.RequireAuth())
 	router.Use(handlers.RequireKubeconfig())
 	router.Use(handlers.RequireAccess())

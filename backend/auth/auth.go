@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"kubendt/kubeclient"
 	"kubendt/settings"
 
 	"golang.org/x/crypto/bcrypt"
@@ -124,6 +125,12 @@ func Init() error {
 	sessionKey = key
 	mu.Unlock()
 
+	// A cluster that is configured and does not answer holds the accounts:
+	// nobody signs in and nothing is written until Bind reads them.
+	if kubeclient.Waiting() {
+		log.Printf("ℹ️ The accounts live in the cluster, nobody can sign in until its API answers")
+		return nil
+	}
 	if err := Bind(); err != nil {
 		return err
 	}
@@ -147,6 +154,18 @@ func Bind() error {
 		return nil
 	}
 	homeSecrets = client
+	if err := bindHome(); err != nil {
+		// A store that could not be read is not written to either.
+		homeSecrets = nil
+		mu.Lock()
+		bound = false
+		mu.Unlock()
+		return err
+	}
+	return nil
+}
+
+func bindHome() error {
 	if err := migrateFromDatabase(); err != nil {
 		return err
 	}
@@ -467,10 +486,16 @@ func refreshStoreIfStale() {
 	mu.RLock()
 	stale := bound && time.Since(storeLoadedAt) > storeReloadEvery
 	mu.RUnlock()
-	if stale {
-		if err := reloadStore(); err != nil {
-			log.Printf("⚠️ Could not re-read the auth store: %v", err)
-		}
+	if !stale || kubeclient.ClusterState() == kubeclient.ClusterUnreachable {
+		return
+	}
+	if err := reloadStore(); err != nil {
+		log.Printf("⚠️ Could not re-read the auth store: %v", err)
+		// The next try waits its turn, or every request would wait on a
+		// cluster that does not answer.
+		mu.Lock()
+		storeLoadedAt = time.Now()
+		mu.Unlock()
 	}
 }
 

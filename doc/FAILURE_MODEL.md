@@ -33,6 +33,10 @@ SQLite is optional. When `KUBENDT_DB_PATH` names a file (`/data/kubendt.db` on t
 
 **Wrong cluster or credentials.** With no kubeconfig or no permissions the API answers errors and the dashboard shows the cluster as unreachable. Nothing is modified.
 
+**The cluster's API does not answer.** At start the backend does not exit: it serves the UI and the health endpoints, `/readyz` answers 200 with `checks.kubernetes: unreachable`, and a login or any other request answers 503 `CLUSTER_UNREACHABLE`, with a session or a token too, since the accounts live in the cluster and nothing is read or written until it answers. It asks again every few seconds and binds by itself. The UI shows a page saying so in place of the login, and a page that was open keeps its session. Lost while running, sessions hold, `/readyz` and a notice in the UI say it, requests to the cluster fail with the API's own error and the recovery of pods waits. Nothing is modified either way.
+
+**The backend does not answer.** The UI's nginx stays up and answers 502 for `/api`: it resolves the backend's name when a request needs it, so it starts before the backend and follows it to a new address. The UI says the backend is not answering and goes on by itself when it is back.
+
 ## Cluster and pod failures
 
 **Pod recreated by KubeNDT** (the Restart action, a modify that restarts a peer, the heal pass). Handled. The link pass puts the MTU and the extra addresses of its links back (with KubeNDT Meshnet the daemon does, from the Topology), the pod's history is replayed in order, the neighbours' operations that touch the interface Meshnet recreated (bridge membership, addresses, routes, qdiscs) are re-applied, guest-VM neighbours get their TC redirect rewired (KubeNDT Meshnet keeps the neighbours' interfaces, so nothing is done to them), and a command that fails while a daemon is still starting is retried before the operation is given up on. Restart latency is bounded by the node's `terminationGracePeriodSeconds` (2 s by default) plus its image start and readiness time.

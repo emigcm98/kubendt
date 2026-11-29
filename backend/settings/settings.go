@@ -106,6 +106,13 @@ func saved() map[string]string {
 	if client == nil {
 		return map[string]string{}
 	}
+	// A cluster known not to answer is not asked on every request's behalf.
+	if kubeclient.ClusterState() == kubeclient.ClusterUnreachable {
+		if snapshot == nil {
+			return map[string]string{}
+		}
+		return snapshot
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	cm, err := client.Get(ctx, ConfigMapName, metav1.GetOptions{})

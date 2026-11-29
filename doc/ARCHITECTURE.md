@@ -21,10 +21,11 @@ Every command a node runs goes through a pod exec, a round trip to the API serve
 
 ## Authentication
 
-Two middlewares run before any handler:
+Three middlewares run before any handler:
 
+- `RequireClusterAnswered`: while the backend waits for a cluster whose API has not answered since it started, everything but the health endpoints and `/auth/me` answers 503 `CLUSTER_UNREACHABLE`, ahead of the session check, which could not tell a good session from a bad one without the accounts.
 - `RequireAuth`: needs a valid session cookie or API token, else 401. Allowlist: `/healthz`, `/readyz`, `/version`, `/auth/*`.
-- `RequireKubeconfig`: cluster operations return 503 while the backend has no cluster, neither a kubeconfig nor a ServiceAccount.
+- `RequireKubeconfig`: cluster operations return 503 `NO_KUBECONFIG` while the backend has no cluster, neither a kubeconfig nor a ServiceAccount.
 
 Login checks the admin password (bcrypt) and issues an HttpOnly session cookie. Sessions are opaque tokens in SQLite, expire by idle/absolute timeout, and are cleared on restart. API tokens are long-lived bearer tokens for scripts, revocable and optionally expiring. Token management (create/revoke) needs a session or the password, not a token. Credential checks go through an `Authenticator` interface, so another backend such as LDAP can be added later.
 
