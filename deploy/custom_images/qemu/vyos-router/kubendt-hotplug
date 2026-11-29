@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""kubendt-hotplug add|del <ethN>
+
+Gives the running guest a NIC for a pod interface that appeared after boot,
+or takes away the NIC of one whose link went, so a link change does not need
+the guest restarted. It does for one interface what entrypoint.sh does for
+all of them at boot: the tap, the TC redirect, the NIC with the pod
+interface's MAC, and the guest's interface config with the pod's addresses.
+
+Run by the backend inside the pod. Safe to run twice, and it undoes a failed
+add: the pod's addresses only leave the pod once the guest has them.
+"""
+import fcntl
+import json
+import os
+import re
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+QMP_SOCKET = os.environ.get("QMP_SOCKET", "/run/kubendt-qmp.sock")
+PAIRS_FILE = os.environ.get("REWIRE_PAIRS_FILE", "/run/kubendt-rewire-pairs")
+LOCK_FILE = "/run/kubendt-hotplug.lock"
+LINK_MTU = os.environ.get("KUBENDT_LINK_MTU", "")
+# The backend gives an exec 30 s, this gives up first and says why.
+DEADLINE = 25
+
+
+class Failed(Exception):
+    pass
+
+
+def run(*cmd, check=True):
+    done = subprocess.run(cmd, capture_output=True, text=True)
+    if check and done.returncode != 0:
+        raise Failed(f"{' '.join(cmd)}: {done.stderr.strip() or done.stdout.strip()}")
+    return done.stdout
+
+
+class QMP:
+    """QEMU's control socket, one command at a time."""
+
+    def __init__(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        try:
+            self.sock.connect(QMP_SOCKET)
+        except OSError as err:
+            raise Failed(f"QEMU's control socket {QMP_SOCKET}: {err}")
+        self.file = self.sock.makefile("rw")
+        self.events = []
+        self.file.readline()
+        self.cmd("qmp_capabilities")
+
+    def cmd(self, execute, **arguments):
+        message = {"execute": execute}
+        if arguments:
+            message["arguments"] = arguments
+        self.file.write(json.dumps(message) + "\n")
+        self.file.flush()
+        while True:
+            answer = json.loads(self.file.readline())
+            if "event" in answer:
+                self.events.append(answer)
+                continue
+            if "error" in answer:
+                raise Failed(f"QEMU refused {execute}: {answer['error'].get('desc', answer['error'])}")
+            return answer.get("return")
+
+    def devices(self):
+        return {d["name"] for d in self.cmd("qom-list", path="/machine/peripheral")}
+
+    def gone(self, device, timeout=10):
+        """Waits for the guest to let the device go."""
+        seen = lambda e: e.get("event") == "DEVICE_DELETED" and e.get("data", {}).get("device") == device
+        if any(seen(e) for e in self.events):
+            return True
+        self.sock.settimeout(timeout)
+        try:
+            while True:
+                event = json.loads(self.file.readline())
+                if seen(event):
+                    return True
+        except (OSError, ValueError):
+            return False
+        finally:
+            self.sock.settimeout(None)
+
+
+def guest(command, check=True):
+    return run("ssh_qemu", command, check=check)
+
+
+def api(endpoint, data):
+    """One call to the guest's HTTP API: whether it took it, and what it said."""
+    done = subprocess.run(["vyos_api", endpoint, json.dumps(data)], capture_output=True, text=True)
+    try:
+        answer = json.loads(done.stdout)
+    except ValueError:
+        return False, (done.stdout + done.stderr).strip()[-300:]
+    return bool(answer.get("success")), answer.get("data") if answer.get("success") else str(answer.get("error")).strip()
+
+
+def exists(iface):
+    return os.path.isdir(f"/sys/class/net/{iface}")
+
+
+def is_uplink(iface):
+    # A host uplink keeps the host network's MTU, as at boot.
+    return " macvlan " in run("ip", "-d", "link", "show", iface, check=False)
+
+
+def pairs(change):
+    """The interfaces kubendt-rewire-tc redoes the redirects of."""
+    try:
+        current = open(PAIRS_FILE).read().split()
+    except OSError:
+        current = []
+    current = change([p for p in current if p])
+    with open(PAIRS_FILE, "w") as f:
+        f.write("".join(p + "\n" for p in current))
+
+
+def redirect(iface, tap):
+    for a, b in ((iface, tap), (tap, iface)):
+        run("tc", "qdisc", "del", "dev", a, "ingress", check=False)
+        run("tc", "qdisc", "add", "dev", a, "ingress")
+        run("tc", "filter", "add", "dev", a, "parent", "ffff:", "protocol", "all", "u32", "match", "u8", "0", "0", "action", "mirred", "egress", "redirect", "dev", b)
+
+
+def unwire(qmp, iface, tap):
+    """Takes the NIC, its backend and its tap away, whatever of them is there."""
+    if f"nic-{iface}" in qmp.devices():
+        qmp.cmd("device_del", id=f"nic-{iface}")
+        if not qmp.gone(f"nic-{iface}"):
+            raise Failed(f"the guest did not let go of the NIC of {iface}")
+    try:
+        qmp.cmd("netdev_del", id=f"net-{iface}")
+    except Failed:
+        pass
+    if exists(tap):
+        run("ip", "link", "del", tap, check=False)
+    if exists(iface):
+        run("tc", "qdisc", "del", "dev", iface, "ingress", check=False)
+    pairs(lambda current: [p for p in current if p != f"{iface}:{tap}"])
+
+
+def add(iface, tap):
+    for _ in range(20):
+        if exists(iface):
+            break
+        time.sleep(0.5)
+    else:
+        raise Failed(f"the pod has no {iface}")
+    mac = open(f"/sys/class/net/{iface}/address").read().strip()
+    addresses = [line.split()[3] for line in run("ip", "-o", "addr", "show", "dev", iface, "scope", "global").splitlines()]
+    mtu = "" if is_uplink(iface) else LINK_MTU
+
+    qmp = QMP()
+    try:
+        if not exists(tap):
+            run("ip", "tuntap", "add", "dev", tap, "mode", "tap")
+        for dev in (tap, iface):
+            run("ip", "link", "set", dev, "up")
+            run("ip", "link", "set", dev, "promisc", "on")
+        redirect(iface, tap)
+        if mtu:
+            # A VXLAN end born below the value refuses it, the backend settles that.
+            run("ip", "link", "set", "dev", iface, "mtu", mtu, check=False)
+            run("ip", "link", "set", "dev", tap, "mtu", mtu, check=False)
+        if f"nic-{iface}" not in qmp.devices():
+            try:
+                qmp.cmd("netdev_add", type="tap", id=f"net-{iface}", ifname=tap, script="no", downscript="no")
+            except Failed as err:
+                if "Duplicate" not in str(err):
+                    raise
+            qmp.cmd("device_add", driver=os.environ.get("NIC_MODEL", "virtio-net-pci"), netdev=f"net-{iface}", mac=mac, bus="pci.0", id=f"nic-{iface}")
+
+        # The guest names a NIC that appears after boot as its kernel does,
+        # so it gets the pod's name here, before anything is configured on it.
+        name = ""
+        for _ in range(20):
+            for line in guest("ip -o link").splitlines():
+                if mac in line.lower():
+                    name = line.split(":")[1].strip().split("@")[0]
+            if name:
+                break
+            time.sleep(0.5)
+        if not name:
+            raise Failed(f"the guest did not see the NIC of {iface}")
+        if name != iface:
+            guest(f"sudo ip link set dev {name} down && sudo ip link set dev {name} name {iface}")
+
+        base = ["interfaces", "ethernet", iface]
+        ops = [{"op": "set", "path": base + ["hw-id", mac]}, {"op": "set", "path": base + ["description", f"KubeNDT {iface}"]}]
+        ops += [{"op": "set", "path": base + ["address", a]} for a in addresses]
+        ops += [{"op": "set", "path": base + ["offload", o]} for o in ("gro", "gso", "sg", "tso")]
+        if mtu:
+            ops.append({"op": "set", "path": base + ["mtu", mtu]})
+        ok, said = api("configure", ops)
+        if not ok:
+            raise Failed(f"the guest refused the config of {iface}: {said}")
+    except Failed:
+        try:
+            api("configure", [{"op": "delete", "path": ["interfaces", "ethernet", iface]}])
+            unwire(qmp, iface, tap)
+        except Failed:
+            pass
+        raise
+
+    # Only now do the addresses leave the pod: the guest carries them.
+    for address in addresses:
+        run("ip", "addr", "del", address, "dev", iface, check=False)
+    pairs(lambda current: [p for p in current if p != f"{iface}:{tap}"] + [f"{iface}:{tap}"])
+    print(f"{iface} attached: {mac} {' '.join(addresses) or 'no address'}")
+
+
+def remove(iface, tap):
+    qmp = QMP()
+    # The guest's config goes first: with the NIC gone VyOS no longer lets
+    # that interface's node be deleted.
+    answered, there = api("retrieve", {"op": "exists", "path": ["interfaces", "ethernet", iface]})
+    if not answered:
+        # Not knowing is no reason to go on: the NIC stays until the guest says.
+        raise Failed(f"the guest's API did not say whether it has a config for {iface}: {there}")
+    if there is True and f"nic-{iface}" in qmp.devices():
+        ok, said = api("configure", [{"op": "delete", "path": ["interfaces", "ethernet", iface]}])
+        if not ok:
+            raise Failed(f"the guest refused to drop the config of {iface}: {said}")
+    unwire(qmp, iface, tap)
+    print(f"{iface} released")
+
+
+def main():
+    if len(sys.argv) != 3 or sys.argv[1] not in ("add", "del") or not re.fullmatch(r"eth[1-9][0-9]*", sys.argv[2]):
+        print("usage: kubendt-hotplug add|del <ethN>", file=sys.stderr)
+        return 2
+    action, iface = sys.argv[1], sys.argv[2]
+    tap = "tap" + iface[3:]
+
+    def late(*_):
+        print(f"kubendt-hotplug {action} {iface}: no end after {DEADLINE}s", file=sys.stderr)
+        os._exit(1)
+
+    signal.signal(signal.SIGALRM, late)
+    signal.alarm(DEADLINE)
+    with open(LOCK_FILE, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            (add if action == "add" else remove)(iface, tap)
+        except Failed as err:
+            print(f"kubendt-hotplug {action} {iface}: {err}", file=sys.stderr)
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

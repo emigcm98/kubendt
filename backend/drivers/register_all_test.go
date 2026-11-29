@@ -47,10 +47,12 @@ func TestRegisterAllDriversSatisfyContract(t *testing.T) {
 }
 
 // TestLiveLinksPerDriver pins which nodes take a link added or removed while
-// they run: the guest VMs and a NOS that maps its interfaces at start do not.
+// they run: a guest VM whose image cannot give it a NIC and a NOS that maps
+// its interfaces at start do not. A VyOS guest does, through its image's
+// helper, which is why it attaches, releases and is probed.
 func TestLiveLinksPerDriver(t *testing.T) {
 	RegisterAllDrivers()
-	notLive := map[string]bool{"VyOSRouterDriver": true, "EXOSSwitchDriver": true, "XRDRouterDriver": true}
+	notLive := map[string]bool{"EXOSSwitchDriver": true, "XRDRouterDriver": true}
 	for _, d := range drivers_registry.ListAll() {
 		inst, err := drivers_registry.NewByName(d.Name)
 		if err != nil {
@@ -58,6 +60,17 @@ func TestLiveLinksPerDriver(t *testing.T) {
 		}
 		if got := drivers_meta.TakesLinksLive(inst); got == notLive[d.Name] {
 			t.Errorf("driver %q takes links live: %v", d.Name, got)
+		}
+		rp, _ := inst.(drivers_meta.RuntimeProvider)
+		if rp == nil || rp.Runtime() != drivers_meta.RuntimeQEMU || notLive[d.Name] {
+			continue
+		}
+		// A guest that takes links live has to say how, and on which image.
+		_, attaches := inst.(drivers_meta.InterfaceAttacher)
+		_, releases := inst.(drivers_meta.InterfaceReleaser)
+		_, probed := inst.(drivers_meta.LiveLinksProber)
+		if !attaches || !releases || !probed {
+			t.Errorf("guest driver %q takes links live without attach (%v), release (%v) or probe (%v)", d.Name, attaches, releases, probed)
 		}
 	}
 }

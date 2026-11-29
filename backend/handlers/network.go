@@ -416,11 +416,13 @@ func ModifyNetwork(c *gin.Context) {
 	// on a bridge that lists a port that is gone and drop the whole operation,
 	// the other ports with it.
 	var removedEnds map[string]*helpers.RemovedEnds
+	var addedEnds map[string][]string
 	if trackRemoved {
 		if linksAfter, err := helpers.BuildLinksFromTopologyCRDs(namespace); err != nil {
 			log.Printf("⚠️ Modify: could not read the links after the changes: %v", err)
 		} else {
 			removedEnds = helpers.RemovedLinkEnds(linksBefore, linksAfter)
+			addedEnds = helpers.AddedLinkEnds(linksBefore, linksAfter)
 			warnings = append(warnings, helpers.ForgetRemovedInterfaces(namespace, removedEnds, helpers.KeptSubnetsByPod(linksBefore, linksAfter))...)
 		}
 	}
@@ -460,9 +462,21 @@ func ModifyNetwork(c *gin.Context) {
 	// its NICs, is recreated. On the stock path a touched guest VM is.
 	bindsAtStart := isQemu
 	if forkPath {
+		// A guest VM takes links live only on an image that can, which is
+		// asked of the pod itself, once.
+		liveByPod := map[string]bool{}
 		bindsAtStart = func(podName string) bool {
 			live, known := liveByBase[baseOf(podName)]
-			return known && !live
+			if !known || !live {
+				return known
+			}
+			if !isQemu(podName) {
+				return false
+			}
+			if _, asked := liveByPod[podName]; !asked {
+				liveByPod[podName] = helpers.PodNameTakesLinksLive(namespace, podName)
+			}
+			return !liveByPod[podName]
 		}
 	}
 
@@ -676,6 +690,19 @@ func ModifyNetwork(c *gin.Context) {
 		if len(unsettled) > 0 {
 			heal = helpers.NeedsHeal(unsettled)
 			warnings = append(warnings, types.Warning{Kind: "meshnet_links_unsettled", Detail: helpers.UnsettledDetail(unsettled, heal && hasAdd && len(request.Add.Links) > 0)})
+		}
+		// The daemon has made the new interfaces. A running node with something
+		// to do for one, a guest VM a NIC, does it now, before anything is
+		// written on them. The pods made or recreated here started with theirs.
+		if len(addedEnds) > 0 {
+			started := make(map[string]struct{}, len(restartSet)+len(newPodsToWait))
+			for p := range restartSet {
+				started[p] = struct{}{}
+			}
+			for p := range newPodsToWait {
+				started[p] = struct{}{}
+			}
+			warnings = append(warnings, helpers.AttachAddedInterfaces(namespace, addedEnds, started)...)
 		}
 	}
 	if hasAdd && len(request.Add.Links) > 0 {

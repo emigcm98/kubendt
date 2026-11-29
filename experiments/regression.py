@@ -435,6 +435,22 @@ def ex6():
             ok, det, w = retry(ping(ex.ns, "host-0", ip), 90); ex.check(f"host-0 ping {ip}", ok, det, w)
         ok, det, w = retry(ping(ex.ns, "host-0", "fd00:10::2"), 90); ex.check("host-0 ping fd00:10::2 over IPv6 (router-1 route6 back through router-0)", ok, det, w)
         ok, det, w = retry(contains(ex.ns, "host-0", "wget -qO- http://10.0.4.10 2>&1", "<"), 60); ex.check("host-0 wget web-server (mounted index.html)", ok, det, w)
+        # A link given to a running VyOS and taken back. With KubeNDT Meshnet and an image that
+        # can, the guest gets and loses a NIC and the router is not recreated.
+        on_fork = ((client.cluster_status()[1] or {}).get("meshnet") or {}).get("path") == "fork"
+        if on_fork and any(p.get("name") == "router-0" and p.get("liveLinks") for p in (client.pods(ex.ns) or [])):
+            uid = lambda: C.kubectl_json(["-n", ex.ns, "get", "pod", "router-0"])["metadata"]["uid"]
+            before = uid()
+            link = {"node": "host-3", "localIntf": "eth2", "peerNode": "router-0", "peerIntf": "eth5", "localIp": "10.0.5.10/24", "peerIp": "10.0.5.1/24"}
+            st, r = api("POST", f"/network/modify-network/{ex.ns}", body={"add": {"links": [link]}})
+            ex.check("a link added to the running router-0, not recreated", st == 200 and "router-0" not in (r.get("restarted_pods") or []) and uid() == before, r if st != 200 else {k: r.get(k) for k in ("restarted_pods", "warnings")})
+            ok, det, w = retry(ping(ex.ns, "host-3", "10.0.5.1"), 60); ex.check("host-3 ping router-0 over the link added live", ok, det, w)
+            ok, det, w = retry(inspect_has(ex.ns, "router-0", "ospf_neighbors", "state", "Full"), 30); ex.check("router-0 OSPF still Full after it", ok, det, w)
+            st, r = api("POST", f"/network/modify-network/{ex.ns}", body={"delete": {"links": [link]}})
+            ex.check("the link removed from the running router-0, not recreated", st == 200 and uid() == before and not [x for x in (r.get("warnings") or []) if x.get("kind") == "interface_not_released"], r if st != 200 else {k: r.get(k) for k in ("restarted_pods", "warnings")})
+            ok, det, w = retry(ping(ex.ns, "host-0", "10.0.2.10"), 60); ex.check("host-0 still reaches 10.0.2.10 after it", ok, det, w)
+        else:
+            ex.note("router-0 does not take links live here (stock Meshnet, or an image without the helper): the live link step is skipped")
         if restart(ex, "router-1"):
             ok, det, w = retry(ping(ex.ns, "host-0", "10.0.2.10"), 300); ex.check("host-0 ping 10.0.2.10 after router-1 restart (VyOS replay)", ok, det, w)
             ok, det, w = retry(inspect_has(ex.ns, "router-0", "ospf_neighbors", "state", "Full"), 120); ex.check("router-0 OSPF Full again after router-1 restart", ok, det, w)

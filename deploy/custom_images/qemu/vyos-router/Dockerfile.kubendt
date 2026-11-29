@@ -90,13 +90,16 @@ RUN apt update && apt install -y \
     openssh-client \
     curl \
     whois \
+    python3-minimal \
     && rm -rf /var/lib/apt/lists/*
 
 # Customised VyOS qcow2 from stage 1 + launch script + boot config template
 COPY --from=customizer /work/vyos.qcow2 /vyos.qcow2
 COPY entrypoint.sh                     /entrypoint.sh
 COPY startup.cfg.tpl                   /startup.cfg.tpl
+# Adds and removes a NIC while the guest runs, for the backend (python3 above).
+COPY kubendt-hotplug                   /usr/local/bin/kubendt-hotplug
 
-RUN chmod +x /entrypoint.sh
+RUN chmod +x /entrypoint.sh /usr/local/bin/kubendt-hotplug
 
 CMD ["/entrypoint.sh"]

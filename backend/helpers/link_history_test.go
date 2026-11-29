@@ -139,3 +139,30 @@ func TestForgottenDetailCaps(t *testing.T) {
 		t.Errorf("a static route reads %q", s)
 	}
 }
+
+func TestAddedLinkEnds(t *testing.T) {
+	uid := func(n int) *int { return &n }
+	kept := types.LinkSpec{UID: uid(1), Node: "h-0", LocalIntf: "eth1", PeerNode: "r-0", PeerIntf: "eth1"}
+	before := []types.LinkSpec{kept, {UID: uid(2), Node: "h-1", LocalIntf: "eth1", PeerNode: "r-0", PeerIntf: "eth2"}}
+	after := []types.LinkSpec{kept,
+		// The same interface under a new uid: the daemon makes it again, so it is added (and removed).
+		{UID: uid(3), Node: "h-1", LocalIntf: "eth1", PeerNode: "r-0", PeerIntf: "eth2"},
+		{UID: uid(4), Node: "r-0", LocalIntf: "eth3", PeerNode: "external", PeerIntf: "ens18"},
+	}
+	added := AddedLinkEnds(before, after)
+	if got := added["r-0"]; len(got) != 2 || got[0] != "eth2" || got[1] != "eth3" {
+		t.Errorf("r-0 got %v, want eth2 and eth3", got)
+	}
+	if got := added["h-1"]; len(got) != 1 || got[0] != "eth1" {
+		t.Errorf("h-1 got %v, want eth1", got)
+	}
+	if _, touched := added["h-0"]; touched {
+		t.Errorf("h-0 kept its link and is listed: %v", added["h-0"])
+	}
+	if _, listed := added["external"]; listed {
+		t.Error("the host side of an uplink is no pod")
+	}
+	if removed := RemovedLinkEnds(before, after); removed["r-0"] == nil || !removed["r-0"].Ifaces["eth2"] {
+		t.Errorf("the redone link is also a removed one for r-0: %v", removed["r-0"])
+	}
+}

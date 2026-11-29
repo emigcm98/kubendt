@@ -35,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A Restart claims its pod, so a second one on the same pod answers 409 until the first ends, and every pod KubeNDT leaves configured carries the `kubendt/applied` annotation.
 - A configure on a pod that is being restarted or recovered answers 409, as a deploy, a modify or a clear do while a pod of the namespace is recovered.
 - The VyOS image boots sooner: its initramfs no longer sits through two fixed waits and the guest's locale and time zone come generated. A VyOS pod writes to a thin overlay of the image's disk, not to a copy of it on its worker.
+- A VyOS router takes and gives up a link while it runs: with KubeNDT Meshnet a modify gives its guest a NIC or removes one, where it recreated the router. It needs the VyOS image rebuilt, an older one is recreated as before.
 
 ### Fixed
 

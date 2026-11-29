@@ -82,7 +82,8 @@ This guide explains how to create custom QEMU-based network nodes from scratch. 
 6. **config.boot**: VyOS configuration file generated per-pod by `entrypoint.sh` and delivered to the guest as a seed CD-ROM (carries IPs, hostname, SSH keys, i.e. anything that depends on the specific pod).
 7. **SMBIOS Type 11 netmap + custom udev rule**: a MAC→ifname table passed to the guest via QEMU `-smbios type=11,value=...` so a build-time udev rule (`64-kubendt-net.rules`) can rename data NICs to the desired name _before_ VyOS' own naming rule runs. Required for non-consecutive names (`eth10`, holes after a delete, etc.). See [Interface Naming Inside The Guest](#interface-naming-inside-the-guest).
 8. **Disk overlay**: QEMU does not open the image's `/vyos.qcow2` for writing, which would make the container runtime copy the whole file into every pod. `entrypoint.sh` creates a thin qcow2 next to the seed with the image's disk as its backing file, and the guest writes there. It goes with the pod, as the guest's state always did.
-9. **Cluster passthrough (eth0)**: the pod's primary CNI interface is passed through like any data NIC (tap0 + TC redirect, same MAC). Its cluster IP and default route move into the VyOS config, so the guest is reachable at the pod IP and can `enable_snat eth0` like the native-container routers. The slirp NIC stays as a loopback-only backend channel, renamed to `eth999`. See [Cluster Passthrough (eth0)](#cluster-passthrough-eth0).
+9. **NIC hotplug**: QEMU's control socket (QMP) is open on a unix socket in the pod, and every NIC and its backend carry an id by the interface's name (`nic-eth2`, `net-eth2`). `kubendt-hotplug add|del ethN`, run by the backend, gives the running guest a NIC for a pod interface that appeared after boot, or takes one away, so a link added or removed does not restart the guest. See [NIC Hotplug](#nic-hotplug).
+10. **Cluster passthrough (eth0)**: the pod's primary CNI interface is passed through like any data NIC (tap0 + TC redirect, same MAC). Its cluster IP and default route move into the VyOS config, so the guest is reachable at the pod IP and can `enable_snat eth0` like the native-container routers. The slirp NIC stays as a loopback-only backend channel, renamed to `eth999`. See [Cluster Passthrough (eth0)](#cluster-passthrough-eth0).
 
 ---
 
@@ -464,6 +465,16 @@ PCI slot layout matters here. The guest kernel names NICs in slot order, so the 
 
 On the security side, the guest's sshd still binds `listen-address 192.168.255.15` (slirp IP), so the management key is not exposed on the cluster network. SSH at the cluster IP is a deliberate user action (`set service ssh listen-address <podIP>`), not a side effect.
 
+### NIC Hotplug
+
+With KubeNDT Meshnet a link added to a running pod shows up in it as a new interface, and one removed goes. [`kubendt-hotplug`](kubendt-hotplug) does for that one interface what `entrypoint.sh` does for all of them at boot.
+
+`kubendt-hotplug add eth3`: the tap and the two TC redirects, the link MTU, `netdev_add` and `device_add` over QMP with the pod interface's MAC, and then the guest's side. The guest names a NIC that appears after boot as its kernel does, the next free `ethN`: VyOS's naming script does nothing once the boot is over, and config for an interface that is not there yet is refused, so the name cannot be pinned beforehand. The helper renames it in the guest to the pod interface's name before anything is configured on it, and commits its `hw-id`, addresses, MTU and offloads through the API. Only then do the addresses leave the pod's interface. A failure undoes what was done, the pod keeps its addresses and the helper exits non-zero.
+
+`kubendt-hotplug del eth3`: the guest's interface config first, then `device_del`, `netdev_del`, the tap and the redirect. The order matters: with the NIC gone VyOS no longer lets that interface's config be deleted. It needs nothing of the pod's interface, which Meshnet may already have taken. What else in the guest's config names the interface, an OSPF network or a NAT rule, is left alone.
+
+Both are safe to run twice, take one lock and give up after 25 seconds, under the backend's exec deadline. The backend knows an image can do this by the helper being there (`test -x /usr/local/bin/kubendt-hotplug`); a router on an older image is recreated on a link change, as before. A guest rebooted from inside comes back on the seed's config, so a NIC added since is unconfigured there, as everything KubeNDT applied is.
+
 ### Guest tools
 
 The driver declares, through `GuestToolProvider`, which of the platform's tools run inside the guest: the trace and the throughput test. VyOS already ships `traceroute`, `tcptraceroute` and `mtr`. Its `iperf3` is the 3.12 of Debian 12, which lacks the `--json-stream` the backend reads, so `Dockerfile.kubendt` builds a static iperf3 of the version the toolbox has (pinned tarball, checked by hash) and `customize-qcow2.sh` uploads it to `/usr/local/bin/iperf3` in the overlay, ahead of the stock binary on `PATH` and on sudo's `secure_path`. That is the pattern for any tool a driver promises: the image build puts it in the guest, the driver declares it, and nothing is installed at boot.
@@ -571,6 +582,8 @@ All runtime behaviour of `entrypoint.sh` can be tuned without rebuilding the ima
 | `MGMT_GATEWAY` | `192.168.255.2` | Gateway IP within the management network (assigned by QEMU slirp). |
 | `MGMT_VM_IP` | `192.168.255.15/24` | IP assigned to the VyOS guest on the management network. |
 | `WORKDIR` | `/run/vyos-seed` | Working directory for the generated seed files and the disk overlay. |
+| `QMP_SOCKET` | `/run/kubendt-qmp.sock` | QEMU's control socket, which `kubendt-hotplug` talks to. |
+| `REWIRE_PAIRS_FILE` | `/run/kubendt-rewire-pairs` | The interfaces `kubendt-rewire-tc` redoes the redirects of, kept current by `kubendt-hotplug`. |
 
 ### Commonly tuned variables
 
