@@ -47,7 +47,7 @@ func podsToExplain(pods []v1.Pod, names []string) []*v1.Pod {
 		switch {
 		case !ready:
 			unready = append(unready, pod)
-		case mainRestarts(pod) > 0:
+		case MainRestarts(pod) > 0:
 			restarted = append(restarted, pod)
 		}
 	}
@@ -59,7 +59,8 @@ func podsToExplain(pods []v1.Pod, names []string) []*v1.Pod {
 	return append(unready, restarted...)
 }
 
-func mainRestarts(pod *v1.Pod) int {
+// MainRestarts is how many times the pod's main container restarted.
+func MainRestarts(pod *v1.Pod) int {
 	for _, cs := range pod.Status.ContainerStatuses {
 		if cs.Name == pod.Spec.Containers[0].Name {
 			return int(cs.RestartCount)
@@ -114,7 +115,7 @@ func UnreadyPodLogs(namespace string, podNames []string) []types.PodLogTail {
 		if len(out) == podLogTailPods || ctx.Err() != nil {
 			break
 		}
-		tail := types.PodLogTail{Pod: pod.Name, Restarts: mainRestarts(pod), Log: read(pod, false)}
+		tail := types.PodLogTail{Pod: pod.Name, Restarts: MainRestarts(pod), Log: read(pod, false)}
 		// A run that printed the same as the last adds nothing.
 		if tail.Restarts > 0 {
 			if tail.PreviousLog = read(pod, true); tail.PreviousLog == tail.Log {

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	drivers_meta "kubendt/drivers/meta"
 	"kubendt/helpers"
 	"kubendt/kubeclient"
 
@@ -51,8 +52,9 @@ func RecoveryEnabled() bool {
 
 // What a sweep finds to do on a pod.
 const (
-	recoveryRecover  = "recover"  // Ready and without a stamp: recreated behind KubeNDT's back
-	recoveryRecreate = "recreate" // left half way by whoever was on it
+	recoveryRecover   = "recover"   // Ready and without a stamp: recreated behind KubeNDT's back
+	recoveryRecreate  = "recreate"  // left half way by whoever was on it
+	recoveryRestarted = "restarted" // its container restarted in place since it was stamped
 )
 
 type recoveryTask struct {
@@ -67,6 +69,7 @@ type recoveryWatcher struct {
 	tries     map[string]int             // namespace/pod, recoveries that failed in a row
 	notBefore map[string]time.Time       // namespace/pod, the wait before another try
 	busy      map[string]bool            // namespaces with a recovery running
+	recreated map[string][]time.Time     // namespace/pod, when it was recreated for a restarted container
 	slots     chan struct{}
 }
 
@@ -76,6 +79,7 @@ func newRecoveryWatcher() *recoveryWatcher {
 		tries:     map[string]int{},
 		notBefore: map[string]time.Time{},
 		busy:      map[string]bool{},
+		recreated: map[string][]time.Time{},
 		slots:     make(chan struct{}, recoveryParallel),
 	}
 }
@@ -117,37 +121,52 @@ func podIsReady(pod *v1.Pod) bool {
 // after a failed try is over. One left "applying" is for whoever holds its
 // claim, and for a recreation when nobody does, which the worker checks.
 // readySeen is kept up to date as it goes.
-func recoveryTasks(namespace string, pods []*v1.Pod, now time.Time, readySeen map[k8stypes.UID]time.Time, notBefore map[string]time.Time) []recoveryTask {
+func recoveryTasks(namespace string, pods []*v1.Pod, now time.Time, readySeen map[k8stypes.UID]time.Time, notBefore map[string]time.Time, keeper func(*v1.Pod) bool) []recoveryTask {
 	var tasks []recoveryTask
 	for _, pod := range pods {
 		if pod.DeletionTimestamp != nil || len(pod.Spec.Containers) == 0 {
 			delete(readySeen, pod.UID)
 			continue
 		}
-		state, _ := helpers.StampOf(pod)
-		switch state {
-		case "":
-			if !podIsReady(pod) {
-				delete(readySeen, pod.UID)
-				continue
-			}
-			since, seen := readySeen[pod.UID]
-			if !seen {
-				readySeen[pod.UID] = now
-				continue
-			}
-			if now.Sub(since) < recoverySettle || now.Before(notBefore[namespace+"/"+pod.Name]) {
-				continue
-			}
-			tasks = append(tasks, recoveryTask{Pod: pod.Name, UID: pod.UID, Kind: recoveryRecover})
-		case helpers.PodStampApplying:
+		state, restarts := helpers.StampOf(pod)
+		kind := ""
+		switch {
+		case state == "":
+			kind = recoveryRecover
+		case state == helpers.PodStampApplied && restarts != helpers.MainRestarts(pod):
+			kind = recoveryRestarted
+		case state == helpers.PodStampApplying:
 			tasks = append(tasks, recoveryTask{Pod: pod.Name, UID: pod.UID, Kind: recoveryRecreate})
-		default:
-			delete(readySeen, pod.UID)
+			continue
 		}
+		// A pod without a stamp has to have been Ready for a moment. One whose
+		// container restarted is acted on as it is when its driver loses its
+		// state, since it is recreated and there is no point in letting a VM
+		// boot first; one that keeps it waits to be Ready, with nothing to do
+		// meanwhile. All past the wait after a failed try.
+		if kind == "" || (!podIsReady(pod) && (kind == recoveryRecover || keeper(pod))) {
+			delete(readySeen, pod.UID)
+			continue
+		}
+		since, seen := readySeen[pod.UID]
+		if !seen {
+			readySeen[pod.UID] = now
+			continue
+		}
+		if now.Sub(since) < recoverySettle || now.Before(notBefore[namespace+"/"+pod.Name]) {
+			continue
+		}
+		tasks = append(tasks, recoveryTask{Pod: pod.Name, UID: pod.UID, Kind: kind})
 	}
 	sort.Slice(tasks, func(i, j int) bool { return tasks[i].Pod < tasks[j].Pod })
 	return tasks
+}
+
+// driverKeepsState says, from the pod's own labels, whether its driver keeps
+// everything it is told in the pod's kernel.
+func driverKeepsState(pod *v1.Pod) bool {
+	driver, err := helpers.GetDriverForListedPod(pod)
+	return err == nil && drivers_meta.KeepsStateOnRestart(driver)
 }
 
 // recoveryMeshnet is the Meshnet a recovery works with, and whether it can
@@ -193,6 +212,12 @@ func (w *recoveryWatcher) sweep(ctx context.Context) {
 	}
 
 	now := time.Now()
+	var unmarked []*v1.Pod
+	defer func() {
+		for _, pod := range unmarked {
+			helpers.IdentifyPod(pod.Namespace, pod.Name).MarkSandbox(pod.UID)
+		}
+	}()
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for uid := range w.readySeen {
@@ -213,12 +238,17 @@ func (w *recoveryWatcher) sweep(ctx context.Context) {
 		}
 		// A pod that carries its configuration again starts from no failed tries.
 		for _, pod := range nsPods {
-			if state, _ := helpers.StampOf(pod); state == helpers.PodStampApplied {
+			if state, restarts := helpers.StampOf(pod); state == helpers.PodStampApplied && restarts == helpers.MainRestarts(pod) {
 				delete(w.tries, ns.Name+"/"+pod.Name)
 				delete(w.notBefore, ns.Name+"/"+pod.Name)
+				// One stamped before the stamp said which sandbox it was
+				// written in gets that now, while the two still agree.
+				if pod.Annotations[helpers.PodSandboxAnnotation] == "" && helpers.SandboxMarker(pod) != "" && pod.DeletionTimestamp == nil {
+					unmarked = append(unmarked, pod)
+				}
 			}
 		}
-		tasks := recoveryTasks(ns.Name, nsPods, now, w.readySeen, w.notBefore)
+		tasks := recoveryTasks(ns.Name, nsPods, now, w.readySeen, w.notBefore, driverKeepsState)
 		if len(tasks) == 0 {
 			continue
 		}
@@ -321,8 +351,10 @@ func (w *recoveryWatcher) workOne(namespace string, t recoveryTask, cluster Mesh
 		return
 	}
 	forkPath := meshnet.Path == helpers.MeshnetPathFork
-	state, _ := helpers.StampOf(pod)
+	state, stampedAt := helpers.StampOf(pod)
 	switch {
+	case state == helpers.PodStampApplied && stampedAt != helpers.MainRestarts(pod):
+		w.restartedInPlace(namespace, pod, id, meshnet)
 	case state == helpers.PodStampApplying:
 		// Whoever was putting its configuration back is gone, with part of it
 		// applied. A replay on top could double what appends, so the pod is
@@ -380,6 +412,112 @@ func (w *recoveryWatcher) recoverPod(namespace string, id *helpers.StampedPod, m
 	// pod, after a wait that grows.
 	log.Printf("⚠️ Recovery: %s failed (try %d of %d), recreating it for another in %s: %v", key, tries, recoveryTries, wait, recErr.Err)
 	if err := helpers.RestartPod(namespace, id.Name, forkPath); err != nil {
+		log.Printf("⚠️ Recovery: could not recreate %s: %v", key, err)
+	}
+}
+
+// How many times a pod is recreated for a container that restarted in place,
+// and over how long, before it is left alone: a process that keeps dying is
+// not put right by one pod after another.
+var (
+	recoveryRestartLimit  = 3
+	recoveryRestartWindow = 10 * time.Minute
+)
+
+// actionsLeavingProcess are the actions whose effect is, or may be, a process
+// in the node's container rather than state in the pod's kernel: the NAT64
+// translator, and a custom command, which could be anything.
+var actionsLeavingProcess = map[string]bool{"nat64_enable": true, "custom": true}
+
+// keepsItsState says whether a node whose container restarted in place still
+// carries its configuration: its driver keeps all of it in the pod's kernel,
+// which outlasts the container, and nothing in its history started a process.
+func keepsItsState(driver any, ops []helpers.PersistedDriverOperation) bool {
+	if !drivers_meta.KeepsStateOnRestart(driver) {
+		return false
+	}
+	for _, op := range ops {
+		kind := op.ActionType
+		if kind == "" {
+			kind = op.Action.Type
+		}
+		if actionsLeavingProcess[kind] {
+			return false
+		}
+	}
+	return true
+}
+
+// recentRecreations keeps the recreations inside the window and says whether
+// one more is allowed.
+func recentRecreations(times []time.Time, now time.Time) ([]time.Time, bool) {
+	kept := times[:0:0]
+	for _, t := range times {
+		if now.Sub(t) < recoveryRestartWindow {
+			kept = append(kept, t)
+		}
+	}
+	return kept, len(kept) < recoveryRestartLimit
+}
+
+// restartedInPlace is for a pod whose main container restarted since it was
+// stamped. The pod and its network namespace are the same, so what lives in
+// the kernel is still there and a node that keeps everything there is only
+// stamped again. For the rest the process took its configuration with it, and
+// the pod is made anew to be recovered from nothing: a replay on this one
+// would run on top of what the kernel kept.
+func (w *recoveryWatcher) restartedInPlace(namespace string, pod *v1.Pod, id *helpers.StampedPod, meshnet MeshnetStatus) {
+	key := namespace + "/" + id.Name
+	driver, err := helpers.GetDriverForListedPod(pod)
+	if err != nil {
+		return
+	}
+	history, err := helpers.OpenPodHistory(namespace, id.Name)
+	if err != nil {
+		// Not known whether it lost anything: the next sweep asks again.
+		log.Printf("⚠️ Recovery: could not read the history of %s: %v", key, err)
+		return
+	}
+	// The kernel kept its state only if the pod is in the sandbox it was
+	// stamped in: one made anew, after its worker rebooted, is the same pod
+	// with an empty network namespace.
+	sameSandbox := helpers.SameSandbox(pod)
+	if sameSandbox && keepsItsState(driver, history.Operations()) {
+		// Stamped once the container runs again, not while it is still down.
+		if podIsReady(pod) {
+			log.Printf("ℹ️ Recovery: the container of %s restarted in place, its configuration lives in the pod's kernel and is still there", key)
+			id.Applied()
+		}
+		return
+	}
+	lost := "its container restarted and lost its configuration"
+	if !sameSandbox {
+		lost = "its sandbox was made anew and its configuration went with it"
+	}
+
+	w.mu.Lock()
+	times, allowed := recentRecreations(w.recreated[key], time.Now())
+	if allowed {
+		times = append(times, time.Now())
+	}
+	w.recreated[key] = times
+	w.mu.Unlock()
+	if !allowed {
+		why := fmt.Sprintf("its container keeps restarting: the pod was recreated %d times in %s and it restarted again", recoveryRestartLimit, recoveryRestartWindow)
+		id.Stamp(helpers.PodStampFailed)
+		id.SetRecoveryError(why)
+		helpers.RecordPodEvent(id, v1.EventTypeWarning, "RecoveryFailed", "KubeNDT stops recreating the pod, "+why+"; its logs say why, restart it once that is fixed")
+		log.Printf("❌ Recovery: gave up on %s, %s", key, why)
+		// The failed stamp is what stops it from here on; the count starts
+		// again for whoever restarts the pod.
+		w.mu.Lock()
+		delete(w.recreated, key)
+		w.mu.Unlock()
+		return
+	}
+	log.Printf("♻️ Recovery: %s restarted in place, %s, recreating the pod", key, lost)
+	helpers.RecordPodEvent(id, v1.EventTypeNormal, "RecoveryRestarted", "KubeNDT recreates the pod: "+lost)
+	if err := helpers.RestartPod(namespace, id.Name, meshnet.Path == helpers.MeshnetPathFork); err != nil {
 		log.Printf("⚠️ Recovery: could not recreate %s: %v", key, err)
 	}
 }
