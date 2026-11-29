@@ -42,6 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A configure of a bridge port, an address or a route that went with a link deleted and added back is applied again, not skipped as already done.
 - `nat64_enable` starts tayga before routing the pool into it, so FRR no longer drops the pool's route at times and BGP keeps announcing it.
 - A node whose command ends as it starts no longer passes a small deploy or modify as if it ran.
+- A request that reaches a VyOS router while its HTTP API restarts, as it does for a moment after booting, is sent again instead of failing the configure with a 502.
 
 ## [1.14.0] - 2026-11-26
 
