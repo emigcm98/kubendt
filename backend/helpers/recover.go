@@ -42,6 +42,16 @@ func (e *RecoverError) Unwrap() error { return e.Err }
 // Restart does once the old pod is gone, whoever made it go. since is when
 // the caller's operation began, for the timeline.
 func RecoverPod(namespace, podName string, forkPath bool, since time.Time) (PodRecovery, *RecoverError) {
+	return recoverPod(namespace, podName, forkPath, since, false)
+}
+
+// RecoverPodKeepingHistory is RecoverPod for a recovery nobody asked for: a
+// replay that fails leaves the history whole.
+func RecoverPodKeepingHistory(namespace, podName string, forkPath bool, since time.Time) (PodRecovery, *RecoverError) {
+	return recoverPod(namespace, podName, forkPath, since, true)
+}
+
+func recoverPod(namespace, podName string, forkPath bool, since time.Time, keep bool) (PodRecovery, *RecoverError) {
 	var rec PodRecovery
 	waitAt := time.Now()
 	timelines, waitErr := WaitForPodsReadyTimeline(namespace, []string{podName}, since)
@@ -76,7 +86,7 @@ func RecoverPod(namespace, podName string, forkPath bool, since time.Time) (PodR
 	rec.MTUPass, rec.MTUDur = mtuPass, time.Since(mtuAt)
 
 	replayAt := time.Now()
-	stats, replayErr := ReplayDriverOperationsForPodWithStats(namespace, podName, DeclaredEndsOnPath(namespace, forkPath)[podName])
+	stats, replayErr := stampedReplay(namespace, podName, DeclaredEndsOnPath(namespace, forkPath)[podName], keep)
 	rec.Replay = stats
 	if replayErr != nil {
 		return rec, &RecoverError{Stage: RecoverStageReplay, Err: replayErr}

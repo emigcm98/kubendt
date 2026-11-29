@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
@@ -78,8 +79,11 @@ func CreateNamespace(namespace, owner string) error {
 			},
 		},
 	}
+	// Every pod this namespace gets is stamped by the operation that makes
+	// it, so there is nothing to adopt: a pod without a stamp was recreated.
+	ns.Annotations = map[string]string{RecoveryAdoptedAnnotation: time.Now().UTC().Format(time.RFC3339)}
 	if owner != "" {
-		ns.Annotations = map[string]string{OwnerAnnotation: owner}
+		ns.Annotations[OwnerAnnotation] = owner
 	}
 
 	_, err = kubeclient.Clientset.CoreV1().Namespaces().Create(context.TODO(), ns, metav1.CreateOptions{})

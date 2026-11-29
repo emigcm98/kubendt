@@ -98,6 +98,16 @@ func ListPods(c *gin.Context) {
 			"uptime": fmt.Sprintf("%d days, %d hours, %d minutes",
 				int(uptime.Hours())/24, int(uptime.Hours())%24, int(uptime.Minutes())%60),
 		}
+		// Whether its configuration is being put back, or could not be.
+		switch state, _ := helpers.StampOf(&pod); state {
+		case helpers.PodStampApplying:
+			podInfo["recovery"] = "recovering"
+		case helpers.PodStampFailed:
+			podInfo["recovery"] = "failed"
+			if why := pod.Annotations[helpers.RecoveryErrorAnnotation]; why != "" {
+				podInfo["recoveryError"] = why
+			}
+		}
 		podList = append(podList, podInfo)
 	}
 

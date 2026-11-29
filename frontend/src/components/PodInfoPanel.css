@@ -221,6 +221,19 @@
   cursor: help;
 }
 
+/* Next to the status, when the pod runs without all its configuration. */
+.podinfo-recovery {
+  flex: 0 0 auto;
+  font-size: 0.75rem;
+  font-style: italic;
+  color: var(--text-subtle);
+  cursor: help;
+}
+
+.podinfo-recovery-failed {
+  color: var(--danger);
+}
+
 .pod-image-copied-floater {
   position: fixed;
   pointer-events: none;

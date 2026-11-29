@@ -2484,6 +2484,16 @@ definitions:
       node:
         example: k8s-worker-1
         type: string
+      recovery:
+        description: |-
+          Recovery is set while the pod's configuration is not all there:
+          "recovering" while it is being put back (a Restart, or the recovery of
+          a pod Kubernetes recreated) and "failed" when that did not end well,
+          with why in recoveryError. A Restart of the pod tries again.
+        example: failed
+        type: string
+      recoveryError:
+        type: string
       replicaCount:
         example: 2
         type: integer
@@ -4928,6 +4938,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/types.ErrorResponse'
+        "409":
+          description: A target pod is being restarted or recovered
+          schema:
+            $ref: '#/definitions/types.NamespaceOperationConflictResponse'
         "500":
           description: Internal Server Error
           schema:

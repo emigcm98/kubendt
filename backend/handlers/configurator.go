@@ -49,6 +49,26 @@ func ConfigureNetwork(c *gin.Context) {
 	// One target per pod, in request order, so a pod named twice is one job.
 	req.Targets = helpers.MergeTargetsByPod(namespace, req.Targets)
 
+	// A pod whose configuration is being put back, by a Restart or by the
+	// recovery of a pod Kubernetes recreated, takes nothing else meanwhile.
+	if claims, err := helpers.PodClaims(namespace); err == nil && len(claims) > 0 {
+		for _, t := range req.Targets {
+			// A target may name its node, and the claim is on the pod.
+			pod := t.Pod
+			if resolved, err := helpers.ResolvePodReference(namespace, t.Pod); err == nil {
+				pod = resolved
+			}
+			if claim := claims[pod]; claim != nil {
+				c.JSON(http.StatusConflict, gin.H{
+					"error":             fmt.Sprintf("Pod '%s' has a %s in progress, configure it once it ends", pod, claim.OperationType),
+					"current_operation": claim.OperationType,
+					"started_at":        claim.StartedAt,
+				})
+				return
+			}
+		}
+	}
+
 	// On KubeNDT Meshnet's path the shaping of a link end is declared in its
 	// Topology: the qdisc actions on those ends run nothing in the pod and the
 	// history they leave is declared once they are done.

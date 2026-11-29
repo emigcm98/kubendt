@@ -127,6 +127,12 @@ type PodInfo struct {
 	// it runs, on KubeNDT Meshnet. A node that binds its interfaces at start
 	// (a guest VM) is recreated instead.
 	LiveLinks bool `json:"liveLinks" example:"true"`
+	// Recovery is set while the pod's configuration is not all there:
+	// "recovering" while it is being put back (a Restart, or the recovery of
+	// a pod Kubernetes recreated) and "failed" when that did not end well,
+	// with why in recoveryError. A Restart of the pod tries again.
+	Recovery      string `json:"recovery,omitempty" example:"failed"`
+	RecoveryError string `json:"recoveryError,omitempty"`
 }
 
 // PodsListResponse is returned by GET /pods/:namespace.

@@ -1,6 +1,6 @@
 # Failure model
 
-What KubeNDT survives, what it loses, and what you have to fix by hand. The short version: the cluster is the source of truth for the topology and for everything KubeNDT knows about it (the histories, the layouts, the files, the users and tokens), the backend keeps nothing of its own, and nothing runs between operations, so the platform recovers from most of its own failures on the next request and does not notice the ones that happen behind its back.
+What KubeNDT survives, what it loses, and what you have to fix by hand. The short version: the cluster is the source of truth for the topology and for everything KubeNDT knows about it (the histories, the layouts, the files, the users and tokens), the backend keeps nothing of its own, so the platform recovers from most of its own failures on the next request, and between operations it reads the lab pods every few seconds to put back the configuration of one Kubernetes recreated behind its back.
 
 ## Where state lives
 
@@ -15,8 +15,9 @@ What KubeNDT survives, what it loses, and what you have to fix by hand. The shor
 | `sensitive` flag of files | the kind of the file's object, a Secret | yes | yes |
 | Link uids | read from the Topology objects of every namespace when a deploy needs one | nothing kept | nothing to lose |
 | Operation locks | a `kubendt-internal-lock` Lease in the namespace, renewed while the operation runs | yes | taken over by the next operation once it expires, a minute at most |
-| Pod claims | a `kubendt-internal-recovery-<pod>` Lease in the namespace while a Restart puts that pod's configuration back | yes | taken over once it expires, a minute at most |
+| Pod claims | a `kubendt-internal-recovery-<pod>` Lease in the namespace while a Restart or the recovery puts that pod's configuration back | yes | taken over once it expires, a minute at most |
 | Whether a pod carries its configuration | the `kubendt/applied` annotation on the pod, written when a deploy, a modify or a Restart leaves it configured; a pod Kubernetes makes anew has none | yes | yes, it is in the cluster |
+| Whether a namespace's pods were taken as configured | the `kubendt/recovery-adopted` annotation on the namespace, set when KubeNDT makes it or the recovery first sees it | yes | yes, it is in the cluster |
 | Admin password, API tokens | Secrets in the system namespace of the cluster in use (`kubendt-user-admin`, `kubendt-token-<id>`), what an older backend kept in SQLite moved there on the first bind | yes | yes, they are in the cluster |
 | Browser sessions | a signed cookie, the key a Secret in the system namespace (`kubendt-internal-session-key`) | yes, every backend of the cluster accepts them | yes, the key is in the cluster |
 
@@ -36,16 +37,22 @@ SQLite is optional. When `KUBENDT_DB_PATH` names a file (`/data/kubendt.db` on t
 
 **Pod recreated by KubeNDT** (the Restart action, a modify that restarts a peer, the heal pass). Handled. The link pass puts the MTU and the extra addresses of its links back (with KubeNDT Meshnet the daemon does, from the Topology), the pod's history is replayed in order, the neighbours' operations that touch the interface Meshnet recreated (bridge membership, addresses, routes, qdiscs) are re-applied, guest-VM neighbours get their TC redirect rewired (KubeNDT Meshnet keeps the neighbours' interfaces, so nothing is done to them), and a command that fails while a daemon is still starting is retried before the operation is given up on. Restart latency is bounded by the node's `terminationGracePeriodSeconds` (2 s by default) plus its image start and readiness time.
 
-**Pod recreated behind KubeNDT's back** (`kubectl delete pod`, eviction, node failure). Not handled, by design. Nothing watches the cluster between operations. The pod comes back with the CRD-declared addresses only, at the MTU Meshnet's device was born with, and its neighbours keep interfaces that lost their driver-applied state. Fix: trigger a Restart of that pod through the API or the dashboard, which runs the full recovery above. If the recreated pod is stuck in `ContainerCreating` with `rename link kokoNNN -> ethX: file exists`, Meshnet failed to clean the peer end of a cross-worker link. Delete that interface in the peer pod (`ip link del ethX`) and the kubelet's next retry succeeds. The Restart action avoids this because it removes the peer ends before deleting the pod.
+**Pod recreated behind KubeNDT's back** (`kubectl delete pod`, eviction, node failure). Handled, unless `KUBENDT_RECOVERY=off`. A pod KubeNDT leaves configured carries the `kubendt/applied` annotation and a pod Kubernetes makes anew has none, so the backend, which reads the lab pods of the cluster every five seconds, takes a Ready pod without it for a recreated one and does what a Restart does once the old pod is gone: the link pass, the replay of its history and, on the stock Meshnet, of its neighbours' operations. It takes the namespace's lock and the pod's claim meanwhile, so a deploy, a modify or a clear of that namespace and a configure or a Restart of that pod answer 409 until it ends, seconds as a rule. The pod's events say what was put back (`Recovered`).
 
-**Worker node down.** Pods on it are rescheduled by Kubernetes only after the node is marked unreachable, and they come back as recreated behind KubeNDT's back, see above. Pods pinned with `nodeName` to that worker stay Pending until it returns. Links to pods on other workers switch between veth and VXLAN if the placement changes, `GET /network/links` shows the current realization.
+This replay never shortens a history: an operation that fails stays in it, the pod is recreated and tried again from nothing, three times with a growing wait, and then left with `recovery: failed` in the pod listing, why in `recoveryError`, a red dot on the graph and a `RecoveryFailed` event. A Restart of the pod tries again, as a user's Restart always did, dropping what cannot be applied. A pod found with its configuration half applied and nobody working on it, a backend that died in the middle, is recreated and recovered the same way.
+
+A lab that was running before a backend with the recovery first saw it is taken as it is, its pods stamped without a replay and the namespace marked (`kubendt/recovery-adopted`), so what was recreated before that still needs a Restart. A backend older than the stamp must not run next to one that recovers: it stamps nothing, and its pods would be recovered on top of what they have.
+
+On the stock Meshnet a recreated pod may stay in `ContainerCreating` with `rename link kokoNNN -> ethX: file exists`: Meshnet failed to clean the peer end of a cross-worker link, the pod never gets Ready and so is never recovered. Delete that interface in the peer pod (`ip link del ethX`) and the kubelet's next retry succeeds. The Restart action avoids this because it removes the peer ends before deleting the pod, and KubeNDT Meshnet does not leave them.
+
+**Worker node down.** A node is a StatefulSet, and Kubernetes does not make a StatefulSet's pod anew while the old one may still run: with the worker unreachable its pods stay `Terminating` until the worker returns, its Node object is deleted or it is marked out of service (`node.kubernetes.io/out-of-service`), which is the administrator's call. Once Kubernetes does recreate them, on that worker or on another, they are recovered as above. With KubeNDT Meshnet a pod is recovered as soon as the Meshnet daemon runs on the worker it landed on, whatever the state of the others. On the stock Meshnet, whose passes read every pod of the namespace, the recovery waits until Meshnet is ready on every node again. Pods pinned with `nodeName` to that worker stay Pending until it returns. Links to pods on other workers switch between veth and VXLAN if the placement changes, `GET /network/links` shows the current realization.
 
 **Meshnet not running.** The dashboard shows it and the deploy is refused, since pods would come up with no links wired. A Meshnet pod restarting while a deploy is in progress shows up as missing interfaces, which the heal pass repairs by restarting the affected endpoints, at most two rounds.
 
 ## What stays manual
 
-- Recovering a pod that Kubernetes recreated on its own: one Restart per pod through the API.
-- A cross-worker peer interface left behind by an external recreation: `ip link del` in the peer pod.
+- A pod whose recovery gave up, or one recreated before the recovery adopted its namespace: one Restart per pod through the API.
+- On the stock Meshnet, a cross-worker peer interface left behind by an external recreation: `ip link del` in the peer pod.
 - Anything applied inside a pod by hand (shell) is not in the history and is not replayed.
 - Internal state of the workloads themselves (routing tables learnt by protocols, 5G sessions, database contents) is theirs to rebuild. Replay restores what KubeNDT applied, not what the processes derived from it.
 - Backups. KubeNDT's state is in the cluster's etcd with everything else, so the cluster's backup is the one that covers it; there is no volume of KubeNDT's own to save.

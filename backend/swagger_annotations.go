@@ -382,6 +382,7 @@ func swaggerGetNodePositions() {}
 //	@Param        body       body      types.ConfigureNetworkRequest  true  "Configuration request"
 //	@Success      200        {object}  types.ConfigureNetworkResponse
 //	@Failure      400        {object}  types.ErrorResponse
+//	@Failure      409        {object}  types.NamespaceOperationConflictResponse  "A target pod is being restarted or recovered"
 //	@Failure      500        {object}  types.ErrorResponse
 //	@Router       /network/configure/{namespace} [post]
 func swaggerConfigureNetwork() {}

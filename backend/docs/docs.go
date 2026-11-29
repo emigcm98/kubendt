@@ -2056,6 +2056,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/types.ErrorResponse"
                         }
                     },
+                    "409": {
+                        "description": "A target pod is being restarted or recovered",
+                        "schema": {
+                            "$ref": "#/definitions/types.NamespaceOperationConflictResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -6954,6 +6960,14 @@ const docTemplate = `{
                 "node": {
                     "type": "string",
                     "example": "k8s-worker-1"
+                },
+                "recovery": {
+                    "description": "Recovery is set while the pod's configuration is not all there:\n\"recovering\" while it is being put back (a Restart, or the recovery of\na pod Kubernetes recreated) and \"failed\" when that did not end well,\nwith why in recoveryError. A Restart of the pod tries again.",
+                    "type": "string",
+                    "example": "failed"
+                },
+                "recoveryError": {
+                    "type": "string"
                 },
                 "replicaCount": {
                     "type": "integer",

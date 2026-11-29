@@ -18,6 +18,10 @@ rules:
   - apiGroups: [""]
     resources: [nodes, events]
     verbs: [get, list, watch]
+  # What the recovery of a recreated pod did, on the pod's own events.
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create]
   # Nodes are StatefulSets; their pods are restarted, nudged, watched for
   # readiness and given the toolbox as an ephemeral container.
   - apiGroups: [apps]

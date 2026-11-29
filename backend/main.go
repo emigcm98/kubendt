@@ -148,6 +148,10 @@ func main() {
 	if _, _, err := helpers.PlatformLinkMTU(); err != nil {
 		log.Printf("⚠️ %v, every deploy will fail until it is fixed", err)
 	}
+	// Pods Kubernetes recreates on its own get their configuration back.
+	watchCtx, stopWatch := context.WithCancel(context.Background())
+	defer stopWatch()
+	handlers.StartRecoveryWatcher(watchCtx)
 	log.Printf("Pod exec transport: %s", kubeclient.ExecTransport())
 	log.Printf("KubeNDT backend listening on :%s", port)
 
@@ -155,6 +159,7 @@ func main() {
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
 	log.Printf("🛑 Shutdown signal received, draining in-flight requests (max 30s)...")
+	stopWatch()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { capabilityCode } from './history';
 import { imageKnown } from './images';
+import { recoveryNote } from '../CustomNode';
 
 // The pod's card: identity, placement, status and the metrics the parent
 // polls while the tab is open.
@@ -116,6 +117,14 @@ const SummaryTab = ({
         <span className={`pod-value podinfo-status podinfo-status-${pod.status.toLowerCase()}`}>
           {pod.status}
         </span>
+        {pod.recovery && (
+          <span
+            className={`podinfo-recovery${pod.recovery === 'failed' ? ' podinfo-recovery-failed' : ''}`}
+            title={recoveryNote(pod)}
+          >
+            {pod.recovery === 'failed' ? 'recovery failed' : 'recovering'}
+          </span>
+        )}
       </div>
       <div className="pod-line">
         <span className="pod-label">Created:</span>
