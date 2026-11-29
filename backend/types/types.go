@@ -29,6 +29,17 @@ type Warning struct {
 	Detail string `json:"detail" example:"File not found in namespace file manager. Mount skipped, the pod will start without it."`
 }
 
+// PodLogTail is the end of the log of a pod a deploy gave up on, kept in the
+// error response since the rollback deletes the pod.
+type PodLogTail struct {
+	Pod      string `json:"pod" example:"web-server-0"`
+	Restarts int    `json:"restarts" example:"1"`
+	// The last lines of the container as it ran when the deploy gave up.
+	Log string `json:"log,omitempty"`
+	// The last lines of the run before its last restart.
+	PreviousLog string `json:"previous_log,omitempty"`
+}
+
 // MaxReplicas caps how many pods a single node may request. Shared by deploy,
 // modify and scale validation.
 const MaxReplicas = 128

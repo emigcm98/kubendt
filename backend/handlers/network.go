@@ -773,6 +773,16 @@ func ModifyNetwork(c *gin.Context) {
 	})
 }
 
+// rolledBack is the answer of a deploy undone because of its pods, with the
+// end of their logs when there is any.
+func rolledBack(err error, podLogs []types.PodLogTail) gin.H {
+	out := gin.H{"error": err.Error(), "rolledBack": true}
+	if len(podLogs) > 0 {
+		out["pod_logs"] = podLogs
+	}
+	return out
+}
+
 func podSet(pods []string) map[string]struct{} {
 	set := make(map[string]struct{}, len(pods))
 	for _, p := range pods {
@@ -1146,12 +1156,12 @@ func DeployNetwork(c *gin.Context) {
 		log.Printf("❌ Pods did not become ready, rolling back created resources: %v", waitErr)
 		// A fresh deploy that can't bring all pods up is unusable, so roll back
 		// what was created and leave the namespace clean (positions and files
-		// are kept so the user can fix the input and re-import).
+		// are kept so the user can fix the input and re-import). The end of
+		// the logs of the pods that did not make it goes in the answer, the
+		// rollback takes the pods away.
+		podLogs := helpers.UnreadyPodLogs(namespace, helpers.PodNamesForNodes(request.Nodes))
 		helpers.RollbackNamespaceTopology(namespace)
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":      waitErr.Error(),
-			"rolledBack": true,
-		})
+		c.JSON(http.StatusInternalServerError, rolledBack(waitErr, podLogs))
 		return
 	}
 	log.Println("✅ All nodes are in Running state.")
@@ -1217,11 +1227,9 @@ func DeployNetwork(c *gin.Context) {
 	if len(finished) > 0 {
 		exitErr := helpers.ExitedPodsError(finished)
 		log.Printf("❌ %v, rolling back created resources", exitErr)
+		podLogs := helpers.UnreadyPodLogs(namespace, helpers.PodNamesForNodes(request.Nodes))
 		helpers.RollbackNamespaceTopology(namespace)
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":      exitErr.Error(),
-			"rolledBack": true,
-		})
+		c.JSON(http.StatusInternalServerError, rolledBack(exitErr, podLogs))
 		return
 	}
 	if len(crashed) > 0 {

@@ -727,6 +727,20 @@ definitions:
         example: alice
         type: string
     type: object
+  types.DeployFailedResponse:
+    properties:
+      error:
+        example: 'timeout waiting for pods to be Ready: web-server-0 (running-not-ready,
+          readiness probe failed)'
+        type: string
+      pod_logs:
+        items:
+          $ref: '#/definitions/types.PodLogTail'
+        type: array
+      rolledBack:
+        example: true
+        type: boolean
+    type: object
   types.DeployNetworkResponse:
     properties:
       link_mtu:
@@ -2580,6 +2594,22 @@ definitions:
         description: PodScheduled condition, a worker was chosen.
         example: "2026-09-20T12:47:51Z"
         type: string
+    type: object
+  types.PodLogTail:
+    properties:
+      log:
+        description: The last lines of the container as it ran when the deploy gave
+          up.
+        type: string
+      pod:
+        example: web-server-0
+        type: string
+      previous_log:
+        description: The last lines of the run before its last restart.
+        type: string
+      restarts:
+        example: 1
+        type: integer
     type: object
   types.PodMetricsResponse:
     properties:
@@ -4963,9 +4993,10 @@ paths:
           schema:
             $ref: '#/definitions/types.MeshnetGateResponse'
         "500":
-          description: Internal Server Error
+          description: rolledBack says the namespace was left clean, pod_logs why
+            a pod did not hold up
           schema:
-            $ref: '#/definitions/types.ErrorResponse'
+            $ref: '#/definitions/types.DeployFailedResponse'
       summary: Deploy network topology
       tags:
       - network

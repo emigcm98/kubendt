@@ -2140,9 +2140,9 @@ const docTemplate = `{
                         }
                     },
                     "500": {
-                        "description": "Internal Server Error",
+                        "description": "rolledBack says the namespace was left clean, pod_logs why a pod did not hold up",
                         "schema": {
-                            "$ref": "#/definitions/types.ErrorResponse"
+                            "$ref": "#/definitions/types.DeployFailedResponse"
                         }
                     }
                 }
@@ -4584,6 +4584,25 @@ const docTemplate = `{
                 "reassigned_to": {
                     "type": "string",
                     "example": "alice"
+                }
+            }
+        },
+        "types.DeployFailedResponse": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string",
+                    "example": "timeout waiting for pods to be Ready: web-server-0 (running-not-ready, readiness probe failed)"
+                },
+                "pod_logs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.PodLogTail"
+                    }
+                },
+                "rolledBack": {
+                    "type": "boolean",
+                    "example": true
                 }
             }
         },
@@ -7074,6 +7093,27 @@ const docTemplate = `{
                     "description": "PodScheduled condition, a worker was chosen.",
                     "type": "string",
                     "example": "2026-09-20T12:47:51Z"
+                }
+            }
+        },
+        "types.PodLogTail": {
+            "type": "object",
+            "properties": {
+                "log": {
+                    "description": "The last lines of the container as it ran when the deploy gave up.",
+                    "type": "string"
+                },
+                "pod": {
+                    "type": "string",
+                    "example": "web-server-0"
+                },
+                "previous_log": {
+                    "description": "The last lines of the run before its last restart.",
+                    "type": "string"
+                },
+                "restarts": {
+                    "type": "integer",
+                    "example": 1
                 }
             }
         },

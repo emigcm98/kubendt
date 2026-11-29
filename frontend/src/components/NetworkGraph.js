@@ -47,6 +47,7 @@ import { NODE_SIZE } from './CustomNode';
 import ResultDialog from './ResultDialog';
 import AlertModal from './AlertModal';
 import DeleteExtrasCheckboxes from './DeleteExtrasCheckboxes';
+import { podLogTailsText } from './podLogTails';
 import ErrorModal from './ErrorModal';
 import { API_BASE_URL } from '../config';
 
@@ -2627,7 +2628,12 @@ const NetworkGraph = ({
         }, 1200);
         showError(
           'Deployment failed',
-          payload?.error || 'Backend returned an error during deployment.',
+          [
+            payload?.error || 'Backend returned an error during deployment.',
+            podLogTailsText(payload?.pod_logs),
+          ]
+            .filter(Boolean)
+            .join('\n\n'),
           payload?.rolledBack ? 'The partially created topology was rolled back.' : ''
         );
         return;

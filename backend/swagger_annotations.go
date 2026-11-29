@@ -249,7 +249,7 @@ func swaggerGetNamespaceMetrics() {}
 //	@Failure      404        {object}  types.ErrorResponse
 //	@Failure      409        {object}  types.NamespaceOperationConflictResponse
 //	@Failure      412        {object}  types.MeshnetGateResponse
-//	@Failure      500        {object}  types.ErrorResponse
+//	@Failure      500        {object}  types.DeployFailedResponse  "rolledBack says the namespace was left clean, pod_logs why a pod did not hold up"
 //	@Router       /network/deploy-network/{namespace} [post]
 func swaggerDeployNetwork() {}
 
