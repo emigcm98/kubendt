@@ -251,8 +251,17 @@ func TestDeclareLinksShaping(t *testing.T) {
 		t.Fatal(err)
 	}
 	q, err := ReadQdisc("lab", "a-0", "eth1")
-	if err != nil || !q.Declared || !q.Shaped || q.Delay != "30ms" || q.Error != "shaping from a-0: node end mn1: a jitter needs a delay" {
+	if err != nil || !q.Declared || !q.Shaped || q.Applied || q.Delay != "30ms" || q.Error != "shaping from a-0: node end mn1: a jitter needs a delay" {
 		t.Errorf("readback %+v %v", q, err)
+	}
+	// Once the daemon reports it on the peer's row, the readback says applied.
+	b, _ = kubeclient.DynamicClient.Resource(TopologyGVR).Namespace("lab").Get(context.TODO(), "b-0", metav1.GetOptions{})
+	_ = unstructured.SetNestedSlice(b.Object, []interface{}{map[string]interface{}{"uid": int64(1), "local_intf": "eth1", "state": "up", "peer_shaping": declaredShapingOf(t, "a-0")["eth1"]}}, "status", "links")
+	if _, err := kubeclient.DynamicClient.Resource(TopologyGVR).Namespace("lab").Update(context.TODO(), b, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if q, err := ReadQdisc("lab", "a-0", "eth1"); err != nil || !q.Applied || q.Error != "" {
+		t.Errorf("readback once applied %+v %v", q, err)
 	}
 
 	// A del_qdisc takes the declaration away.

@@ -92,6 +92,15 @@ func TestMeshnetCRDSide(t *testing.T) {
 	if got := meshnetCRDSide(map[string]interface{}{"spec": map[string]interface{}{}}); got != MeshnetCRDUnreadable {
 		t.Errorf("a CRD without the version read as %q", got)
 	}
+	// The applied shaping came to the status after the fork's CRD was first read.
+	reports := crdFixture(t, "crd_fork_abce092.yaml")
+	if got := meshnetCRDSide(reports.Object); got != MeshnetCRDFork {
+		t.Errorf("the fork's later CRD read as %q", got)
+	}
+	if !meshnetCRDReportsShaping(reports.Object) || meshnetCRDReportsShaping(fork.Object) || meshnetCRDReportsShaping(stock.Object) {
+		t.Errorf("peer_shaping in the status: abce092 %v, ed50f63 %v, stock %v, want true, false, false",
+			meshnetCRDReportsShaping(reports.Object), meshnetCRDReportsShaping(fork.Object), meshnetCRDReportsShaping(stock.Object))
+	}
 	// What lets a cluster swap one for the other with its labs up: the fork
 	// keeps every field of the stock link.
 	path := []string{"schema", "openAPIV3Schema", "properties", "spec", "properties", "links", "items", "properties"}

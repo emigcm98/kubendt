@@ -114,6 +114,9 @@ type MTUPass struct {
 	Changed   int             `json:"changed"`
 	Addresses int             `json:"addresses"`
 	Warnings  []types.Warning `json:"-"`
+	// Written names the pods whose Topology the pass declared something in,
+	// on KubeNDT Meshnet's path.
+	Written []string `json:"-"`
 }
 
 // mtuEnd is one pod interface that terminates a link.
@@ -185,6 +188,7 @@ func LinkPass(namespace string, known map[string]map[string]int, only map[string
 		return MTUPass{}, err
 	}
 	pass.Changed += len(written)
+	pass.Written = written
 	pass.Warnings = append(warnings, pass.Warnings...)
 	return pass, nil
 }

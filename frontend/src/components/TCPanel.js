@@ -408,6 +408,9 @@ const actionOutcome = async (res) => {
       failed.map((r) => `${r.resolved_pod || r.pod}: ${r.error || 'rejected'}`).join('; ')
     );
   }
+  // What the daemon refused of a declared shaping comes apart from the actions.
+  const refused = (data?.errors || []).map((e) => e.error).filter(Boolean);
+  if (refused.length > 0) throw new Error(refused.join('; '));
   return results[0];
 };
 

@@ -72,9 +72,11 @@ The capability behind the action needs a daemon the FRR image starts only when i
 
 On a cluster running KubeNDT Meshnet the daemon wires and removes links live, and the deploy or the modify waits up to 20 seconds for the status of each Topology it touched to show them. The warning names the pod and what the daemon says, a plumbing error, a link in `failed`, a declared MTU not applied yet or, after a deploy, a link still waiting for its peer. The heal pass runs in its place unless the daemon named the cause, a failure it keeps trying on its own. `kubectl get topology -n <namespace> <pod> -o yaml` shows the same under `status`. `KUBENDT_MESHNET_PATH=stock` on the backend goes back to recreating pods to wire links.
 
-## A deploy warns `shaping_not_declared`, or a shaping reads back with an `error`
+## A deploy warns `shaping_not_declared` or `shaping_not_applied`, or a shaping reads back with an `error`
 
 On a cluster running KubeNDT Meshnet the shaping of a link end goes into its Topology for the daemon to apply. `shaping_not_declared` (or the same text in a configure's errors) means the backend could not write it: the history holds it, the link is not shaped, and the next deploy, configure, modify or restart writes it again. An `error` in the readback of `GET /pods/tc` is the daemon's, when it could not apply what was declared; it keeps the last shaping it applied, and `kubectl get topology -n <namespace> <peer> -o yaml` shows the same under `status.links`.
+
+`shaping_not_applied` (a warning of a deploy, a modify or a configure) means the shaping is declared and the daemon had not reported it in place after five seconds, on the `peer_shaping` of the other end's row. It usually lands later by itself: read it back, `applied` says when. If it never does, the Meshnet daemon on the other end's worker is not passing, or it is older than the installed CRD and does not report it (`GET /cluster/status` names the image each node runs).
 
 ## A modify warns `operations_forgotten`
 

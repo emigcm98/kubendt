@@ -8,6 +8,7 @@ import (
 	"kubendt/types"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -73,6 +74,9 @@ type MeshnetStatus struct {
 	// when the daemon does it live and "stock" for the passes it always ran.
 	// Only in the cluster status.
 	Path string `json:"path,omitempty"`
+	// ReportsShaping says the CRD lets the daemon publish the shaping it
+	// applied, so an operation can wait for it.
+	ReportsShaping bool `json:"-"`
 }
 
 type MeshnetImage struct {
@@ -392,7 +396,7 @@ func fullMeshnetStatus(ctx context.Context) (MeshnetStatus, map[string]string) {
 		nodes, m.Images = meshnetNodeStates(ctx, m.Namespace)
 	}
 	if m.State == "ok" || m.State == "degraded" {
-		m.CRD = helpers.MeshnetCRD(ctx)
+		m.CRD, m.ReportsShaping = helpers.MeshnetCRDInfo(ctx)
 		m.Warnings = meshnetWarnings(m)
 	}
 	m.Path = helpers.MeshnetPath(m.Flavour, m.Support, m.CRD, len(m.Images), m.State == "ok")
@@ -408,15 +412,24 @@ func fullMeshnetStatus(ctx context.Context) (MeshnetStatus, map[string]string) {
 // Topologies on KubeNDT Meshnet's path, moved there from the pods of a lab
 // that had it in them, and back in the pods when the stock path is forced on
 // a cluster that runs KubeNDT Meshnet. except gets it from its own replay.
-func placeShaping(namespace string, m MeshnetStatus, except map[string]bool) error {
+// Returns the pods whose Topology gained a declaration.
+func placeShaping(namespace string, m MeshnetStatus, except map[string]bool) ([]string, error) {
 	switch {
 	case m.Path == helpers.MeshnetPathFork:
-		_, err := helpers.MoveShapingToTopology(namespace, nil)
-		return err
+		return helpers.MoveShapingToTopology(namespace, nil)
 	case m.CRD == helpers.MeshnetCRDFork:
-		return helpers.ReturnShapingToPods(namespace, except)
+		return nil, helpers.ReturnShapingToPods(namespace, except)
 	}
-	return nil
+	return nil, nil
+}
+
+// awaitShaping waits for the daemon to show applied what the given pods
+// declare, when the installed CRD lets it say so.
+func awaitShaping(namespace string, m MeshnetStatus, written ...[]string) []helpers.ShapingUnapplied {
+	if m.Path != helpers.MeshnetPathFork || !m.ReportsShaping {
+		return nil
+	}
+	return helpers.AwaitShapingApplied(namespace, slices.Concat(written...))
 }
 
 func GetClusterStatus(c *gin.Context) {

@@ -179,17 +179,42 @@ var crdGVR = schema.GroupVersionResource{Group: "apiextensions.k8s.io", Version:
 // kubeconfig or a ClusterRole without that right must not look like a
 // mismatch.
 func MeshnetCRD(ctx context.Context) string {
+	side, _ := MeshnetCRDInfo(ctx)
+	return side
+}
+
+// MeshnetCRDInfo is MeshnetCRD with whether the CRD lets the daemon report
+// the shaping it applied, in the same read.
+func MeshnetCRDInfo(ctx context.Context) (side string, reportsShaping bool) {
 	if kubeclient.DynamicClient == nil {
-		return MeshnetCRDUnreadable
+		return MeshnetCRDUnreadable, false
 	}
 	crd, err := kubeclient.DynamicClient.Resource(crdGVR).Get(ctx, TopologyGVR.Resource+"."+TopologyGVR.Group, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		return MeshnetCRDMissing
+		return MeshnetCRDMissing, false
 	}
 	if err != nil {
-		return MeshnetCRDUnreadable
+		return MeshnetCRDUnreadable, false
 	}
-	return meshnetCRDSide(crd.Object)
+	return meshnetCRDSide(crd.Object), meshnetCRDReportsShaping(crd.Object)
+}
+
+// meshnetCRDReportsShaping says whether a link's status has peer_shaping, the
+// shaping the node end of that side carries. Without it in the schema the
+// field is pruned, so nothing can wait for it.
+func meshnetCRDReportsShaping(crd map[string]interface{}) bool {
+	spec, _ := crd["spec"].(map[string]interface{})
+	versions, _ := spec["versions"].([]interface{})
+	for _, v := range versions {
+		version, _ := v.(map[string]interface{})
+		if version["name"] != TopologyGVR.Version {
+			continue
+		}
+		row := dig(version, "schema", "openAPIV3Schema", "properties", "status", "properties", "links", "items", "properties")
+		_, ok := row["peer_shaping"]
+		return ok
+	}
+	return false
 }
 
 // meshnetCRDSide looks at the served version KubeNDT writes: the fork's has

@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `GET /cluster/status` and a modify's response say how the links are kept (`meshnet.path`, `meshnet_path`), and a modify the daemon did not settle in time warns `meshnet_links_unsettled`.
 - A modify warns `operations_forgotten` naming what each pod had configured on a link it lost, and a delete from the graph shows the response's warnings.
 - The node panel and `GET /pods/{namespace}` say whether a node takes a link added or removed while it runs (`liveLinks`), which is what decides whether a modify recreates it.
+- `GET /network/links` and the link panel show what KubeNDT Meshnet reports of each end of a link: its state, its error and the shaping in place.
 
 ### Changed
 
@@ -26,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Recording a topology's link attributes writes only the Topologies whose attributes change.
 - On a cluster running KubeNDT Meshnet a link end's shaping is declared in its Topology for the daemon to apply, wherever it comes from, and the readback says so. htb, jitter distributions, Gilbert-Elliott loss and uplinks stay in the pod.
 - On a cluster running KubeNDT Meshnet a P4 or Open vSwitch switch drops the port of a link removed while it runs, and the modify warns `interface_not_released` when it cannot. `p4_ports` reads a port whose interface went as `gone`.
+- On a cluster running KubeNDT Meshnet an operation that declares a shaping answers once the daemon reports it applied, `applied` in the readback, and warns `shaping_not_applied` when it does not.
 
 ### Fixed
 

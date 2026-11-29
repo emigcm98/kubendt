@@ -149,6 +149,16 @@
   font-family: var(--font-mono);
 }
 
+.link-detail-error {
+  color: var(--danger);
+}
+
+/* A shaping or the daemon's reason reads whole, on as many lines as it takes. */
+.link-detail-wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .link-detail-italic {
   font-style: italic;
   opacity: 0.85;

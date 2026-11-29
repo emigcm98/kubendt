@@ -5438,14 +5438,28 @@
                     "type": "string",
                     "example": "router1-0"
                 },
+                "nodeError": {
+                    "type": "string"
+                },
                 "nodeMaxMtu": {
                     "description": "The most a VXLAN end can carry on its worker (the NIC's MTU minus the\nencapsulation), known once a cross-worker link has been wired there.",
                     "type": "integer",
                     "example": 1450
                 },
+                "nodeShaping": {
+                    "$ref": "#/definitions/types.QdiscState"
+                },
+                "nodeState": {
+                    "description": "What KubeNDT Meshnet reports of each end, absent with the stock Meshnet:\nthe link's state there (up, down, off while the other pod does not run,\nunplugged or failed), why it failed or why the end's shaping could not\nbe applied, and the shaping the daemon has in place for what the end\nsends.",
+                    "type": "string",
+                    "example": "up"
+                },
                 "nodeWorker": {
                     "type": "string",
                     "example": "k8s-worker1"
+                },
+                "peerError": {
+                    "type": "string"
                 },
                 "peerIntf": {
                     "type": "string",
@@ -5462,6 +5476,13 @@
                 "peerNode": {
                     "type": "string",
                     "example": "router2-0"
+                },
+                "peerShaping": {
+                    "$ref": "#/definitions/types.QdiscState"
+                },
+                "peerState": {
+                    "type": "string",
+                    "example": "up"
                 },
                 "peerWorker": {
                     "type": "string",
@@ -7223,6 +7244,10 @@
         "types.QdiscState": {
             "type": "object",
             "properties": {
+                "applied": {
+                    "type": "boolean",
+                    "example": true
+                },
                 "burst": {
                     "type": "string",
                     "example": "4096b"
@@ -7246,7 +7271,7 @@
                     "example": "0.1%"
                 },
                 "declared": {
-                    "description": "Declared is true when KubeNDT Meshnet applies this shaping from the\nlink's Topology, on the peer's node end, where tc in the pod does not\nsee it. Error is the daemon's when it could not apply it, the last\nvalid one staying in place.",
+                    "description": "Declared is true when KubeNDT Meshnet applies this shaping from the\nlink's Topology, on the peer's node end, where tc in the pod does not\nsee it. Error is the daemon's when it could not apply it, the last\nvalid one staying in place. Applied is true once the daemon reports it\nin place. Its absence says nothing: the peer may not run, or the daemon\nmay be one that does not report it.",
                     "type": "boolean",
                     "example": true
                 },

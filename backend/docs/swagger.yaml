@@ -1366,14 +1366,29 @@ definitions:
       node:
         example: router1-0
         type: string
+      nodeError:
+        type: string
       nodeMaxMtu:
         description: |-
           The most a VXLAN end can carry on its worker (the NIC's MTU minus the
           encapsulation), known once a cross-worker link has been wired there.
         example: 1450
         type: integer
+      nodeShaping:
+        $ref: '#/definitions/types.QdiscState'
+      nodeState:
+        description: |-
+          What KubeNDT Meshnet reports of each end, absent with the stock Meshnet:
+          the link's state there (up, down, off while the other pod does not run,
+          unplugged or failed), why it failed or why the end's shaping could not
+          be applied, and the shaping the daemon has in place for what the end
+          sends.
+        example: up
+        type: string
       nodeWorker:
         example: k8s-worker1
+        type: string
+      peerError:
         type: string
       peerIntf:
         example: eth2
@@ -1386,6 +1401,11 @@ definitions:
         type: integer
       peerNode:
         example: router2-0
+        type: string
+      peerShaping:
+        $ref: '#/definitions/types.QdiscState'
+      peerState:
+        example: up
         type: string
       peerWorker:
         example: k8s-worker2
@@ -2689,6 +2709,9 @@ definitions:
     type: object
   types.QdiscState:
     properties:
+      applied:
+        example: true
+        type: boolean
       burst:
         example: 4096b
         type: string
@@ -2713,7 +2736,9 @@ definitions:
           Declared is true when KubeNDT Meshnet applies this shaping from the
           link's Topology, on the peer's node end, where tc in the pod does not
           see it. Error is the daemon's when it could not apply it, the last
-          valid one staying in place.
+          valid one staying in place. Applied is true once the daemon reports it
+          in place. Its absence says nothing: the peer may not run, or the daemon
+          may be one that does not report it.
         example: true
         type: boolean
       default_class:
