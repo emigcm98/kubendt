@@ -81,7 +81,8 @@ This guide explains how to create custom QEMU-based network nodes from scratch. 
 5. **Preconfig Script**: VyOS hook (`vyos-preconfig-bootup.script`) that runs on boot and copies the per-pod `config.boot` from the seed CD-ROM into `/opt/vyatta/etc/config/`. Injected into the qcow2 at image build time, see [Phase 3](#phase-3-create-dockerfile).
 6. **config.boot**: VyOS configuration file generated per-pod by `entrypoint.sh` and delivered to the guest as a seed CD-ROM (carries IPs, hostname, SSH keys, i.e. anything that depends on the specific pod).
 7. **SMBIOS Type 11 netmap + custom udev rule**: a MAC→ifname table passed to the guest via QEMU `-smbios type=11,value=...` so a build-time udev rule (`64-kubendt-net.rules`) can rename data NICs to the desired name _before_ VyOS' own naming rule runs. Required for non-consecutive names (`eth10`, holes after a delete, etc.). See [Interface Naming Inside The Guest](#interface-naming-inside-the-guest).
-8. **Cluster passthrough (eth0)**: the pod's primary CNI interface is passed through like any data NIC (tap0 + TC redirect, same MAC). Its cluster IP and default route move into the VyOS config, so the guest is reachable at the pod IP and can `enable_snat eth0` like the native-container routers. The slirp NIC stays as a loopback-only backend channel, renamed to `eth999`. See [Cluster Passthrough (eth0)](#cluster-passthrough-eth0).
+8. **Disk overlay**: QEMU does not open the image's `/vyos.qcow2` for writing, which would make the container runtime copy the whole file into every pod. `entrypoint.sh` creates a thin qcow2 next to the seed with the image's disk as its backing file, and the guest writes there. It goes with the pod, as the guest's state always did.
+9. **Cluster passthrough (eth0)**: the pod's primary CNI interface is passed through like any data NIC (tap0 + TC redirect, same MAC). Its cluster IP and default route move into the VyOS config, so the guest is reachable at the pod IP and can `enable_snat eth0` like the native-container routers. The slirp NIC stays as a loopback-only backend channel, renamed to `eth999`. See [Cluster Passthrough (eth0)](#cluster-passthrough-eth0).
 
 ---
 
@@ -236,7 +237,9 @@ The build is split into **two stages** so libguestfs only lives in the build env
   - `64-kubendt-net.rules` → `/etc/udev/rules.d/` (interface-naming fix, see [Interface Naming Inside The Guest](#interface-naming-inside-the-guest))
   - `kubendt-net-name` → `/usr/local/bin/` (helper called by the udev rule)
 
-  It also applies two small patches to the stock image. The GRUB boot-menu timeout goes to 0 (5 seconds of dead time per pod start, and the file that holds it moved to `grub.cfg.d/20-vyos-defaults-autoload.cfg` in recent releases, so both locations are handled). And the `hw-id` lines are stripped from the stock `config.boot`, because at udev coldplug they take priority over the SMBIOS netmap and would steal `eth0` from the cluster passthrough (see the [troubleshooting entry](#interface-ends-up-as-eth4-or-any-unexpected-name-inside-vyos)).
+  It also applies a few small patches to the stock image. The GRUB boot-menu timeout goes to 0 (5 seconds of dead time per pod start, and the file that holds it moved to `grub.cfg.d/20-vyos-defaults-autoload.cfg` in recent releases, so both locations are handled). And the `hw-id` lines are stripped from the stock `config.boot`, because at udev coldplug they take priority over the SMBIOS netmap and would steal `eth0` from the cluster passthrough (see the [troubleshooting entry](#interface-ends-up-as-eth4-or-any-unexpected-name-inside-vyos)).
+
+  Two more exist because a pod's disk is thrown away with the pod, so every start is the guest's first boot. The kernel line of the image's GRUB entry loses `rootdelay=5` and gains `quickusbmodules`: the first is a plain sleep before looking for a disk that virtio has there at once, the second stops live-boot from waiting for USB storage. And the `en_US.UTF-8` locale and the UTC time zone go into the overlay as a first boot leaves them, state files of live-config included, so no pod generates them again. The build stops if the kernel line is not the expected one.
 
 - **Stage 2** is the actual runtime image: only QEMU + a handful of tooling, with the customised qcow2 `COPY --from=customizer`. No libguestfs.
 
@@ -550,7 +553,8 @@ All runtime behaviour of `entrypoint.sh` can be tuned without rebuilding the ima
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `IMAGE` | `/vyos.qcow2` | Path to the VyOS QCOW2 disk image inside the container. |
+| `IMAGE` | `/vyos.qcow2` | Path to the VyOS QCOW2 disk image inside the container. Opened read-only, as the backing file of `DISK`. |
+| `DISK` | `${WORKDIR}/disk.qcow2` | The thin overlay the guest writes to, created on every start. |
 | `RAM_MB` | `1024` | Memory allocated to the QEMU VM (MiB). |
 | `CPU_CORES` | `1` | vCPUs given to the QEMU VM. Bump to e.g. `2`–`4` to speed up boot and configd commits; keep it at or below the pod's CPU limit. |
 | `QEMU_BIN` | `qemu-system-x86_64` | QEMU binary to use. |
@@ -566,7 +570,7 @@ All runtime behaviour of `entrypoint.sh` can be tuned without rebuilding the ima
 | `MGMT_NET` | `192.168.255.0/24` | QEMU user-mode management network prefix. |
 | `MGMT_GATEWAY` | `192.168.255.2` | Gateway IP within the management network (assigned by QEMU slirp). |
 | `MGMT_VM_IP` | `192.168.255.15/24` | IP assigned to the VyOS guest on the management network. |
-| `WORKDIR` | `/run/vyos-seed` | Working directory for generated seed files. |
+| `WORKDIR` | `/run/vyos-seed` | Working directory for the generated seed files and the disk overlay. |
 
 ### Commonly tuned variables
 
@@ -766,6 +770,10 @@ If `/sys/firmware/dmi/entries/11-0/raw` exists and contains the strings, but the
 If KubeNDT operations on a VyOS pod take 20-25 seconds, the cause is likely VyOS sshd performing a reverse-DNS lookup on the connecting IP that times out (common when the router has no internet access or no working DNS).
 
 **Fix**: ensure `disable-host-validation` is present in `startup.cfg.tpl` under `service { ssh { ... } }`. This is already included in the current template.
+
+### The container restarts and says the pod already started a guest
+
+`entrypoint.sh` moves the pod's addresses and its cluster IP into the guest's config and removes them from the pod, so a container that starts again in the same pod has nothing to hand over: it would boot a router with no links that still answers Ready. It marks the pod's network namespace before the handover (an alias on `lo`) and refuses to start when the mark is there, with a message in the log. Recreate the pod, with Restart in KubeNDT or `kubectl delete pod`. KubeNDT does it by itself unless `KUBENDT_RECOVERY=off`.
 
 ### QEMU Not Starting
 

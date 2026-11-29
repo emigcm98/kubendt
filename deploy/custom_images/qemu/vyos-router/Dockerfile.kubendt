@@ -44,8 +44,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libguestfs-tools \
         linux-image-amd64 \
         ca-certificates \
+        locales \
     && rm -rf /var/lib/apt/lists/* \
     && chmod 0644 /boot/vmlinuz-* || true
+
+# The locale VyOS generates on its first boot, made here once instead, on the
+# Debian release the guest is built on. customize-qcow2.sh puts it in the
+# guest's overlay.
+RUN sed -i 's/^# en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen \
+    && locale-gen \
+    && locale -a | grep -qx 'en_US.utf8'
 
 ENV LIBGUESTFS_BACKEND=direct
 
@@ -56,6 +64,7 @@ COPY kubendt-net-name                /work/kubendt-net-name
 COPY vyos-preconfig-bootup.script    /work/vyos-preconfig-bootup.script
 COPY customize-qcow2.sh              /work/customize-qcow2.sh
 COPY --from=tools /iperf3            /work/iperf3
+RUN cp /usr/lib/locale/locale-archive /etc/locale.gen /work/
 
 # rm: libguestfs' supermin appliance (~1 GB under /var/tmp) must not be
 # committed into the layer; has to happen in the same RUN.

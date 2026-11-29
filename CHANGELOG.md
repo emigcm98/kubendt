@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On a cluster running KubeNDT Meshnet an operation that declares a shaping answers once the daemon reports it applied, `applied` in the readback, and warns `shaping_not_applied` when it does not.
 - A Restart claims its pod, so a second one on the same pod answers 409 until the first ends, and every pod KubeNDT leaves configured carries the `kubendt/applied` annotation.
 - A configure on a pod that is being restarted or recovered answers 409, as a deploy, a modify or a clear do while a pod of the namespace is recovered.
+- The VyOS image boots sooner: its initramfs no longer sits through two fixed waits and the guest's locale and time zone come generated. A VyOS pod writes to a thin overlay of the image's disk, not to a copy of it on its worker.
 
 ### Fixed
 
@@ -43,6 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `nat64_enable` starts tayga before routing the pool into it, so FRR no longer drops the pool's route at times and BGP keeps announcing it.
 - A node whose command ends as it starts no longer passes a small deploy or modify as if it ran.
 - A request that reaches a VyOS router while its HTTP API restarts, as it does for a moment after booting, is sent again instead of failing the configure with a 502.
+- A VyOS container that starts a second time in the same pod stops with an error that says to recreate the pod, where it booted a router with no links that still answered Ready.
 
 ## [1.14.0] - 2026-11-26
 
