@@ -207,9 +207,21 @@ func execWithReplayRetry(fn func() error) error {
 // The pod is stamped around it, whoever asked: applying while it runs, then
 // applied or failed, on the pod as it was when the replay began.
 func ReplayDriverOperationsForPodWithStats(namespace, podName string, declared map[string]bool) (DriverReplayStats, error) {
+	return stampedReplay(namespace, podName, declared, false)
+}
+
+// ReplayKeepingHistory is the replay for when nobody asked for it, the
+// recovery of a pod Kubernetes recreated: an operation that fails stays in
+// the history and the replay ends in an error, where the one a user starts
+// drops it. A history is never made shorter with no one looking.
+func ReplayKeepingHistory(namespace, podName string, declared map[string]bool) (DriverReplayStats, error) {
+	return stampedReplay(namespace, podName, declared, true)
+}
+
+func stampedReplay(namespace, podName string, declared map[string]bool, keep bool) (DriverReplayStats, error) {
 	pod := IdentifyPod(namespace, podName)
 	pod.Stamp(PodStampApplying)
-	stats, err := replayPodHistory(namespace, podName, declared)
+	stats, err := replayPodHistory(namespace, podName, declared, keep)
 	if err != nil {
 		pod.Stamp(PodStampFailed)
 	} else {
@@ -218,7 +230,7 @@ func ReplayDriverOperationsForPodWithStats(namespace, podName string, declared m
 	return stats, err
 }
 
-func replayPodHistory(namespace, podName string, declared map[string]bool) (DriverReplayStats, error) {
+func replayPodHistory(namespace, podName string, declared map[string]bool, keep bool) (DriverReplayStats, error) {
 	h, err := OpenPodHistory(namespace, podName)
 	if err != nil {
 		return DriverReplayStats{}, err
@@ -241,6 +253,11 @@ func replayPodHistory(namespace, podName string, declared map[string]bool) (Driv
 	pruned := 0
 	errs := make([]string, 0)
 	prune := func(op PersistedDriverOperation, why string, cause error) {
+		if keep {
+			errs = append(errs, fmt.Sprintf("%s (id %d): %s: %v", op.ActionType, op.ID, why, cause))
+			log.Printf("⚠️ Persisted operation id=%d of %s/%s kept after %s: %v", op.ID, namespace, podName, why, cause)
+			return
+		}
 		h.Delete(op.ID)
 		pruned++
 		log.Printf("🧹 Removed persisted operation id=%d for %s/%s after %s: %v", op.ID, namespace, podName, why, cause)
@@ -252,9 +269,11 @@ func replayPodHistory(namespace, podName string, declared map[string]bool) (Driv
 			action.Type = op.ActionType
 		}
 		if !ResolveActionFlags(action).Persist {
-			h.Delete(op.ID)
-			pruned++
-			log.Printf("🧹 Removed persisted non-persist operation id=%d for %s/%s", op.ID, namespace, podName)
+			if !keep {
+				h.Delete(op.ID)
+				pruned++
+				log.Printf("🧹 Removed persisted non-persist operation id=%d for %s/%s", op.ID, namespace, podName)
+			}
 			continue
 		}
 		p := PlanActions(namespace, podName, driver, nil, []types.ActionEntry{action})[0]

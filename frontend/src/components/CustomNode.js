@@ -9,6 +9,14 @@ import './CustomNode.css';
 
 export const NODE_SIZE = 64;
 
+// What the recovery of a pod's configuration is up to, for a tooltip.
+export const recoveryNote = (pod) =>
+  pod?.recovery === 'failed'
+    ? `Its configuration could not be put back${pod.recoveryError ? `: ${pod.recoveryError}` : ''}. Restart it to try again.`
+    : pod?.recovery === 'recovering'
+      ? 'Its configuration is being put back'
+      : '';
+
 const CustomNode = ({ data }) => {
   const imageSrc =
     data.type === 'router'
@@ -19,6 +27,8 @@ const CustomNode = ({ data }) => {
           ? externalIcon
           : pcIcon;
 
+  // A pod that runs without all its configuration is not fine: the dot says so.
+  const recovery = data.fullInfo?.recovery;
   return (
     <div
       className={`custom-node${data.selected ? ' node-selected' : ''}${data.deleting ? ' node-deleting' : ''}${data.creating ? ' node-creating' : ''}${data.restarting ? ' node-restarting' : ''}${data.restartSuccess ? ' node-restart-success' : ''}`}
@@ -39,15 +49,19 @@ const CustomNode = ({ data }) => {
       {data.type !== 'external' && (
         <div
           className={`status-dot ${
-            data.status === 'Running'
-              ? 'status-running'
-              : data.status === 'Pending'
-                ? 'status-pending'
-                : data.status === 'running-not-ready' || data.status === 'container-not-ready'
-                  ? 'status-notready'
-                  : 'status-error'
+            recovery === 'failed'
+              ? 'status-error'
+              : recovery === 'recovering'
+                ? 'status-notready'
+                : data.status === 'Running'
+                  ? 'status-running'
+                  : data.status === 'Pending'
+                    ? 'status-pending'
+                    : data.status === 'running-not-ready' || data.status === 'container-not-ready'
+                      ? 'status-notready'
+                      : 'status-error'
           }`}
-          title={data.status || 'unknown'}
+          title={recoveryNote(data.fullInfo) || data.status || 'unknown'}
           style={{
             width: `${NODE_SIZE / 6}px`,
             height: `${NODE_SIZE / 6}px`,

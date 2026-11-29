@@ -897,6 +897,9 @@ func DeployNetwork(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": fmt.Sprintf("Namespace '%s' already has a deployed topology", namespace)})
 		return
 	}
+	// The deploy makes and stamps every pod of the namespace, so there is
+	// nothing in it for the recovery to adopt.
+	helpers.EnsureRecoveryAdopted(namespace)
 
 	// 3. Validate node basics: non-empty name, no duplicates within the
 	// payload, valid type. Without the duplicate check, two nodes sharing

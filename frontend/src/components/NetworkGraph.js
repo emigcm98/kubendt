@@ -1803,19 +1803,27 @@ const NetworkGraph = ({
       const podsList = podsData.pods || [];
 
       const podStatusMap = {};
+      // Whether a pod's configuration is being put back or could not be.
+      const recoveryMap = {};
       for (const pod of podsList) {
         podStatusMap[pod.name] = pod.status;
+        recoveryMap[pod.name] = { recovery: pod.recovery, recoveryError: pod.recoveryError };
       }
+      const sameRecovery = (info, name) =>
+        (info?.recovery || '') === (recoveryMap[name]?.recovery || '') &&
+        (info?.recoveryError || '') === (recoveryMap[name]?.recoveryError || '');
 
       setNodes((prevNodes) =>
         prevNodes.map((node) => {
           if (node.data?.type === 'external') return node;
 
           const nextStatus = podStatusMap[node.id];
-          if (!nextStatus || node.data?.status === nextStatus) return node;
+          if (!nextStatus) return node;
+          if (node.data?.status === nextStatus && sameRecovery(node.data?.fullInfo, node.id))
+            return node;
 
           const nextFullInfo = node.data?.fullInfo
-            ? { ...node.data.fullInfo, status: nextStatus }
+            ? { ...node.data.fullInfo, status: nextStatus, ...recoveryMap[node.id] }
             : node.data?.fullInfo;
 
           return {
@@ -1832,8 +1840,9 @@ const NetworkGraph = ({
       setSelectedNodeInfo((prev) => {
         if (!prev || prev.type === 'external') return prev;
         const nextStatus = podStatusMap[prev.name];
-        if (!nextStatus || prev.status === nextStatus) return prev;
-        return { ...prev, status: nextStatus };
+        if (!nextStatus) return prev;
+        if (prev.status === nextStatus && sameRecovery(prev, prev.name)) return prev;
+        return { ...prev, status: nextStatus, ...recoveryMap[prev.name] };
       });
     } catch (err) {
       console.error('❌ Error refreshing pod statuses:', err);

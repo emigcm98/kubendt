@@ -13,7 +13,7 @@ part of CI.
   python3 regression.py 2 3        # a subset
   python3 regression.py users      # accounts, levels and quotas on a lab of two hosts
   KEEP=5 ...                       # leave example 5 deployed
-  SKIP_RAW=1 ...                   # skip the raw kubectl delete check in example 3
+  SKIP_RAW=1 ...                   # skip the raw kubectl delete of example 3 (a backend with KUBENDT_RECOVERY=off)
 
 Example 5 (Open5GS) applies network_conf.json and then subscriber_conf.json, and
 never restarts amf-0 (the core keeps no UE state, a restarted AMF strands the UE)."""
@@ -323,23 +323,19 @@ def ex3():
         if restart(ex, "frr-router-0"):
             ok, det, w = retry(contains(ex.ns, "frr-router-0", "ip a show eth1", "10.0.1.1/24"), 60); ex.check("frr eth1 IP replayed after API restart", ok, det, w)
             ok, det, w = retry(inspect_has(ex.ns, "frr-router-0", "ospf_neighbors", "state", "Full"), 180); ex.check("frr OSPF Full after API restart", ok, det, w)
-        # Optional claim test: a raw kubectl delete must not replay (documented behavior).
+        # A pod deleted with kubectl, behind KubeNDT's back: the backend recovers it with nobody asking.
         ok = False
         if not os.environ.get("SKIP_RAW"):
             subprocess.run(["kubectl"] + (["--context", C.CONTEXT] if C.CONTEXT else []) + ["-n", ex.ns, "delete", "pod", "frr-router-0", "--wait=false"], capture_output=True)
             ok, det, w = pods_ready(ex.ns, "frr-router-0", 180); ex.check("frr-router-0 Ready after raw kubectl delete", ok, det, w)
         if ok:
-            time.sleep(5)
-            rc, out = kexec(ex.ns, "frr-router-0", 'vtysh -c "show running-config"')
-            replayed = "network 10.0.1.0/24 area" in out
-            # Documented behavior: only KubeNDT-driven recreations replay, so the OSPF config must be gone here.
-            ex.check("raw kubectl delete does NOT replay (documented, OSPF config absent)", not replayed, out[-200:])
-            rc, out2 = kexec(ex.ns, "frr-router-0", "ip a show eth1")
-            ex.note(f"after raw delete: CRD address {'present' if '10.0.1.1/24' in out2 else 'missing'}, OSPF config {'present' if replayed else 'missing'}")
-            if not replayed:
-                ex.note("raw kubectl delete gives no replay, only API-driven restarts do (as documented now)")
-                if restart(ex, "frr-router-0"):
-                    ok, det, w = retry(contains(ex.ns, "frr-router-0", 'vtysh -c "show running-config"', "network 10.0.1.0/24 area"), 60); ex.check("frr OSPF config back after API restart", ok, det, w)
+            def recovered():
+                p = C.kubectl_json(["-n", ex.ns, "get", "pod", "frr-router-0"])
+                stamp = (p["metadata"].get("annotations") or {}).get("kubendt/applied", "")
+                return stamp.isdigit(), f"stamp {stamp or 'none'}"
+            ok, det, w = retry(recovered, 90); ex.check("frr-router-0 recovered on its own after the raw delete", ok, det, w)
+            ok, det, w = retry(contains(ex.ns, "frr-router-0", 'vtysh -c "show running-config"', "network 10.0.1.0/24 area"), 60); ex.check("frr OSPF config back with nobody asking", ok, det, w)
+            ok, det, w = retry(inspect_has(ex.ns, "frr-router-0", "ospf_neighbors", "state", "Full"), 180); ex.check("frr OSPF Full after the recovery", ok, det, w)
         if restart(ex, "vyos-router-0"):
             ok, det, w = retry(inspect_has(ex.ns, "frr-router-0", "ospf_neighbors", "state", "Full"), 300); ex.check("OSPF Full again after VyOS API restart (VyOS replay)", ok, det, w)
     teardown(ex); return ex

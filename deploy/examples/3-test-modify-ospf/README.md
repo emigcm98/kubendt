@@ -156,7 +156,7 @@ The topology returns to its original 6-pod base deployment (`ubuntu-host-0`, `al
 
 ### 7. Phase 6: forced pod restart and replay
 
-Force a restart of a router to exercise the replay-based recovery mechanism. Use the **Restart** action on the node (or `PATCH /pods/restart/modify-ospf/vyos-router-0`), not a raw `kubectl delete pod`: replay only runs for recreations KubeNDT orchestrates, a pod deleted behind its back comes up with the CRD-declared addresses and nothing else. Restarting the **VyOS** router is the more demanding case, since the whole guest reboots and KubeNDT replays the recorded actions through the VyOS HTTP API executor.
+Force a restart of a router to exercise the replay-based recovery mechanism. Use the **Restart** action on the node (or `PATCH /pods/restart/modify-ospf/vyos-router-0`). A raw `kubectl delete pod` ends the same way a few seconds later: the backend notices the pod Kubernetes made anew and replays its history with nobody asking, unless it runs with `KUBENDT_RECOVERY=off`. Restarting the **VyOS** router is the more demanding case, since the whole guest reboots and KubeNDT replays the recorded actions through the VyOS HTTP API executor.
 
 Wait for the restart to complete (the guest takes over a minute to boot). Then verify, from the VyOS console, that the interface addresses and the OSPF configuration were restored automatically from the per-pod operation history:
 
@@ -185,4 +185,4 @@ No manual reconfiguration is required in either case. The switch ports facing th
 - If `alpine-host-1` or `alpine-host-2` does not get an IP on `eth1`, verify that the corresponding link entry exists in `modify-phase2-scaleup.json` and that `switch-1` bridge includes the new interface.
 - If after deleting a router pod the OSPF neighbor never returns to `Full`, check the KubeNDT backend logs for replay results. The expected sequence after restart is: IP assignment on `eth1` and `eth2`, then the `ospf_*` actions on both LAN and transit subnets.
 
-> Last reviewed: 19 Nov 2026
+> Last reviewed: 29 Nov 2026

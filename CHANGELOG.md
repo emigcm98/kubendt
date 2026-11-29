@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The node panel and `GET /pods/{namespace}` say whether a node takes a link added or removed while it runs (`liveLinks`), which is what decides whether a modify recreates it.
 - `GET /network/links` and the link panel show what KubeNDT Meshnet reports of each end of a link: its state, its error and the shaping in place.
 - A deploy rolled back because of its pods answers with the end of their logs (`pod_logs`), and the error dialog shows them.
+- A pod Kubernetes recreates on its own gets its configuration back without a Restart, and one that could not shows in the pod listing (`recovery`) and on the graph. `KUBENDT_RECOVERY=off` turns it off.
+- The in-cluster ClusterRole may create events, where the recovery says what it did.
 
 ### Changed
 
@@ -30,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On a cluster running KubeNDT Meshnet a P4 or Open vSwitch switch drops the port of a link removed while it runs, and the modify warns `interface_not_released` when it cannot. `p4_ports` reads a port whose interface went as `gone`.
 - On a cluster running KubeNDT Meshnet an operation that declares a shaping answers once the daemon reports it applied, `applied` in the readback, and warns `shaping_not_applied` when it does not.
 - A Restart claims its pod, so a second one on the same pod answers 409 until the first ends, and every pod KubeNDT leaves configured carries the `kubendt/applied` annotation.
+- A configure on a pod that is being restarted or recovered answers 409, as a deploy, a modify or a clear do while a pod of the namespace is recovered.
 
 ### Fixed
 

@@ -84,6 +84,10 @@ On a cluster running KubeNDT Meshnet the shaping of a link end goes into its Top
 
 Not a failure. A pod had operations configured on a link the modify removed (an address, a bridge port, a route through its subnet) and they went with the interface, so they are out of its history too. A link added back, even with the same name, is a new interface: send the configure again for what is still wanted.
 
+## A node shows a red dot though its pod runs, or an operation answers 409 naming a recovery
+
+The pod was recreated by Kubernetes on its own and KubeNDT is putting its configuration back, or could not. While it does, a deploy, a modify or a clear of the namespace and a configure or a Restart of that pod answer 409 with `current_operation: recovery`; it ends in seconds, a VM node takes as long as its replay. A red dot with `recovery failed` in the node's Status means it gave up after three tries: the tooltip, `recoveryError` in `GET /pods/{namespace}` and the pod's `RecoveryFailed` event say which operation could not be applied on a new pod, usually one that depended on something done in the pod by hand. A Restart of the node tries again and drops what still cannot be applied. `doc/FAILURE_MODEL.md` has the whole behaviour.
+
 ## A modify warns `interface_not_released`
 
 On a cluster running KubeNDT Meshnet a modify that removes a link leaves its pods running, and a node that holds something of the interface beyond it lets it go then: a P4 switch its port and the veth pair behind it, an Open vSwitch switch its port. The warning names the interfaces where that failed: the switch still lists the port (`p4_ports` reads it as `gone`), and an Open vSwitch one attaches again an interface that comes back with that name. A Restart of the node clears it.
