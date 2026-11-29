@@ -40,3 +40,6 @@ var _ drivers_meta.KnownImagesProvider = (*LinuxRouterDriver)(nil)
 func (LinuxRouterDriver) KnownImages() []string {
 	return []string{"alpine:3.24.2", "ubuntu:26.04"}
 }
+
+// What a Linux router is told lives in the kernel of its pod.
+func (LinuxRouterDriver) KeepsStateOnRestart() bool { return true }

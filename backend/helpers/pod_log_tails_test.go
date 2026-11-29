@@ -29,8 +29,8 @@ func TestPodsToExplain(t *testing.T) {
 	if len(got) != 2 || got[0].Name != "slow-0" || got[1].Name != "looping-0" {
 		t.Errorf("got %d pods, want slow-0 then looping-0", len(got))
 	}
-	if mainRestarts(got[1]) != 3 {
-		t.Errorf("restarts of the main container: %d", mainRestarts(got[0]))
+	if MainRestarts(got[1]) != 3 {
+		t.Errorf("restarts of the main container: %d", MainRestarts(got[0]))
 	}
 
 	// The pod that never got Ready comes before the Ready ones that restarted

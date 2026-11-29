@@ -37,3 +37,6 @@ var _ drivers_meta.KnownImagesProvider = (*LinuxSwitchDriver)(nil)
 func (LinuxSwitchDriver) KnownImages() []string {
 	return []string{"alpine:3.24.2", "ubuntu:26.04"}
 }
+
+// What a Linux bridge is told lives in the kernel of its pod.
+func (LinuxSwitchDriver) KeepsStateOnRestart() bool { return true }

@@ -28,7 +28,31 @@ const (
 	PodStampFailed     = "failed"
 	// What StampOf answers for a pod with a count for a stamp.
 	PodStampApplied = "applied"
+	// PodSandboxAnnotation goes with an applied stamp: when the pod's sandbox
+	// was made, as Kubernetes reports it. A pod whose sandbox is made anew,
+	// after its worker rebooted for one, keeps its name and UID and gets a
+	// new network namespace, with nothing of what the kernel held.
+	PodSandboxAnnotation = "kubendt/applied-sandbox"
 )
+
+// SandboxMarker is when the pod's sandbox was made, empty where the cluster
+// does not say.
+func SandboxMarker(pod *v1.Pod) string {
+	for _, c := range pod.Status.Conditions {
+		if c.Type == v1.PodReadyToStartContainers && c.Status == v1.ConditionTrue && !c.LastTransitionTime.IsZero() {
+			return c.LastTransitionTime.UTC().Format(time.RFC3339)
+		}
+	}
+	return ""
+}
+
+// SameSandbox says whether the pod is known to run in the sandbox it was
+// stamped in, so its network namespace is the one the stamp speaks of. A
+// stamp without a marker, or a cluster that gives none, proves nothing.
+func SameSandbox(pod *v1.Pod) bool {
+	stamped := pod.Annotations[PodSandboxAnnotation]
+	return stamped != "" && stamped == SandboxMarker(pod)
+}
 
 // StampOf reads a pod's stamp: its state, empty for a pod without one, and
 // for an applied one the restart count it was stamped at.
@@ -48,10 +72,15 @@ func StampOf(pod *v1.Pod) (state string, restarts int) {
 }
 
 // stampPatch writes the stamp on the pod with that UID alone, so a pod
-// recreated meanwhile under the same name is never stamped by mistake.
-func stampPatch(uid k8stypes.UID, value string) []byte {
+// recreated meanwhile under the same name is never stamped by mistake. An
+// applied stamp takes the sandbox's marker with it.
+func stampPatch(uid k8stypes.UID, value, sandbox string) []byte {
+	annotations := map[string]string{PodStampAnnotation: value}
+	if sandbox != "" {
+		annotations[PodSandboxAnnotation] = sandbox
+	}
 	patch, _ := json.Marshal(map[string]interface{}{
-		"metadata": map[string]interface{}{"uid": string(uid), "annotations": map[string]string{PodStampAnnotation: value}},
+		"metadata": map[string]interface{}{"uid": string(uid), "annotations": annotations},
 	})
 	return patch
 }
@@ -65,6 +94,12 @@ type StampedPod struct {
 	Name      string
 	UID       k8stypes.UID
 	Restarts  int
+	Sandbox   string
+}
+
+// stampedPodOf is the pod as read.
+func stampedPodOf(pod *v1.Pod) *StampedPod {
+	return &StampedPod{Namespace: pod.Namespace, Name: pod.Name, UID: pod.UID, Restarts: MainRestarts(pod), Sandbox: SandboxMarker(pod)}
 }
 
 // IdentifyPod reads the pod to stamp. nil when it cannot be read, which
@@ -77,13 +112,17 @@ func IdentifyPod(namespace, podName string) *StampedPod {
 	if err != nil || len(pod.Spec.Containers) == 0 {
 		return nil
 	}
-	return &StampedPod{Namespace: namespace, Name: podName, UID: pod.UID, Restarts: mainRestarts(pod)}
+	return stampedPodOf(pod)
 }
 
 // Stamp writes a state on the pod, a few times over when the write fails: a
 // stamp left behind says something that is no longer true. A pod that is
 // gone or was replaced ends it at once.
 func (p *StampedPod) Stamp(value string) {
+	p.stamp(value, "")
+}
+
+func (p *StampedPod) stamp(value, sandbox string) {
 	if p == nil {
 		return
 	}
@@ -92,7 +131,7 @@ func (p *StampedPod) Stamp(value string) {
 		if try > 0 {
 			time.Sleep(200 * time.Millisecond)
 		}
-		_, err = kubeclient.Clientset.CoreV1().Pods(p.Namespace).Patch(context.TODO(), p.Name, k8stypes.MergePatchType, stampPatch(p.UID, value), metav1.PatchOptions{})
+		_, err = kubeclient.Clientset.CoreV1().Pods(p.Namespace).Patch(context.TODO(), p.Name, k8stypes.MergePatchType, stampPatch(p.UID, value, sandbox), metav1.PatchOptions{})
 		if err == nil || apierrors.IsNotFound(err) || apierrors.IsConflict(err) || apierrors.IsInvalid(err) {
 			break
 		}
@@ -105,7 +144,7 @@ func (p *StampedPod) Stamp(value string) {
 // Applied stamps the pod as carrying its configuration.
 func (p *StampedPod) Applied() {
 	if p != nil {
-		p.Stamp(strconv.Itoa(p.Restarts))
+		p.stamp(strconv.Itoa(p.Restarts), p.Sandbox)
 	}
 }
 
@@ -132,7 +171,7 @@ func StampApplied(namespace string, podNames []string) {
 		if !wanted[pod.Name] || pod.DeletionTimestamp != nil || len(pod.Spec.Containers) == 0 || pod.Annotations[PodStampAnnotation] != "" {
 			continue
 		}
-		id := &StampedPod{Namespace: namespace, Name: pod.Name, UID: pod.UID, Restarts: mainRestarts(pod)}
+		id := stampedPodOf(pod)
 		wg.Add(1)
 		sem <- struct{}{}
 		go func() {
@@ -142,4 +181,20 @@ func StampApplied(namespace string, podNames []string) {
 		}()
 	}
 	wg.Wait()
+}
+
+// MarkSandbox gives an applied stamp the sandbox marker it lacks, when the
+// pod is still the one that was read and its container did not restart since.
+func (p *StampedPod) MarkSandbox(uid k8stypes.UID) {
+	if p == nil || p.UID != uid || p.Sandbox == "" {
+		return
+	}
+	pod, err := kubeclient.Clientset.CoreV1().Pods(p.Namespace).Get(context.TODO(), p.Name, metav1.GetOptions{})
+	if err != nil || pod.UID != uid {
+		return
+	}
+	if state, restarts := StampOf(pod); state != PodStampApplied || restarts != MainRestarts(pod) || pod.Annotations[PodSandboxAnnotation] != "" {
+		return
+	}
+	p.Applied()
 }

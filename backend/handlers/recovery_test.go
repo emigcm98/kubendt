@@ -4,7 +4,9 @@ import (
 	"testing"
 	"time"
 
+	"kubendt/drivers/drivers"
 	"kubendt/helpers"
+	"kubendt/types"
 
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -12,6 +14,11 @@ import (
 )
 
 func recoveryPod(name, stamp string, ready bool) *v1.Pod {
+	return recoveryPodAt(name, stamp, ready, 0)
+}
+
+// recoveryPodAt is a pod whose main container restarted that many times.
+func recoveryPodAt(name, stamp string, ready bool, restarts int32) *v1.Pod {
 	status := v1.ConditionFalse
 	if ready {
 		status = v1.ConditionTrue
@@ -19,7 +26,10 @@ func recoveryPod(name, stamp string, ready bool) *v1.Pod {
 	pod := &v1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: name, UID: k8stypes.UID("uid-" + name)},
 		Spec:       v1.PodSpec{Containers: []v1.Container{{Name: "main"}}},
-		Status:     v1.PodStatus{Conditions: []v1.PodCondition{{Type: v1.PodReady, Status: status}}},
+		Status: v1.PodStatus{
+			Conditions:        []v1.PodCondition{{Type: v1.PodReady, Status: status}},
+			ContainerStatuses: []v1.ContainerStatus{{Name: "main", RestartCount: restarts}},
+		},
 	}
 	if stamp != "" {
 		pod.Annotations = map[string]string{helpers.PodStampAnnotation: stamp}
@@ -35,13 +45,15 @@ func TestRecoveryTasks(t *testing.T) {
 	going.DeletionTimestamp = &metav1.Time{Time: t0}
 	pods := []*v1.Pod{
 		recoveryPod("fine-0", "0", true),
-		recoveryPod("restarted-0", "2", true),
+		recoveryPodAt("restarted-0", "2", true, 2),
 		recoveryPod("new-0", "", true),
 		recoveryPod("booting-0", "", false),
 		recoveryPod("half-0", helpers.PodStampApplying, true),
 		recoveryPod("gaveup-0", helpers.PodStampFailed, true),
 		going,
 	}
+	// booting-vm-0 loses its state, the rest are taken for nodes that keep it.
+	keeps := func(pod *v1.Pod) bool { return pod.Name != "booting-vm-0" }
 	names := func(tasks []recoveryTask) string {
 		out := ""
 		for _, t := range tasks {
@@ -52,32 +64,43 @@ func TestRecoveryTasks(t *testing.T) {
 
 	// First sight of a Ready pod without a stamp only starts its clock. One
 	// left applying is always handed over, the worker checks its claim.
-	if got := names(recoveryTasks("lab", pods, t0, seen, wait)); got != "half-0:recreate " {
+	if got := names(recoveryTasks("lab", pods, t0, seen, wait, keeps)); got != "half-0:recreate " {
 		t.Errorf("first sweep: %q", got)
 	}
 	if _, ok := seen["uid-new-0"]; !ok || len(seen) != 1 {
 		t.Errorf("clocks after the first sweep: %v", seen)
 	}
 	// Still inside the settle time.
-	if got := names(recoveryTasks("lab", pods, t0.Add(recoverySettle-time.Second), seen, wait)); got != "half-0:recreate " {
+	if got := names(recoveryTasks("lab", pods, t0.Add(recoverySettle-time.Second), seen, wait, keeps)); got != "half-0:recreate " {
 		t.Errorf("inside the settle time: %q", got)
 	}
 	// Settled: recovered, with the pods that carry a stamp, are not Ready or
 	// are going left alone.
-	if got := names(recoveryTasks("lab", pods, t0.Add(recoverySettle), seen, wait)); got != "half-0:recreate new-0:recover " {
+	if got := names(recoveryTasks("lab", pods, t0.Add(recoverySettle), seen, wait, keeps)); got != "half-0:recreate new-0:recover " {
 		t.Errorf("settled: %q", got)
 	}
 	// After a failed try it waits.
 	wait["lab/new-0"] = t0.Add(time.Minute)
-	if got := names(recoveryTasks("lab", pods, t0.Add(30*time.Second), seen, wait)); got != "half-0:recreate " {
+	if got := names(recoveryTasks("lab", pods, t0.Add(30*time.Second), seen, wait, keeps)); got != "half-0:recreate " {
 		t.Errorf("inside the wait after a failure: %q", got)
 	}
-	if got := names(recoveryTasks("lab", pods, t0.Add(2*time.Minute), seen, wait)); got != "half-0:recreate new-0:recover " {
+	if got := names(recoveryTasks("lab", pods, t0.Add(2*time.Minute), seen, wait, keeps)); got != "half-0:recreate new-0:recover " {
 		t.Errorf("after the wait: %q", got)
+	}
+	// A container that restarted in place since the stamp, the pod being the same.
+	// One that loses its state is handed over whether or not it is Ready
+	// again, it is recreated with nothing to wait for. One that keeps it
+	// waits to be Ready: a host in a crash loop is nobody's to work on.
+	bounced := []*v1.Pod{recoveryPodAt("bounced-0", "0", true, 1), recoveryPodAt("booting-vm-0", "0", false, 2), recoveryPodAt("same-0", "1", true, 1),
+		recoveryPodAt("looping-host-0", "0", false, 5)}
+	clocks := map[k8stypes.UID]time.Time{}
+	recoveryTasks("lab", bounced, t0, clocks, wait, keeps)
+	if got := names(recoveryTasks("lab", bounced, t0.Add(recoverySettle), clocks, wait, keeps)); got != "booting-vm-0:restarted bounced-0:restarted " {
+		t.Errorf("restarted in place: %q", got)
 	}
 	// A pod that stops being Ready loses its clock, one stamped meanwhile too.
 	pods[2] = recoveryPod("new-0", "", false)
-	recoveryTasks("lab", pods, t0.Add(3*time.Minute), seen, wait)
+	recoveryTasks("lab", pods, t0.Add(3*time.Minute), seen, wait, keeps)
 	if len(seen) != 0 {
 		t.Errorf("clocks after the pod stopped being Ready: %v", seen)
 	}
@@ -123,5 +146,57 @@ func TestRecoveryMeshnet(t *testing.T) {
 		if m.Path != c.path || ready != c.ready {
 			t.Errorf("%s: got %s %v, want %s %v", name, m.Path, ready, c.path, c.ready)
 		}
+	}
+}
+
+// Which nodes still carry their configuration after their container restarted.
+func TestKeepsItsState(t *testing.T) {
+	keeper := drivers.NewHostDriver()
+	loser := drivers.NewFRRRouterDriver()
+	op := func(kind string) helpers.PersistedDriverOperation {
+		return helpers.PersistedDriverOperation{ActionType: kind}
+	}
+	for name, c := range map[string]struct {
+		driver any
+		ops    []helpers.PersistedDriverOperation
+		want   bool
+	}{
+		"a host with routes and addresses": {keeper, []helpers.PersistedDriverOperation{op("set_default_route"), op("set_ip")}, true},
+		"a host with no history":           {keeper, nil, true},
+		"a Linux router that runs tayga":   {drivers.NewLinuxRouterDriver(), []helpers.PersistedDriverOperation{op("enable_snat"), op("nat64_enable")}, false},
+		"a host with a custom command":     {keeper, []helpers.PersistedDriverOperation{op("custom")}, false},
+		"the type only in the action":      {keeper, []helpers.PersistedDriverOperation{{Action: types.ActionEntry{Type: "custom"}}}, false},
+		"FRR, whatever its history":        {loser, nil, false},
+		"an OVS switch":                    {drivers.NewOpenVSwitchDriver(), nil, false},
+		"a P4 switch":                      {drivers.NewP4SwitchDriver(), nil, false},
+		"a VyOS VM":                        {drivers.NewVyOSRouterDriver(), nil, false},
+		"a Linux bridge":                   {drivers.NewLinuxSwitchDriver(), []helpers.PersistedDriverOperation{op("setup_bridge")}, true},
+		"no driver":                        {nil, nil, false},
+	} {
+		if got := keepsItsState(c.driver, c.ops); got != c.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}
+
+// A pod is recreated a few times in a while for a restarted container, no more.
+func TestRecentRecreations(t *testing.T) {
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	ago := func(d time.Duration) time.Time { return now.Add(-d) }
+	if kept, ok := recentRecreations(nil, now); !ok || len(kept) != 0 {
+		t.Errorf("none before: %v %v", kept, ok)
+	}
+	two := []time.Time{ago(5 * time.Minute), ago(time.Minute)}
+	if kept, ok := recentRecreations(two, now); !ok || len(kept) != 2 {
+		t.Errorf("two in the window: %v %v", kept, ok)
+	}
+	three := append([]time.Time{ago(8 * time.Minute)}, two...)
+	if kept, ok := recentRecreations(three, now); ok || len(kept) != 3 {
+		t.Errorf("three in the window: %v %v", kept, ok)
+	}
+	// The old ones fall out of the window and it is allowed again.
+	old := []time.Time{ago(time.Hour), ago(30 * time.Minute), ago(11 * time.Minute), ago(time.Minute)}
+	if kept, ok := recentRecreations(old, now); !ok || len(kept) != 1 {
+		t.Errorf("old ones forgotten: %v %v", kept, ok)
 	}
 }

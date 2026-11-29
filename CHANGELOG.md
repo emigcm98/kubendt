@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A deploy rolled back because of its pods answers with the end of their logs (`pod_logs`), and the error dialog shows them.
 - A pod Kubernetes recreates on its own gets its configuration back without a Restart, and one that could not shows in the pod listing (`recovery`) and on the graph. `KUBENDT_RECOVERY=off` turns it off.
 - The in-cluster ClusterRole may create events, where the recovery says what it did.
+- A node whose container restarts in place and loses what it was told (FRR, Open vSwitch, P4, a VM) has its pod recreated and recovered. One that keeps restarting is left failed after three recreations in ten minutes.
 
 ### Changed
 

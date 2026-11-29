@@ -43,3 +43,21 @@ func TakesLinksLive(driver any) bool {
 type InterfaceReleaser interface {
 	ReleaseInterface(iface string) [][]string
 }
+
+// RestartKeeper is implemented by a driver whose nodes lose nothing KubeNDT
+// applied when their process restarts in place: all of it lives in the pod's
+// network namespace, the kernel's, which outlasts the container. A routing
+// daemon, a switch with a database of its own or a guest VM do not: what
+// they were told is gone with the process.
+type RestartKeeper interface {
+	KeepsStateOnRestart() bool
+}
+
+// KeepsStateOnRestart says whether a node of the driver still carries its
+// configuration after its container restarted in the same pod.
+func KeepsStateOnRestart(driver any) bool {
+	if k, ok := driver.(RestartKeeper); ok {
+		return k.KeepsStateOnRestart()
+	}
+	return false
+}
