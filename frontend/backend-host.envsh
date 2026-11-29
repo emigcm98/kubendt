@@ -1,0 +1,26 @@
+#!/bin/sh
+# nginx's resolver asks DNS for the name as it is written: it follows neither
+# /etc/hosts nor resolv.conf's search list, as the name's lookup at start did.
+# So a name the hosts file knows becomes its address, and a short Service name
+# in Kubernetes gets the pod's own namespace domain.
+
+# A container with no DNS server still has to start, an address needs none.
+if [ -z "${NGINX_LOCAL_RESOLVERS:-}" ]; then
+    export NGINX_LOCAL_RESOLVERS=127.0.0.1
+fi
+
+case "${BACKEND_HOST:-}" in
+"" | *.* | *:*) return 0 ;;
+esac
+
+address=$(awk -v name="$BACKEND_HOST" '$1 !~ /^#/ && $1 !~ /:/ { for (i = 2; i <= NF; i++) if ($i == name) { print $1; exit } }' /etc/hosts)
+if [ -n "$address" ]; then
+    export BACKEND_HOST="$address"
+    return 0
+fi
+
+domain=$(awk '$1 == "search" { for (i = 2; i <= NF; i++) if ($i ~ /^[^.]+\.svc\./) { print $i; exit } }' /etc/resolv.conf)
+if [ -n "$domain" ]; then
+    export BACKEND_HOST="${BACKEND_HOST}.${domain}"
+fi
+return 0

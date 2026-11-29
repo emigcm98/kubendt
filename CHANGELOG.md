@@ -45,6 +45,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A node whose command ends as it starts no longer passes a small deploy or modify as if it ran.
 - A request that reaches a VyOS router while its HTTP API restarts, as it does for a moment after booting, is sent again instead of failing the configure with a 502.
 - A VyOS container that starts a second time in the same pod stops with an error that says to recreate the pod, where it booted a router with no links that still answered Ready.
+- The backend no longer exits when its cluster's API does not answer at start: it serves the UI, which says so, and binds by itself once the API answers. `/readyz` reports it as `checks.kubernetes: unreachable`.
+- The UI's nginx resolves the backend's name when a request needs it, so it starts before the backend and follows it to a new address, and the UI says when the backend is not answering.
 
 ## [1.14.0] - 2026-11-26
 

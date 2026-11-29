@@ -237,7 +237,10 @@ const Home = () => {
       setLoading(true);
       const res = await fetch(`${API_BASE_URL}/namespaces`);
       if (res.status === 503) {
-        setKubeConfigured(false);
+        // Only a missing kubeconfig is this page's to say, a cluster that
+        // does not answer has its own notice.
+        const body = await res.json().catch(() => null);
+        if (body?.code !== 'CLUSTER_UNREACHABLE') setKubeConfigured(false);
         setNamespaces([]);
         return;
       }

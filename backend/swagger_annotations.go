@@ -26,7 +26,7 @@ func swaggerHealthz() {}
 // swaggerReadyz godoc
 //
 //	@Summary      Readiness check
-//	@Description  Returns readiness state for backend dependencies such as database and Kubernetes clients.
+//	@Description  Returns readiness state for backend dependencies such as database and Kubernetes clients. checks.kubernetes is ok, no_kubeconfig (503) or unreachable: a cluster whose API does not answer leaves the status at 200 with state degraded, so the backend keeps serving the UI that says so.
 //	@Tags         system
 //	@Produce      json
 //	@Success      200  {object}  types.ReadinessResponse
@@ -818,6 +818,7 @@ func swaggerGetCapturePacketDetail() {}
 //	@Success      200  {object}  types.LoginResponse
 //	@Failure      401  {object}  types.ErrorResponse
 //	@Failure      429  {object}  types.ErrorResponse  "code RATE_LIMITED"
+//	@Failure      503  {object}  types.ErrorResponse  "code CLUSTER_UNREACHABLE: the backend started on a cluster that has not answered yet, and the accounts live there"
 //	@Router       /auth/login [post]
 func swaggerLogin() {}
 

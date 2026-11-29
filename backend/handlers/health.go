@@ -78,8 +78,10 @@ func Readyz(c *gin.Context) {
 		}
 	}
 
-	if !kubeclient.IsConfigured() {
-		checks["kubernetes"] = "no_kubeconfig"
+	// A cluster that does not answer is said, not failed: the backend still
+	// serves the UI that tells the user, so it must stay behind its Service.
+	checks["kubernetes"] = kubeclient.ClusterState()
+	if checks["kubernetes"] == kubeclient.ClusterNoKubeconfig {
 		ready = false
 	}
 
@@ -88,6 +90,8 @@ func Readyz(c *gin.Context) {
 	if !ready {
 		status = http.StatusServiceUnavailable
 		state = "not_ready"
+	} else if checks["kubernetes"] == kubeclient.ClusterUnreachable {
+		state = "degraded"
 	}
 
 	c.JSON(status, gin.H{

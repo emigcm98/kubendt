@@ -58,7 +58,8 @@ const ClusterPage = () => {
       setClusterLoading(true);
       const res = await fetch(`${API_BASE_URL}/cluster/status`);
       if (res.status === 503) {
-        setKubeConfigured(false);
+        const body = await res.json().catch(() => null);
+        if (body?.code !== 'CLUSTER_UNREACHABLE') setKubeConfigured(false);
         setClusterStatus(null);
         setInitialClusterLoading(false);
         return;

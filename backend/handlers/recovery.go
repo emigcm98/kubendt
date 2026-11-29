@@ -187,7 +187,7 @@ func recoveryMeshnet(m MeshnetStatus, daemons map[string]string, node string, fo
 }
 
 func (w *recoveryWatcher) sweep(ctx context.Context) {
-	if !kubeclient.IsConfigured() || kubeclient.Clientset == nil {
+	if kubeclient.Clientset == nil || kubeclient.ClusterState() != kubeclient.ClusterOK {
 		return
 	}
 	// Both lists come from the API server's cache: cheap, and what is acted

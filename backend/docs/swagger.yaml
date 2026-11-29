@@ -334,6 +334,12 @@ definitions:
       can_create_namespaces:
         example: true
         type: boolean
+      cluster_waiting:
+        description: |-
+          True while the backend waits for a cluster whose API has not answered
+          since it started: nobody can sign in until it does.
+        example: false
+        type: boolean
       enabled:
         example: true
         type: boolean
@@ -3536,6 +3542,11 @@ paths:
           description: code RATE_LIMITED
           schema:
             $ref: '#/definitions/types.ErrorResponse'
+        "503":
+          description: 'code CLUSTER_UNREACHABLE: the backend started on a cluster
+            that has not answered yet, and the accounts live there'
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
       summary: Log in
       tags:
       - auth
@@ -5634,8 +5645,10 @@ paths:
       - pods
   /readyz:
     get:
-      description: Returns readiness state for backend dependencies such as database
-        and Kubernetes clients.
+      description: 'Returns readiness state for backend dependencies such as database
+        and Kubernetes clients. checks.kubernetes is ok, no_kubeconfig (503) or unreachable:
+        a cluster whose API does not answer leaves the status at 200 with state degraded,
+        so the backend keeps serving the UI that says so.'
       produces:
       - application/json
       responses:

@@ -35,3 +35,30 @@
     transform: rotate(360deg);
   }
 }
+
+/* Someone signed in keeps their page when the backend or the cluster stops
+   answering: a notice over it says so until it is back. */
+.authgate-notice {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(92vw, 720px);
+  padding: 8px 14px;
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius-md);
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  font-size: 0.9rem;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--shadow-color) 18%, transparent);
+}
+
+.authgate-notice .app-icon {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+}

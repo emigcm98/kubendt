@@ -25,8 +25,8 @@ export const usePolled = (path, every) => {
     const read = async () => {
       try {
         const res = await fetch(`${API_BASE_URL}${path}`);
-        const data = res.ok ? await res.json() : null;
-        if (alive) setState({ data, status: res.status });
+        const body = await res.json().catch(() => null);
+        if (alive) setState({ data: res.ok ? body : null, status: res.status, code: body?.code });
       } catch {
         if (alive) setState((s) => ({ ...s, status: -1 }));
       }
@@ -43,7 +43,7 @@ export const usePolled = (path, every) => {
 
 const ClusterCard = ({ onOpenNode }) => {
   const navigate = useNavigate();
-  const { data, status } = usePolled('/cluster/status', 30000);
+  const { data, status, code } = usePolled('/cluster/status', 30000);
   const nodes = data?.nodes || [];
   const metrics = nodes.some((n) => n.cpu_usage && n.cpu_usage !== 'N/A');
   return (
@@ -53,7 +53,13 @@ const ClusterCard = ({ onOpenNode }) => {
         <HealthPill status={data} />
       </h3>
       <MeshnetFlavour meshnet={data?.meshnet} />
-      {status === 503 && <p className="home-card-note">No kubeconfig loaded yet.</p>}
+      {status === 503 && (
+        <p className="home-card-note">
+          {code === 'CLUSTER_UNREACHABLE'
+            ? 'The cluster is not answering.'
+            : 'No kubeconfig loaded yet.'}
+        </p>
+      )}
       {!data && status !== 503 && <p className="home-card-note">Reading the cluster…</p>}
       {data && (
         <>

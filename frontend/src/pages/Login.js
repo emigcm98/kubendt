@@ -6,7 +6,7 @@ import { ReactComponent as GlobeIcon } from '../assets/images/icons/globe.svg';
 import GithubMark from '../components/GithubMark';
 import './Login.css';
 
-const Shell = ({ title, lead, children }) => (
+export const Shell = ({ title, lead, children }) => (
   <div className="login-wrapper">
     <div className="login-card">
       <div className="login-brand">
@@ -74,6 +74,8 @@ export default function Login({ onSuccess }) {
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         if (res.status === 429) throw new Error('Too many attempts. Try again later.');
+        // Nobody can sign in yet: the gate has a page for that.
+        if (data.code === 'CLUSTER_UNREACHABLE') onSuccess();
         throw new Error(data.error || 'Login failed');
       }
       onSuccess?.();

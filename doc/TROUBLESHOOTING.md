@@ -110,6 +110,10 @@ The node's image is not one its driver was tried with (`GET /drivers` lists them
 go run github.com/swaggo/swag/cmd/swag@v1.16.6 init -g main.go
 ```
 
+## The UI says KubeNDT or the cluster is not answering
+
+"KubeNDT is not answering" is the UI not getting an answer from the backend: its container or pod is stopped or starting, or `BACKEND_HOST` names nothing the UI's DNS server knows (`/api/healthz` then answers 502 from nginx). "The cluster is not answering" is the backend up and the Kubernetes API silent: `/api/readyz` says `checks.kubernetes: unreachable` and the backend's log has the error of its last try, as a rule a kubeconfig whose server address the backend's container cannot reach. Both pages ask again by themselves. While the backend waits for a cluster that has not answered since it started nobody can sign in, the accounts live there.
+
 ## The admin password from the environment is refused
 
 `KUBENDT_ADMIN_PASSWORD` only sets the owner's password on a cluster with no owner yet, so on one where KubeNDT has run the owner's own password stands, and the backend's log says the variable was ignored. Sign in with that password, or reset it: delete the Secret `kubendt-user-admin` of the system namespace and restart the backend, which then takes the variable.

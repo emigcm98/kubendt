@@ -914,6 +914,9 @@ type AuthStatus struct {
 	Roles               []string `json:"roles" example:"owner"`
 	MustChangePassword  bool     `json:"must_change_password" example:"false"`
 	CanCreateNamespaces bool     `json:"can_create_namespaces" example:"true"`
+	// True while the backend waits for a cluster whose API has not answered
+	// since it started: nobody can sign in until it does.
+	ClusterWaiting bool `json:"cluster_waiting,omitempty" example:"false"`
 }
 
 // ChangePasswordRequest is the body for PUT /auth/password.

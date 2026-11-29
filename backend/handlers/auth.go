@@ -10,6 +10,7 @@ import (
 
 	"kubendt/auth"
 	"kubendt/helpers"
+	"kubendt/kubeclient"
 
 	"github.com/gin-gonic/gin"
 )
@@ -230,6 +231,13 @@ func Login(c *gin.Context) {
 		return
 	}
 
+	// The accounts live in the cluster: while it has not answered there is
+	// nobody to check a password against.
+	if kubeclient.Waiting() {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": clusterSilent, "code": "CLUSTER_UNREACHABLE"})
+		return
+	}
+
 	var req struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
@@ -327,6 +335,12 @@ func AuthMe(c *gin.Context) {
 	}
 	if p, ok := principalFromRequest(c); ok {
 		c.JSON(http.StatusOK, meOf(p))
+		return
+	}
+	// Nobody can sign in while the accounts' cluster has not answered, and
+	// the UI says that in place of a login it could not honour.
+	if kubeclient.Waiting() {
+		c.JSON(http.StatusOK, gin.H{"enabled": true, "authenticated": false, "cluster_waiting": true})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"enabled": true, "authenticated": false})
