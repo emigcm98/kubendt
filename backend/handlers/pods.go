@@ -115,6 +115,28 @@ func RestartPod(c *gin.Context) {
 		return
 	}
 
+	// One hand at a time on a pod: a second Restart, or the recovery of a pod
+	// Kubernetes recreated, waits for this one.
+	claim, claimed, err := helpers.AcquirePodClaim(namespace, podName, "restart")
+	if err != nil {
+		log.Printf("❌ Error claiming pod %s/%s: %v", namespace, podName, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not claim the pod for the restart"})
+		return
+	}
+	if !claimed {
+		c.JSON(http.StatusConflict, gin.H{
+			"error":             fmt.Sprintf("Pod '%s' already has a %s in progress", podName, claim.OperationType),
+			"current_operation": claim.OperationType,
+			"started_at":        claim.StartedAt,
+		})
+		return
+	}
+	defer func() {
+		if err := helpers.ReleasePodClaim(namespace, podName); err != nil {
+			log.Printf("⚠️ Could not release the claim on %s/%s: %v", namespace, podName, err)
+		}
+	}()
+
 	nudgePodAndTopology := func(phase, target string) {
 		if err := helpers.NudgePodReconcile(namespace, target); err != nil {
 			log.Printf("⚠️ Restart %s-heal: could not nudge Pod '%s': %v", phase, target, err)
@@ -162,60 +184,30 @@ func RestartPod(c *gin.Context) {
 	// RestartPod returns right after the delete call, so this is when the
 	// old pod was asked to go.
 	deleteIssued := time.Since(requestStart)
-	waitAt := time.Now()
+	untilDeleted := time.Since(startedAt)
 
-	// After manual restart, run only soft-heal nudges (no hard heal / extra restarts).
-	timelines, waitErr := helpers.WaitForPodsReadyTimeline(namespace, []string{podName}, requestStart)
-	if waitErr != nil {
-		// A replay against a node still coming up fails and prunes the very
-		// history it should restore, so it waits for the next restart. The
-		// neighbours' ends were recreated with the pod whatever its state, so
-		// they get their wiring back now, or a QEMU peer's links stay dead.
-		log.Printf("⚠️ Pod '%s' restarted but not Ready in time, its configuration was not replayed: %v", podName, waitErr)
-		if !forkPath {
-			helpers.ReapplyPeerInterfaceState(namespace, []string{podName}, nil)
+	// What follows is the same whoever made the old pod go.
+	rec, recErr := helpers.RecoverPod(namespace, podName, forkPath, requestStart)
+	if recErr != nil {
+		switch recErr.Stage {
+		case helpers.RecoverStageWait:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("pod %s restarted but was not Ready in time, so its configuration was not replayed; restart it again once it is Ready: %v", podName, recErr.Err)})
+		case helpers.RecoverStageMTU:
+			log.Printf("❌ MTU pass after restarting %s/%s: %v", namespace, podName, recErr.Err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": recErr.Error()})
+		default:
+			log.Printf("❌ Pod %s restarted but failed to replay persisted operations: %v", podName, recErr.Err)
+			c.JSON(http.StatusInternalServerError, gin.H{
+				"error":   "Pod restarted but failed to replay persisted driver operations",
+				"details": recErr.Error(),
+				"replay":  rec.Replay,
+			})
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("pod %s restarted but was not Ready in time, so its configuration was not replayed; restart it again once it is Ready: %v", podName, waitErr)})
 		return
 	}
-	waitDur := time.Since(waitAt)
-	podRestartDur := time.Since(startedAt)
-	mtuAt := time.Now()
-
-	// The pod and the ends its neighbours face came back at the kernel's
-	// defaults and with one address per end: the pass writes the platform
-	// MTU and the declared extra addresses before the replay, so a replayed
-	// route or address action finds them in place. With KubeNDT Meshnet the
-	// daemon gave them from the declarations, and the pass does the guests.
-	mtuPass, mtuErr := helpers.LinkPass(namespace, nil, nil, forkPath)
-	if mtuErr != nil {
-		log.Printf("❌ MTU pass after restarting %s/%s: %v", namespace, podName, mtuErr)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": mtuErr.Error()})
-		return
-	}
-	mtuDur := time.Since(mtuAt)
-	replayAt := time.Now()
-
-	replayStats, replayErr := helpers.ReplayDriverOperationsForPodWithStats(namespace, podName, helpers.DeclaredEndsOnPath(namespace, forkPath)[podName])
-	if replayErr != nil {
-		log.Printf("❌ Pod %s restarted but failed to replay persisted operations: %v", podName, replayErr)
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "Pod restarted but failed to replay persisted driver operations",
-			"details": replayErr.Error(),
-			"replay":  replayStats,
-		})
-		return
-	}
-	replayDur := time.Since(replayAt)
-	// On the stock Meshnet the neighbours' interfaces facing this pod were
-	// recreated too. Timed apart from the pod's own replay: it is the
-	// neighbours' recovery cost.
-	peerReplayAt := time.Now()
-	var peerStats helpers.PeerReplayStats
-	if !forkPath {
-		peerStats = helpers.ReapplyPeerInterfaceState(namespace, []string{podName}, nil)
-	}
-	peerReplayDur := time.Since(peerReplayAt)
+	waitDur, mtuDur, replayDur, peerReplayDur := rec.WaitDur, rec.MTUDur, rec.ReplayDur, rec.PeerReplayDur
+	podRestartDur := untilDeleted + waitDur
+	timelines, mtuPass, replayStats, peerStats := rec.Timelines, rec.MTUPass, rec.Replay, rec.Peers
 
 	nudgePodAndTopology("soft", podName)
 

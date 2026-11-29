@@ -2811,7 +2811,7 @@
         },
         "/pods/restart/{namespace}/{podName}": {
             "patch": {
-                "description": "Restarts a pod by deleting it (the StatefulSet controller recreates it),\nwaits for it to reach Running state, then replays all persisted driver\noperations from its history. The response includes a took_time breakdown\nseparating pod_restart (time until Running) from replay (re-execution of\npersisted actions).",
+                "description": "Restarts a pod by deleting it (the StatefulSet controller recreates it),\nwaits for it to reach Running state, then replays all persisted driver\noperations from its history. The response includes a took_time breakdown\nseparating pod_restart (time until Running) from replay (re-execution of\npersisted actions). A pod is restarted by one request at a time: a second\none on the same pod answers 409 until the first ends.",
                 "produces": [
                     "application/json"
                 ],
@@ -2852,6 +2852,12 @@
                         "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/types.NamespaceOperationConflictResponse"
                         }
                     },
                     "500": {

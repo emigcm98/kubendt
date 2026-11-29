@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On a cluster running KubeNDT Meshnet a link end's shaping is declared in its Topology for the daemon to apply, wherever it comes from, and the readback says so. htb, jitter distributions, Gilbert-Elliott loss and uplinks stay in the pod.
 - On a cluster running KubeNDT Meshnet a P4 or Open vSwitch switch drops the port of a link removed while it runs, and the modify warns `interface_not_released` when it cannot. `p4_ports` reads a port whose interface went as `gone`.
 - On a cluster running KubeNDT Meshnet an operation that declares a shaping answers once the daemon reports it applied, `applied` in the readback, and warns `shaping_not_applied` when it does not.
+- A Restart claims its pod, so a second one on the same pod answers 409 until the first ends, and every pod KubeNDT leaves configured carries the `kubendt/applied` annotation.
 
 ### Fixed
 

@@ -134,6 +134,17 @@ def iperf_check(ex, label, path, server_pod=None):
     return bps if ok else 0
 
 
+def stamped(ex, after):
+    """Every Ready pod of the lab carries KubeNDT's stamp, the mark that its configuration is on that pod."""
+    try:
+        pods = C.kubectl_json(["-n", ex.ns, "get", "pods", "-l", "kubendt/driver"]).get("items", [])
+    except RuntimeError as e:
+        ex.check(f"every Ready pod is stamped after the {after}", False, e); return
+    missing = [p["metadata"]["name"] for p in pods
+               if C.pod_stamps(p)["is_ready"] and not p["metadata"].get("deletionTimestamp")
+               and not (p["metadata"].get("annotations") or {}).get("kubendt/applied", "").isdigit()]
+    ex.check(f"every Ready pod is stamped after the {after}", not missing, missing)
+
 def deploy(ex, topo_path, label="deploy"):
     st, r = api("POST", f"/network/deploy-network/{ex.ns}", body=json.load(open(topo_path)))
     ok = st == 200
@@ -148,6 +159,7 @@ def deploy(ex, topo_path, label="deploy"):
         if r.get("warnings"): ex.note(f"deploy warnings: {r['warnings']}")
         untested = [w for w in (r.get("warnings") or []) if w.get("kind") == "image_untested"]
         ex.check("every image is one its driver was tried with", not untested, untested)
+        stamped(ex, label)
     return ok
 
 def configure(ex, conf_path=None, label="configure", body=None):
@@ -156,14 +168,18 @@ def configure(ex, conf_path=None, label="configure", body=None):
     failures = r.get("failures", None) if isinstance(r, dict) else None
     ok = st == 200 and (failures == 0)
     ex.check(label, ok, "" if ok else (f"failures={failures} " + "; ".join(f"{a.get('pod')}/{a.get('action')}: {a.get('error','')[:80]}" for a in fails[:6])))
-    if isinstance(r, dict): ex.timing(f"{label}.took_time", r.get("took_time"))
+    if isinstance(r, dict):
+        ex.timing(f"{label}.took_time", r.get("took_time"))
+        if r.get("warnings"): ex.note(f"{label} warnings: {r['warnings']}")
     return ok
 
 def modify(ex, path, label):
     st, r = api("POST", f"/network/modify-network/{ex.ns}", body=json.load(open(path)))
     ok = st == 200
     ex.check(label, ok, r if not ok else "")
-    if ok: ex.timing(f"{label}.took_time", r.get("took_time"))
+    if ok:
+        ex.timing(f"{label}.took_time", r.get("took_time")); stamped(ex, label)
+        if r.get("warnings"): ex.note(f"{label} warnings: {r['warnings']}")
     return ok
 
 def restart(ex, pod):
@@ -172,6 +188,7 @@ def restart(ex, pod):
     ex.check(f"restart {pod}", ok, r if not ok else "")
     if ok:
         ex.timing(f"restart.{pod}.took_time", r.get("took_time")); ex.timing(f"restart.{pod}.replay", r.get("replay")); ex.timing(f"restart.{pod}.peer_replay", r.get("peer_replay"))
+        stamped(ex, f"restart of {pod}")
     return ok
 
 def setup(ex):

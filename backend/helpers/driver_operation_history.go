@@ -204,7 +204,21 @@ func execWithReplayRetry(fn func() error) error {
 
 // ReplayDriverOperationsForPodWithStats runs the pod's history again. declared
 // names its link ends whose shaping the Topology declares, which run nothing.
+// The pod is stamped around it, whoever asked: applying while it runs, then
+// applied or failed, on the pod as it was when the replay began.
 func ReplayDriverOperationsForPodWithStats(namespace, podName string, declared map[string]bool) (DriverReplayStats, error) {
+	pod := IdentifyPod(namespace, podName)
+	pod.Stamp(PodStampApplying)
+	stats, err := replayPodHistory(namespace, podName, declared)
+	if err != nil {
+		pod.Stamp(PodStampFailed)
+	} else {
+		pod.Applied()
+	}
+	return stats, err
+}
+
+func replayPodHistory(namespace, podName string, declared map[string]bool) (DriverReplayStats, error) {
 	h, err := OpenPodHistory(namespace, podName)
 	if err != nil {
 		return DriverReplayStats{}, err

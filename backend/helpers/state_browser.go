@@ -81,7 +81,7 @@ var (
 var roleRank = map[string]int{
 	"namespace": 0, "node": 1, "pod": 2, "topology": 3, "env": 4,
 	"file": 5, "folder": 6, "mount": 7, "history": 8, "layout": 9, "layout-attic": 10,
-	"lock": 11, "iface-counts": 12, "limits": 13, "user": 14, "token": 15, "session-key": 16,
+	"lock": 11, "claim": 11, "iface-counts": 12, "limits": 13, "user": 14, "token": 15, "session-key": 16,
 }
 
 func rankOf(role string) int {
@@ -424,11 +424,14 @@ func leaseRow(l *coordinationv1.Lease) StateObject {
 		Kind: "Lease", Name: l.Name, Namespace: l.Namespace, Size: jsonSize(l),
 		CreatedAt: stamp(l.CreationTimestamp), ResourceVersion: l.ResourceVersion, Labels: l.Labels,
 	}
-	if l.Labels["kubendt/kind"] != "lock" {
+	// The operation lock, or the claim on one pod while its configuration
+	// is put back.
+	kind := l.Labels["kubendt/kind"]
+	if kind != "lock" && kind != "claim" {
 		row.Role = "other"
 		return row
 	}
-	row.Role = "lock"
+	row.Role = kind
 	holder := ""
 	if l.Spec.HolderIdentity != nil {
 		holder = *l.Spec.HolderIdentity
