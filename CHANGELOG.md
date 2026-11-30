@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A pod Kubernetes recreates on its own gets its configuration back without a Restart, and one that could not shows in the pod listing (`recovery`) and on the graph. `KUBENDT_RECOVERY=off` turns it off.
 - The in-cluster ClusterRole may create events, where the recovery says what it did.
 - A node whose container restarts in place and loses what it was told (FRR, Open vSwitch, P4, a VM) has its pod recreated and recovered. One that keeps restarting is left failed after three recreations in ten minutes.
+- `experiments/matrix.py`, the test matrix: each event taken through each kind of node on one lab, with the same checks after every event.
 
 ### Changed
 
@@ -48,6 +49,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A VyOS container that starts a second time in the same pod stops with an error that says to recreate the pod, where it booted a router with no links that still answered Ready.
 - The backend no longer exits when its cluster's API does not answer at start: it serves the UI, which says so, and binds by itself once the API answers. `/readyz` reports it as `checks.kubernetes: unreachable`.
 - The UI's nginx resolves the backend's name when a request needs it, so it starts before the backend and follows it to a new address, and the UI says when the backend is not answering.
+- On the stock Meshnet, the first link given to a running pod that had none is wired: that pod is the end recreated. A deploy or a modify that leaves a link without an interface says so (`links_not_wired`).
+- An interface deleted inside a running pod, which KubeNDT Meshnet makes again bare, no longer leaves the node without what it carried on it: the pod is recreated and recovered. `KUBENDT_RECOVERY_INTERFACES=report` only reports it.
 
 ## [1.14.0] - 2026-11-26
 

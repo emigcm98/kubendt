@@ -16,6 +16,7 @@ import (
 
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	k8stypes "k8s.io/apimachinery/pkg/types"
 )
 
@@ -39,6 +40,12 @@ var (
 	recoveryTries = 3
 	// Namespaces recovered at a time, for a worker that takes many pods down.
 	recoveryParallel = 3
+	// Pods given the record of their interfaces in one sweep, each an exec.
+	recoveryRecordsPerSweep = 10
+	// How long a pod is left after a hint of a remade interface that the pod
+	// itself did not bear out, and after one that was only reported.
+	recoveryHintRest   = time.Minute
+	recoveryReportRest = 10 * time.Minute
 )
 
 // RecoveryEnabled says whether this backend recovers pods on its own.
@@ -55,7 +62,14 @@ const (
 	recoveryRecover   = "recover"   // Ready and without a stamp: recreated behind KubeNDT's back
 	recoveryRecreate  = "recreate"  // left half way by whoever was on it
 	recoveryRestarted = "restarted" // its container restarted in place since it was stamped
+	recoveryRewired   = "rewired"   // one of its interfaces was made anew since it was stamped
 )
+
+// RecoveryInterfacesEnv says what is done about an interface made anew in a
+// running pod, see helpers.RecoveryInterfacesMode.
+const RecoveryInterfacesEnv = helpers.RecoveryInterfacesEnv
+
+func recoveryInterfaces() string { return helpers.RecoveryInterfacesMode() }
 
 type recoveryTask struct {
 	Pod  string
@@ -70,6 +84,8 @@ type recoveryWatcher struct {
 	notBefore map[string]time.Time       // namespace/pod, the wait before another try
 	busy      map[string]bool            // namespaces with a recovery running
 	recreated map[string][]time.Time     // namespace/pod, when it was recreated for a restarted container
+	settled   map[k8stypes.UID]time.Time // until when a pod's interfaces are not looked at again
+	recording bool                       // a round of interface records is being taken
 	slots     chan struct{}
 }
 
@@ -80,6 +96,7 @@ func newRecoveryWatcher() *recoveryWatcher {
 		notBefore: map[string]time.Time{},
 		busy:      map[string]bool{},
 		recreated: map[string][]time.Time{},
+		settled:   map[k8stypes.UID]time.Time{},
 		slots:     make(chan struct{}, recoveryParallel),
 	}
 }
@@ -121,7 +138,7 @@ func podIsReady(pod *v1.Pod) bool {
 // after a failed try is over. One left "applying" is for whoever holds its
 // claim, and for a recreation when nobody does, which the worker checks.
 // readySeen is kept up to date as it goes.
-func recoveryTasks(namespace string, pods []*v1.Pod, now time.Time, readySeen map[k8stypes.UID]time.Time, notBefore map[string]time.Time, keeper func(*v1.Pod) bool) []recoveryTask {
+func recoveryTasks(namespace string, pods []*v1.Pod, now time.Time, readySeen map[k8stypes.UID]time.Time, notBefore map[string]time.Time, keeper func(*v1.Pod) bool, rewired func(*v1.Pod) bool) []recoveryTask {
 	var tasks []recoveryTask
 	for _, pod := range pods {
 		if pod.DeletionTimestamp != nil || len(pod.Spec.Containers) == 0 {
@@ -135,6 +152,8 @@ func recoveryTasks(namespace string, pods []*v1.Pod, now time.Time, readySeen ma
 			kind = recoveryRecover
 		case state == helpers.PodStampApplied && restarts != helpers.MainRestarts(pod):
 			kind = recoveryRestarted
+		case state == helpers.PodStampApplied && rewired != nil && rewired(pod):
+			kind = recoveryRewired
 		case state == helpers.PodStampApplying:
 			tasks = append(tasks, recoveryTask{Pod: pod.Name, UID: pod.UID, Kind: recoveryRecreate})
 			continue
@@ -144,7 +163,7 @@ func recoveryTasks(namespace string, pods []*v1.Pod, now time.Time, readySeen ma
 		// state, since it is recreated and there is no point in letting a VM
 		// boot first; one that keeps it waits to be Ready, with nothing to do
 		// meanwhile. All past the wait after a failed try.
-		if kind == "" || (!podIsReady(pod) && (kind == recoveryRecover || keeper(pod))) {
+		if kind == "" || (!podIsReady(pod) && (kind == recoveryRecover || kind == recoveryRewired || keeper(pod))) {
 			delete(readySeen, pod.UID)
 			continue
 		}
@@ -212,17 +231,43 @@ func (w *recoveryWatcher) sweep(ctx context.Context) {
 	}
 
 	now := time.Now()
-	var unmarked []*v1.Pod
+	var unmarked, unrecorded []*v1.Pod
 	defer func() {
 		for _, pod := range unmarked {
 			helpers.IdentifyPod(pod.Namespace, pod.Name).MarkSandbox(pod.UID)
 		}
+		w.record(unrecorded)
 	}()
+	// What the daemon says of each pod's interfaces, where it says anything:
+	// the hint that one was made anew. Without it nothing is looked at.
+	topologies := map[string]*unstructured.Unstructured{}
+	if recoveryInterfaces() != "off" && kubeclient.DynamicClient != nil {
+		if list, err := kubeclient.DynamicClient.Resource(helpers.TopologyGVR).Namespace(metav1.NamespaceAll).List(ctx, cached); err == nil {
+			for i := range list.Items {
+				topologies[list.Items[i].GetNamespace()+"/"+list.Items[i].GetName()] = &list.Items[i]
+			}
+		}
+	}
+	// Called with the watcher's lock held. A pod whose hint was looked into
+	// is left for a while: asking the pod takes the namespace's lock, which
+	// is not to be taken every sweep for a hint that stays.
+	rewired := func(pod *v1.Pod) bool {
+		record := pod.Annotations[helpers.PodLinksAnnotation]
+		if record == "" || now.Before(w.settled[pod.UID]) {
+			return false
+		}
+		return len(helpers.RemadeByStatus(record, topologies[pod.Namespace+"/"+pod.Name])) > 0
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for uid := range w.readySeen {
 		if !live[uid] {
 			delete(w.readySeen, uid)
+		}
+	}
+	for uid := range w.settled {
+		if !live[uid] {
+			delete(w.settled, uid)
 		}
 	}
 	for i := range namespaces.Items {
@@ -246,9 +291,14 @@ func (w *recoveryWatcher) sweep(ctx context.Context) {
 				if pod.Annotations[helpers.PodSandboxAnnotation] == "" && helpers.SandboxMarker(pod) != "" && pod.DeletionTimestamp == nil {
 					unmarked = append(unmarked, pod)
 				}
+				// One stamped before the record of its interfaces existed gets
+				// it now, a few pods a sweep.
+				if len(helpers.ParseLinkRecord(pod.Annotations[helpers.PodLinksAnnotation])) == 0 && !w.recording && now.After(w.settled[pod.UID]) && helpers.ReportsInterfaces(topologies[pod.Namespace+"/"+pod.Name]) && podIsReady(pod) && pod.DeletionTimestamp == nil && len(unrecorded) < recoveryRecordsPerSweep {
+					unrecorded = append(unrecorded, pod)
+				}
 			}
 		}
-		tasks := recoveryTasks(ns.Name, nsPods, now, w.readySeen, w.notBefore, driverKeepsState)
+		tasks := recoveryTasks(ns.Name, nsPods, now, w.readySeen, w.notBefore, driverKeepsState, rewired)
 		if len(tasks) == 0 {
 			continue
 		}
@@ -355,6 +405,8 @@ func (w *recoveryWatcher) workOne(namespace string, t recoveryTask, cluster Mesh
 	switch {
 	case state == helpers.PodStampApplied && stampedAt != helpers.MainRestarts(pod):
 		w.restartedInPlace(namespace, pod, id, meshnet)
+	case state == helpers.PodStampApplied && t.Kind == recoveryRewired:
+		w.rewired(namespace, pod, id, meshnet)
 	case state == helpers.PodStampApplying:
 		// Whoever was putting its configuration back is gone, with part of it
 		// applied. A replay on top could double what appends, so the pod is
@@ -460,6 +512,75 @@ func recentRecreations(times []time.Time, now time.Time) ([]time.Time, bool) {
 	return kept, len(kept) < recoveryRestartLimit
 }
 
+// record gives the pods their interface record, apart from the sweep: each
+// is an exec, and a pod that does not answer must not hold the sweep. One
+// that yields no record is left for a while.
+func (w *recoveryWatcher) record(pods []*v1.Pod) {
+	if len(pods) == 0 {
+		return
+	}
+	w.mu.Lock()
+	if w.recording {
+		w.mu.Unlock()
+		return
+	}
+	w.recording = true
+	w.mu.Unlock()
+	go func() {
+		for _, pod := range pods {
+			rest := recoveryReportRest
+			if id := helpers.IdentifyPod(pod.Namespace, pod.Name); id != nil && id.UID == pod.UID && id.RefreshLinks(nil) {
+				rest = recoveryHintRest
+			}
+			w.settle(pod.UID, rest)
+		}
+		w.mu.Lock()
+		w.recording = false
+		w.mu.Unlock()
+	}()
+}
+
+// settle leaves a pod's interfaces alone for a while: asking the pod takes
+// the namespace's lock and an exec, not to be spent every sweep on a hint
+// that stays.
+func (w *recoveryWatcher) settle(uid k8stypes.UID, d time.Duration) {
+	w.mu.Lock()
+	w.settled[uid] = time.Now().Add(d)
+	w.mu.Unlock()
+}
+
+// rewired acts on a pod whose daemon reports another interface than the one
+// it was stamped on. The pod's own kernel decides: a Topology outlives its
+// pod, so its rows may still speak of the pod before, and an interface that
+// is new because KubeNDT changed its link is the one to keep. One made anew
+// carries nothing of what the node had on it, from its history or from its
+// own start, and as for a container that lost its state the pod is
+// recreated, never replayed on.
+func (w *recoveryWatcher) rewired(namespace string, pod *v1.Pod, id *helpers.StampedPod, meshnet MeshnetStatus) {
+	key := namespace + "/" + id.Name
+	if meshnet.Path != helpers.MeshnetPathFork {
+		w.settle(pod.UID, recoveryReportRest)
+		return
+	}
+	remade, err := helpers.RemadeInPod(namespace, id.Name, pod.Annotations[helpers.PodLinksAnnotation])
+	if err != nil || len(remade) == 0 {
+		// The pod did not answer, or the rows spoke of another pod or of a
+		// link changed since: the record is brought up to date.
+		if err == nil {
+			id.RefreshLinks(nil)
+		}
+		w.settle(pod.UID, recoveryHintRest)
+		return
+	}
+	lost := "its interface " + strings.Join(remade, ", ") + " was made anew and what it carried on it went with it"
+	if recoveryInterfaces() == "report" {
+		log.Printf("ℹ️ Recovery: %s, %s; it would be recreated, %s=report only says so", key, lost, RecoveryInterfacesEnv)
+		w.settle(pod.UID, recoveryReportRest)
+		return
+	}
+	w.recreate(namespace, id, meshnet, "it had an interface made anew", lost, "its interfaces keep being made anew")
+}
+
 // restartedInPlace is for a pod whose main container restarted since it was
 // stamped. The pod and its network namespace are the same, so what lives in
 // the kernel is still there and a node that keeps everything there is only
@@ -486,7 +607,7 @@ func (w *recoveryWatcher) restartedInPlace(namespace string, pod *v1.Pod, id *he
 		// Stamped once the container runs again, not while it is still down.
 		if podIsReady(pod) {
 			log.Printf("ℹ️ Recovery: the container of %s restarted in place, its configuration lives in the pod's kernel and is still there", key)
-			id.Applied()
+			id.Restamp()
 		}
 		return
 	}
@@ -494,7 +615,14 @@ func (w *recoveryWatcher) restartedInPlace(namespace string, pod *v1.Pod, id *he
 	if !sameSandbox {
 		lost = "its sandbox was made anew and its configuration went with it"
 	}
+	w.recreate(namespace, id, meshnet, "it restarted", lost, "its container keeps restarting")
+}
 
+// recreate has the pod made anew for what it lost, unless it has been
+// recreated too often of late: then it is left failed, for whoever fixes
+// what keeps taking its state.
+func (w *recoveryWatcher) recreate(namespace string, id *helpers.StampedPod, meshnet MeshnetStatus, what, lost, keeps string) {
+	key := namespace + "/" + id.Name
 	w.mu.Lock()
 	times, allowed := recentRecreations(w.recreated[key], time.Now())
 	if allowed {
@@ -503,7 +631,7 @@ func (w *recoveryWatcher) restartedInPlace(namespace string, pod *v1.Pod, id *he
 	w.recreated[key] = times
 	w.mu.Unlock()
 	if !allowed {
-		why := fmt.Sprintf("its container keeps restarting: the pod was recreated %d times in %s and it restarted again", recoveryRestartLimit, recoveryRestartWindow)
+		why := fmt.Sprintf("%s: the pod was recreated %d times in %s and %s again", keeps, recoveryRestartLimit, recoveryRestartWindow, what)
 		id.Stamp(helpers.PodStampFailed)
 		id.SetRecoveryError(why)
 		helpers.RecordPodEvent(id, v1.EventTypeWarning, "RecoveryFailed", "KubeNDT stops recreating the pod, "+why+"; its logs say why, restart it once that is fixed")
@@ -515,7 +643,7 @@ func (w *recoveryWatcher) restartedInPlace(namespace string, pod *v1.Pod, id *he
 		w.mu.Unlock()
 		return
 	}
-	log.Printf("♻️ Recovery: %s restarted in place, %s, recreating the pod", key, lost)
+	log.Printf("♻️ Recovery: %s: %s, recreating the pod", key, lost)
 	helpers.RecordPodEvent(id, v1.EventTypeNormal, "RecoveryRestarted", "KubeNDT recreates the pod: "+lost)
 	if err := helpers.RestartPod(namespace, id.Name, meshnet.Path == helpers.MeshnetPathFork); err != nil {
 		log.Printf("⚠️ Recovery: could not recreate %s: %v", key, err)

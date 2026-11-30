@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -64,27 +65,27 @@ func TestRecoveryTasks(t *testing.T) {
 
 	// First sight of a Ready pod without a stamp only starts its clock. One
 	// left applying is always handed over, the worker checks its claim.
-	if got := names(recoveryTasks("lab", pods, t0, seen, wait, keeps)); got != "half-0:recreate " {
+	if got := names(recoveryTasks("lab", pods, t0, seen, wait, keeps, nil)); got != "half-0:recreate " {
 		t.Errorf("first sweep: %q", got)
 	}
 	if _, ok := seen["uid-new-0"]; !ok || len(seen) != 1 {
 		t.Errorf("clocks after the first sweep: %v", seen)
 	}
 	// Still inside the settle time.
-	if got := names(recoveryTasks("lab", pods, t0.Add(recoverySettle-time.Second), seen, wait, keeps)); got != "half-0:recreate " {
+	if got := names(recoveryTasks("lab", pods, t0.Add(recoverySettle-time.Second), seen, wait, keeps, nil)); got != "half-0:recreate " {
 		t.Errorf("inside the settle time: %q", got)
 	}
 	// Settled: recovered, with the pods that carry a stamp, are not Ready or
 	// are going left alone.
-	if got := names(recoveryTasks("lab", pods, t0.Add(recoverySettle), seen, wait, keeps)); got != "half-0:recreate new-0:recover " {
+	if got := names(recoveryTasks("lab", pods, t0.Add(recoverySettle), seen, wait, keeps, nil)); got != "half-0:recreate new-0:recover " {
 		t.Errorf("settled: %q", got)
 	}
 	// After a failed try it waits.
 	wait["lab/new-0"] = t0.Add(time.Minute)
-	if got := names(recoveryTasks("lab", pods, t0.Add(30*time.Second), seen, wait, keeps)); got != "half-0:recreate " {
+	if got := names(recoveryTasks("lab", pods, t0.Add(30*time.Second), seen, wait, keeps, nil)); got != "half-0:recreate " {
 		t.Errorf("inside the wait after a failure: %q", got)
 	}
-	if got := names(recoveryTasks("lab", pods, t0.Add(2*time.Minute), seen, wait, keeps)); got != "half-0:recreate new-0:recover " {
+	if got := names(recoveryTasks("lab", pods, t0.Add(2*time.Minute), seen, wait, keeps, nil)); got != "half-0:recreate new-0:recover " {
 		t.Errorf("after the wait: %q", got)
 	}
 	// A container that restarted in place since the stamp, the pod being the same.
@@ -94,13 +95,13 @@ func TestRecoveryTasks(t *testing.T) {
 	bounced := []*v1.Pod{recoveryPodAt("bounced-0", "0", true, 1), recoveryPodAt("booting-vm-0", "0", false, 2), recoveryPodAt("same-0", "1", true, 1),
 		recoveryPodAt("looping-host-0", "0", false, 5)}
 	clocks := map[k8stypes.UID]time.Time{}
-	recoveryTasks("lab", bounced, t0, clocks, wait, keeps)
-	if got := names(recoveryTasks("lab", bounced, t0.Add(recoverySettle), clocks, wait, keeps)); got != "booting-vm-0:restarted bounced-0:restarted " {
+	recoveryTasks("lab", bounced, t0, clocks, wait, keeps, nil)
+	if got := names(recoveryTasks("lab", bounced, t0.Add(recoverySettle), clocks, wait, keeps, nil)); got != "booting-vm-0:restarted bounced-0:restarted " {
 		t.Errorf("restarted in place: %q", got)
 	}
 	// A pod that stops being Ready loses its clock, one stamped meanwhile too.
 	pods[2] = recoveryPod("new-0", "", false)
-	recoveryTasks("lab", pods, t0.Add(3*time.Minute), seen, wait, keeps)
+	recoveryTasks("lab", pods, t0.Add(3*time.Minute), seen, wait, keeps, nil)
 	if len(seen) != 0 {
 		t.Errorf("clocks after the pod stopped being Ready: %v", seen)
 	}
@@ -198,5 +199,38 @@ func TestRecentRecreations(t *testing.T) {
 	old := []time.Time{ago(time.Hour), ago(30 * time.Minute), ago(11 * time.Minute), ago(time.Minute)}
 	if kept, ok := recentRecreations(old, now); !ok || len(kept) != 1 {
 		t.Errorf("old ones forgotten: %v %v", kept, ok)
+	}
+}
+
+// A stamped pod whose daemon reports another interface than the recorded one
+// is handed over once it has been seen so for a moment, and only while Ready:
+// the worker then asks the pod itself.
+func TestRecoveryTasksRewired(t *testing.T) {
+	t0 := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	seen := map[k8stypes.UID]time.Time{}
+	keeps := func(*v1.Pod) bool { return true }
+	rewired := func(pod *v1.Pod) bool { return strings.HasPrefix(pod.Name, "rewired") }
+	pods := []*v1.Pod{recoveryPod("fine-0", "0", true), recoveryPod("rewired-0", "0", true), recoveryPod("rewired-down-0", "0", false)}
+	if tasks := recoveryTasks("lab", pods, t0, seen, map[string]time.Time{}, keeps, rewired); len(tasks) != 0 {
+		t.Fatalf("handed over at first sight: %v", tasks)
+	}
+	tasks := recoveryTasks("lab", pods, t0.Add(recoverySettle), seen, map[string]time.Time{}, keeps, rewired)
+	if len(tasks) != 1 || tasks[0].Pod != "rewired-0" || tasks[0].Kind != recoveryRewired {
+		t.Fatalf("got %v, want rewired-0 alone", tasks)
+	}
+	// A container that restarted is that case first, whatever its interfaces.
+	bounced := []*v1.Pod{recoveryPodAt("rewired-1", "0", true, 1)}
+	recoveryTasks("lab", bounced, t0, seen, map[string]time.Time{}, keeps, rewired)
+	if tasks := recoveryTasks("lab", bounced, t0.Add(recoverySettle), seen, map[string]time.Time{}, keeps, rewired); len(tasks) != 1 || tasks[0].Kind != recoveryRestarted {
+		t.Fatalf("got %v, want it taken as restarted", tasks)
+	}
+}
+
+func TestRecoveryInterfacesMode(t *testing.T) {
+	for value, want := range map[string]string{"": "on", "report": "report", " Report ": "report", "off": "off", "0": "off", "false": "off", "anything": "on"} {
+		t.Setenv(RecoveryInterfacesEnv, value)
+		if got := recoveryInterfaces(); got != want {
+			t.Errorf("%q: got %q, want %q", value, got, want)
+		}
 	}
 }
