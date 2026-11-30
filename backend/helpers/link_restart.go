@@ -10,11 +10,13 @@ import (
 // links added between pods that already exist. Meshnet only creates a link on a
 // CNI ADD, so a link between two running pods never appears on its own; one of
 // the two has to be recreated. A link with a new pod on either side needs
-// nothing, that pod's first CNI ADD creates both ends, and a link whose endpoint
+// nothing more, that pod's first CNI ADD creates both ends, and a link whose endpoint
 // is already going to be restarted is covered by that restart. When both ends
 // are candidates, the heal pass's rule picks the cheaper one, and one restart is
-// reused for every link it touches.
-func EndpointsToRestartForNewLinks(links []types.LinkSpec, nodes []types.NodeSpec, newPods, restarting map[string]struct{}) []string {
+// reused for every link it touches. An end Meshnet does not hold as alive, a
+// pod that had no link until now, is always recreated: its neighbour's
+// recreation alone would wire nothing. alive is nil where that is not known.
+func EndpointsToRestartForNewLinks(links []types.LinkSpec, nodes []types.NodeSpec, newPods, restarting map[string]struct{}, alive map[string]bool) []string {
 	podType := buildPodTypeMap(nodes)
 	chosen := make(map[string]struct{})
 	covered := func(pod string) bool {
@@ -28,13 +30,17 @@ func EndpointsToRestartForNewLinks(links []types.LinkSpec, nodes []types.NodeSpe
 		if a == "" || b == "" {
 			continue
 		}
-		if _, isNew := newPods[a]; isNew {
-			continue
+		_, aNew := newPods[a]
+		_, bNew := newPods[b]
+		// Also towards a new pod, whose plugin would take it for one to come.
+		if alive != nil {
+			for _, pod := range []string{a, b} {
+				if _, isNew := newPods[pod]; !isNew && pod != "external" && !alive[pod] && !covered(pod) {
+					chosen[pod] = struct{}{}
+				}
+			}
 		}
-		if _, isNew := newPods[b]; isNew {
-			continue
-		}
-		if covered(a) || covered(b) {
+		if aNew || bNew || covered(a) || covered(b) {
 			continue
 		}
 		switch {

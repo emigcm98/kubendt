@@ -427,6 +427,20 @@ func ModifyNetwork(c *gin.Context) {
 		}
 	}
 
+	// The pods that keep running through a change of their links carry other
+	// interfaces after it: their record is taken again on the way out, also
+	// when the modify fails half way.
+	if forkPath && (len(addedEnds) > 0 || len(removedEnds) > 0) {
+		touched := map[string]map[string]bool{}
+		for pod := range addedEnds {
+			touched[pod] = nil
+		}
+		for pod := range removedEnds {
+			touched[pod] = nil
+		}
+		defer helpers.RefreshLinksOf(namespace, touched)
+	}
+
 	// === Unified restart + wait + replay phase ===========================
 	//
 	// Every Apply* function above is CRD/sts-only now: it publishes the
@@ -518,7 +532,11 @@ func ModifyNetwork(c *gin.Context) {
 		if forkPath {
 			endpoints = helpers.StartBoundEndpointsForNewLinks(request.Add.Links, finalNodes, newPodsToWait, restartSet, bindsAtStart)
 		} else {
-			endpoints = helpers.EndpointsToRestartForNewLinks(request.Add.Links, finalNodes, newPodsToWait, restartSet)
+			alive, err := helpers.MeshnetAlive(namespace)
+			if err != nil {
+				log.Printf("⚠️ Modify: could not read which pods Meshnet holds as alive: %v", err)
+			}
+			endpoints = helpers.EndpointsToRestartForNewLinks(request.Add.Links, finalNodes, newPodsToWait, restartSet, alive)
 		}
 		for _, p := range endpoints {
 			restartSet[p] = struct{}{}
@@ -714,7 +732,10 @@ func ModifyNetwork(c *gin.Context) {
 				log.Printf("🔁 Modify: verifying %d new link(s)...", len(request.Add.Links))
 				var healErr error
 				if healReads, healErr = helpers.HealMissingInterfaces(namespace, currentNodes, request.Add.Links, 2, forkPath); healErr != nil {
+					// The change is in, but not every new link has its two
+					// ends: said, not only logged.
 					log.Printf("⚠️ Modify heal: %v", healErr)
+					warnings = append(warnings, linksNotWired)
 				}
 			}
 			if err := helpers.SaveLinkAttributes(namespace, request.Add.Links, currentNodes); err != nil {
@@ -807,6 +828,11 @@ func ModifyNetwork(c *gin.Context) {
 		"warnings":         warnings,
 	})
 }
+
+// linksNotWired is what a deploy or a modify says when the heal pass ends
+// with a link still lacking an interface: the operation is applied and the
+// lab is not whole.
+var linksNotWired = types.Warning{Kind: "links_not_wired", Detail: "not every link has its two interfaces after the heal pass; the backend's log names them, and a Restart of one of their nodes may wire them"}
 
 // rolledBack is the answer of a deploy undone because of its pods, with the
 // end of their logs when there is any.
@@ -1235,6 +1261,7 @@ func DeployNetwork(c *gin.Context) {
 	if heal {
 		if healReads, err = helpers.HealMissingInterfaces(namespace, request.Nodes, request.Links, 2, forkPath); err != nil {
 			log.Printf("⚠️ Heal pass ended with remaining issues: %v", err)
+			warnings = append(warnings, linksNotWired)
 		}
 	}
 

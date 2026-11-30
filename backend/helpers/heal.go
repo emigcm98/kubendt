@@ -60,6 +60,13 @@ func HealMissingInterfaces(namespace string, nodes []types.NodeSpec, links []typ
 	for round := 1; round <= maxRounds; round++ {
 		log.Printf("🔁 Heal pass %d/%d: validating expected interfaces (by links, restart 1 endpoint per link)...", round, maxRounds)
 
+		// On the stock Meshnet, which pods it holds as alive, read each round:
+		// a restart changes it.
+		var alive map[string]bool
+		if !forkPath {
+			alive, _ = MeshnetAlive(namespace)
+		}
+
 		// 1) Collect missing per pod (count) + per link (pretty logs)
 		missingCountByPod := make(map[string]int)
 		issues, roundReads := collectLinkIssues(namespace, desired, missingCountByPod)
@@ -128,6 +135,17 @@ func HealMissingInterfaces(namespace string, nodes []types.NodeSpec, links []typ
 									is.PodA, is.PodB, strings.Join(parts, " ; "), round))
 						}
 					}
+				}
+				continue
+			}
+
+			// An end the stock Meshnet does not hold as alive is the one whose
+			// recreation wires the link, whatever its kind: its neighbour's
+			// plugin takes it for a pod still to come.
+			if dead := notAlive(alive, is.PodA, is.PodB); len(dead) > 0 {
+				for _, pod := range dead {
+					toRestartSet[pod] = struct{}{}
+					restartWhy[pod] = append(restartWhy[pod], fmt.Sprintf("%s ↔ %s | Meshnet does not hold %s as alive", is.PodA, is.PodB, pod))
 				}
 				continue
 			}
@@ -492,6 +510,21 @@ func joinIfaceReasons(ifaces []string, reasons []string) string {
 }
 
 /* ------------------------- restart decision logic ------------------------- */
+
+// notAlive lists the pods among those given that Meshnet does not hold as
+// alive. None where that is not known.
+func notAlive(alive map[string]bool, pods ...string) []string {
+	var out []string
+	if alive == nil {
+		return out
+	}
+	for _, pod := range pods {
+		if pod != "external" && !alive[pod] {
+			out = append(out, pod)
+		}
+	}
+	return out
+}
 
 // Priority:
 // 1) host > router > switch (independent of #missing interfaces)

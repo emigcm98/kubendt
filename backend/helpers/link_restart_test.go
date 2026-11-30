@@ -35,7 +35,7 @@ func TestEndpointsToRestartForNewLinks(t *testing.T) {
 		{"one restart shared by two links", []types.LinkSpec{link("h-0", "eth1", "h-1", "eth1"), link("h-0", "eth2", "h-2", "eth1")}, none, none, []string{"h-0"}},
 	}
 	for _, c := range cases {
-		got := EndpointsToRestartForNewLinks(c.links, nodes, c.newPods, c.restarting)
+		got := EndpointsToRestartForNewLinks(c.links, nodes, c.newPods, c.restarting, nil)
 		if len(got) == 0 {
 			got = nil
 		}
@@ -79,5 +79,45 @@ func TestStartBoundEndpointsForNewLinks(t *testing.T) {
 		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// A pod that had no link is not alive for the stock Meshnet, and only its own
+// recreation wires its first one: it is recreated whatever the other end is,
+// also when that other end is restarting anyway.
+func TestEndpointsToRestartForNewLinksNotAlive(t *testing.T) {
+	nodes := []types.NodeSpec{{Name: "r", Type: "router", Replicas: 1}, {Name: "s", Type: "switch", Replicas: 1}, {Name: "h", Type: "host", Replicas: 2}}
+	link := func(a, b string) types.LinkSpec {
+		return types.LinkSpec{Node: a, LocalIntf: "eth9", PeerNode: b, PeerIntf: "eth9"}
+	}
+	cases := []struct {
+		name       string
+		links      []types.LinkSpec
+		restarting map[string]struct{}
+		alive      map[string]bool
+		want       []string
+	}{
+		{"the unlinked host, not the switch the rule would pick", []types.LinkSpec{link("h-0", "s-0")}, nil, map[string]bool{"s-0": true}, []string{"h-0"}},
+		{"both unlinked: both", []types.LinkSpec{link("h-0", "h-1")}, nil, map[string]bool{}, []string{"h-0", "h-1"}},
+		{"the other end restarting does not cover it", []types.LinkSpec{link("h-0", "r-0")}, map[string]struct{}{"r-0": {}}, map[string]bool{"r-0": true}, []string{"h-0"}},
+		{"both alive: the rule's choice, as before", []types.LinkSpec{link("h-0", "r-0")}, nil, map[string]bool{"h-0": true, "r-0": true}, []string{"h-0"}},
+	}
+	for _, c := range cases {
+		got := EndpointsToRestartForNewLinks(c.links, nodes, map[string]struct{}{}, c.restarting, c.alive)
+		if len(got) != len(c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+			continue
+		}
+		for i := range got {
+			if got[i] != c.want[i] {
+				t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+			}
+		}
+	}
+	// Towards a new pod: the unlinked end is recreated, the new pod and an
+	// end that is alive are left.
+	newPods := map[string]struct{}{"r-0": {}}
+	if got := EndpointsToRestartForNewLinks([]types.LinkSpec{link("h-0", "r-0"), link("h-1", "r-0")}, nodes, newPods, nil, map[string]bool{"h-1": true}); len(got) != 1 || got[0] != "h-0" {
+		t.Errorf("a new pod's link to an unlinked pod: got %v, want [h-0]", got)
 	}
 }

@@ -143,6 +143,9 @@ func ReapplyPeerInterfaceState(namespace string, recreated []string, declared ma
 			stats.QemuRewired = qemuPeers
 		}
 	}
+	// The neighbours' ends facing the recreated pods are others now, by
+	// KubeNDT's own doing and with their operations back on them.
+	RefreshLinksOf(namespace, ifacesByPeer)
 	if stats.Peers > 0 || qemuPeers > 0 {
 		log.Printf("🔁 Peer replay after recreating %v: %d peer(s), %d op(s) re-applied, %d failed, %d QEMU peer(s) rewired", recreated, stats.Peers, stats.Reapplied, stats.Failed, stats.QemuRewired)
 	}

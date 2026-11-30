@@ -141,10 +141,20 @@ func (p *StampedPod) stamp(value, sandbox string) {
 	}
 }
 
-// Applied stamps the pod as carrying its configuration.
+// Restamp stamps again a pod that kept what it carried. The record of its
+// interfaces stays as it is.
+func (p *StampedPod) Restamp() {
+	if p != nil {
+		p.stamp(strconv.Itoa(p.Restarts), p.Sandbox)
+	}
+}
+
+// Applied stamps the pod as carrying its configuration, and records the
+// interfaces it carries it on.
 func (p *StampedPod) Applied() {
 	if p != nil {
 		p.stamp(strconv.Itoa(p.Restarts), p.Sandbox)
+		p.RecordLinks()
 	}
 }
 
@@ -166,21 +176,34 @@ func StampApplied(namespace string, podNames []string) {
 	}
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 16)
+	var stamped []*StampedPod
 	for i := range list.Items {
 		pod := &list.Items[i]
 		if !wanted[pod.Name] || pod.DeletionTimestamp != nil || len(pod.Spec.Containers) == 0 || pod.Annotations[PodStampAnnotation] != "" {
 			continue
 		}
 		id := stampedPodOf(pod)
+		stamped = append(stamped, id)
 		wg.Add(1)
 		sem <- struct{}{}
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
-			id.Applied()
+			id.Restamp()
 		}()
 	}
 	wg.Wait()
+	// Their interface records are an exec each and nobody waits for them: a
+	// deploy does not answer later for it.
+	go func() {
+		for _, id := range stamped {
+			sem <- struct{}{}
+			go func() {
+				defer func() { <-sem }()
+				id.RecordLinks()
+			}()
+		}
+	}()
 }
 
 // MarkSandbox gives an applied stamp the sandbox marker it lacks, when the
@@ -196,5 +219,5 @@ func (p *StampedPod) MarkSandbox(uid k8stypes.UID) {
 	if state, restarts := StampOf(pod); state != PodStampApplied || restarts != MainRestarts(pod) || pod.Annotations[PodSandboxAnnotation] != "" {
 		return
 	}
-	p.Applied()
+	p.Restamp()
 }
