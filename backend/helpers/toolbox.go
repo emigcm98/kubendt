@@ -18,7 +18,9 @@ import (
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/scheme"
+	typedcorev1 "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/tools/remotecommand"
+	"k8s.io/client-go/util/retry"
 	"k8s.io/utils/ptr"
 )
 
@@ -157,31 +159,46 @@ func findRunningToolbox(namespace, podName string) string {
 // injectToolbox adds the sleeper container to the pod. NET_RAW opens the
 // capture and ICMP sockets, NET_ADMIN covers tc and promiscuous mode.
 func injectToolbox(namespace, podName string) (string, error) {
+	return injectToolboxInto(kubeclient.Clientset.CoreV1().Pods(namespace), namespace, podName)
+}
+
+func injectToolboxInto(pods typedcorev1.PodInterface, namespace, podName string) (string, error) {
 	ctx := context.TODO()
-	pod, err := kubeclient.Clientset.CoreV1().Pods(namespace).Get(ctx, podName, metav1.GetOptions{})
-	if err != nil {
+	name := newToolboxName()
+	found := false
+	// The update carries the pod as it was read, and the pod is written by
+	// others meanwhile (its stamp, its status): a conflict is read again.
+	err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		pod, err := pods.Get(ctx, podName, metav1.GetOptions{})
+		if err != nil {
+			return err
+		}
+		found = true
+		ec := v1.EphemeralContainer{
+			EphemeralContainerCommon: v1.EphemeralContainerCommon{
+				Name:            name,
+				Image:           ToolboxImage(),
+				ImagePullPolicy: toolboxPullPolicy(ToolboxImage()),
+				Command:         toolboxCommand(),
+				SecurityContext: &v1.SecurityContext{
+					Capabilities: &v1.Capabilities{Add: []v1.Capability{"NET_RAW", "NET_ADMIN"}},
+				},
+			},
+		}
+		// A privileged pod (every router) gets a privileged toolbox, no more
+		// than it has: tayga needs the tun device, which capabilities alone do
+		// not give an ephemeral container.
+		if podIsPrivileged(pod) {
+			ec.SecurityContext.Privileged = ptr.To(true)
+		}
+		pod.Spec.EphemeralContainers = append(pod.Spec.EphemeralContainers, ec)
+		_, err = pods.UpdateEphemeralContainers(ctx, podName, pod, metav1.UpdateOptions{})
+		return err
+	})
+	if err != nil && !found {
 		return "", fmt.Errorf("pod %s/%s not found: %w", namespace, podName, err)
 	}
-	name := newToolboxName()
-	ec := v1.EphemeralContainer{
-		EphemeralContainerCommon: v1.EphemeralContainerCommon{
-			Name:            name,
-			Image:           ToolboxImage(),
-			ImagePullPolicy: toolboxPullPolicy(ToolboxImage()),
-			Command:         toolboxCommand(),
-			SecurityContext: &v1.SecurityContext{
-				Capabilities: &v1.Capabilities{Add: []v1.Capability{"NET_RAW", "NET_ADMIN"}},
-			},
-		},
-	}
-	// A privileged pod (every router) gets a privileged toolbox, no more
-	// than it has: tayga needs the tun device, which capabilities alone do
-	// not give an ephemeral container.
-	if podIsPrivileged(pod) {
-		ec.SecurityContext.Privileged = ptr.To(true)
-	}
-	pod.Spec.EphemeralContainers = append(pod.Spec.EphemeralContainers, ec)
-	if _, err := kubeclient.Clientset.CoreV1().Pods(namespace).UpdateEphemeralContainers(ctx, podName, pod, metav1.UpdateOptions{}); err != nil {
+	if err != nil {
 		return "", fmt.Errorf("could not inject the toolbox into %s/%s: %w", namespace, podName, err)
 	}
 	return name, nil

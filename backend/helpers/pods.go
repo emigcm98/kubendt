@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	drivers_meta "kubendt/drivers/meta"
 	drvers_registry "kubendt/drivers/registry"
@@ -22,6 +23,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	k8stypes "k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/remotecommand"
 	"k8s.io/utils/ptr"
@@ -933,19 +935,12 @@ func NudgeTopologyReconcile(namespace, podName string) error {
 
 // NudgePodReconcile triggers a pod update event (via annotations) without restarting the pod.
 func NudgePodReconcile(namespace, podName string) error {
-	pod, err := kubeclient.Clientset.CoreV1().Pods(namespace).Get(context.TODO(), podName, metav1.GetOptions{})
-	if err != nil {
-		return fmt.Errorf("error getting pod %s for reconcile nudge: %w", podName, err)
-	}
-
-	annotations := pod.GetAnnotations()
-	if annotations == nil {
-		annotations = map[string]string{}
-	}
-	annotations["kubendt/reconcile-at"] = time.Now().UTC().Format(time.RFC3339Nano)
-	pod.SetAnnotations(annotations)
-
-	if _, err := kubeclient.Clientset.CoreV1().Pods(namespace).Update(context.TODO(), pod, metav1.UpdateOptions{}); err != nil {
+	// A patch of the one annotation: an update of the pod as read would
+	// conflict with whoever wrote it meanwhile.
+	patch, _ := json.Marshal(map[string]interface{}{
+		"metadata": map[string]interface{}{"annotations": map[string]string{"kubendt/reconcile-at": time.Now().UTC().Format(time.RFC3339Nano)}},
+	})
+	if _, err := kubeclient.Clientset.CoreV1().Pods(namespace).Patch(context.TODO(), podName, k8stypes.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
 		return fmt.Errorf("error updating pod %s annotation for reconcile nudge: %w", podName, err)
 	}
 
