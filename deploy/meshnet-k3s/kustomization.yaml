@@ -1,0 +1,23 @@
+# KubeNDT Meshnet on k3s installed on the host, which keeps its CNI plugins and
+# configuration under /var/lib/rancher/k3s. kubectl apply -k deploy/meshnet-k3s
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../meshnet
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: DaemonSet
+      metadata:
+        name: meshnet
+        namespace: meshnet
+      spec:
+        template:
+          spec:
+            volumes:
+              - name: cni-bin
+                hostPath:
+                  path: /var/lib/rancher/k3s/data/cni
+              - name: cni-cfg
+                hostPath:
+                  path: /var/lib/rancher/k3s/agent/etc/cni/net.d

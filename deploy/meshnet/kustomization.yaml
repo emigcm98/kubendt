@@ -1,0 +1,7 @@
+# KubeNDT Meshnet, the CNI that wires the links of a lab, at the release this
+# KubeNDT is made for: its CRD, RBAC, ConfigMap and DaemonSet with that
+# release's image. kubectl apply -k deploy/meshnet
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - github.com/emigcm98/meshnet-cni/manifests/base?ref=v1.0.0

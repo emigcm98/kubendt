@@ -494,6 +494,12 @@ definitions:
       status:
         example: Ready
         type: string
+      vxlan_mtu:
+        description: |-
+          The largest MTU a link from this node to another carries without
+          fragmenting, where KubeNDT Meshnet publishes it.
+        example: 1450
+        type: integer
     type: object
   types.ClusterStateResponseDoc:
     properties:
@@ -2240,6 +2246,12 @@ definitions:
         type: array
       versions:
         $ref: '#/definitions/types.NodeVersionsInfoDoc'
+      vxlan_mtu:
+        description: |-
+          The largest MTU a link from this node to another carries without
+          fragmenting, where KubeNDT Meshnet publishes it.
+        example: 1450
+        type: integer
     type: object
   types.NodeOSInfoDoc:
     properties:

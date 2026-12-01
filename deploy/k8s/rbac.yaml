@@ -40,7 +40,8 @@ rules:
     resources: [pods/log]
     verbs: [get]
   # The platform's state: files, histories, layouts, the node environment,
-  # the admin, the tokens, the session key.
+  # the admin, the tokens, the session key. Also Meshnet's ConfigMap of the
+  # MTU each node carries, read in its own namespace.
   - apiGroups: [""]
     resources: [configmaps, secrets]
     verbs: [get, list, watch, create, update, patch, delete]

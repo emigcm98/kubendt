@@ -146,6 +146,36 @@ func RemadeByStatus(record string, topology *unstructured.Unstructured) []string
 	return remade
 }
 
+// RecordIncomplete says whether the daemon reports the index of a declared
+// interface the record does not have yet: a pod from before the record
+// existed, or an end whose row had failed when the record was taken. A row
+// that outlived its link is not one to record.
+func RecordIncomplete(record string, topology *unstructured.Unstructured) bool {
+	recorded, declared := ParseLinkRecord(record), linkSignatures(topology)
+	for iface := range statusIndexes(topology) {
+		if _, ok := declared[iface]; !ok {
+			continue
+		}
+		if _, ok := recorded[iface]; !ok {
+			return true
+		}
+	}
+	return false
+}
+
+// reportedOnly keeps the interfaces read in the pod whose row carries an
+// index. One without it is not the daemon's yet (a failed row, or the stock
+// Meshnet's wiring still to be replaced), and the daemon may make it anew.
+func reportedOnly(now, said map[string]string) map[string]string {
+	out := map[string]string{}
+	for iface, index := range now {
+		if _, ok := said[iface]; ok {
+			out[iface] = index
+		}
+	}
+	return out
+}
+
 // remadeEnds lists the recorded interfaces that have another index in the pod
 // under the link they were recorded with. One that is gone is not listed, a
 // link being removed looks so.
@@ -276,7 +306,11 @@ func (p *StampedPod) writeLinks(fresh bool, accept map[string]bool) bool {
 		if !fresh {
 			recorded = ParseLinkRecord(had)
 		}
-		record = FormatLinkRecord(mergeEnds(recorded, now, links, accept))
+		record = FormatLinkRecord(mergeEnds(recorded, reportedOnly(now, statusIndexes(topology)), links, accept))
+		if record == "" && had == "" {
+			// Links declared and none of their interfaces in the pod yet.
+			return false
+		}
 	}
 	if record == had {
 		return true

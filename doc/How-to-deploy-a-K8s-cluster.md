@@ -7,13 +7,14 @@ This document provides a practical and formal procedure to prepare a Kubernetes 
 3. Two-node production-style cluster with kubeadm
 4. Single-node k3s
 
-The same Meshnet installation method is used in all scenarios. Each option below tells you when to install it, always after the cluster is created (see §4.2, §5.3, §6.5 and §7.2), and on k3s with one patch. For reference, the method is always:
+The same Meshnet installation method is used in all scenarios. Each option below tells you when to install it, always after the cluster is created (see §4.2, §5.3, §6.5 and §7.2). The method is always one command, either of these:
 
 ```bash
-git clone https://github.com/networkop/meshnet-cni.git
-cd meshnet-cni/
-kubectl apply -k manifests/base
+kubectl apply -k "https://github.com/emigcm98/kubendt/deploy/meshnet?ref=v1.15.0"   # a release of KubeNDT: the Meshnet it pins
+kubectl apply -k deploy/meshnet                                                     # the same from a checkout of KubeNDT
 ```
+
+On k3s the folder is `deploy/meshnet-k3s` in both (§7.2). That installs KubeNDT Meshnet, our fork of `networkop/meshnet-cni` at [emigcm98/meshnet-cni](https://github.com/emigcm98/meshnet-cni): its CRD, RBAC and DaemonSet at the release `deploy/meshnet/kustomization.yaml` pins, the one that KubeNDT is made for, so the two always match. KubeNDT 1.x also runs on the stock Meshnet (`networkop/meshnet-cni`, `kubectl apply -k manifests/base` from its repository), with less: a link between running pods is wired by recreating one of them, and a lab is not healed when a pod comes back on another worker. §13 has the upgrade and the move from the stock Meshnet.
 
 ## 1. Scope and Assumptions
 
@@ -27,7 +28,7 @@ KubeNDT runs inside the cluster it manages or outside it, with the compose. Outs
 - Kubernetes 1.25+ (ephemeral containers, which the toolbox needs; the rest of what the backend uses is older, the table in `doc/DEPLOYMENT.md` says what and since when); 1.30 or newer recommended, since pod execs go over WebSocket there and an older API server falls back to SPDY, about a third slower per exec
 - kubectl configured and working
 - Docker and Docker Compose, to run KubeNDT outside the cluster
-- Git (to clone meshnet-cni)
+- Git, which kubectl uses to fetch the Meshnet manifests
 - Minimum recommended lab resources: 4 vCPU, 8 GB RAM
 - One of the following, depending on the option you pick:
   - [Minikube](https://minikube.sigs.k8s.io/docs/start/) (Option 1)
@@ -45,13 +46,15 @@ kubectl get pods -A
 kubectl get ds -A | grep -i meshnet
 kubectl get crd | grep -E 'topologies.networkop.co.uk|network-attachment-definitions.k8s.cni.cncf.io'
 kubectl api-resources | grep -i topology
+kubectl -n meshnet get cm meshnet-vxlan-mtu -o jsonpath='{.data}'
 ```
 
 Expected outcome:
 
 - All nodes are Ready
-- Meshnet workloads are running
+- Meshnet workloads are running, one pod per node
 - Topology CRD is registered and discoverable
+- The ConfigMap names every node with the MTU its links to other nodes carry without fragmenting (§12)
 
 ## 4. Option 1: Single Node with Minikube
 
@@ -72,10 +75,11 @@ Verify current context is minikube before proceeding.
 
 ### 4.2 Install Meshnet (required)
 
+With the release URL of the introduction, or from a checkout:
+
 ```bash
-git clone https://github.com/networkop/meshnet-cni.git
-cd meshnet-cni/
-kubectl apply -k manifests/base
+kubectl apply -k deploy/meshnet
+kubectl -n meshnet rollout status ds/meshnet
 ```
 
 Then validate:
@@ -160,10 +164,11 @@ kubectl get nodes -o wide
 
 ### 5.3 Install Meshnet (required)
 
+With the release URL of the introduction, or from a checkout:
+
 ```bash
-git clone https://github.com/networkop/meshnet-cni.git
-cd meshnet-cni/
-kubectl apply -k manifests/base
+kubectl apply -k deploy/meshnet
+kubectl -n meshnet rollout status ds/meshnet
 ```
 
 Then validate:
@@ -307,12 +312,11 @@ Both nodes must be Ready before going on.
 
 ### 6.5 Install Meshnet (required)
 
-From the machine that has admin kubeconfig for this cluster:
+From the machine that has admin kubeconfig for this cluster, with the release URL of the introduction or from a checkout:
 
 ```bash
-git clone https://github.com/networkop/meshnet-cni.git
-cd meshnet-cni/
-kubectl apply -k manifests/base
+kubectl apply -k deploy/meshnet
+kubectl -n meshnet rollout status ds/meshnet
 ```
 
 If your environment also requires NetworkAttachmentDefinition CRD, apply:
@@ -354,16 +358,15 @@ kubectl get nodes -o wide
 
 ### 7.2 Install Meshnet (required)
 
-k3s keeps its CNI configuration and plugins under `/var/lib/rancher/k3s`, while Meshnet's DaemonSet mounts `/etc/cni/net.d` and `/opt/cni/bin`. Without the patch below the DaemonSet rolls out, but its configuration never reaches k3s's CNI directory, so Meshnet is not in the chain.
+k3s keeps its CNI configuration and plugins under `/var/lib/rancher/k3s`, while Meshnet's DaemonSet mounts `/etc/cni/net.d` and `/opt/cni/bin`, so k3s has a kustomization of its own, `deploy/meshnet-k3s`, the same install with those two paths changed. With the plain `deploy/meshnet` the DaemonSet never becomes ready there, its configuration does not reach k3s's CNI directory and Meshnet is not in the chain.
 
 ```bash
-git clone https://github.com/networkop/meshnet-cni.git
-cd meshnet-cni/
-kubectl apply -k manifests/base
-kubectl -n meshnet patch ds meshnet -p '{"spec":{"template":{"spec":{"volumes":[{"name":"cni-bin","hostPath":{"path":"/var/lib/rancher/k3s/data/cni"}},{"name":"cni-cfg","hostPath":{"path":"/var/lib/rancher/k3s/agent/etc/cni/net.d"}}]}}}}'
+kubectl apply -k deploy/meshnet-k3s    # or the release URL of the introduction, ending in deploy/meshnet-k3s?ref=...
 kubectl -n meshnet rollout status ds/meshnet
 sudo ls /var/lib/rancher/k3s/agent/etc/cni/net.d   # 00-meshnet.conflist, then 10-flannel.conflist
 ```
+
+Those paths are the ones of k3s installed on the host. k3s in containers (k3d) keeps its plugins elsewhere (`bin_dir` in its containerd's configuration, `/bin` at the time of writing), so there the `cni-bin` path of the kustomization has to be that one.
 
 ### 7.3 Ready state
 
@@ -377,7 +380,7 @@ kubectl get nodes -o wide
 kubectl get pods -A
 kubectl get ds -A | grep -i meshnet
 kubectl describe pod -n <namespace> <pod>
-kubectl logs -n kube-system -l app=meshnet-controller
+kubectl -n meshnet logs ds/meshnet
 ```
 
 Most common root causes:
@@ -385,7 +388,7 @@ Most common root causes:
 - Wrong kubeconfig context selected
 - Nodes `NotReady` on a kubeadm cluster, no pod network installed (§6.4)
 - Meshnet not running on all nodes
-- On k3s, Meshnet running but out of the CNI chain, its DaemonSet not patched (§7.2)
+- On k3s, Meshnet out of the CNI chain and its DaemonSet never ready, installed from `deploy/meshnet` and not from `deploy/meshnet-k3s` (§7.2)
 - Missing CRDs required by networking components
 - Insufficient CPU/RAM in local environments
 - **`SysctlForbidden` on switch/router pods**, the kubelet does not allow setting unsafe sysctls. See below.
@@ -532,9 +535,17 @@ The CPU and RAM values should now appear in the KubeNDT pod info panel (Summary 
 
 ## 12. Link MTU and jumbo frames
 
-KubeNDT sets the same MTU on every link of a namespace once it is wired, 1450 by default. The reason is the dataplane Meshnet builds: a link whose two pods share a worker is a veth pair (1500 by default), a link across workers is a VXLAN tunnel whose MTU is the worker NIC's minus 50 (1450 on a 1500 underlay), and the kernel refuses to raise a VXLAN above that. Mixed values hurt silently: a Linux bridge drops frames larger than its egress port without ICMP, so TCP stalls on full-size segments and OSPF neighbours with different MTUs stay in ExStart. One value for the whole namespace keeps a lab independent of where its pods landed, and 1450 is the largest value that works on every placement of a 1500 underlay.
+KubeNDT sets the same MTU on every link of a namespace, 1450 by default, and a link can ask for its own. One value for the whole namespace keeps a lab independent of where its pods landed: a link between two workers rides a VXLAN tunnel, which costs 50 bytes of the worker NIC's MTU (70 over an IPv6 underlay), so 1450 is the largest value that crosses a 1500 underlay whole. Mixed values hurt silently: a Linux bridge drops frames larger than its egress port without ICMP, so TCP stalls on full-size segments and OSPF neighbours with different MTUs stay in ExStart.
 
-Set `KUBENDT_LINK_MTU` on the backend when your cluster carries more or less than that. A value a worker cannot carry fails the deploy, modify or restart with the link, the worker and the value named; if you leave the default and it does not fit (an underlay smaller than 1500, or an IPv6 underlay where VXLAN costs 70 bytes), the backend lowers it to what fits and says so in the response's warnings.
+With KubeNDT Meshnet every pod end is a veth that takes any MTU, and the tunnel between two workers is the node's. A link set above what that tunnel carries still works, the node fragmenting the outer packet, at a cost in throughput and with losses on a network that drops fragments. What each node carries without fragmenting is in a ConfigMap its daemon keeps:
+
+```bash
+kubectl -n meshnet get cm meshnet-vxlan-mtu -o jsonpath='{.data}'   # {"worker-1":"1450","worker-2":"1450"}
+```
+
+Set `KUBENDT_LINK_MTU` on the backend to the smallest of those values when it is not 1450, in either direction. KubeNDT reads the same ConfigMap: a node's panel on the cluster page shows its value, the page says when the platform MTU is above what a worker carries, and a deploy, a modify or a configure that leaves a link between workers above it answers with a `link_mtu_fragments` warning naming the links.
+
+On the stock Meshnet the pod end of a link across workers is the VXLAN device itself and the kernel refuses to raise it above what the worker carries: a value that does not fit fails the deploy, modify or restart with the link, the worker and the value named, and the default is lowered to what fits with a warning in the response.
 
 Jumbo frames: any underlay of 1550 bytes or more lets VXLAN carry 1500, and a 9000 underlay lets it carry 8950. Every hop has to allow it: the physical NIC and the switch ports between the workers, the bridge or bond the workers hang from when they are VMs (and the virtual NIC of each VM), the worker's NIC inside the OS, and any overlay the cluster CNI runs on top (flannel's `flannel.1` follows the NIC's MTU after a restart of its pods). Check the chain end to end with a DF ping between two workers before changing anything in KubeNDT:
 
@@ -542,4 +553,22 @@ Jumbo frames: any underlay of 1550 bytes or more lets VXLAN carry 1500, and a 90
 ping -c 3 -M do -s 8972 <other worker>   # 8972 = 9000 - 28
 ```
 
-Then set `KUBENDT_LINK_MTU=8950` and redeploy. Most public clouds do not allow jumbo between nodes and some carry less than 1500 to begin with; the default and the warning handle those.
+Then set `KUBENDT_LINK_MTU=8950` and redeploy. Most public clouds do not allow jumbo between nodes and some carry less than 1500 to begin with; the ConfigMap says what yours carries.
+
+## 13. Upgrading Meshnet, and moving from the stock Meshnet
+
+**A newer KubeNDT Meshnet.** Apply the kustomization of the newer KubeNDT again, the same command as the install with its release in `?ref=` or from its checkout (`deploy/meshnet`, or `deploy/meshnet-k3s` on k3s, where the plain one would put the DaemonSet's paths back). The CRD is updated, the daemons roll one node at a time and the labs keep running: the links of running pods stay as they are and each daemon picks them up when it starts.
+
+```bash
+kubectl apply -k deploy/meshnet
+kubectl -n meshnet rollout status ds/meshnet
+kubectl -n meshnet get ds meshnet -o jsonpath='{.spec.template.spec.containers[0].image}'
+```
+
+The cluster page of KubeNDT shows the Meshnet that runs and its version, and says so when it is one this KubeNDT was not made for.
+
+**From the stock Meshnet.** The same command over the stock install replaces its CNI plugin, CRD and DaemonSet in place, but not with labs deployed: KubeNDT Meshnet makes every link end again its own way, and what a lab had configured on the old interfaces (bridge ports, routes, a VM's NICs) goes with them. So:
+
+1. Export the topology and the network conf of each lab you want to keep (the graph's Export menu, or `GET /network/get-network/<namespace>` and `GET /network/export-conf/<namespace>`) and delete the labs.
+2. `kubectl apply -k deploy/meshnet` and wait for the rollout.
+3. Check §3, then deploy the labs again and apply their network conf.
