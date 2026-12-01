@@ -684,6 +684,9 @@ type MeshnetStatusDoc struct {
 	// How KubeNDT keeps the links of a lab here: fork when the daemon does it
 	// live (the fork's daemon and CRD on every node), stock for its own passes.
 	Path string `json:"path,omitempty" example:"fork"`
+	// Whether a link may have a kind on this cluster: KubeNDT Meshnet keeping
+	// the links, with a CRD whose link ends take a speed of their own.
+	LinkKinds bool `json:"link_kinds,omitempty" example:"false"`
 }
 
 // MeshnetImageDoc is one image the Meshnet pods run and on how many nodes.
@@ -1223,4 +1226,23 @@ type SettingsResponse struct {
 // drops it so the environment rules again.
 type SaveSettingsRequest struct {
 	Values map[string]*string `json:"values" swaggertype:"object,string" example:"KUBENDT_LINK_MTU:1400"`
+}
+
+// LinkKindDoc is one kind a link may have.
+type LinkKindDoc struct {
+	Name  string `json:"name" example:"fastethernet"`
+	Label string `json:"label" example:"FastEthernet"`
+	// The speed in kbit/s, 0 for a kind without one (radio, wifi).
+	RateKbit int `json:"rateKbit" example:"100000"`
+	// The same in tc units, absent without one.
+	Rate string `json:"rate,omitempty" example:"100000kbit"`
+	// How the graph draws it: solid, serial or wireless.
+	Stroke string `json:"stroke" example:"solid"`
+}
+
+// LinkKindsResponse is the answer of GET /network/link-kinds.
+type LinkKindsResponse struct {
+	Kinds []LinkKindDoc `json:"kinds"`
+	// Whether this cluster takes a kind on a link.
+	Supported bool `json:"supported" example:"false"`
 }

@@ -35,17 +35,18 @@ type LinkAttrs struct {
 	Loss       string
 	Bandwidth  string
 	MTU        int
+	Kind       string
 	LocalAddrs []string
 	PeerAddrs  []string
 }
 
 func attrsOf(l types.LinkSpec) LinkAttrs {
-	return LinkAttrs{Delay: l.Delay, Jitter: l.Jitter, Loss: l.Loss, Bandwidth: l.Bandwidth, MTU: l.MTU,
+	return LinkAttrs{Delay: l.Delay, Jitter: l.Jitter, Loss: l.Loss, Bandwidth: l.Bandwidth, MTU: l.MTU, Kind: l.Kind,
 		LocalAddrs: l.LocalIP.Extra(), PeerAddrs: l.PeerIP.Extra()}
 }
 
 func (a LinkAttrs) empty() bool {
-	return !a.hasShaping() && a.MTU == 0 && len(a.LocalAddrs) == 0 && len(a.PeerAddrs) == 0
+	return !a.hasShaping() && a.MTU == 0 && a.Kind == "" && len(a.LocalAddrs) == 0 && len(a.PeerAddrs) == 0
 }
 
 // swapped is the same link seen from its other end.
@@ -93,7 +94,7 @@ func ValidateLinkAttributes(links []types.LinkSpec) error {
 			return fmt.Errorf("link[%d]: %w", i, err)
 		}
 	}
-	return nil
+	return ValidateLinkKinds(links)
 }
 
 // ValidateLinkMTU checks an MTU asked for one link: 0 means the platform's
@@ -229,16 +230,17 @@ type linkAttrEntry struct {
 	Loss       string   `json:"loss,omitempty"`
 	Bandwidth  string   `json:"bandwidth,omitempty"`
 	MTU        int      `json:"mtu,omitempty"`
+	Kind       string   `json:"kind,omitempty"`
 	LocalAddrs []string `json:"addrs,omitempty"`
 	PeerAddrs  []string `json:"peer_addrs,omitempty"`
 }
 
 func (e linkAttrEntry) attrs() LinkAttrs {
-	return LinkAttrs{Delay: e.Delay, Jitter: e.Jitter, Loss: e.Loss, Bandwidth: e.Bandwidth, MTU: e.MTU, LocalAddrs: e.LocalAddrs, PeerAddrs: e.PeerAddrs}
+	return LinkAttrs{Delay: e.Delay, Jitter: e.Jitter, Loss: e.Loss, Bandwidth: e.Bandwidth, MTU: e.MTU, Kind: e.Kind, LocalAddrs: e.LocalAddrs, PeerAddrs: e.PeerAddrs}
 }
 
 func entryOf(a LinkAttrs, peer, peerIntf string) linkAttrEntry {
-	return linkAttrEntry{Peer: peer, PeerIntf: peerIntf, Delay: a.Delay, Jitter: a.Jitter, Loss: a.Loss, Bandwidth: a.Bandwidth, MTU: a.MTU, LocalAddrs: a.LocalAddrs, PeerAddrs: a.PeerAddrs}
+	return linkAttrEntry{Peer: peer, PeerIntf: peerIntf, Delay: a.Delay, Jitter: a.Jitter, Loss: a.Loss, Bandwidth: a.Bandwidth, MTU: a.MTU, Kind: a.Kind, LocalAddrs: a.LocalAddrs, PeerAddrs: a.PeerAddrs}
 }
 
 func linkAttrEntries(obj *unstructured.Unstructured) map[string]linkAttrEntry {
@@ -477,7 +479,7 @@ func FillLinkAttributes(link *types.LinkSpec, podName, peerPod string, attrs map
 	if !ok {
 		return
 	}
-	link.Delay, link.Jitter, link.Loss, link.Bandwidth, link.MTU = a.Delay, a.Jitter, a.Loss, a.Bandwidth, a.MTU
+	link.Delay, link.Jitter, link.Loss, link.Bandwidth, link.MTU, link.Kind = a.Delay, a.Jitter, a.Loss, a.Bandwidth, a.MTU, a.Kind
 	link.LocalIP = append(append(types.Addrs{}, link.LocalIP...), a.LocalAddrs...)
 	link.PeerIP = append(append(types.Addrs{}, link.PeerIP...), a.PeerAddrs...)
 }

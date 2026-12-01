@@ -1264,6 +1264,38 @@ definitions:
           $ref: '#/definitions/types.NodePosition'
         type: object
     type: object
+  types.LinkKindDoc:
+    properties:
+      label:
+        example: FastEthernet
+        type: string
+      name:
+        example: fastethernet
+        type: string
+      rate:
+        description: The same in tc units, absent without one.
+        example: 100000kbit
+        type: string
+      rateKbit:
+        description: The speed in kbit/s, 0 for a kind without one (radio, wifi).
+        example: 100000
+        type: integer
+      stroke:
+        description: 'How the graph draws it: solid, serial or wireless.'
+        example: solid
+        type: string
+    type: object
+  types.LinkKindsResponse:
+    properties:
+      kinds:
+        items:
+          $ref: '#/definitions/types.LinkKindDoc'
+        type: array
+      supported:
+        description: Whether this cluster takes a kind on a link.
+        example: false
+        type: boolean
+    type: object
   types.LinkMTUDoc:
     properties:
       addresses:
@@ -1333,6 +1365,15 @@ definitions:
         type: string
       jitter:
         example: 2ms
+        type: string
+      kind:
+        description: |-
+          Kind is what the link's cable is, one of GET /network/link-kinds: it
+          gives the link its speed in both directions, under whatever shaping
+          the ends carry, and how it is drawn. Empty for a link that carries
+          what its pods give. Needs a Meshnet that takes it, and none on a link
+          to the external network.
+        example: fastethernet
         type: string
       localIntf:
         example: eth1
@@ -1574,6 +1615,12 @@ definitions:
         items:
           $ref: '#/definitions/types.MeshnetImageDoc'
         type: array
+      link_kinds:
+        description: |-
+          Whether a link may have a kind on this cluster: KubeNDT Meshnet keeping
+          the links, with a CRD whose link ends take a speed of their own.
+        example: false
+        type: boolean
       message:
         type: string
       name:
@@ -5144,6 +5191,24 @@ paths:
           schema:
             $ref: '#/definitions/types.ErrorResponse'
       summary: Save the graph layout
+      tags:
+      - network
+  /network/link-kinds:
+    get:
+      description: 'The kinds a link may have (`links[].kind` of a topology): what
+        the cable is, the speed it gives the link in both directions under whatever
+        shaping its ends carry, and how the graph draws it. `supported` says whether
+        this cluster takes them, which needs KubeNDT Meshnet with a CRD whose link
+        ends take a speed of their own; elsewhere a deploy or a modify that names
+        a kind answers 400 with reason `LINK_KIND_UNSUPPORTED`.'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/types.LinkKindsResponse'
+      summary: List link kinds
       tags:
       - network
   /network/links/{namespace}:

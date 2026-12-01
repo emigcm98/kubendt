@@ -305,6 +305,16 @@ func swaggerModifyNetwork() {}
 //	@Router       /network/links/{namespace} [get]
 func swaggerGetLinks() {}
 
+// swaggerGetLinkKinds godoc
+//
+//	@Summary      List link kinds
+//	@Description  The kinds a link may have (`links[].kind` of a topology): what the cable is, the speed it gives the link in both directions under whatever shaping its ends carry, and how the graph draws it. `supported` says whether this cluster takes them, which needs KubeNDT Meshnet with a CRD whose link ends take a speed of their own; elsewhere a deploy or a modify that names a kind answers 400 with reason `LINK_KIND_UNSUPPORTED`.
+//	@Tags         network
+//	@Produce      json
+//	@Success      200  {object}  types.LinkKindsResponse
+//	@Router       /network/link-kinds [get]
+func swaggerGetLinkKinds() {}
+
 // swaggerGetNetwork godoc
 //
 //	@Summary      Get network topology

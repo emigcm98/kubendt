@@ -186,17 +186,24 @@ func MeshnetCRD(ctx context.Context) string {
 // MeshnetCRDInfo is MeshnetCRD with whether the CRD lets the daemon report
 // the shaping it applied, in the same read.
 func MeshnetCRDInfo(ctx context.Context) (side string, reportsShaping bool) {
+	side, reportsShaping, _ = MeshnetCRDFeatures(ctx)
+	return side, reportsShaping
+}
+
+// MeshnetCRDFeatures is MeshnetCRDInfo with what else the installed CRD's
+// schema offers: whether a link end can declare its own speed.
+func MeshnetCRDFeatures(ctx context.Context) (side string, reportsShaping, takesLinkRate bool) {
 	if kubeclient.DynamicClient == nil {
-		return MeshnetCRDUnreadable, false
+		return MeshnetCRDUnreadable, false, false
 	}
 	crd, err := kubeclient.DynamicClient.Resource(crdGVR).Get(ctx, TopologyGVR.Resource+"."+TopologyGVR.Group, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		return MeshnetCRDMissing, false
+		return MeshnetCRDMissing, false, false
 	}
 	if err != nil {
-		return MeshnetCRDUnreadable, false
+		return MeshnetCRDUnreadable, false, false
 	}
-	return meshnetCRDSide(crd.Object), meshnetCRDReportsShaping(crd.Object)
+	return meshnetCRDSide(crd.Object), meshnetCRDReportsShaping(crd.Object), meshnetCRDTakesLinkRate(crd.Object)
 }
 
 // meshnetCRDReportsShaping says whether a link's status has peer_shaping, the

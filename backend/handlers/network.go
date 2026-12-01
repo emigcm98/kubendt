@@ -122,6 +122,9 @@ func ModifyNetwork(c *gin.Context) {
 		}
 	}
 	forkPath := meshnetPath == helpers.MeshnetPathFork
+	if linkKindsRefused(c, meshnet, request.Add.Links) {
+		return
+	}
 
 	// Driver-aware interface-name validation runs BEFORE we grab the operation
 	// lock or sync namespace state. A request whose payload is malformed
@@ -922,6 +925,9 @@ func DeployNetwork(c *gin.Context) {
 			return
 		}
 		meshnetWarning = meshnetSupportWarning(m)
+	}
+	if linkKindsRefused(c, m, request.Links) {
+		return
 	}
 
 	lock, acquired, err := helpers.AcquireNamespaceOperationLock(namespace, "deploy-network")

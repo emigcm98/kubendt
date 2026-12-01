@@ -70,6 +70,10 @@ The command behind the action needs a program the image does not ship and the to
 
 The capability behind the action needs a daemon the FRR image starts only when its line in `/etc/frr/daemons` says `yes`, and the node was started without it (`ospfd=no` is the file's default). FRR does not start daemons on the fly, so the backend checks the daemon's vty socket before the actions of that capability and fails them with this message instead of a vtysh error. It happens on a node that sets its own `commands` without enabling the daemon: when a node sets none, `FRRRouterDriver` enables every daemon behind its capabilities at startup. Enable it in those `commands` (`sed -i 's/^ospfd=no/ospfd=yes/' /etc/frr/daemons` before FRR starts) or drop them, and restart or redeploy the node.
 
+## A deploy or a modify is refused with `LINK_KIND_UNSUPPORTED`
+
+A link of the request names a `kind` and this cluster cannot give a link a speed of its own. That needs KubeNDT Meshnet keeping the links (not the stock Meshnet, nor `KUBENDT_MESHNET_PATH=stock`) with a CRD whose link ends take that speed, which `GET /network/link-kinds` reports as `supported`. The answer names the links: take the `kind` out of them.
+
 ## An operation warns `link_mtu_fragments`
 
 A link between two workers has an MTU above what one of them carries without fragmenting. With KubeNDT Meshnet the link works all the same, the node splitting the tunnel's packets, at a cost in throughput and with losses on a network that drops fragments. The warning names each link, its MTU and the worker's value, which is the node's VXLAN source interface MTU minus 50 (70 over IPv6) and shows in the node's panel on the cluster page. Lower `KUBENDT_LINK_MTU` to the smallest of the workers' values, or the link's own `mtu` when it has one. Section 12 of the cluster guide has the jumbo case.
