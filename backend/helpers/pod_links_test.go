@@ -153,3 +153,38 @@ func TestRecoveryInterfacesMode(t *testing.T) {
 		t.Error("the forced stock passes delete the neighbours' ends: nothing to look at")
 	}
 }
+
+func TestRecordIncomplete(t *testing.T) {
+	topology := func(declared []string, rows ...map[string]interface{}) *unstructured.Unstructured {
+		links := make([]interface{}, 0, len(declared))
+		for _, iface := range declared {
+			links = append(links, map[string]interface{}{"local_intf": iface, "uid": int64(1), "peer_pod": "h-0", "peer_intf": "eth1"})
+		}
+		status := make([]interface{}, 0, len(rows))
+		for _, r := range rows {
+			status = append(status, r)
+		}
+		return &unstructured.Unstructured{Object: map[string]interface{}{"spec": map[string]interface{}{"links": links}, "status": map[string]interface{}{"links": status}}}
+	}
+	rows := []map[string]interface{}{{"local_intf": "eth1", "ifindex": int64(12)}, {"local_intf": "eth2", "ifindex": int64(14)}, {"local_intf": "eth3"}}
+	all := topology([]string{"eth1", "eth2", "eth3"}, rows...)
+	if RecordIncomplete("eth1=12/aaaaaa,eth2=14/bbbbbb", all) {
+		t.Error("every reported interface is recorded, a failed row counts for nothing")
+	}
+	if !RecordIncomplete("eth1=12/aaaaaa", all) || !RecordIncomplete("", all) || !RecordIncomplete("eth1=12;old", all) {
+		t.Error("a reported interface the record lacks makes it incomplete")
+	}
+	if RecordIncomplete("eth1=12/aaaaaa", topology([]string{"eth1"}, rows...)) {
+		t.Error("a row that outlived its link is not one to record")
+	}
+	if RecordIncomplete("", topology([]string{"eth1"}, map[string]interface{}{"local_intf": "eth1"})) || RecordIncomplete("", nil) {
+		t.Error("nothing reported, nothing to record: the stock Meshnet")
+	}
+}
+
+func TestReportedOnly(t *testing.T) {
+	got := reportedOnly(map[string]string{"eth1": "12", "eth2": "14"}, map[string]string{"eth1": "12"})
+	if !reflect.DeepEqual(got, map[string]string{"eth1": "12"}) {
+		t.Errorf("an interface whose row carries no index is not recorded yet, got %v", got)
+	}
+}

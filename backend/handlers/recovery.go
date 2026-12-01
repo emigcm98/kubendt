@@ -291,9 +291,10 @@ func (w *recoveryWatcher) sweep(ctx context.Context) {
 				if pod.Annotations[helpers.PodSandboxAnnotation] == "" && helpers.SandboxMarker(pod) != "" && pod.DeletionTimestamp == nil {
 					unmarked = append(unmarked, pod)
 				}
-				// One stamped before the record of its interfaces existed gets
-				// it now, a few pods a sweep.
-				if len(helpers.ParseLinkRecord(pod.Annotations[helpers.PodLinksAnnotation])) == 0 && !w.recording && now.After(w.settled[pod.UID]) && helpers.ReportsInterfaces(topologies[pod.Namespace+"/"+pod.Name]) && podIsReady(pod) && pod.DeletionTimestamp == nil && len(unrecorded) < recoveryRecordsPerSweep {
+				// One stamped before the record of its interfaces existed, or
+				// with an end the daemon had not made yet, gets what is missing
+				// now, a few pods a sweep.
+				if !w.recording && now.After(w.settled[pod.UID]) && helpers.RecordIncomplete(pod.Annotations[helpers.PodLinksAnnotation], topologies[pod.Namespace+"/"+pod.Name]) && podIsReady(pod) && pod.DeletionTimestamp == nil && len(unrecorded) < recoveryRecordsPerSweep {
 					unrecorded = append(unrecorded, pod)
 				}
 			}
@@ -528,11 +529,11 @@ func (w *recoveryWatcher) record(pods []*v1.Pod) {
 	w.mu.Unlock()
 	go func() {
 		for _, pod := range pods {
-			rest := recoveryReportRest
-			if id := helpers.IdentifyPod(pod.Namespace, pod.Name); id != nil && id.UID == pod.UID && id.RefreshLinks(nil) {
-				rest = recoveryHintRest
+			// One that has its record now is looked at like any other, at
+			// once: a rest here would hide an interface made anew meanwhile.
+			if id := helpers.IdentifyPod(pod.Namespace, pod.Name); id == nil || id.UID != pod.UID || !id.RefreshLinks(nil) {
+				w.settle(pod.UID, recoveryReportRest)
 			}
-			w.settle(pod.UID, rest)
 		}
 		w.mu.Lock()
 		w.recording = false

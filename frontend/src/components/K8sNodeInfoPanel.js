@@ -207,6 +207,7 @@ const K8sNodeInfoPanel = ({ nodeName, onClose }) => {
                     <KV k="Image" v={data.meshnet_pod.image} mono />
                     <KV k="Restarts" v={String(data.meshnet_pod.restarts)} />
                     <KV k="Started" v={data.meshnet_pod.started} mono />
+                    {data.vxlan_mtu ? <KV k="VXLAN MTU" v={String(data.vxlan_mtu)} mono /> : null}
                     {data.meshnet_pod.outdated && (
                       <p className="kni-note kni-note-warn">
                         This pod runs another image than the DaemonSet asks for, as in the middle of

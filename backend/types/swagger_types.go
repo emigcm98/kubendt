@@ -638,6 +638,9 @@ type ClusterNodeInfo struct {
 	// False for a node the scheduler keeps lab pods off: cordoned or tainted,
 	// as a control plane usually is.
 	Schedulable bool `json:"schedulable" example:"true"`
+	// The largest MTU a link from this node to another carries without
+	// fragmenting, where KubeNDT Meshnet publishes it.
+	VXLANMTU int `json:"vxlan_mtu,omitempty" example:"1450"`
 }
 
 // DeployFailedResponse is the 500 of a deploy. When the pods are the cause
@@ -792,6 +795,9 @@ type NodeDetailResponse struct {
 	Schedulable bool `json:"schedulable" example:"true"`
 	// The node's Meshnet pod, when it has one.
 	MeshnetPod *MeshnetPodDoc `json:"meshnet_pod,omitempty"`
+	// The largest MTU a link from this node to another carries without
+	// fragmenting, where KubeNDT Meshnet publishes it.
+	VXLANMTU int `json:"vxlan_mtu,omitempty" example:"1450"`
 }
 
 // ─── System ──────────────────────────────────────────────────────────────────

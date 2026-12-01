@@ -4274,6 +4274,11 @@ const docTemplate = `{
                 "status": {
                     "type": "string",
                     "example": "Ready"
+                },
+                "vxlan_mtu": {
+                    "description": "The largest MTU a link from this node to another carries without\nfragmenting, where KubeNDT Meshnet publishes it.",
+                    "type": "integer",
+                    "example": 1450
                 }
             }
         },
@@ -6652,6 +6657,11 @@ const docTemplate = `{
                 },
                 "versions": {
                     "$ref": "#/definitions/types.NodeVersionsInfoDoc"
+                },
+                "vxlan_mtu": {
+                    "description": "The largest MTU a link from this node to another carries without\nfragmenting, where KubeNDT Meshnet publishes it.",
+                    "type": "integer",
+                    "example": 1450
                 }
             }
         },

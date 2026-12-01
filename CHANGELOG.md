@@ -20,6 +20,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The in-cluster ClusterRole may create events, where the recovery says what it did.
 - A node whose container restarts in place and loses what it was told (FRR, Open vSwitch, P4, a VM) has its pod recreated and recovered. One that keeps restarting is left failed after three recreations in ten minutes.
 - `experiments/matrix.py`, the test matrix: each event taken through each kind of node on one lab, with the same checks after every event.
+- `deploy/meshnet` and `deploy/meshnet-k3s` install KubeNDT Meshnet at the release this version pins, v1.0.0.
+- The MTU each node carries between workers without fragmenting, read from KubeNDT Meshnet: in the node's panel, and as a `link_mtu_fragments` warning when a link is set above it.
 
 ### Changed
 
@@ -37,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A configure on a pod that is being restarted or recovered answers 409, as a deploy, a modify or a clear do while a pod of the namespace is recovered.
 - The VyOS image boots sooner: its initramfs no longer sits through two fixed waits and the guest's locale and time zone come generated. A VyOS pod writes to a thin overlay of the image's disk, not to a copy of it on its worker.
 - A VyOS router takes and gives up a link while it runs: with KubeNDT Meshnet a modify gives its guest a NIC or removes one, where it recreated the router. It needs the VyOS image rebuilt, an older one is recreated as before.
+- The cluster guide installs KubeNDT Meshnet instead of the stock one, and says how to upgrade it and how to move a cluster from the stock Meshnet.
 
 ### Fixed
 

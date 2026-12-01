@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"kubendt/helpers"
 	"kubendt/kubeclient"
 	"kubendt/types"
@@ -35,6 +36,9 @@ type NodeInfo struct {
 	// Schedulable is false for a node the scheduler keeps lab pods off:
 	// cordoned, or with a taint they do not tolerate, as a control plane has.
 	Schedulable bool `json:"schedulable"`
+	// VXLANMTU is the largest MTU a link from this node to another carries
+	// without fragmenting, where KubeNDT Meshnet publishes it.
+	VXLANMTU int `json:"vxlan_mtu,omitempty"`
 }
 
 // MeshnetStatus reports whether the Meshnet CNI dataplane is running. The
@@ -445,6 +449,10 @@ func GetClusterStatus(c *gin.Context) {
 
 	// Meshnet health, both the cluster-wide badge and the per-node state.
 	meshnet, meshnetNodes := fullMeshnetStatus(ctx)
+	var nodeMTUs map[string]int
+	if meshnet.Flavour == helpers.MeshnetFork {
+		nodeMTUs = helpers.NodeLinkMTUs(meshnet.Namespace)
+	}
 
 	nodeInfos := []NodeInfo{}
 	readyCount := 0
@@ -534,7 +542,22 @@ func GetClusterStatus(c *gin.Context) {
 			KubeletVersion:   kubeletVersion,
 			Meshnet:          nodeMeshnet,
 			Schedulable:      nodeSchedulable(&node),
+			VXLANMTU:         nodeMTUs[node.Name],
 		})
+	}
+
+	// The platform MTU above what a node that takes lab pods carries: the
+	// links between workers fragment, which is worth a line before any lab.
+	if platform, _, err := helpers.PlatformLinkMTU(); err == nil {
+		var takers []string
+		for _, n := range nodeInfos {
+			if n.Schedulable {
+				takers = append(takers, n.Name)
+			}
+		}
+		if node, limit := helpers.PlatformMTUFragments(platform, nodeMTUs, takers); node != "" {
+			meshnet.Warnings = append(meshnet.Warnings, fmt.Sprintf("Links between workers fragment: %s is %d and %s carries %d without fragmenting.", helpers.LinkMTUEnv, platform, node, limit))
+		}
 	}
 
 	avgCPU := 0.0
@@ -625,6 +648,9 @@ type NodeDetailResponse struct {
 	Meshnet string `json:"meshnet"`
 	// MeshnetPod is that pod, when the node has one.
 	MeshnetPod *MeshnetPodInfo `json:"meshnet_pod,omitempty"`
+	// VXLANMTU is the largest MTU a link from this node to another carries
+	// without fragmenting, where KubeNDT Meshnet publishes it.
+	VXLANMTU int `json:"vxlan_mtu,omitempty"`
 }
 
 func resourceQuantity(rl v1.ResourceList) NodeResourceQuantity {
@@ -733,7 +759,12 @@ func GetClusterNodeDetail(c *gin.Context) {
 		}
 	}
 
-	meshnetState, meshnetPod := meshnetOnNode(ctx, node.Name, detectMeshnet(ctx))
+	meshnetStatus := detectMeshnet(ctx)
+	meshnetState, meshnetPod := meshnetOnNode(ctx, node.Name, meshnetStatus)
+	vxlanMTU := 0
+	if meshnetStatus.Flavour == helpers.MeshnetFork {
+		vxlanMTU = helpers.NodeLinkMTUs(meshnetStatus.Namespace)[node.Name]
+	}
 
 	resp := NodeDetailResponse{
 		Name:              node.Name,
@@ -766,6 +797,7 @@ func GetClusterNodeDetail(c *gin.Context) {
 		Schedulable:      nodeSchedulable(node),
 		Meshnet:          meshnetState,
 		MeshnetPod:       meshnetPod,
+		VXLANMTU:         vxlanMTU,
 	}
 
 	c.JSON(http.StatusOK, resp)

@@ -219,11 +219,17 @@ func applyLinkMTU(namespace string, known map[string]map[string]int, only map[st
 	}
 
 	ends, nLinks := linkEnds(links, pods, attrs, only)
+	// On KubeNDT Meshnet nothing refuses an MTU: a link above what its
+	// workers carry fragments, which is said and not corrected.
+	fragments := []types.Warning{}
 	if guestsOnly {
+		if crosses(ends) {
+			fragments = append(fragments, fragmentWarning(ends, target, NodeLinkMTUs(""))...)
+		}
 		ends = guestEnds(ends, pods)
 		if len(ends) == 0 {
 			setNamespaceMTU(namespace, target)
-			return MTUPass{MTU: target, Links: nLinks, Warnings: []types.Warning{}}, nil
+			return MTUPass{MTU: target, Links: nLinks, Warnings: fragments}, nil
 		}
 	}
 	if len(ends) == 0 {
@@ -234,7 +240,7 @@ func applyLinkMTU(namespace string, known map[string]map[string]int, only map[st
 	// the pods the caller already read.
 	current := readPodMTUs(namespace, endsByPod(ends), known)
 
-	eff, warnings := target, []types.Warning(nil)
+	eff, warnings := target, fragments
 	if !guestsOnly {
 		for _, e := range ends {
 			if e.Cross && e.Fresh {
@@ -303,6 +309,16 @@ func setNamespaceMTU(namespace string, mtu int) {
 	ceilingMu.Lock()
 	namespaceMTU[namespace] = mtu
 	ceilingMu.Unlock()
+}
+
+// crosses says whether any end's link goes to another worker.
+func crosses(ends []mtuEnd) bool {
+	for _, e := range ends {
+		if e.Cross {
+			return true
+		}
+	}
+	return false
 }
 
 // guestEnds keeps the ends on VM pods.

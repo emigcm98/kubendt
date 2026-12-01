@@ -8,7 +8,7 @@
    <a href="https://doi.org/10.5281/zenodo.21276320"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.21276320.svg" alt="DOI" /></a>
 </p>
 
-> Last reviewed: 29 Nov 2026
+> Last reviewed: 1 Dec 2026
 
 **KubeNDT** is a platform for deploying and operating virtual network topologies on Kubernetes.
 
@@ -85,7 +85,8 @@ KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRI
 
 ### Requirements
 
-- **Kubernetes 1.25+** with **Meshnet CNI** plugin installed (the toolbox is an ephemeral container, GA since 1.25; everything else the backend asks of the API, StatefulSets, CRDs, Leases for the operation lock, pod affinity and sysctls, is older, see [doc/DEPLOYMENT.md](doc/DEPLOYMENT.md)). **1.30 or newer is recommended**: pod execs go over WebSocket there, as kubectl does, and an older API server falls back to SPDY, about a third slower per exec. The kubelet of every worker must allow the `net.ipv4.ip_forward` and `net.ipv6.conf.all.forwarding` sysctls, which router and switch pods set. You can follow the [Kubernetes Installation Guide](doc/How-to-deploy-a-K8s-cluster.md) for more information.
+- **Kubernetes 1.25+** (the toolbox is an ephemeral container, GA since 1.25; everything else the backend asks of the API, StatefulSets, CRDs, Leases for the operation lock, pod affinity and sysctls, is older, see [doc/DEPLOYMENT.md](doc/DEPLOYMENT.md)). **1.30 or newer is recommended**: pod execs go over WebSocket there, as kubectl does, and an older API server falls back to SPDY, about a third slower per exec. The kubelet of every worker must allow the `net.ipv4.ip_forward` and `net.ipv6.conf.all.forwarding` sysctls, which router and switch pods set. You can follow the [Kubernetes Installation Guide](doc/How-to-deploy-a-K8s-cluster.md) for more information.
+- **Meshnet CNI** in the cluster: KubeNDT Meshnet 1.x, recommended and one command from the [cluster guide](doc/How-to-deploy-a-K8s-cluster.md), or the stock `networkop/meshnet-cni`, which every KubeNDT 1.x keeps working with, with less (a link between running pods is wired by recreating one of them).
 - To run KubeNDT outside the cluster, a kubeconfig with a context on it, and Docker with Docker Compose
 - Optional: QEMU support for VM-based node types (requires `/dev/kvm`)
 
