@@ -56,6 +56,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On the stock Meshnet, the first link given to a running pod that had none is wired: that pod is the end recreated. A deploy or a modify that leaves a link without an interface says so (`links_not_wired`).
 - An interface deleted inside a running pod, which KubeNDT Meshnet makes again bare, no longer leaves the node without what it carried on it: the pod is recreated and recovered. `KUBENDT_RECOVERY_INTERFACES=report` only reports it.
 - An action that needs the toolbox right after a deploy no longer fails at times with a conflict on the pod: the injection is tried again.
+- A click on the graph's background closes the open panel also when the mouse moves a little between press and release, where it could take several clicks.
 
 ## [1.14.0] - 2026-11-26
 
