@@ -143,6 +143,10 @@ const labelRadii = (type) =>
     ? { v: RADIUS_V + HOST_DELTA, h: RADIUS_H - HOST_DELTA, s: SHIFT }
     : { v: RADIUS_V, h: RADIUS_H, s: SHIFT };
 
+// How far the mouse may travel between press and release and still be a
+// click, the same as a node's drag threshold.
+const CLICK_TRAVEL = 8;
+
 const InnerGraph = ({
   namespace,
   nodes,
@@ -279,6 +283,10 @@ const InnerGraph = ({
 
   // Last pointer that went down on the graph, for the capture in onSelectionStart.
   const pointerIdRef = useRef(1);
+  // Where the last selection box began. React Flow takes any travel of the
+  // mouse on the pane for a box and then fires no pane click, so a hand's
+  // click that moves a pixel or two would leave the panels open.
+  const boxStartRef = useRef(null);
 
   // React Flow blocks its own zoom while a box is open. Zooming is useful
   // right then (zoom out to reach more nodes), so do it here, around the
@@ -300,6 +308,21 @@ const InnerGraph = ({
     const ny = py - ((py - y) / zoom) * next;
     setViewport({ x: nx, y: ny, zoom: next });
     storeApi.setState({ transform: [nx, ny, next] });
+  };
+
+  // A click on the graph's background: the open panel plays its exit
+  // animation instead of the selection being nulled outright, and the
+  // panel unmounts itself when it ends.
+  const closePanels = () => {
+    if (onDeselect) {
+      onDeselect();
+    } else {
+      setSelectedNodeInfo(null);
+      if (setSelectedLink) setSelectedLink(null);
+    }
+    setContextMenu(null);
+    setEdgeContextMenu(null);
+    setInterfaceContextMenu(null);
   };
 
   const clearSelection = () => {
@@ -654,6 +677,7 @@ const InnerGraph = ({
         onSelectionChange={onSelectionChange}
         multiSelectionKeyCode={MULTI_SELECT_KEYS}
         onSelectionStart={(event) => {
+          boxStartRef.current = { x: event.clientX, y: event.clientY };
           setSelecting(true);
           // Keep every mouse event on the pane until the button is released,
           // so the box survives the minimap, the controls or the top bar.
@@ -669,11 +693,23 @@ const InnerGraph = ({
           setEdgeContextMenu(null);
           setInterfaceContextMenu(null);
         }}
-        onSelectionEnd={() => setSelecting(false)}
+        onSelectionEnd={(event) => {
+          setSelecting(false);
+          // A box smaller than a drag is a click that moved: it closes the
+          // panels as one that did not move does. A still click already went
+          // through onPaneClick.
+          const start = boxStartRef.current;
+          boxStartRef.current = null;
+          const moved =
+            start && event
+              ? Math.hypot(event.clientX - start.x, event.clientY - start.y)
+              : Infinity;
+          if (moved > 0 && moved < CLICK_TRAVEL && selectedIds.length === 0) closePanels();
+        }}
         nodesDraggable={!isBusy && !locked}
         // Under a tool a click must not pick the pod or the link it lands on.
         elementsSelectable={tool === 'select'}
-        nodeDragThreshold={8}
+        nodeDragThreshold={CLICK_TRAVEL}
         minZoom={GRAPH_MIN_ZOOM}
         maxZoom={GRAPH_MAX_ZOOM}
         proOptions={{ hideAttribution: true }}
@@ -767,19 +803,7 @@ const InnerGraph = ({
             targetLabel: nodes.find((n) => n.id === edge.target)?.data?.label || edge.target,
           });
         }}
-        onPaneClick={() => {
-          // Ask the open panel to play its exit animation instead of nulling
-          // the selection outright. The panel unmounts itself when it ends.
-          if (onDeselect) {
-            onDeselect();
-          } else {
-            setSelectedNodeInfo(null);
-            if (setSelectedLink) setSelectedLink(null);
-          }
-          setContextMenu(null);
-          setEdgeContextMenu(null);
-          setInterfaceContextMenu(null);
-        }}
+        onPaneClick={closePanels}
         onNodeDragStart={(_, node) => {
           if (!node) return;
           setContextMenu(null);
