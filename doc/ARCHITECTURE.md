@@ -75,6 +75,10 @@ This is deliberately not a controller loop. Kubernetes readers may expect "recon
 
 The duration of the pass is reported as `timeline.backend_ms.heal`, and under the older `took_time.reconciliation` key that is kept for compatibility.
 
+## Link kinds
+
+A link may have a `kind`, one of `GET /network/link-kinds`: what its cable is. The kind gives the link a speed of its own, the same in both directions and under whatever shaping its ends carry, and says how the graph draws it; a link without one carries what its pods give. It is kept with the link like its `mtu`, in the link attributes, and is not an operation of any pod's history. It needs KubeNDT Meshnet with a CRD whose link ends take that speed apart from their shaping, which the backend reads from the CRD's schema (`meshnet.link_kinds` in `GET /cluster/status`, `supported` in the listing); where the cluster does not take it a deploy or a modify that names a kind answers 400 with reason `LINK_KIND_UNSUPPORTED`, naming the links. A link to the external network takes none.
+
 ## Persistence
 
 KubeNDT keeps its state in the cluster: the files of a namespace are ConfigMaps and Secrets in it (see `doc/FILE_MANAGER.md`), the rest is described below. SQLite (`KUBENDT_DB_PATH`) is optional and read to move what an older backend kept in it; `FILES_BASE_PATH` likewise only names the disk the files were on.

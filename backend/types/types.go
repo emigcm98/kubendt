@@ -241,6 +241,12 @@ type LinkSpec struct {
 	// 68 and KUBENDT_LINK_MTU, at least 1280 with IPv6 addresses; set by the
 	// MTU pass after wiring, not an operation of the history.
 	MTU int `json:"mtu,omitempty" example:"1400"`
+	// Kind is what the link's cable is, one of GET /network/link-kinds: it
+	// gives the link its speed in both directions, under whatever shaping
+	// the ends carry, and how it is drawn. Empty for a link that carries
+	// what its pods give. Needs a Meshnet that takes it, and none on a link
+	// to the external network.
+	Kind string `json:"kind,omitempty" example:"fastethernet"`
 }
 
 // Structure for mounting a backend file into a pod. Mounts are always

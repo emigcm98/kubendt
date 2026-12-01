@@ -81,6 +81,10 @@ type MeshnetStatus struct {
 	// ReportsShaping says the CRD lets the daemon publish the shaping it
 	// applied, so an operation can wait for it.
 	ReportsShaping bool `json:"-"`
+	// LinkKinds says a link may have a kind on this cluster: KubeNDT Meshnet
+	// keeping the links, with a CRD whose link ends take a speed of their own.
+	// Only in the cluster status.
+	LinkKinds bool `json:"link_kinds,omitempty"`
 }
 
 type MeshnetImage struct {
@@ -399,8 +403,9 @@ func fullMeshnetStatus(ctx context.Context) (MeshnetStatus, map[string]string) {
 	if m.State != "unknown" {
 		nodes, m.Images = meshnetNodeStates(ctx, m.Namespace)
 	}
+	takesLinkRate := false
 	if m.State == "ok" || m.State == "degraded" {
-		m.CRD, m.ReportsShaping = helpers.MeshnetCRDInfo(ctx)
+		m.CRD, m.ReportsShaping, takesLinkRate = helpers.MeshnetCRDFeatures(ctx)
 		m.Warnings = meshnetWarnings(m)
 	}
 	m.Path = helpers.MeshnetPath(m.Flavour, m.Support, m.CRD, len(m.Images), m.State == "ok")
@@ -409,7 +414,39 @@ func fullMeshnetStatus(ctx context.Context) (MeshnetStatus, map[string]string) {
 	if os.Getenv("KUBENDT_MESHNET_PATH") == helpers.MeshnetPathStock {
 		m.Path = helpers.MeshnetPathStock
 	}
+	m.LinkKinds = helpers.LinkKindsDeclared && takesLinkRate && m.Path == helpers.MeshnetPathFork
 	return m, nodes
+}
+
+// linkKindsRefused answers a request that names a link kind on a cluster
+// whose Meshnet gives a link no speed of its own, and says whether it did.
+func linkKindsRefused(c *gin.Context, m MeshnetStatus, links []types.LinkSpec) bool {
+	asked := helpers.LinksWithKinds(links)
+	if len(asked) == 0 {
+		return false
+	}
+	// A kind that is not one, or on a link that takes none, is wrong on any
+	// cluster: said first.
+	if err := helpers.ValidateLinkKinds(links); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return true
+	}
+	if m.LinkKinds {
+		return false
+	}
+	c.JSON(http.StatusBadRequest, gin.H{
+		"error":  "link kinds need " + helpers.MeshnetForkName + " with a CRD that takes a link's own speed, which this cluster does not run: " + strings.Join(asked, ", "),
+		"reason": helpers.LinkKindsUnsupported,
+		"links":  asked,
+	})
+	return true
+}
+
+// GetLinkKinds lists the kinds a link may have and whether this cluster
+// takes them.
+func GetLinkKinds(c *gin.Context) {
+	m, _ := fullMeshnetStatus(c.Request.Context())
+	c.JSON(http.StatusOK, gin.H{"kinds": helpers.LinkKinds(), "supported": m.LinkKinds})
 }
 
 // placeShaping puts a lab's link shaping where the path keeps it: in the

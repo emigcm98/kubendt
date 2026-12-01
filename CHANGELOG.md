@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A link may name a `kind`, one of `GET /network/link-kinds`, kept with it. A deploy or a modify that names one answers `LINK_KIND_UNSUPPORTED` where the cluster does not take it.
+
 ### Changed
 
 - The cluster guide says how to upgrade Kubernetes on a kubeadm cluster, how to join a worker later and how to turn a machine that ran Docker into one.

@@ -2316,6 +2316,26 @@ const docTemplate = `{
                 }
             }
         },
+        "/network/link-kinds": {
+            "get": {
+                "description": "The kinds a link may have (` + "`" + `links[].kind` + "`" + ` of a topology): what the cable is, the speed it gives the link in both directions under whatever shaping its ends carry, and how the graph draws it. ` + "`" + `supported` + "`" + ` says whether this cluster takes them, which needs KubeNDT Meshnet with a CRD whose link ends take a speed of their own; elsewhere a deploy or a modify that names a kind answers 400 with reason ` + "`" + `LINK_KIND_UNSUPPORTED` + "`" + `.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "List link kinds",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.LinkKindsResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/network/links/{namespace}": {
             "get": {
                 "description": "Lists every link in the namespace as it exists on the cluster, with the worker behind each endpoint and how Meshnet realized it: veth when both pods share a worker, vxlan across workers, external for host uplinks, pending while an endpoint is not scheduled yet.",
@@ -5340,6 +5360,50 @@ const docTemplate = `{
                 }
             }
         },
+        "types.LinkKindDoc": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string",
+                    "example": "FastEthernet"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "fastethernet"
+                },
+                "rate": {
+                    "description": "The same in tc units, absent without one.",
+                    "type": "string",
+                    "example": "100000kbit"
+                },
+                "rateKbit": {
+                    "description": "The speed in kbit/s, 0 for a kind without one (radio, wifi).",
+                    "type": "integer",
+                    "example": 100000
+                },
+                "stroke": {
+                    "description": "How the graph draws it: solid, serial or wireless.",
+                    "type": "string",
+                    "example": "solid"
+                }
+            }
+        },
+        "types.LinkKindsResponse": {
+            "type": "object",
+            "properties": {
+                "kinds": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.LinkKindDoc"
+                    }
+                },
+                "supported": {
+                    "description": "Whether this cluster takes a kind on a link.",
+                    "type": "boolean",
+                    "example": false
+                }
+            }
+        },
         "types.LinkMTUDoc": {
             "type": "object",
             "properties": {
@@ -5423,6 +5487,11 @@ const docTemplate = `{
                 "jitter": {
                     "type": "string",
                     "example": "2ms"
+                },
+                "kind": {
+                    "description": "Kind is what the link's cable is, one of GET /network/link-kinds: it\ngives the link its speed in both directions, under whatever shaping\nthe ends carry, and how it is drawn. Empty for a link that carries\nwhat its pods give. Needs a Meshnet that takes it, and none on a link\nto the external network.",
+                    "type": "string",
+                    "example": "fastethernet"
                 },
                 "localIntf": {
                     "type": "string",
@@ -5724,6 +5793,11 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/types.MeshnetImageDoc"
                     }
+                },
+                "link_kinds": {
+                    "description": "Whether a link may have a kind on this cluster: KubeNDT Meshnet keeping\nthe links, with a CRD whose link ends take a speed of their own.",
+                    "type": "boolean",
+                    "example": false
                 },
                 "message": {
                     "type": "string"
