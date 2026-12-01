@@ -29,6 +29,8 @@ KubeNDT can run inside the cluster it manages, on a ServiceAccount, with no kube
 # The owner's first password. Without this Secret one is generated and printed once in the backend's log.
 kubectl create namespace kubendt-system
 kubectl -n kubendt-system create secret generic kubendt-backend-env --from-literal=KUBENDT_ADMIN_PASSWORD='change-me'
+# Or from a file written without a newline: --from-file keeps it, and the password typed at the login would not match.
+# printf '%s' "$PASSWORD" > pw && kubectl -n kubendt-system create secret generic kubendt-backend-env --from-file=KUBENDT_ADMIN_PASSWORD=pw
 
 kubectl apply -k "https://github.com/emigcm98/kubendt/deploy/k8s?ref=v1.15.0"   # a release: its kustomization pins its images
 kubectl apply -k deploy/k8s                      # a checkout: the images of the release it was cut at

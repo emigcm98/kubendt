@@ -194,11 +194,11 @@ This section assumes Ubuntu/Debian-like systems. Unlike Minikube and kind, kubea
 
 ### 6.1 Prepare both nodes
 
-Run on both control-plane and worker:
+Run on both control-plane and worker. A machine that ran Docker (the compose of KubeNDT, for one) carries Docker's own containerd, built with its CRI plugin disabled, which kubeadm cannot use: remove Docker and that containerd first (`sudo apt-get purge docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin`, then `/etc/containerd/config.toml` goes, as the steps below write it again).
 
 ```bash
 sudo swapoff -a
-sudo sed -i '/ swap / s/^/#/' /etc/fstab
+sudo sed -i -E '/^[^#].*[[:space:]]swap[[:space:]]/ s/^/#/' /etc/fstab
 
 cat <<'EOF' | sudo tee /etc/modules-load.d/k8s.conf
 overlay
@@ -297,6 +297,8 @@ Run that full join command on worker. Then verify from control-plane:
 ```bash
 kubectl get nodes -o wide
 ```
+
+A worker that joins later, months after `kubeadm init`, is prepared with §6.1 the same way and joins with a token made then (they last a day). It takes the sysctl allowlist from the cluster's `kubelet-config`; check it with `grep -A2 allowedUnsafeSysctls /var/lib/kubelet/config.yaml` on the new node. A cluster whose allowlist was only written in each node's file gives it to no new worker: §8 has the fix, before the join.
 
 ### 6.4 Install the pod network (flannel)
 
@@ -555,9 +557,41 @@ ping -c 3 -M do -s 8972 <other worker>   # 8972 = 9000 - 28
 
 Then set `KUBENDT_LINK_MTU=8950` and redeploy. Most public clouds do not allow jumbo between nodes and some carry less than 1500 to begin with; the ConfigMap says what yours carries.
 
-## 13. Upgrading Meshnet, and moving from the stock Meshnet
+## 13. Upgrading Kubernetes, upgrading Meshnet, and moving from the stock Meshnet
 
-**A newer KubeNDT Meshnet.** Apply the kustomization of the newer KubeNDT again, the same command as the install with its release in `?ref=` or from its checkout (`deploy/meshnet`, or `deploy/meshnet-k3s` on k3s, where the plain one would put the DaemonSet's paths back). The CRD is updated, the daemons roll one node at a time and the labs keep running: the links of running pods stay as they are and each daemon picks them up when it starts.
+**Kubernetes, on a kubeadm cluster** (Option 3), one minor at a time, which is all kubeadm takes. First make sure the sysctl allowlist is in the cluster's `kubelet-config` and not only in each node's file (§8): every `kubeadm upgrade` writes that file again from the ConfigMap. Then, for each minor, here 1.37:
+
+```bash
+# On every node: point apt at the new minor
+sudo sed -i 's|/v1.36/|/v1.37/|' /etc/apt/sources.list.d/kubernetes.list
+sudo apt-get update
+
+# On the control plane: kubeadm first, then the plan and the upgrade
+sudo apt-mark unhold kubeadm && sudo apt-get install -y kubeadm='1.37.3-*' && sudo apt-mark hold kubeadm
+sudo kubeadm upgrade plan
+sudo kubeadm upgrade apply v1.37.3
+```
+
+Then each node, the control plane first and one worker at a time:
+
+```bash
+kubectl drain <node> --ignore-daemonsets --delete-emptydir-data   # from the control plane
+
+# on a worker only:
+sudo apt-mark unhold kubeadm && sudo apt-get install -y kubeadm='1.37.3-*' && sudo apt-mark hold kubeadm
+sudo kubeadm upgrade node
+
+# on every node:
+sudo apt-mark unhold kubelet kubectl && sudo apt-get install -y kubelet='1.37.3-*' kubectl='1.37.3-*' && sudo apt-mark hold kubelet kubectl
+sudo systemctl daemon-reload && sudo systemctl restart kubelet
+grep -A2 allowedUnsafeSysctls /var/lib/kubelet/config.yaml
+
+kubectl uncordon <node>   # from the control plane
+```
+
+Drained nodes lose their lab pods for a while, and KubeNDT recovers them where they come back. flannel is upgraded apart, by applying its release manifest again (§6.4). On minikube, kind and k3s the cluster is made again or upgraded by that tool.
+
+**Meshnet, a newer KubeNDT Meshnet.** Apply the kustomization of the newer KubeNDT again, the same command as the install with its release in `?ref=` or from its checkout (`deploy/meshnet`, or `deploy/meshnet-k3s` on k3s, where the plain one would put the DaemonSet's paths back). The CRD is updated, the daemons roll one node at a time and the labs keep running: the links of running pods stay as they are and each daemon picks them up when it starts.
 
 ```bash
 kubectl apply -k deploy/meshnet
