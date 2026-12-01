@@ -14,7 +14,12 @@ the three at once; the rate is measured with UDP offered above the cap, since TC
 under random loss is bound by the loss, not by the rate. --models checks the jitter
 distributions (ping mdev, the RTT standard deviation, against what a uniform or a
 normal spread of --jitter gives) and a Gilbert-Elliott loss (average loss
-p / (p + r), a bursty loss so the tolerance is wider)."""
+p / (p + r), a bursty loss so the tolerance is wider). --tcp-loss sends one TCP
+stream through a netem loss and counts what a drop costs it: the retransmitted
+segments per packet dropped, read from the pod's TCP counters and from whoever
+drops (KubeNDT Meshnet's daemon, or the qdisc when it sits in the pod). Where the
+loss is applied per packet that is about one; a qdisc that sees the sender's
+segmentation-offload frames loses several segments at a time."""
 import json
 import math
 import re
@@ -103,6 +108,8 @@ def main():
     ap.add_argument("--models", action="store_true", help="also check the jitter distributions and a Gilbert-Elliott loss")
     ap.add_argument("--jitter", default="20ms", help="jitter for the distribution cases")
     ap.add_argument("--offload", action="store_true", help="also compare TCP under netem with GSO/TSO/GRO on and off at both ends")
+    ap.add_argument("--tcp-loss", nargs="*", metavar="LOSS", help="also send one TCP stream through a netem loss (1%% when no value is given) and count the segments retransmitted per packet dropped")
+    ap.add_argument("--per-drop", type=float, default=2.0, help="the most retransmitted segments a drop may cost where the loss is per packet")
     ap.add_argument("--qos", action="store_true", help="also measure ping RTT under bulk TCP on a 10 mbit link, plain and with an htb priority class")
     ap.add_argument("--image", default=C.TOOLS_IMAGE)
     ap.add_argument("--namespace", default="exp-tc")
@@ -239,6 +246,31 @@ def main():
                 C.log(f"run {run} qos {label}: ping RTT under bulk load {got[label]} ms, readback {rb}")
                 apply(client, ns, a, {"type": "del_qdisc", "iface": "eth1"})
             rec.note(f"run {run}: RTT under load, plain {got['plain rate 10mbit']} ms against htb {got['htb icmp priority']} ms")
+        for l in (args.tcp_loss or ["1%"]) if args.tcp_loss is not None else []:
+            ok, wall, r = apply(client, ns, a, {"type": "add_qdisc", "iface": "eth1", "tcparams": {"qdisc": "netem", "loss": l}})
+            unapplied = [w for w in (r.get("warnings") or []) if w.get("kind") == "shaping_not_applied"] if isinstance(r, dict) else []
+            # Whoever holds the qdisc counts the drops: the pod when it is there, else the daemon.
+            in_pod = C.netem_drops(ns, a, "eth1") is not None
+            drops_now = (lambda: C.netem_drops(ns, a, "eth1")) if in_pod else (lambda: C.shaping_drops(ns))
+            d0, c0 = drops_now(), C.tcp_counters(ns, a)
+            t = P.iperf_tcp(ns, a, ip_b, args.iperf_seconds)
+            d1, c1 = drops_now(), C.tcp_counters(ns, a)
+            row = {"run": run, "kind": "tcp_loss", "configured": l, "apply_ok": ok, "apply_s": round(wall, 3), "dropped_by": "pod" if in_pod else "daemon",
+                   "measured_mbps": t.get("tcp_recv_mbps")}
+            if not ok or unapplied or None in (d0, d1, c0, c1) or d1 < d0:
+                row.update(within=False, note="not measured: the loss was not applied or a counter could not be read")
+            else:
+                drops, segs, again = d1 - d0, c1[0] - c0[0], c1[1] - c0[1]
+                per_drop = round(again / drops, 2) if drops else None
+                row.update(drops=drops, segments=segs, retransmits=again, retransmits_per_drop=per_drop,
+                           retransmitted_pct=round(again / segs * 100, 3) if segs else None)
+                # In the pod the qdisc drops what the sender's offloads hand it, a frame of
+                # several segments: a figure to read, not one to pass or fail.
+                row["within"] = True if in_pod else (per_drop is not None and drops >= 20 and per_drop <= args.per_drop)
+            row = rec.add(**row)
+            C.log(f"run {run} tcp loss {l}: {row.get('drops')} drop(s) by the {row['dropped_by']} in {row.get('segments')} segments, {row.get('retransmits')} sent again, "
+                  f"{row.get('retransmits_per_drop')} per drop, {row.get('measured_mbps')} Mbit/s, within {row['within']} {row.get('note', '')}")
+            apply(client, ns, a, {"type": "del_qdisc", "iface": "eth1"})
         if args.offload:
             # With the offloads on, netem handles 64 KB super-packets: a lost one is a
             # burst of segments and a rate-limited one is serialized as a block. The
@@ -267,7 +299,7 @@ def main():
         client.drop_namespace(ns)
     measure_key = {"delay": "measured_added_ms", "loss": "measured_loss_pct", "rate": "measured_mbps",
                    "composite": "measured_mbps", "jitter": "measured_mdev_ms", "gemodel": "measured_loss_pct", "offload": "measured_mbps",
-                   "qos": "measured_rtt_ms"}
+                   "qos": "measured_rtt_ms", "tcp_loss": "retransmits_per_drop"}
     rows = [r for r in rec.rows if r.get("kind") in measure_key]
     summary = {}
     for kind in measure_key:
@@ -280,7 +312,7 @@ def main():
               "error (%)": C.mean_std([r.get("error_pct") for r in rows if f"{r['kind']} {r['configured']}" == k], 1),
               "within tolerance": f"{v['within_tolerance']}/{v['n']}"} for k, v in summary.items()],
             ["case", "measured", "error (%)", "within tolerance"],
-            f"traffic control fidelity (delay in added ms, loss in %, rate and composite in Mbit/s, jitter in mdev ms), {args.runs} runs")
+            f"traffic control fidelity (delay in added ms, loss in %, rate and composite in Mbit/s, jitter in mdev ms, tcp_loss in retransmitted segments per drop), {args.runs} runs")
 
 
 if __name__ == "__main__":

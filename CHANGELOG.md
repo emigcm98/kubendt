@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `experiments/matrix.py`, the test matrix: each event taken through each kind of node on one lab, with the same checks after every event.
 - `deploy/meshnet` and `deploy/meshnet-k3s` install KubeNDT Meshnet at the release this version pins, v1.0.0.
 - The MTU each node carries between workers without fragmenting, read from KubeNDT Meshnet: in the node's panel, and as a `link_mtu_fragments` warning when a link is set above it.
+- `tc_fidelity.py --tcp-loss` counts what a dropped packet costs a TCP stream under a netem loss, and the regression checks it on KubeNDT Meshnet's path.
 
 ### Changed
 

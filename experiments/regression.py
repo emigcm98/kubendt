@@ -382,6 +382,21 @@ def ex4():
         st, r = api("POST", f"/network/configure/{ex.ns}", body={"targets": [{"pod": "user-0", "actions": [{"type": "del_qdisc", "iface": "eth1"}]}]})
         q = (client.qdisc(ex.ns, "user-0", "eth1") or {}).get("tcparams") or {}
         ex.check("user-0 eth1 unshaped after del_qdisc", st == 200 and r.get("failures") == 0 and not q.get("shaped"), q)
+        # KubeNDT Meshnet applies a link's loss per packet, so a drop costs TCP one segment;
+        # a netem that sees the sender's offload frames takes several at a time. One short
+        # stream through a 1% loss, the daemon's drops against the segments sent again.
+        if ((client.cluster_status()[1] or {}).get("meshnet") or {}).get("path") == "fork":
+            st, r = api("POST", f"/network/configure/{ex.ns}", body={"targets": [{"pod": "user-0", "actions": [{"type": "add_qdisc", "iface": "eth1", "tcparams": {"qdisc": "netem", "loss": "1%"}}]}]})
+            unapplied = [w for w in (r.get("warnings") or []) if w.get("kind") == "shaping_not_applied"] if isinstance(r, dict) else []
+            got = None
+            if st == 200 and r.get("failures") == 0 and not unapplied:
+                got = C.retransmits_per_drop(ex.ns, "user-0", lambda: api("GET", f"/iperf/run/{ex.ns}/user-0?dest=192.168.10.10&duration=5&server=none", timeout=120))
+            # A few drops tell the two apart: one segment each here, nine or more in the pod.
+            if got and got[0] >= 10:
+                ex.check("a drop of user-0's 1% loss costs TCP about one segment", got[1] <= 2 * got[0], f"{got[1]} segments sent again for {got[0]} drops")
+            else:
+                ex.note(f"TCP under loss not measured: configure {st}, {len(unapplied)} unapplied, counters {got}")
+            api("POST", f"/network/configure/{ex.ns}", body={"targets": [{"pod": "user-0", "actions": [{"type": "del_qdisc", "iface": "eth1"}]}]})
         if restart(ex, "room-router-0"):
             ok, det, w = retry(ping(ex.ns, "user-0", "192.168.10.10"), 150); ex.check("user-0 ping 192.168.10.10 after room-router restart (replay)", ok, det, w)
             ok, det, w = retry(rtt_over("user-0", "192.168.10.10", 20), 30); ex.check("declared link delay back after the restart (replay on both ends)", ok, det, w)
