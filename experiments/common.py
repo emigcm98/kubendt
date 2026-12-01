@@ -276,6 +276,56 @@ def kexec(ns, pod, cmd, timeout=60, container=None):
     return rc, (out + err).strip()
 
 
+def tcp_counters(ns, pod):
+    """The segments the pod's TCP sent and the ones it sent again."""
+    rc, out = kexec(ns, pod, "cat /proc/net/snmp")
+    lines = [line.split() for line in out.splitlines() if line.startswith("Tcp:")]
+    if len(lines) < 2:
+        return None
+    tcp = dict(zip(lines[0][1:], lines[1][1:]))
+    return int(tcp["OutSegs"]), int(tcp["RetransSegs"])
+
+
+def netem_drops(ns, pod, iface):
+    """What the pod's own netem dropped on the interface, None when it carries none."""
+    rc, out = kexec(ns, pod, f"tc -s qdisc show dev {iface}")
+    m = re.search(r"qdisc netem.*?dropped (\d+)", out, re.S)
+    return int(m.group(1)) if m else None
+
+
+def shaping_drops(ns):
+    """What KubeNDT Meshnet's daemons dropped by shaping on the namespace's links, summed over
+    the nodes (a drop is counted where the packet was going), None when it cannot be read."""
+    try:
+        dss = [d for d in kubectl_json(["get", "daemonsets", "-A"]).get("items", []) if d["metadata"]["name"] == "meshnet"]
+        mns = dss[0]["metadata"]["namespace"]
+        pods = [p["metadata"]["name"] for p in kubectl_json(["-n", mns, "get", "pods"]).get("items", []) if p["metadata"]["name"].startswith("meshnet")]
+    except (RuntimeError, OSError, KeyError, IndexError):
+        return None
+    total, read = 0.0, 0
+    for pod in pods:
+        rc, out, _ = kubectl(["get", "--raw", f"/api/v1/namespaces/{mns}/pods/{pod}:51112/proxy/metrics"], 30)
+        if rc != 0:
+            continue
+        read += 1
+        for labels, value in re.findall(r"^meshnet_link_shaping_drops_total\{([^}]*)\} (\S+)", out, re.M):
+            if f'namespace="{ns}"' in labels:
+                total += float(value)
+    return int(total) if read else None
+
+
+def retransmits_per_drop(ns, pod, stream):
+    """What a drop of the namespace's shaping costs one TCP transfer from the pod: stream() runs
+    the transfer, and the daemon's drops are set against the segments the pod sent again.
+    Returns (drops, retransmitted), or None when a counter cannot be read."""
+    d0, c0 = shaping_drops(ns), tcp_counters(ns, pod)
+    stream()
+    d1, c1 = shaping_drops(ns), tcp_counters(ns, pod)
+    if None in (d0, d1, c0, c1) or d1 < d0:
+        return None
+    return d1 - d0, c1[1] - c0[1]
+
+
 def pods_json(ns):
     return kubectl_json(["-n", ns, "get", "pods"]).get("items", [])
 
