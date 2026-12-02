@@ -101,9 +101,14 @@
 }
 
 .state-tag-mount,
-.state-tag-layout-attic {
+.state-tag-layout-attic,
+.state-tag-orphan {
   background: var(--warning-bg);
   color: var(--warning-text);
+}
+
+.state-tag-orphan {
+  margin-left: 5px;
 }
 
 .state-tag-user,
@@ -283,6 +288,20 @@
 .state-detail-btn:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+.state-detail-delete {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.state-detail-delete:hover:not(:disabled) {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.state-orphan-note {
+  color: var(--warning-text);
 }
 
 .state-labels {

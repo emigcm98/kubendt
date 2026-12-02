@@ -1,5 +1,6 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import StatePage, { formatAge, formatSize } from './StatePage';
+import { AuthContext } from '../auth/AuthContext';
 
 // CRA's jest cannot resolve react-router 7's package exports, so the hooks
 // are stubbed: the route param and the navigation the page asks for.
@@ -142,6 +143,120 @@ describe('StatePage', () => {
     expect(screen.getByText('1 object')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Topology' }));
     expect(mockNavigate).toHaveBeenCalledWith('/lab');
+  });
+
+  const withOrphan = () => {
+    const objects = [
+      ...cluster.namespaces[0].objects,
+      {
+        kind: 'Topology',
+        name: 'old-0',
+        namespace: 'lab',
+        role: 'topology',
+        node: 'old',
+        detail: '1 link',
+        size: 300,
+        resource_version: '9',
+        orphan: 'no node of the lab has the pod old-0',
+      },
+    ];
+    const calls = [];
+    global.fetch.mockImplementation(async (url, opts) => {
+      calls.push(`${opts?.method || 'GET'} ${String(url).replace(/^.*\/state/, '/state')}`);
+      if (opts?.method === 'DELETE') {
+        objects.pop();
+        return { ok: true, json: async () => ({ deleted: {} }) };
+      }
+      if (String(url).endsWith('/state/lab')) {
+        return { ok: true, json: async () => ({ namespace: 'lab', role: 'lab', objects }) };
+      }
+      return { ok: true, json: async () => objectDoc };
+    });
+    return calls;
+  };
+
+  test('an orphan is marked, filtered and deleted by name', async () => {
+    mockParams = { namespace: 'lab' };
+    const calls = withOrphan();
+    render(<StatePage />);
+    expect(await screen.findByText('4 objects')).toBeInTheDocument();
+    expect(screen.getByText('orphan')).toHaveAttribute(
+      'title',
+      'no node of the lab has the pod old-0'
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Orphans/ }));
+    expect(screen.getByText('1 object')).toBeInTheDocument();
+
+    // An object that belongs has nothing to delete.
+    fireEvent.click(screen.getByRole('button', { name: /Orphans/ }));
+    fireEvent.click(screen.getByText('router FRRRouterDriver, 1 replica'));
+    await screen.findByText(/kind: StatefulSet/);
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('old-0'));
+    await screen.findByText(/kind: StatefulSet/);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(screen.getByText("'old-0'")).toBeInTheDocument();
+    expect(
+      screen.getByText(/It is an orphan: no node of the lab has the pod old-0/)
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' }).pop());
+    expect(await screen.findByText('3 objects')).toBeInTheDocument();
+    expect(calls).toContain('DELETE /state/lab/topology/old-0');
+    // With the last orphan gone the filter goes too.
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /Orphans/ })).not.toBeInTheDocument()
+    );
+  });
+
+  test('a delete the backend refuses says why and the object stops being an orphan', async () => {
+    mockParams = { namespace: 'lab' };
+    withOrphan();
+    render(<StatePage />);
+    fireEvent.click(await screen.findByText('old-0'));
+    await screen.findByText(/kind: StatefulSet/);
+    // Meanwhile a node took the pod: the row is no orphan any more.
+    const mock = global.fetch.getMockImplementation();
+    global.fetch.mockImplementation(async (url, opts) => {
+      if (opts?.method === 'DELETE') {
+        return {
+          ok: false,
+          status: 409,
+          json: async () => ({ error: 'This object is not left over.' }),
+        };
+      }
+      if (String(url).endsWith('/state/lab')) {
+        const res = await mock(url, opts);
+        const data = await res.json();
+        const objects = data.objects.map((o) => ({ ...o, orphan: undefined }));
+        return { ok: true, json: async () => ({ ...data, objects }) };
+      }
+      return mock(url, opts);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' }).pop());
+    expect(await screen.findByText('This object is not left over.')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+    );
+    expect(screen.queryByText(/^Orphan:/)).not.toBeInTheDocument();
+    // the object stays open, in the table and in its panel
+    expect(screen.getAllByText('old-0')).toHaveLength(2);
+    await screen.findByText(/kind: StatefulSet/);
+  });
+
+  test("deleting an orphan is the owner account's alone", async () => {
+    mockParams = { namespace: 'lab' };
+    withOrphan();
+    render(
+      <AuthContext.Provider value={{ enabled: true, role: 'admin', isAdmin: true }}>
+        <StatePage />
+      </AuthContext.Provider>
+    );
+    fireEvent.click(await screen.findByText('old-0'));
+    await screen.findByText(/kind: StatefulSet/);
+    expect(screen.getByText(/The owner account can delete it/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
   });
 
   test('sizes and ages read as people do', () => {

@@ -24,6 +24,8 @@ import {
   vcpu,
   gib,
   fixed,
+  share,
+  PodsStat,
 } from '../components/K8sBits';
 import '../components/Dialog.css';
 import './ClusterPage.css';
@@ -298,6 +300,7 @@ const ClusterPage = () => {
                         : '?'}
                     </b>
                   </div>
+                  <PodsStat nodes={clusterStatus.nodes} />
                 </div>
               )}
               {clusterAggregates && !clusterAggregates.metricsAvailable && (
@@ -365,6 +368,18 @@ const ClusterPage = () => {
                             ) : (
                               <span className="cl-node-row cl-node-plain">
                                 {node.cpu_capacity} CPU, {node.memory_capacity} RAM
+                              </span>
+                            )}
+                            {typeof node.pods === 'number' && (
+                              <span
+                                className="cl-node-row"
+                                title="Pods on this node, of those it takes"
+                              >
+                                <span>Pods</span>
+                                <Meter value={share(node.pods, node.pods_allowed)} kind="count" />
+                                <span>
+                                  {node.pods} / {node.pods_allowed || '?'}
+                                </span>
                               </span>
                             )}
                             <span className="cl-node-foot">

@@ -24,7 +24,7 @@ func TestLinkKindsRegistry(t *testing.T) {
 		if (k.RateKbit > 0) != (k.Rate != "") {
 			t.Errorf("%s: a rate in tc units goes with a speed, got %d and %q", k.Name, k.RateKbit, k.Rate)
 		}
-		if k.Stroke != "solid" && k.Stroke != "serial" && k.Stroke != "wireless" {
+		if k.Stroke != "solid" && k.Stroke != "serial" && k.Stroke != "wireless" && k.Stroke != "wifi" {
 			t.Errorf("%s: unknown stroke %q", k.Name, k.Stroke)
 		}
 	}

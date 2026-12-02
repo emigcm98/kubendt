@@ -56,6 +56,7 @@ var routePermissions = []routeRule{
 	{"GET", "/kube/config", auth.PermAdmin},
 	{"POST", "/kube/context", auth.PermAdmin},
 	{"GET", "/state", auth.PermAdmin},
+	{"DELETE", "/state/:namespace/:kind/:name", auth.PermOwner},
 
 	// Seeing a namespace.
 	{"GET", "/namespaces/summary/:namespace", auth.PermView},

@@ -10,15 +10,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A link may name a `kind`, one of `GET /network/link-kinds`, kept with it. A deploy or a modify that names one answers `LINK_KIND_UNSUPPORTED` where the cluster does not take it.
 - A link's kind gives it the speed of its cable on KubeNDT Meshnet, under the user's shaping, and a configure changes it on a running link. A shaping above that speed warns `shaping_above_link`.
-- The graph draws a serial link with a bolt and a wireless one dashed, and the link panel shows a link's kind and changes it.
+- The graph draws a serial link with a bolt, a radio one dashed and a Wi-Fi one dotted, and the link panel shows a link's kind and changes it.
 - An FRR router is told the speed of its links' kinds as the interface's `bandwidth`, so OSPF's cost follows the cable. A failure warns `link_bandwidth_not_set`.
 - The `OSPF interfaces` inspection shows each interface's bandwidth.
 - A switch in the graph's bar shows or hides the annotations, remembered per browser and namespace.
+- The cluster views show each node's pods against its limit (`pods`, `pods_allowed` in `GET /cluster/status`), and a node's panel how much of its pod range is taken (`pod_ranges` in `GET /cluster/nodes/{name}`).
+- The state browser marks what no lab uses any more as `orphan`, and `DELETE /state/{namespace}/{kind}/{name}` removes one, for the owner account alone.
 
 ### Changed
 
 - The cluster guide says how to upgrade Kubernetes on a kubeadm cluster, how to join a worker later and how to turn a machine that ran Docker into one.
 - The link panel has two tabs, Summary and Interfaces, and reads the interface counters only while Interfaces shows.
+- The cluster guide says how to give each node a larger pod range and a higher pod limit.
 
 ### Fixed
 

@@ -3294,6 +3294,71 @@
                         }
                     }
                 }
+            },
+            "delete": {
+                "description": "Removes an object the listing marks with `orphan`: a Topology or a history of a pod no node of the lab has, an expired lock or claim, a layout kept for a deleted namespace. The object is judged again before it goes. For the owner account alone.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "state"
+                ],
+                "summary": "Delete an orphan",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Namespace name",
+                        "name": "namespace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "topology, configmap or lease",
+                        "name": "kind",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Object name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.StateOrphanDeletedDoc"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Not an orphan, changed meanwhile, or an operation in progress",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    }
+                }
             }
         },
         "/trace/run/{namespace}/{podName}": {
@@ -4269,6 +4334,15 @@
                 "name": {
                     "type": "string",
                     "example": "k8s-worker-1"
+                },
+                "pods": {
+                    "description": "The pods the node runs and how many its kubelet takes.",
+                    "type": "integer",
+                    "example": 41
+                },
+                "pods_allowed": {
+                    "type": "integer",
+                    "example": 110
                 },
                 "roles": {
                     "type": "array",
@@ -5375,7 +5449,7 @@
                     "example": 100000
                 },
                 "stroke": {
-                    "description": "How the graph draws it: solid, serial or wireless.",
+                    "description": "How the graph draws it: solid, serial, wireless or wifi.",
                     "type": "string",
                     "example": "solid"
                 }
@@ -6720,6 +6794,18 @@
                         "10.244.1.0/24"
                     ]
                 },
+                "pod_ranges": {
+                    "description": "How much of each of the node's pod ranges is taken, absent where the\ncluster's network gives addresses from a pool of its own.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.PodRangeDoc"
+                    }
+                },
+                "pods": {
+                    "description": "The pods the node runs, to read against allocatable.pods.",
+                    "type": "integer",
+                    "example": 41
+                },
                 "roles": {
                     "type": "array",
                     "items": {
@@ -7332,6 +7418,24 @@
                 }
             }
         },
+        "types.PodRangeDoc": {
+            "type": "object",
+            "properties": {
+                "addresses": {
+                    "description": "Absent for an IPv6 range.",
+                    "type": "integer",
+                    "example": 254
+                },
+                "cidr": {
+                    "type": "string",
+                    "example": "10.244.1.0/24"
+                },
+                "used": {
+                    "type": "integer",
+                    "example": 37
+                }
+            }
+        },
         "types.PodTimeline": {
             "type": "object",
             "properties": {
@@ -7897,6 +8001,11 @@
                     "type": "string",
                     "example": "r1"
                 },
+                "orphan": {
+                    "description": "Why the object is left over and may be deleted, absent for one that belongs.",
+                    "type": "string",
+                    "example": "no node of the lab has the pod r3-0"
+                },
                 "resource_version": {
                     "type": "string",
                     "example": "184512"
@@ -7933,6 +8042,14 @@
                 "yaml": {
                     "type": "string",
                     "example": "apiVersion: v1\nkind: ConfigMap\n..."
+                }
+            }
+        },
+        "types.StateOrphanDeletedDoc": {
+            "type": "object",
+            "properties": {
+                "deleted": {
+                    "$ref": "#/definitions/types.StateObjectDoc"
                 }
             }
         },

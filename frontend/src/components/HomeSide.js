@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { API_BASE_URL } from '../config';
 import {
   Meter,
+  PodsStat,
+  share,
   HealthPill,
   MeshnetFlavour,
   NodeRole,
@@ -76,6 +78,7 @@ const ClusterCard = ({ onOpenNode }) => {
               <small>Avg RAM</small>
               <b>{metrics ? `${fixed(data.avg_memory_percentage, 1)}%` : '?'}</b>
             </div>
+            <PodsStat nodes={data.nodes} />
           </div>
           {!metrics && <p className="home-card-note">No metrics-server, so no usage figures.</p>}
           <div className="home-card-scroll">
@@ -115,6 +118,15 @@ const ClusterCard = ({ onOpenNode }) => {
                       </span>
                     </span>
                   </>
+                )}
+                {typeof n.pods === 'number' && (
+                  <span className="home-node-row" title="Pods on this node, of those it takes">
+                    <span>Pods</span>
+                    <Meter value={share(n.pods, n.pods_allowed)} kind="count" />
+                    <span>
+                      {n.pods} / {n.pods_allowed || '?'}
+                    </span>
+                  </span>
                 )}
                 <NoLabs node={n} />
               </button>

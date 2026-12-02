@@ -130,3 +130,14 @@ a.k8s-flavour-warn {
 .k8s-meter-ram i {
   background: var(--success-accent);
 }
+
+.k8s-meter-count i {
+  background: var(--text-subtle);
+}
+
+/* The limit beside a summary figure, said lower than the figure. */
+.k8s-stat-of {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-subtle);
+}

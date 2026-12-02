@@ -588,6 +588,23 @@ func swaggerGetNamespaceState() {}
 //	@Router       /state/{namespace}/{kind}/{name} [get]
 func swaggerGetStateObject() {}
 
+// swaggerDeleteStateOrphan godoc
+//
+//	@Summary      Delete an orphan
+//	@Description  Removes an object the listing marks with `orphan`: a Topology or a history of a pod no node of the lab has, an expired lock or claim, a layout kept for a deleted namespace. The object is judged again before it goes. For the owner account alone.
+//	@Tags         state
+//	@Produce      json
+//	@Param        namespace  path      string  true  "Namespace name"
+//	@Param        kind       path      string  true  "topology, configmap or lease"
+//	@Param        name       path      string  true  "Object name"
+//	@Success      200        {object}  types.StateOrphanDeletedDoc
+//	@Failure      403        {object}  types.ErrorResponse
+//	@Failure      404        {object}  types.ErrorResponse
+//	@Failure      409        {object}  types.ErrorResponse  "Not an orphan, changed meanwhile, or an operation in progress"
+//	@Failure      500        {object}  types.ErrorResponse
+//	@Router       /state/{namespace}/{kind}/{name} [delete]
+func swaggerDeleteStateOrphan() {}
+
 // ─── Drivers ──────────────────────────────────────────────────────────────────
 
 // swaggerGetDrivers godoc

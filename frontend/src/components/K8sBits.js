@@ -1,7 +1,37 @@
 import React from 'react';
 import './K8sBits.css';
 
-// A usage bar, CPU in the primary blue and RAM in green.
+// How much of a limit is taken, as a bar's percentage.
+export const share = (used, limit) => (limit > 0 ? (used / limit) * 100 : 0);
+
+// The pods of every node and how many the nodes take between them, null
+// when the status does not count them.
+export const podTotals = (nodes) => {
+  const counted = (nodes || []).filter((n) => typeof n.pods === 'number');
+  if (counted.length === 0) return null;
+  return {
+    pods: counted.reduce((sum, n) => sum + n.pods, 0),
+    allowed: counted.reduce((sum, n) => sum + (n.pods_allowed || 0), 0),
+  };
+};
+
+// The cluster's pods as one figure of a summary strip, beside the nodes and
+// the averages.
+export const PodsStat = ({ nodes }) => {
+  const t = podTotals(nodes);
+  if (!t) return null;
+  return (
+    <div title="Pods on every node, of those the nodes take between them">
+      <small>Pods</small>
+      <b>
+        {t.pods}
+        {t.allowed > 0 && <span className="k8s-stat-of"> / {t.allowed}</span>}
+      </b>
+    </div>
+  );
+};
+
+// A usage bar, CPU in the primary blue, RAM in green and a count in grey.
 export const Meter = ({ value, kind }) => (
   <div className={`k8s-meter${kind ? ` k8s-meter-${kind}` : ''}`}>
     <i style={{ width: `${Math.max(0, Math.min(100, value || 0))}%` }} />

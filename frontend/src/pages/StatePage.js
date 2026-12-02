@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import AlertModal from '../components/AlertModal';
 import AppHeader from '../components/AppHeader';
 import BrandMark from '../components/BrandMark';
 import { API_BASE_URL } from '../config';
@@ -11,6 +12,7 @@ import { ReactComponent as TopologyIcon } from '../assets/images/icons/topology.
 import { ReactComponent as RefreshIcon } from '../assets/images/icons/refresh.svg';
 import { ReactComponent as CopyIcon } from '../assets/images/icons/copy.svg';
 import { ReactComponent as CloseIcon } from '../assets/images/icons/close.svg';
+import { ReactComponent as TrashIcon } from '../assets/images/icons/trash.svg';
 
 // What each role is to KubeNDT, in the words of the table.
 const ROLE_LABELS = {
@@ -55,7 +57,8 @@ export const formatAge = (iso, now = Date.now()) => {
 };
 
 // Every object KubeNDT creates or uses, in one namespace or across the
-// cluster, each told for what it is. Read-only: kubectl get from the UI.
+// cluster, each told for what it is. Read-only, kubectl get from the UI, but
+// for the orphans: what the backend marks as left over the owner may delete.
 const StatePage = () => {
   const navigate = useNavigate();
   const { namespace } = useParams();
@@ -69,6 +72,11 @@ const StatePage = () => {
   const [detail, setDetail] = useState(null);
   const [detailError, setDetailError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [orphansOnly, setOrphansOnly] = useState(false);
+  const [deleting, setDeleting] = useState(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const mayDelete = !auth.enabled || auth.role === 'owner';
 
   const load = useCallback(async () => {
     setError('');
@@ -130,6 +138,7 @@ const StatePage = () => {
       if (picked && ns.name !== picked) continue;
       for (const o of ns.objects || []) {
         if (role && o.role !== role) continue;
+        if (orphansOnly && !o.orphan) continue;
         if (
           q &&
           ![o.name, o.node, o.detail, o.kind].some((v) => (v || '').toLowerCase().includes(q))
@@ -139,7 +148,38 @@ const StatePage = () => {
       }
     }
     return out;
-  }, [namespaces, picked, role, query]);
+  }, [namespaces, picked, role, query, orphansOnly]);
+
+  const orphans = useMemo(() => {
+    let n = 0;
+    for (const ns of namespaces || []) {
+      if (picked && ns.name !== picked) continue;
+      n += (ns.objects || []).filter((o) => o.orphan).length;
+    }
+    return n;
+  }, [namespaces, picked]);
+
+  // The open object follows the table: closed when its row is gone, an
+  // orphan only while its row says so.
+  useEffect(() => {
+    if (!namespaces) return;
+    setSelected((cur) => {
+      if (!cur) return cur;
+      for (const ns of namespaces) {
+        for (const o of ns.objects || []) {
+          if ((o.namespace || ns.name) !== cur.namespace || o.kind !== cur.kind) continue;
+          if (o.name !== cur.name) continue;
+          return (o.orphan || '') === (cur.orphan || '') ? cur : { ...o, namespace: cur.namespace };
+        }
+      }
+      return null;
+    });
+  }, [namespaces]);
+
+  // The filter goes when the last orphan does, or the table would sit empty.
+  useEffect(() => {
+    if (orphans === 0) setOrphansOnly(false);
+  }, [orphans]);
 
   const roles = useMemo(() => {
     if (!namespaces) return [];
@@ -170,6 +210,29 @@ const StatePage = () => {
       setTimeout(() => setCopied(false), 1500);
     } catch {
       setCopied(false);
+    }
+  };
+
+  // The backend judges the object again, so a row gone stale is refused
+  // there and said here.
+  const deleteOrphan = async () => {
+    const o = deleting;
+    setDeleteBusy(true);
+    setDeleteError('');
+    try {
+      const res = await fetch(
+        `${API_BASE_URL}/state/${encodeURIComponent(o.namespace)}/${o.kind.toLowerCase()}/${encodeURIComponent(o.name)}`,
+        { method: 'DELETE' }
+      );
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || `Error ${res.status}`);
+      setSelected(null);
+    } catch (e) {
+      setDeleteError(e.message || 'Could not delete the object');
+    } finally {
+      setDeleteBusy(false);
+      setDeleting(null);
+      load();
     }
   };
 
@@ -288,6 +351,17 @@ const StatePage = () => {
                 <span className="state-count">{r.count}</span>
               </button>
             ))}
+            {orphans > 0 && (
+              <button
+                type="button"
+                className={`state-item${orphansOnly ? ' active' : ''}`}
+                onClick={() => setOrphansOnly((v) => !v)}
+                title="What no lab uses any more: objects of pods that are gone, expired locks, layouts kept for deleted namespaces"
+              >
+                <span className="state-item-name">Orphans</span>
+                <span className="state-count">{orphans}</span>
+              </button>
+            )}
           </div>
         </aside>
 
@@ -337,7 +411,10 @@ const StatePage = () => {
                     <tr
                       key={key}
                       className={`state-row${active ? ' active' : ''}`}
-                      onClick={() => setSelected(active ? null : o)}
+                      onClick={() => {
+                        setDeleteError('');
+                        setSelected(active ? null : o);
+                      }}
                       title={`resourceVersion ${o.resource_version}`}
                     >
                       <td className="state-kind">{o.kind}</td>
@@ -345,6 +422,11 @@ const StatePage = () => {
                       {!namespace && !picked && <td className="state-muted">{o.namespace}</td>}
                       <td>
                         <span className={`state-tag state-tag-${o.role}`}>{roleLabel(o.role)}</span>
+                        {o.orphan && (
+                          <span className="state-tag state-tag-orphan" title={o.orphan}>
+                            orphan
+                          </span>
+                        )}
                       </td>
                       <td className="state-muted">{o.node || ''}</td>
                       <td className="state-detail-cell">{o.detail || ''}</td>
@@ -367,6 +449,17 @@ const StatePage = () => {
                 <span className="state-muted">{selected.namespace}</span>
               </div>
               <div className="state-detail-actions">
+                {selected.orphan && mayDelete && (
+                  <button
+                    type="button"
+                    className="state-detail-btn state-detail-delete"
+                    onClick={() => setDeleting(selected)}
+                    title="Delete this orphan from the cluster"
+                  >
+                    <TrashIcon className="app-icon" aria-hidden="true" />
+                    Delete
+                  </button>
+                )}
                 <button
                   type="button"
                   className="state-detail-btn"
@@ -396,12 +489,40 @@ const StatePage = () => {
                 ))}
               </div>
             )}
+            {selected.orphan && (
+              <p className="state-note state-orphan-note">
+                Orphan: {selected.orphan}.{mayDelete ? '' : ' The owner account can delete it.'}
+              </p>
+            )}
+            {deleteError && <p className="state-note state-error">{deleteError}</p>}
             {detailError && <p className="state-note state-error">{detailError}</p>}
             {!detail && !detailError && <p className="state-note">Loading…</p>}
             {detail?.yaml && <pre className="state-yaml">{detail.yaml}</pre>}
           </section>
         )}
       </div>
+
+      <AlertModal
+        isOpen={!!deleting}
+        type="warning"
+        danger
+        title="Delete orphan"
+        message={
+          deleting && (
+            <>
+              Delete the {deleting.kind} <strong>'{deleting.name}'</strong> of {deleting.namespace}?
+              <br />
+              It is an orphan: {deleting.orphan}.
+            </>
+          )
+        }
+        confirmText="Delete"
+        cancelText="Cancel"
+        loading={deleteBusy}
+        loadingText="Deleting…"
+        onConfirm={deleteOrphan}
+        onCancel={() => setDeleting(null)}
+      />
     </div>
   );
 };
