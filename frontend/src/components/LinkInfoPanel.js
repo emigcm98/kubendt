@@ -4,43 +4,24 @@ import './PodInfoPanel.css';
 import './LinkInfoPanel.css';
 import usePanelClose from './usePanelClose';
 import { API_BASE_URL } from '../config';
-import { useCounters, CountersRows } from './counters';
-import { kindText, speedText } from './linkKinds';
-import { ReactComponent as PcapIcon } from '../assets/images/icons/pcap.svg';
-import { ReactComponent as SlidersIcon } from '../assets/images/icons/sliders.svg';
+import { useCounters } from './counters';
+import SummaryTab from './linkpanel/SummaryTab';
+import EndsTab from './linkpanel/EndsTab';
+import { endFaults, endLabel } from './linkpanel/ends';
 import { ReactComponent as TrashIcon } from '../assets/images/icons/trash.svg';
 import { ReactComponent as LinkIcon } from '../assets/images/icons/link.svg';
 import { ReactComponent as CloseIcon } from '../assets/images/icons/close.svg';
-import pcIcon from '../assets/images/nodes/host.svg';
-import routerIcon from '../assets/images/nodes/router.svg';
-import switchIcon from '../assets/images/nodes/switch.svg';
-import externalIcon from '../assets/images/nodes/switch_gray.svg';
 
-const ICONS = {
-  host: pcIcon,
-  router: routerIcon,
-  switch: switchIcon,
-  external: externalIcon,
-};
+const LINK_INFO_TAB_KEY_PREFIX = 'kubendt.linkInfoPanel.activeTab.';
+const TABS = [
+  ['summary', 'Summary', 'The link and its two ends at a glance'],
+  ['interfaces', 'Interfaces', 'The interface at each end: addresses, MTU, shaping, counters'],
+];
+const VALID_TABS = new Set(TABS.map(([id]) => id));
 
-// A shaping as one line, the way the Declared line words the link's own.
-const shapingText = (s) =>
-  [
-    s.delay && `delay ${s.delay}${s.jitter ? ` ±${s.jitter}` : ''}`,
-    s.loss && `loss ${s.loss}`,
-    s.duplicate && `duplicate ${s.duplicate}`,
-    s.corrupt && `corrupt ${s.corrupt}`,
-    s.reorder && `reorder ${s.reorder}`,
-    s.rate && `rate ${s.rate}`,
-  ]
-    .filter(Boolean)
-    .join(', ') || s.qdisc;
-
-const formatPodLabel = (nodeData) => {
-  if (!nodeData) return '—';
-  return nodeData.label || nodeData.name || '—';
-};
-
+// The link panel: a header, two tabs, and the state they share (what was read
+// of each end, a change of kind on its way). Each tab's markup lives in
+// ./linkpanel.
 const LinkInfoPanel = ({
   link,
   nodes = [],
@@ -67,6 +48,23 @@ const LinkInfoPanel = ({
   const [error, setError] = useState(null);
   const { isClosing, requestClose, handleAnimationEnd } = usePanelClose(onClosePanel, closeSignal);
 
+  const [activeTab, setActiveTabRaw] = useState(() => {
+    try {
+      const stored = sessionStorage.getItem(LINK_INFO_TAB_KEY_PREFIX + (namespace || ''));
+      return stored && VALID_TABS.has(stored) ? stored : 'summary';
+    } catch {
+      return 'summary';
+    }
+  });
+  const setActiveTab = (tab) => {
+    setActiveTabRaw(tab);
+    try {
+      sessionStorage.setItem(LINK_INFO_TAB_KEY_PREFIX + (namespace || ''), tab);
+    } catch {
+      /* sessionStorage unavailable, ignore */
+    }
+  };
+
   const sourceNode = nodes.find((n) => n.id === link?.source)?.data;
   const targetNode = nodes.find((n) => n.id === link?.target)?.data;
 
@@ -75,9 +73,10 @@ const LinkInfoPanel = ({
   const sourceIsExternal = sourceNode?.type === 'external';
   const targetIsExternal = targetNode?.type === 'external';
 
-  // Counters of both ends, read while the panel is open.
-  const countersA = useCounters(namespace, sourceIsExternal ? null : link?.source, !!link);
-  const countersB = useCounters(namespace, targetIsExternal ? null : link?.target, !!link);
+  // Counters of both ends, read only while their tab shows.
+  const counting = !!link && activeTab === 'interfaces';
+  const countersA = useCounters(namespace, sourceIsExternal ? null : link?.source, counting);
+  const countersB = useCounters(namespace, targetIsExternal ? null : link?.target, counting);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -186,14 +185,14 @@ const LinkInfoPanel = ({
 
   // "pod:iface ↔ pod:iface" shown as a body attribute (too long for the title).
   const endpointLabel = (nodeData, iface) => {
-    const base = formatPodLabel(nodeData);
+    const base = endLabel(nodeData);
     return iface ? `${base}:${iface}` : base;
   };
   const linkPath = `${endpointLabel(sourceNode, localIntf)} ↔ ${endpointLabel(targetNode, peerIntf)}`;
 
   // How Meshnet wired this link, from GET /network/links. Absent for edges the
   // backend has not reported yet. The worker of each end is shown in its
-  // endpoint block below.
+  // block.
   const realizationText =
     { veth: 'veth pair', vxlan: 'VXLAN tunnel', external: 'host uplink', pending: 'pending' }[
       link?.data?.realization
@@ -201,7 +200,8 @@ const LinkInfoPanel = ({
 
   // Properties declared on the link in the topology, applied by the platform
   // on both ends after wiring. Where KubeNDT Meshnet reports the shaping each
-  // end carries now, the ends say it and this line keeps the rest.
+  // end carries now, the ends say it (their tab in full, a word on their row
+  // here) and this line keeps the rest.
   const attrs = link?.data?.attributes;
   const shapingPerEnd =
     !sourceIsExternal && !targetIsExternal && Object.values(daemon).some((d) => d.state);
@@ -235,153 +235,33 @@ const LinkInfoPanel = ({
     if (result?.error) setKindChoice(null);
   };
 
-  const renderEndpoint = (side, podName, nodeData, ifaceName, info, isExternal) => {
-    const iconKey = nodeData?.type || 'host';
-    const icon = ICONS[iconKey] || pcIcon;
-    const stateKnown = info?.state === 'up' || info?.state === 'down';
-    const isUp = info?.state === 'up';
-    const canCapture = !isExternal && onStartCapture && podName && ifaceName;
-    const canTC = !isExternal && onStartTC && podName && ifaceName;
-    const reported = daemon[podName] || {};
-
-    return (
-      <div className={`link-endpoint link-endpoint-${side}`}>
-        <div className="link-endpoint-header">
-          <img src={icon} alt={iconKey} className="link-endpoint-icon" />
-          <div className="link-endpoint-titles">
-            <div className="link-endpoint-pod" title={podName}>
-              {formatPodLabel(nodeData)}
-            </div>
-            <div className="link-endpoint-iface">
-              <span className="link-endpoint-iface-name">{ifaceName || '—'}</span>
-              {stateKnown && (
-                <span className={`link-state-badge ${isUp ? 'badge-up' : 'badge-down'}`}>
-                  {isUp ? 'UP' : 'DOWN'}
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {isExternal ? (
-          <div className="link-endpoint-detail link-endpoint-external-hint">
-            External uplink (host interface, no pod info)
-          </div>
-        ) : loading ? (
-          <div className="link-endpoint-detail link-endpoint-loading">…</div>
-        ) : (
-          <>
-            {link?.data?.workers?.[podName] && (
-              <div className="link-endpoint-detail">
-                <span className="link-detail-key">worker</span>
-                <span className="link-detail-val">{link.data.workers[podName]}</span>
-              </div>
-            )}
-            {info?.guestInterface && (
-              <div className="link-endpoint-detail">
-                <span className="link-detail-key">guest</span>
-                <span className="link-detail-val link-detail-italic">{info.guestInterface}</span>
-              </div>
-            )}
-            {(interfaceAddresses(info).length ? interfaceAddresses(info) : ['—']).map((addr, i) => (
-              <div className="link-endpoint-detail" key={`${addr}-${i}`}>
-                <span className="link-detail-key">{i === 0 ? 'IP' : ''}</span>
-                <span className="link-detail-val" title={addr}>
-                  {addr}
-                </span>
-              </div>
-            ))}
-            <div className="link-endpoint-detail">
-              <span className="link-detail-key">MAC</span>
-              <span className="link-detail-val link-detail-mono" title={info?.mac || ''}>
-                {info?.mac || '—'}
-              </span>
-            </div>
-            <div className="link-endpoint-detail">
-              <span className="link-detail-key">MTU</span>
-              <span
-                className="link-detail-val"
-                title={
-                  link?.data?.maxMtus?.[podName]
-                    ? `The worker carries at most ${link.data.maxMtus[podName]} over VXLAN`
-                    : ''
-                }
-              >
-                {info?.mtu || '—'}
-                {link?.data?.maxMtus?.[podName] ? ` · max ${link.data.maxMtus[podName]}` : ''}
-              </span>
-            </div>
-            {reported.state && reported.state !== 'up' && (
-              <div className="link-endpoint-detail">
-                <span className="link-detail-key">link</span>
-                <span className="link-detail-val">{reported.state}</span>
-              </div>
-            )}
-            {reported.shaping && (
-              <div className="link-endpoint-detail">
-                <span className="link-detail-key">shaping</span>
-                <span
-                  className="link-detail-val link-detail-wrap"
-                  title="What this end sends, applied by KubeNDT Meshnet"
-                >
-                  {shapingText(reported.shaping)}
-                </span>
-              </div>
-            )}
-            {kindRate && reported.state && reported.kindRate !== kindRate && (
-              <div className="link-endpoint-detail">
-                <span className="link-detail-key">speed</span>
-                <span
-                  className="link-detail-val link-detail-wrap link-detail-error"
-                  title="What this end sends is not held to the speed of the link's kind yet"
-                >
-                  {reported.kindRate ? speedText(reported.kindRate) : 'not applied'}
-                </span>
-              </div>
-            )}
-            {reported.error && (
-              <div className="link-endpoint-detail">
-                <span className="link-detail-key">error</span>
-                <span className="link-detail-val link-detail-wrap link-detail-error">
-                  {reported.error}
-                </span>
-              </div>
-            )}
-            <div className="link-endpoint-counters">
-              <CountersRows samples={side === 'a' ? countersA : countersB} iface={ifaceName} />
-            </div>
-          </>
-        )}
-
-        {(canCapture || canTC) && (
-          <div className="link-endpoint-actions">
-            {canCapture && (
-              <button
-                className="link-capture-btn"
-                onClick={() => onStartCapture(podName, ifaceName)}
-                title={`Capture packets on ${podName}:${ifaceName}`}
-              >
-                <PcapIcon /> Capture
-              </button>
-            )}
-            {canTC && (
-              <button
-                className="link-tc-btn"
-                onClick={() => onStartTC(podName, ifaceName)}
-                title={`Traffic control on ${podName}:${ifaceName}`}
-              >
-                <SlidersIcon /> Traffic control
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-    );
+  // What both tabs show of each end, derived once.
+  const end = (side, pod, node, iface, info, external, counters) => {
+    const reported = daemon[pod] || {};
+    return {
+      side,
+      pod,
+      node,
+      iface,
+      info,
+      external,
+      counters,
+      reported,
+      faults: external ? [] : endFaults(reported, kindRate),
+      worker: link.data?.workers?.[pod],
+      maxMtu: link.data?.maxMtus?.[pod],
+    };
   };
+  const ends = [
+    end('a', link.source, sourceNode, localIntf, localInfo, sourceIsExternal, countersA),
+    end('b', link.target, targetNode, peerIntf, peerInfo, targetIsExternal, countersB),
+  ];
 
   return (
     <div className="panel-wrapper">
       <div
+        // One height on both tabs, the node panel's, so the frame does not
+        // move when the tab changes.
         className={`pod-info-panel link-info-panel${isClosing ? ' is-closing' : ''}`}
         onAnimationEnd={handleAnimationEnd}
       >
@@ -410,94 +290,52 @@ const LinkInfoPanel = ({
           </div>
         </div>
 
-        <div className="pod-body link-info-body">
-          <div className="pod-line">
-            <span className="pod-label">Path:</span>
-            <span className="pod-value" title={linkPath}>
-              {linkPath}
-            </span>
-          </div>
-          <div className="pod-line">
-            <span className="pod-label">Type:</span>
-            <span className="pod-value">{linkType}</span>
-          </div>
-          {realizationText && (
-            <div className="pod-line">
-              <span className="pod-label">Realization:</span>
-              <span className="pod-value">{realizationText}</span>
-            </div>
-          )}
-          {(kind || canSetKind) && (
-            <div className="pod-line">
-              <span className="pod-label">Kind:</span>
-              {canSetKind ? (
-                <select
-                  // Not disabled while its own change is on its way: a native
-                  // select disabled from its change event can hold the next
-                  // click. A second pick meanwhile is ignored.
-                  className={`link-kind-select${kindPending ? ' is-pending' : ''}`}
-                  value={kindChoice ?? kind}
-                  disabled={isBusy}
-                  aria-busy={kindPending}
-                  onChange={(e) => changeKind(e.target.value)}
-                  title="What the cable is: its speed, under any shaping on the link"
-                >
-                  <option value="">None</option>
-                  {kinds.map((k) => (
-                    <option key={k.name} value={k.name}>
-                      {kindText(kinds, k.name)}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <span className="pod-value">{kindText(kinds, kind)}</span>
-              )}
-            </div>
-          )}
-          {kindResult?.error && (
-            <div className="pod-line">
-              <span className="pod-label" />
-              <span className="pod-value link-detail-error">{kindResult.error}</span>
-            </div>
-          )}
-          {(kindResult?.warnings || []).map((w) => (
-            <div className="pod-line" key={w}>
-              <span className="pod-label" />
-              <span className="pod-value link-kind-warning">{w}</span>
+        <div className="pod-tabs">
+          {TABS.map(([id, label, title]) => (
+            <div
+              key={id}
+              className={`pod-tab ${activeTab === id ? 'active' : ''}`}
+              onClick={() => setActiveTab(id)}
+              title={title}
+            >
+              {label}
             </div>
           ))}
-          {declaredText && (
-            <div className="pod-line">
-              <span className="pod-label">Declared:</span>
-              <span className="pod-value" title="Applied on both ends after wiring">
-                {declaredText}
-              </span>
-            </div>
-          )}
-          {link.data?.uid !== undefined && link.data?.uid !== null && (
-            <div className="pod-line">
-              <span className="pod-label">UID:</span>
-              <span className="pod-value">{String(link.data.uid)}</span>
-            </div>
-          )}
-          {subnetMatch !== null && (
-            <div className="pod-line">
-              <span className="pod-label">Subnet:</span>
-              <span
-                className={`pod-value link-subnet ${subnetMatch ? 'subnet-ok' : 'subnet-diff'}`}
-              >
-                {subnetMatch ? 'shared ✓' : 'none shared ✗'}
-              </span>
-            </div>
-          )}
+        </div>
 
-          {error && <p className="links-error">{error}</p>}
-
-          <div className="link-endpoints">
-            {renderEndpoint('a', link.source, sourceNode, localIntf, localInfo, sourceIsExternal)}
-            <div className="link-endpoints-connector" />
-            {renderEndpoint('b', link.target, targetNode, peerIntf, peerInfo, targetIsExternal)}
-          </div>
+        <div className="pod-body link-info-body">
+          {activeTab === 'summary' && (
+            <SummaryTab
+              link={link}
+              ends={ends}
+              loading={loading}
+              error={error}
+              path={linkPath}
+              type={linkType}
+              realization={realizationText}
+              declared={declaredText}
+              subnetMatch={subnetMatch}
+              kinds={kinds}
+              kind={kind}
+              shownKind={kindChoice ?? kind}
+              canSetKind={canSetKind}
+              kindPending={kindPending}
+              kindResult={kindResult}
+              onChangeKind={changeKind}
+              isBusy={isBusy}
+              onStartCapture={onStartCapture}
+              onStartTC={onStartTC}
+            />
+          )}
+          {activeTab === 'interfaces' && (
+            <EndsTab
+              ends={ends}
+              loading={loading}
+              error={error}
+              onStartCapture={onStartCapture}
+              onStartTC={onStartTC}
+            />
+          )}
         </div>
       </div>
     </div>

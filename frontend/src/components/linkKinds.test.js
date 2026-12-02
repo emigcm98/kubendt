@@ -77,6 +77,8 @@ test('a kind worded for a panel', () => {
   expect(kindText(KINDS, 'serial')).toBe('Serial, 1.544 Mbit/s');
   expect(kindText(KINDS, 'radio')).toBe('Radio');
   expect(kindText(KINDS, 'coax')).toBe('coax');
+  expect(kindText(KINDS, '')).toBe('Default, cluster speed');
+  expect(kindText(KINDS, null)).toBe('Default, cluster speed');
   expect(labelOfKind(KINDS, 'wifi')).toBe('Wi-Fi');
   expect(labelOfKind([], 'wifi')).toBe('wifi');
 });

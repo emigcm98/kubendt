@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - The cluster guide says how to upgrade Kubernetes on a kubeadm cluster, how to join a worker later and how to turn a machine that ran Docker into one.
+- The link panel has two tabs, Summary and Interfaces, and reads the interface counters only while Interfaces shows.
 
 ### Fixed
 
