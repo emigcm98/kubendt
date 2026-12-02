@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A link's kind gives it the speed of its cable on KubeNDT Meshnet, under the user's shaping, and a configure changes it on a running link. A shaping above that speed warns `shaping_above_link`.
 - The graph draws a serial link with a bolt and a wireless one dashed, and the link panel shows a link's kind and changes it.
 - An FRR router is told the speed of its links' kinds as the interface's `bandwidth`, so OSPF's cost follows the cable. A failure warns `link_bandwidth_not_set`.
+- The `OSPF interfaces` inspection shows each interface's bandwidth.
 
 ### Changed
 
@@ -21,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - The import, modify and network conf dialogs take a link's `mtu`, which they refused as an unknown field.
+- A link removed from a running VyOS router takes that interface's OSPF, OSPFv3 and IS-IS settings out of the guest. Left there, they made every later commit of the protocol fail.
 
 ## [1.15.0] - 2026-12-01
 

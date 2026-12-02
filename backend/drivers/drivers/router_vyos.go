@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -47,6 +48,7 @@ var _ drivers_meta.EffectiveInterfaceStateInspector = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.ReadinessProbeProvider = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.GuestToolProvider = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.GuestMTUSetter = (*VyOSRouterDriver)(nil)
+var _ drivers_meta.InterfaceForgetter = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.DeviceProvider = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.ShellProvider = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.InterfaceNameConstrainer = (*VyOSRouterDriver)(nil)
@@ -163,6 +165,67 @@ func (VyOSRouterDriver) AttachInterface(iface string) [][]string {
 
 func (VyOSRouterDriver) ReleaseInterface(iface string) [][]string {
 	return [][]string{{vyosHotplug, "del", iface}}
+}
+
+// The per-interface nodes this driver's actions write outside the interface's
+// own. With the interface gone VyOS refuses every later commit of OSPF,
+// OSPFv3 or IS-IS while one of theirs still names it.
+var vyosInterfaceNodes = [][]string{
+	{"protocols", "ospf", "interface"},
+	{"protocols", "ospfv3", "interface"},
+	{"protocols", "isis", "interface"},
+	{"protocols", "static", "arp", "interface"},
+}
+
+// ForgetInterfaceCommands deletes what the guest's config holds of the
+// interfaces under those nodes and as a RIP passive interface, read from the
+// guest so that only what is there is deleted. A router's only IS-IS
+// interface cannot go while IS-IS stays, VyOS refuses it: that one is left
+// and said, with the rest still taken out.
+func (VyOSRouterDriver) ForgetInterfaceCommands(namespace, pod string, ifaces []string) ([][]string, error) {
+	cfg, err := vyosFetchConfig(namespace, pod)
+	if err != nil {
+		return nil, err
+	}
+	lines, kept := vyosForgetInterfaceLines(cfg, ifaces)
+	if len(kept) > 0 {
+		return lines, fmt.Errorf("%s is all the IS-IS interfaces the router has and VyOS does not let them go while IS-IS stays: IS-IS actions fail on it until IS-IS is removed (isis_remove_router) or the node is restarted", strings.Join(kept, ", "))
+	}
+	return lines, nil
+}
+
+// vyosForgetInterfaceLines is the deletes, and the IS-IS interfaces left in
+// place because none other would remain.
+func vyosForgetInterfaceLines(cfg map[string]interface{}, ifaces []string) (lines [][]string, kept []string) {
+	// A vif is named after its interface, eth2.10, and goes with it.
+	names := func(name string) bool {
+		return slices.ContainsFunc(ifaces, func(iface string) bool { return name == iface || strings.HasPrefix(name, iface+".") })
+	}
+	for _, path := range vyosInterfaceNodes {
+		node, _ := cfgChild(cfg, path...)
+		held := make([]string, 0, len(node))
+		for name := range node {
+			if names(name) {
+				held = append(held, name)
+			}
+		}
+		sort.Strings(held)
+		if path[1] == "isis" && len(held) > 0 && len(held) == len(node) {
+			kept = held
+			continue
+		}
+		for _, name := range held {
+			lines = append(lines, []string{"delete " + strings.Join(path, " ") + " " + name})
+		}
+	}
+	for _, v6 := range []bool{false, true} {
+		for _, name := range cfgLeaves(cfg, strings.Fields(vyosRIP(v6)+"passive-interface")...) {
+			if names(name) {
+				lines = append(lines, []string{"delete " + vyosRIP(v6) + "passive-interface " + name})
+			}
+		}
+	}
+	return lines, kept
 }
 
 // GuestMTUCommands sets the MTU of a guest interface through the API; the

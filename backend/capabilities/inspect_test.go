@@ -135,8 +135,8 @@ func TestParseFRROSPFNeighbors(t *testing.T) {
 	}
 }
 
-const frrOSPFInterfaceSample = `{"interfaces":{"eth1":{"ifUp":true,"ipAddress":"172.22.17.2","ipAddressPrefixlen":30,"area":"0.0.0.0","networkType":"POINTOPOINT","cost":10,"state":"Point-To-Point","priority":1,"nbrAdjacentCount":1},
-"eth3":{"ifUp":true,"ipAddress":"172.22.16.1","ipAddressPrefixlen":26,"area":"0.0.0.1","networkType":"BROADCAST","cost":10,"state":"DR","priority":255,"nbrAdjacentCount":0,"timerPassiveIface":true}}}`
+const frrOSPFInterfaceSample = `{"interfaces":{"eth1":{"ifUp":true,"ipAddress":"172.22.17.2","ipAddressPrefixlen":30,"area":"0.0.0.0","networkType":"POINTOPOINT","cost":10,"bandwidthMbit":2,"state":"Point-To-Point","priority":1,"nbrAdjacentCount":1},
+"eth3":{"ifUp":true,"ipAddress":"172.22.16.1","ipAddressPrefixlen":26,"area":"0.0.0.1","networkType":"BROADCAST","cost":10,"bandwidthMbit":0,"state":"DR","priority":255,"nbrAdjacentCount":0,"timerPassiveIface":true}}}`
 
 func TestParseFRROSPFInterfaces(t *testing.T) {
 	rows, err := parseFRROSPFInterfaces([]byte(frrOSPFInterfaceSample))
@@ -148,6 +148,10 @@ func TestParseFRROSPFInterfaces(t *testing.T) {
 	}
 	if rows[1]["area"] != "0.0.0.1" || rows[1]["state"] != "DR" || rows[1]["priority"] != "255" || rows[1]["cost"] != "10" || rows[1]["passive"] != "yes" || rows[0]["passive"] != "" {
 		t.Errorf("eth3: %v", rows[1])
+	}
+	// The bandwidth zebra holds for the interface, and none where it has none.
+	if rows[0]["bandwidth"] != "2" || rows[1]["bandwidth"] != "" {
+		t.Errorf("bandwidth: %q and %q", rows[0]["bandwidth"], rows[1]["bandwidth"])
 	}
 }
 

@@ -147,6 +147,9 @@ class Lab:
             return [{"type": "add_interface_to_bridge", "bridge": "br0", "iface": "eth3"}]
         if role == "p4":
             return [{"type": "add_interface_to_bridge", "bridge": "sw", "iface": "eth3"}, self.p4_entry(kind, "c")]
+        if kind in ("frr", "vyos"):
+            # A setting of the router's own that names the interface: it has to go with the link.
+            return [{"type": "ospf_set_cost", "iface": "eth3", "cost": 30}]
         return []
 
     def configure(self, targets, what):
@@ -408,6 +411,14 @@ class Lab:
                 self.fail(removed, kind, "recreated")
             if [w for w in r.get("warnings") or [] if w.get("node") == self.pod(kind) and w.get("kind") in ("interface_not_released", "interface_not_attached")]:
                 self.fail(removed, kind, "the node did not let the interface go")
+        # A router's OSPF still takes a change once the link is gone with what was set on it: a
+        # guest left naming the interface refuses every commit of the protocol.
+        for kind in self.kinds:
+            if kind in ("frr", "vyos"):
+                for action in ({"type": "ospf_set_cost", "iface": "eth1", "cost": 20}, {"type": "ospf_remove_cost", "iface": "eth1"}):
+                    ok, detail = self.configure([{"pod": self.pod(kind), "actions": [action]}], "OSPF after the link went")
+                    if not ok:
+                        self.fail(removed, kind, detail)
         self.verify(removed)
 
     def shaping(self):
