@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A link may name a `kind`, one of `GET /network/link-kinds`, kept with it. A deploy or a modify that names one answers `LINK_KIND_UNSUPPORTED` where the cluster does not take it.
 - A link's kind gives it the speed of its cable on KubeNDT Meshnet, under the user's shaping, and a configure changes it on a running link. A shaping above that speed warns `shaping_above_link`.
 - The graph draws a serial link with a bolt and a wireless one dashed, and the link panel shows a link's kind and changes it.
+- An FRR router is told the speed of its links' kinds as the interface's `bandwidth`, so OSPF's cost follows the cable. A failure warns `link_bandwidth_not_set`.
 
 ### Changed
 

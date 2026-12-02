@@ -195,7 +195,7 @@ func LinkPass(namespace string, known map[string]map[string]int, only map[string
 
 // applyLinkMTU is the pass; guestsOnly passes the VM pods alone, at the
 // platform value or the link's, with no VXLAN ceiling.
-func applyLinkMTU(namespace string, known map[string]map[string]int, only map[string]bool, guestsOnly bool) (MTUPass, error) {
+func applyLinkMTU(namespace string, known map[string]map[string]int, only map[string]bool, guestsOnly bool) (pass MTUPass, err error) {
 	target, explicit, err := PlatformLinkMTU()
 	if err != nil {
 		return MTUPass{}, err
@@ -217,6 +217,15 @@ func applyLinkMTU(namespace string, known map[string]map[string]int, only map[st
 	for i := range podList.Items {
 		pods[podList.Items[i].Name] = &podList.Items[i]
 	}
+
+	// The nodes that reckon with their links' speed are told it with the same
+	// pass, whatever the MTU work below finds to do. It never fails the pass.
+	told := tellLinkBandwidth(namespace, links, attrs, pods, only)
+	defer func() {
+		if err == nil {
+			pass.Warnings = append(pass.Warnings, told...)
+		}
+	}()
 
 	ends, nLinks := linkEnds(links, pods, attrs, only)
 	// On KubeNDT Meshnet nothing refuses an MTU: a link above what its

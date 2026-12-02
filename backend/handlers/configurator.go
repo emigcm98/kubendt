@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -381,13 +382,25 @@ func ConfigureNetwork(c *gin.Context) {
 			warnings = append(warnings, helpers.ShapingAboveLinks(namespace, shapedEnds(namespace, req.Targets, kindEnds))...)
 		}
 	}
-	if len(mtuPods) > 0 {
-		mtuPass, mtuErr := helpers.LinkPass(namespace, nil, mtuPods, meshnet.Path == helpers.MeshnetPathFork)
+	// The link pass writes a changed MTU, and tells the nodes that reckon with
+	// it the speed a changed kind gives their interfaces.
+	passPods := maps.Clone(mtuPods)
+	for end := range kindEnds {
+		if passPods == nil {
+			passPods = map[string]bool{}
+		}
+		pod, _, _ := strings.Cut(end, "/")
+		passPods[pod] = true
+	}
+	if len(passPods) > 0 {
+		mtuPass, mtuErr := helpers.LinkPass(namespace, nil, passPods, meshnet.Path == helpers.MeshnetPathFork)
 		if mtuErr != nil {
 			errorList = append(errorList, ErrorEntry{Error: mtuErr.Error()})
 			failures++
 		} else {
-			response["link_mtu"] = mtuPass
+			if len(mtuPods) > 0 {
+				response["link_mtu"] = mtuPass
+			}
 			warnings = append(warnings, mtuPass.Warnings...)
 		}
 	}

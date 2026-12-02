@@ -3,6 +3,7 @@ package drivers
 import (
 	"fmt"
 	"net"
+	"sort"
 	"strings"
 
 	"kubendt/capabilities"
@@ -51,6 +52,7 @@ var _ capabilities.RIPInspector = (*FRRRouterDriver)(nil)
 var _ capabilities.BGPInspector = (*FRRRouterDriver)(nil)
 var _ capabilities.ISISInspector = (*FRRRouterDriver)(nil)
 var _ drivers_meta.ReadinessProbeProvider = (*FRRRouterDriver)(nil)
+var _ drivers_meta.LinkBandwidthSetter = (*FRRRouterDriver)(nil)
 var _ drivers_meta.ShellProvider = (*FRRRouterDriver)(nil)
 var _ drivers_meta.CapabilityPrecondition = (*FRRRouterDriver)(nil)
 var _ drivers_meta.StartupCommandsProvider = (*FRRRouterDriver)(nil)
@@ -723,6 +725,34 @@ func (d FRRRouterDriver) BGPSummary(namespace, pod string) (capabilities.Rows, e
 
 func (d FRRRouterDriver) ISISNeighbors(namespace, pod string) (capabilities.Rows, error) {
 	return capabilities.FRRISISNeighbors(d, namespace, pod)
+}
+
+// LinkBandwidthCommands tells zebra each interface's bandwidth in one vtysh
+// call. OSPF's cost follows it unless a cost is set by hand. FRR takes whole
+// Mbit/s, so a serial's 1544 kbit/s is told as 2.
+func (FRRRouterDriver) LinkBandwidthCommands(kbit map[string]int) [][]string {
+	if len(kbit) == 0 {
+		return nil
+	}
+	ifaces := make([]string, 0, len(kbit))
+	for iface := range kbit {
+		ifaces = append(ifaces, iface)
+	}
+	sort.Strings(ifaces)
+	argv := []string{"vtysh", "-c", "configure terminal"}
+	for _, iface := range ifaces {
+		line := "no bandwidth"
+		if kbit[iface] > 0 {
+			line = fmt.Sprintf("bandwidth %d", frrBandwidthMbit(kbit[iface]))
+		}
+		argv = append(argv, "-c", "interface "+iface, "-c", line)
+	}
+	return [][]string{argv}
+}
+
+// frrBandwidthMbit rounds a speed to the whole Mbit/s zebra takes, 1 to 100000.
+func frrBandwidthMbit(kbit int) int {
+	return min(max((kbit+500)/1000, 1), 100000)
 }
 
 // Shells: vtysh, the FRR console.

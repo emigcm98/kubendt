@@ -284,9 +284,37 @@ def ex2():
         ok, det, w = retry(ping(ex.ns, "host-2", "192.168.4.10"), 60); ex.check("host-2 ping the printer (rip side to ospf side)", ok, det, w)
         # A throughput test across the three routers, the server started by the backend on web-0.
         iperf_check(ex, "host-0 iperf3 to web-0 through the three routers (managed server)", f"/iperf/run/{ex.ns}/host-0?dest=192.168.3.10&duration=3", server_pod="web-0")
+        # Where links take a kind, a router is told the speed its kind gives and OSPF's cost follows it.
+        st, kinds = api("GET", "/network/link-kinds")
+        cable = st == 200 and isinstance(kinds, dict) and bool(kinds.get("supported"))
+        def read_cost(pod, iface):
+            m = re.search(r"Cost: (\d+)", kexec(ex.ns, pod, f"vtysh -c 'show ip ospf interface {iface}'")[1])
+            return int(m.group(1)) if m else None
+        def cost(pod, iface, want):
+            def f():
+                got = read_cost(pod, iface)
+                return got is not None and got == want, f"Cost: {got}, want {want}"
+            return f
+        ends = (("router-0", "eth2"), ("router-1", "eth1"))
+        def kind(k, label):
+            st, r = api("POST", f"/network/configure/{ex.ns}", body={"links": [{"node": "router-0", "localIntf": "eth2", "kind": k}]})
+            bad = [w for w in (r.get("warnings") or []) if w.get("kind") in ("link_kind_not_applied", "link_bandwidth_not_set")] if isinstance(r, dict) else []
+            ex.check(label, st == 200 and r.get("failures") == 0 and not bad, r if st != 200 else bad)
+        if cable:
+            # What each end costs without a kind, whatever this FRR's own default is.
+            plain = {end: read_cost(*end) for end in ends}
+            kind("serial", "the OSPF link between router-0 and router-1 made serial")
+            for pod, iface in ends:
+                ok, det, w = retry(cost(pod, iface, 50000), 30, every=2); ex.check(f"{pod} {iface} costs OSPF what a serial link does", ok, det, w)
         if restart(ex, "router-1"):
             ok, det, w = retry(inspect_has(ex.ns, "router-0", "ospf_neighbors", "state", "Full"), 150); ex.check("router-0 OSPF Full after the border router restart (replay)", ok, det, w)
             ok, det, w = retry(ping(ex.ns, "host-0", "192.168.3.10"), 90); ex.check("host-0 ping 192.168.3.10 after the border router restart (both protocols replayed)", ok, det, w)
+            if cable:
+                ok, det, w = retry(cost("router-1", "eth1", 50000), 60, every=2); ex.check("router-1 knows its serial link's speed again after its restart", ok, det, w)
+        if cable:
+            kind("", "the kind taken away")
+            for pod, iface in ends:
+                ok, det, w = retry(cost(pod, iface, plain[(pod, iface)]), 30, every=2); ex.check(f"{pod} {iface} costs what it did without a kind", plain[(pod, iface)] is not None and ok, det, w)
     teardown(ex); return ex
 
 def pods_ready(ns, pod, timeout):

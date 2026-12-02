@@ -151,6 +151,7 @@ Create a namespace (e.g. `frr-ospf-rip` or any name you prefer).
 
 - **One-way redistribution.** Apply `ospf_remove_redistribute` with `redistribute: "rip"` on `router-1` (or load `network_conf_redistribute.json` with only its `rip_redistribute` line): the OSPF side loses the RIP side's routes while the RIP side keeps the OSPF ones, so `host-0` cannot reach `192.168.2.51`, and `host-2` pinging `192.168.4.10` fails too because the reply has no route back, which is the point. Put it back with `ospf_redistribute`, or give `router-0` a default route instead and compare.
 - **RIP timers.** `rip_set_timers` on `router-2` and `router-1` with `timers: {"update": 5, "timeout": 30, "garbage": 20}` makes RIP converge in seconds instead of minutes after a link goes down; `rip_remove_timers` restores the defaults.
+- **A serial link.** On a cluster that takes link kinds (KubeNDT Meshnet), open the panel of the link between `router-0` and `router-1` and set its Kind to Serial. The link carries 1.544 Mbit/s from then on, and both routers are told so: `vtysh -c "show ip ospf interface eth2"` on `router-0` goes from `Cost: 10` to `Cost: 50000`, with nothing configured by hand. Set the Kind back to the default and the cost returns.
 - **RIPng.** Every RIP action takes `family: "6"`, and a network's family comes from its prefix, so a v6 prefix on the RIP side's links turns the same configuration into RIPng (`ripngd` is already enabled). Example 7 shows dual stack links.
 
 ## Troubleshooting
@@ -161,3 +162,5 @@ Create a namespace (e.g. `frr-ospf-rip` or any name you prefer).
 - If inter-subnet ping fails, check which side is missing routes with `vtysh -c "show ip route"` on `router-0` and `router-2`; each needs the other side's LANs, which only the two lines of `network_conf_redistribute.json` on `router-1` provide.
 - If same-subnet ping fails, verify `br0` exists on the corresponding `switch-*` node and includes all expected interfaces.
 - If outbound internet access is required from downstream networks, verify `router-1` has `SNAT` enabled on `eth0` and that the other two routers keep their default route towards it.
+
+> Last reviewed: 2 Dec 2026

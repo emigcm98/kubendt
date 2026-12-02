@@ -312,3 +312,24 @@ func TestFRRISIS(t *testing.T) {
 		t.Errorf("leaving must be guarded and end with the membership: %v", leave)
 	}
 }
+
+// The bandwidth of every interface goes in one vtysh call, in whole Mbit/s.
+func TestFRRLinkBandwidthCommands(t *testing.T) {
+	d := FRRRouterDriver{}
+	if got := d.LinkBandwidthCommands(nil); got != nil {
+		t.Errorf("nothing to tell: %v", got)
+	}
+	got := d.LinkBandwidthCommands(map[string]int{"eth3": 0, "eth1": 1544, "eth2": 100000})
+	want := [][]string{{"vtysh", "-c", "configure terminal",
+		"-c", "interface eth1", "-c", "bandwidth 2",
+		"-c", "interface eth2", "-c", "bandwidth 100",
+		"-c", "interface eth3", "-c", "no bandwidth"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	for kbit, mbit := range map[int]int{1: 1, 499: 1, 1499: 1, 1500: 2, 1544: 2, 10000: 10, 10_000_000: 10000, 900_000_000: 100000} {
+		if got := frrBandwidthMbit(kbit); got != mbit {
+			t.Errorf("%d kbit/s: got %d Mbit/s, want %d", kbit, got, mbit)
+		}
+	}
+}
