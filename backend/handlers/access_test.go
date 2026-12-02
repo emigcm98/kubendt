@@ -57,6 +57,7 @@ func TestRequireAccessByLevelAndRole(t *testing.T) {
 	editor := &auth.Principal{Identity: "ed", Role: auth.RoleUser, Roles: []string{auth.RoleUser}}
 	owner := &auth.Principal{Identity: "own", Role: auth.RoleUser, Roles: []string{auth.RoleUser}}
 	admin := &auth.Principal{Identity: "adm", Role: auth.RoleAdmin, Roles: []string{auth.RoleAdmin}}
+	root := &auth.Principal{Identity: "root", Role: auth.RoleOwner, Roles: []string{auth.RoleOwner}}
 	levels := map[string]map[string]string{
 		"vic": {"lab": auth.LevelViewer}, "ops": {"lab": auth.LevelOperator},
 		"ed": {"lab": auth.LevelEditor}, "own": {"lab": auth.LevelOwner}, "adm": {},
@@ -96,6 +97,9 @@ func TestRequireAccessByLevelAndRole(t *testing.T) {
 		{admin, "POST", "/namespaces/", 200},
 		{admin, "DELETE", "/namespaces/anything", 200},
 		{admin, "POST", "/kube/context", 200},
+		{owner, "DELETE", "/state/lab/topology/r9-0", 403},
+		{admin, "DELETE", "/state/lab/topology/r9-0", 403},
+		{root, "DELETE", "/state/lab/topology/r9-0", 200},
 		{viewer, "GET", "/unlisted/lab", 403},
 		{nil, "GET", "/healthz", 200},
 	}

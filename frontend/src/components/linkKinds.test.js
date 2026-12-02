@@ -1,4 +1,6 @@
 import {
+  dashOf,
+  dashPeriod,
   kindText,
   labelOfKind,
   legendEntries,
@@ -13,18 +15,42 @@ const KINDS = [
   { name: 'gigabitethernet', label: 'GigabitEthernet', rate: '1gbit', stroke: 'solid' },
   { name: 'serial', label: 'Serial', rate: '1544kbit', stroke: 'serial' },
   { name: 'radio', label: 'Radio', stroke: 'wireless' },
-  { name: 'wifi', label: 'Wi-Fi', stroke: 'wireless' },
+  { name: 'microwave', label: 'Microwave', stroke: 'wireless' },
+  { name: 'wifi', label: 'Wi-Fi', stroke: 'wifi' },
   { name: 'laser', label: 'Laser', stroke: 'beam' },
 ];
 
 test('a kind draws with the stroke the registry gives it, anything else plain', () => {
   expect(strokeOfKind(KINDS, 'serial')).toBe('serial');
-  expect(strokeOfKind(KINDS, 'wifi')).toBe('wireless');
+  expect(strokeOfKind(KINDS, 'wifi')).toBe('wifi');
+  expect(strokeOfKind(KINDS, 'radio')).toBe('wireless');
   expect(strokeOfKind(KINDS, 'ethernet')).toBe('solid');
   expect(strokeOfKind(KINDS, 'laser')).toBe('solid');
   expect(strokeOfKind(KINDS, 'coax')).toBe('solid');
   expect(strokeOfKind([], 'serial')).toBe('solid');
   expect(strokeOfKind(undefined, undefined)).toBe('solid');
+});
+
+test('radio and Wi-Fi are told apart by their dashes, a cable has none', () => {
+  expect(dashOf('wireless').strokeDasharray).toBeTruthy();
+  expect(dashOf('wifi').strokeDasharray).toBeTruthy();
+  expect(dashOf('wifi').strokeDasharray).not.toBe(dashOf('wireless').strokeDasharray);
+  // dots only show with a round cap
+  expect(dashOf('wifi').strokeLinecap).toBe('round');
+  expect(dashOf('serial')).toEqual({});
+  expect(dashOf('solid')).toEqual({});
+  expect(dashOf(undefined)).toEqual({});
+});
+
+test('a dash pattern says how long it is before it repeats', () => {
+  expect(dashPeriod('8 4')).toBe(12);
+  expect(dashPeriod('6,4')).toBe(10);
+  expect(dashPeriod(dashOf('wireless').strokeDasharray)).toBe(8);
+  expect(dashPeriod(dashOf('wifi').strokeDasharray)).toBeCloseTo(4.6);
+  // an odd list repeats twice over
+  expect(dashPeriod('5')).toBe(10);
+  expect(dashPeriod(undefined)).toBe(0);
+  expect(dashPeriod('none')).toBe(0);
 });
 
 test('a serial link has a bolt in its middle and still ends where it must', () => {
@@ -89,9 +115,14 @@ test('the legend names the strokes in use that are not the plain one', () => {
   expect(legendEntries(KINDS, [edge('wifi'), edge('serial'), edge('radio'), edge('wifi')])).toEqual(
     [
       { stroke: 'serial', label: 'Serial' },
-      { stroke: 'wireless', label: 'Radio, Wi-Fi' },
+      { stroke: 'wireless', label: 'Radio' },
+      { stroke: 'wifi', label: 'Wi-Fi' },
     ]
   );
-  expect(legendEntries(KINDS, [edge('wifi')])).toEqual([{ stroke: 'wireless', label: 'Wi-Fi' }]);
+  // kinds drawn alike share an entry
+  expect(legendEntries(KINDS, [edge('microwave'), edge('radio')])).toEqual([
+    { stroke: 'wireless', label: 'Radio, Microwave' },
+  ]);
+  expect(legendEntries(KINDS, [edge('wifi')])).toEqual([{ stroke: 'wifi', label: 'Wi-Fi' }]);
   expect(legendEntries([], [edge('serial')])).toEqual([]);
 });

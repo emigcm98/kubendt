@@ -9,6 +9,9 @@ import {
   meshnetFlavour,
   meshnetName,
   nodeKind,
+  share,
+  podTotals,
+  PodsStat,
 } from './K8sBits';
 
 const fork = {
@@ -213,4 +216,28 @@ describe('nodeKind', () => {
     expect(nodeKind({ roles: ['worker'] })).toBe('worker');
     expect(nodeKind({})).toBe('worker');
   });
+});
+
+test('a share is a percentage of its limit, nothing without one', () => {
+  expect(share(11, 110)).toBeCloseTo(10);
+  expect(share(8, 254)).toBeCloseTo(3.15, 1);
+  expect(share(5, 0)).toBe(0);
+  expect(share(5, undefined)).toBe(0);
+});
+
+test("the cluster's pods are the sum of its nodes', none when no node counts them", () => {
+  const nodes = [
+    { name: 'm', pods: 8, pods_allowed: 110 },
+    { name: 'w1', pods: 14, pods_allowed: 110 },
+    { name: 'w2', pods: 13, pods_allowed: 250 },
+  ];
+  expect(podTotals(nodes)).toEqual({ pods: 35, allowed: 470 });
+  // an older backend, or one that may not list the pods
+  expect(podTotals([{ name: 'm' }, { name: 'w1' }])).toBeNull();
+  expect(podTotals(undefined)).toBeNull();
+
+  const { container, rerender } = render(<PodsStat nodes={nodes} />);
+  expect(container).toHaveTextContent('Pods35 / 470');
+  rerender(<PodsStat nodes={[{ name: 'm' }]} />);
+  expect(container).toBeEmptyDOMElement();
 });

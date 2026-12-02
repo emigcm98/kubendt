@@ -22,7 +22,7 @@ type LinkKind struct {
 	RateKbit int `json:"rateKbit" example:"100000"`
 	// Rate is the same in tc units, empty without one.
 	Rate string `json:"rate,omitempty" example:"100mbit"`
-	// Stroke is how the graph draws it: solid, serial or wireless.
+	// Stroke is how the graph draws it: solid, serial, wireless or wifi.
 	Stroke string `json:"stroke" example:"solid"`
 }
 
@@ -35,7 +35,7 @@ var linkKinds = []LinkKind{
 	{Name: "tengigabitethernet", Label: "TenGigabitEthernet", RateKbit: 10_000_000, Stroke: "solid"},
 	{Name: "serial", Label: "Serial", RateKbit: 1544, Stroke: "serial"},
 	{Name: "radio", Label: "Radio", Stroke: "wireless"},
-	{Name: "wifi", Label: "Wi-Fi", Stroke: "wireless"},
+	{Name: "wifi", Label: "Wi-Fi", Stroke: "wifi"},
 }
 
 // LinkKinds lists the kinds a link may have.

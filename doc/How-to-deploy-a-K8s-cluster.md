@@ -265,6 +265,28 @@ allowedUnsafeSysctls:
 
 The pod subnet is the one flannel's manifest expects (§6.4). Nodes that join afterwards download this configuration from the cluster, so nothing else is needed on the workers. Section 6.2 uses this file.
 
+Each node takes a /24 of that subnet for its pods, 254 addresses, and its kubelet allows 110 pods. Either can be what stops a large lab on one worker, and a node's panel on KubeNDT's cluster page shows how much of both is taken. For more room, give every node a /22 (1022 addresses, 64 nodes in a /16) and raise the pod limit with it, in the same file:
+
+```yaml
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: ClusterConfiguration
+networking:
+  podSubnet: 10.244.0.0/16
+controllerManager:
+  extraArgs:
+    - name: node-cidr-mask-size
+      value: "22"
+---
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+maxPods: 500
+allowedUnsafeSysctls:
+  - net.ipv4.ip_forward
+  - net.ipv6.conf.all.forwarding
+```
+
+A node keeps the range it registered with: on a running cluster the new size only reaches a node that is drained, deleted and joined again.
+
 ### 6.2 Initialize control-plane
 
 Run only on control-plane, with the file from 6.1b:

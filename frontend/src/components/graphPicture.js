@@ -5,7 +5,7 @@
 // out, the picture is the diagram.
 import { NODE_SIZE } from './CustomNode';
 import { anchorAxes, defaultAnchor } from './useLayout';
-import { WIRELESS_DASH, linkPoints, pathOf } from './linkKinds';
+import { dashOf, linkPoints, pathOf } from './linkKinds';
 import hostIcon from '../assets/images/nodes/host.svg';
 import routerIcon from '../assets/images/nodes/router.svg';
 import switchIcon from '../assets/images/nodes/switch.svg';
@@ -425,13 +425,14 @@ const union = (boxes) =>
   );
 
 // A link's line as its kind draws it (data.stroke): a bolt on a serial link,
-// dashes on a wireless one.
+// dashes on a radio one, dots on a Wi-Fi one. The cap is round already.
 const linkSvg = (a, b, stroke, named, color) => {
   const look = `stroke="${color}" stroke-width="1.4" stroke-linecap="round"`;
   if (stroke === 'serial') {
     return `<path d="${pathOf(linkPoints(a, b, stroke, named))}" fill="none" ${look} stroke-linejoin="round"/>`;
   }
-  const dash = stroke === 'wireless' ? ` stroke-dasharray="${WIRELESS_DASH}"` : '';
+  const dashes = dashOf(stroke).strokeDasharray;
+  const dash = dashes ? ` stroke-dasharray="${dashes}"` : '';
   return `<line x1="${a.x.toFixed(2)}" y1="${a.y.toFixed(2)}" x2="${b.x.toFixed(2)}" y2="${b.y.toFixed(2)}" ${look}${dash}/>`;
 };
 

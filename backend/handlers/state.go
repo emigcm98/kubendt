@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 
 	"kubendt/helpers"
@@ -54,6 +55,33 @@ func GetStateObject(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"namespace": namespace, "kind": kind, "name": name, "object": doc, "yaml": text})
+}
+
+// DELETE /state/:namespace/:kind/:name  -> removes an object the listing marks
+// as an orphan, judged again here. The owner account alone.
+func DeleteStateOrphan(c *gin.Context) {
+	if !callerIsOwner(c) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Only the owner deletes orphans.", "code": "OWNER_ONLY"})
+		return
+	}
+	namespace, kind, name := c.Param("namespace"), c.Param("kind"), c.Param("name")
+	row, err := helpers.DeleteStateOrphan(namespace, kind, name)
+	switch {
+	case err == nil:
+		c.JSON(http.StatusOK, gin.H{"deleted": row})
+	case errors.Is(err, helpers.ErrNotManaged):
+		c.JSON(http.StatusNotFound, gin.H{"error": "Not a namespace of KubeNDT."})
+	case errors.Is(err, helpers.ErrNotOrphan):
+		c.JSON(http.StatusConflict, gin.H{"error": "This object is not an orphan, KubeNDT uses it.", "code": "NOT_ORPHAN"})
+	case errors.Is(err, helpers.ErrNamespaceLocked):
+		c.JSON(http.StatusConflict, gin.H{"error": "The namespace has an operation in progress, try again when it ends.", "code": "OPERATION_IN_PROGRESS"})
+	case apierrors.IsNotFound(err):
+		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+	case apierrors.IsConflict(err):
+		c.JSON(http.StatusConflict, gin.H{"error": "The object changed while it was being deleted, look at it again.", "code": "CHANGED"})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	}
 }
 
 func isUnknownKind(err error) bool {

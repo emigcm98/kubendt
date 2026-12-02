@@ -1,8 +1,27 @@
 // How a link's kind is drawn and worded. The live graph and the picture
 // export share this, so a link looks the same in both.
 
-// The dashes of a wireless link.
-export const WIRELESS_DASH = '3 5';
+// What the kinds with no cable add to a line: dashes for a radio link, dots
+// for a Wi-Fi one, which need the round cap to show.
+const DASHES = {
+  wireless: { strokeDasharray: '3 5' },
+  wifi: { strokeDasharray: '0.1 4.5', strokeLinecap: 'round' },
+};
+
+// The style a stroke adds to a link's line, none for a cable.
+export const dashOf = (stroke) => DASHES[stroke] || {};
+
+// How long a dash pattern is before it repeats, 0 for none. An odd list of
+// lengths repeats twice over, as SVG reads it.
+export const dashPeriod = (dashes) => {
+  const lengths = String(dashes || '')
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map(Number);
+  if (lengths.length === 0 || lengths.some((n) => !(n >= 0))) return 0;
+  const sum = lengths.reduce((a, b) => a + b, 0);
+  return lengths.length % 2 ? sum * 2 : sum;
+};
 
 // Half the bolt of a serial link: how far it leans along the cable and how
 // far it reaches to each side.
@@ -13,7 +32,7 @@ const BOLT_ACROSS = 6;
 // the registry does not know draws like a link without one.
 export const strokeOfKind = (kinds, name) => {
   const stroke = (kinds || []).find((k) => k.name === name)?.stroke;
-  return stroke === 'serial' || stroke === 'wireless' ? stroke : 'solid';
+  return stroke === 'serial' || DASHES[stroke] ? stroke : 'solid';
 };
 
 export const labelOfKind = (kinds, name) =>

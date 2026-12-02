@@ -10,7 +10,7 @@ import {
   useStoreApi,
 } from 'reactflow';
 import { paintGraph, loadIcons, loadIconInsets, readTokens } from './graphPicture';
-import { WIRELESS_DASH, legendEntries, linkPoints, pathOf, strokeOfKind } from './linkKinds';
+import { dashOf, dashPeriod, legendEntries, linkPoints, pathOf, strokeOfKind } from './linkKinds';
 import LinkEdge from './LinkEdge';
 import AnnotationNode from './AnnotationNode';
 import AnnotationToolbar from './AnnotationToolbar';
@@ -552,15 +552,15 @@ const InnerGraph = ({
 
   const displayedEdges = edges.map((e) => {
     let styled = e;
-    // A link's kind draws it: a bolt on a serial one, dashes on a wireless
-    // one. The dashes sit under the styles below, which keep their own.
+    // A link's kind draws it: a bolt on a serial one, dashes or dots on one
+    // with no cable. They sit under the styles below, which keep their own.
     const stroke = strokeOfKind(linkKinds?.kinds, e.data?.kind);
     if (stroke !== 'solid') {
       styled = {
         ...styled,
         data: { ...styled.data, stroke },
         style: {
-          ...(stroke === 'wireless' ? { strokeDasharray: WIRELESS_DASH } : {}),
+          ...dashOf(stroke),
           strokeLinejoin: 'round',
           ...styled.style,
         },
@@ -595,7 +595,8 @@ const InnerGraph = ({
           ...styled.style,
           stroke: 'var(--graph-edge-selected)',
           strokeWidth: (styled.style?.strokeWidth || 2) + 1,
-          strokeDasharray: '8 4',
+          // A radio or Wi-Fi link keeps the dashes that tell it apart.
+          strokeDasharray: dashOf(stroke).strokeDasharray || '8 4',
         },
         animated: true,
       };
@@ -624,6 +625,16 @@ const InnerGraph = ({
           opacity: 0.85,
         },
         animated: true,
+      };
+    }
+    // A flowing link moves a whole period of its own dashes, or the pattern
+    // jumps at every loop of the stock animation's ten pixels.
+    const period = styled.animated ? dashPeriod(styled.style?.strokeDasharray) : 0;
+    if (period > 0) {
+      styled = {
+        ...styled,
+        className: `${styled.className || ''} link-flow`.trim(),
+        style: { ...styled.style, '--link-period': period },
       };
     }
     return styled;
@@ -936,7 +947,7 @@ const InnerGraph = ({
                   <svg width="34" height="14" aria-hidden="true">
                     <path
                       d={pathOf(linkPoints({ x: 2, y: 7 }, { x: 32, y: 7 }, entry.stroke))}
-                      strokeDasharray={entry.stroke === 'wireless' ? WIRELESS_DASH : undefined}
+                      style={dashOf(entry.stroke)}
                     />
                   </svg>
                   {entry.label}

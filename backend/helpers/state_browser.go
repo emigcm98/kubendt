@@ -3,7 +3,9 @@ package helpers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"sync"
@@ -17,6 +19,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	appsv1client "k8s.io/client-go/kubernetes/typed/apps/v1"
 	coordinationclient "k8s.io/client-go/kubernetes/typed/coordination/v1"
@@ -41,6 +44,9 @@ type StateObject struct {
 	CreatedAt       string            `json:"created_at,omitempty"`
 	ResourceVersion string            `json:"resource_version"`
 	Labels          map[string]string `json:"labels,omitempty"`
+	// Orphan says why the object is left over and may be deleted from the
+	// browser, empty for one that belongs.
+	Orphan string `json:"orphan,omitempty"`
 }
 
 // NamespaceState is a namespace with its objects, a lab or the system one.
@@ -162,8 +168,15 @@ func ListStateNamespaces() ([]NamespaceState, error) {
 	return out, nil
 }
 
-// ListStateObjects is what a namespace holds, the Namespace object first.
+// ListStateObjects is what a namespace holds, the Namespace object first,
+// with what is left over in it marked.
 func ListStateObjects(namespace string) ([]StateObject, error) {
+	return listStateObjects(namespace, false)
+}
+
+// listStateObjects with underLock is the read of a caller that holds the
+// namespace's operation lock itself.
+func listStateObjects(namespace string, underLock bool) ([]StateObject, error) {
 	ctx := context.TODO()
 	var rows []StateObject
 
@@ -173,11 +186,23 @@ func ListStateObjects(namespace string) ([]StateObject, error) {
 	}
 	rows = append(rows, namespaceRow(ns))
 
+	// Orphans are judged in KubeNDT's namespaces alone, and never in one that
+	// is changing: going away, or with an operation that holds its lock at
+	// either end of this read.
+	now := lockNow().UTC()
+	judged := managedNamespace(ns) && ns.DeletionTimestamp == nil
+	if judged && !underLock {
+		if l, err := stateLeases(namespace).Get(ctx, LockLeaseName, metav1.GetOptions{}); err == nil && !leaseExpired(l, now) {
+			judged = false
+		}
+	}
+
 	stsList, err := stateStatefulSets(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("could not list the StatefulSets of %s: %w", namespace, err)
 	}
 	nodes := map[string]bool{}
+	lab := labShape{replicas: map[string]int{}, pods: map[string]bool{}}
 	for i := range stsList.Items {
 		sts := &stsList.Items[i]
 		nodes[sts.Name] = true
@@ -185,6 +210,7 @@ func ListStateObjects(namespace string) ([]StateObject, error) {
 		if sts.Spec.Replicas != nil {
 			replicas = *sts.Spec.Replicas
 		}
+		lab.replicas[sts.Name] = int(replicas)
 		labels := sts.Spec.Template.Labels
 		rows = append(rows, StateObject{
 			Kind: "StatefulSet", Name: sts.Name, Namespace: namespace, Role: "node", Node: sts.Name,
@@ -200,6 +226,7 @@ func ListStateObjects(namespace string) ([]StateObject, error) {
 	}
 	for i := range pods.Items {
 		pod := &pods.Items[i]
+		lab.pods[pod.Name] = true
 		node := pod.Labels["app"]
 		if node == "" {
 			node = nodeOfPod(pod.Name)
@@ -255,7 +282,11 @@ func ListStateObjects(namespace string) ([]StateObject, error) {
 		return nil, fmt.Errorf("could not list the Leases of %s: %w", namespace, err)
 	}
 	for i := range leases.Items {
-		rows = append(rows, leaseRow(&leases.Items[i]))
+		l := &leases.Items[i]
+		if l.Name == LockLeaseName && !leaseExpired(l, now) && !underLock {
+			judged = false
+		}
+		rows = append(rows, leaseRow(l, now))
 	}
 
 	limits, err := stateLimitRanges(namespace).List(ctx, metav1.ListOptions{})
@@ -272,6 +303,14 @@ func ListStateObjects(namespace string) ([]StateObject, error) {
 		}
 	}
 
+	if judged {
+		markOrphans(rows, lab)
+	} else {
+		for i := range rows {
+			rows[i].Orphan = ""
+		}
+	}
+
 	sort.SliceStable(rows, func(i, j int) bool {
 		if ri, rj := rankOf(rows[i].Role), rankOf(rows[j].Role); ri != rj {
 			return ri < rj
@@ -279,6 +318,67 @@ func ListStateObjects(namespace string) ([]StateObject, error) {
 		return rows[i].Name < rows[j].Name
 	})
 	return rows, nil
+}
+
+// managedNamespace says a namespace is a lab of KubeNDT or its system one.
+func managedNamespace(ns *corev1.Namespace) bool {
+	return ns.Labels["kubendt/enabled"] == "true" || ns.Name == SystemNamespace()
+}
+
+// labShape is what a pod's objects are judged against: the replicas of each
+// StatefulSet and the pods there are.
+type labShape struct {
+	replicas map[string]int
+	pods     map[string]bool
+}
+
+// gone says no node of the lab has the pod. The StatefulSet decides, since a
+// restart leaves a pod missing for a while, and a pod that is there by any
+// other hand keeps its objects too.
+func (l labShape) gone(pod string) bool {
+	if l.pods[pod] {
+		return false
+	}
+	node, index, ok := SplitIndexedPodName(pod)
+	if !ok {
+		return true
+	}
+	replicas, has := l.replicas[node]
+	return !has || index >= replicas
+}
+
+// markOrphans says which rows are left over, by what the platform's own
+// operations do: deleting a node or scaling it down takes the Topology and
+// the history of each pod with it. An expired Lease is marked on its own row,
+// and the layout the attic keeps is marked as what it is, kept.
+func markOrphans(rows []StateObject, lab labShape) {
+	for i := range rows {
+		r := &rows[i]
+		switch r.Role {
+		case "topology":
+			if lab.gone(r.Name) {
+				r.Orphan = "no node of the lab has the pod " + r.Name
+			}
+		case "history":
+			if pod := r.Labels[historyPodLabel]; pod != "" && lab.gone(pod) {
+				r.Orphan = "no node of the lab has the pod " + pod
+			}
+		case "layout-attic":
+			kept := r.Labels["kubendt/namespace"]
+			if kept == "" {
+				continue
+			}
+			// A namespace on its way out is gone already: this is the copy
+			// its deletion just kept.
+			ns, err := stateNamespaces().Get(context.TODO(), kept, metav1.GetOptions{})
+			switch {
+			case apierrors.IsNotFound(err) || (err == nil && ns.DeletionTimestamp != nil):
+				r.Orphan = "kept for the deleted namespace " + kept + ", a new one of that name would take it back"
+			case err == nil:
+				r.Orphan = "left behind, the namespace " + kept + " exists again"
+			}
+		}
+	}
 }
 
 func limitRangeDetail(lr *corev1.LimitRange) string {
@@ -419,7 +519,7 @@ func secretRow(s *corev1.Secret) (StateObject, bool) {
 	return row, true
 }
 
-func leaseRow(l *coordinationv1.Lease) StateObject {
+func leaseRow(l *coordinationv1.Lease, now time.Time) StateObject {
 	row := StateObject{
 		Kind: "Lease", Name: l.Name, Namespace: l.Namespace, Size: jsonSize(l),
 		CreatedAt: stamp(l.CreationTimestamp), ResourceVersion: l.ResourceVersion, Labels: l.Labels,
@@ -436,10 +536,8 @@ func leaseRow(l *coordinationv1.Lease) StateObject {
 	if l.Spec.HolderIdentity != nil {
 		holder = *l.Spec.HolderIdentity
 	}
-	expired := false
-	if l.Spec.RenewTime != nil && l.Spec.LeaseDurationSeconds != nil {
-		expired = time.Since(l.Spec.RenewTime.Time) > time.Duration(*l.Spec.LeaseDurationSeconds)*time.Second
-	}
+	// Expired as the lock itself reckons it, so the two never disagree.
+	expired := leaseExpired(l, now)
 	switch {
 	case holder == "":
 		row.Detail = "free"
@@ -447,6 +545,9 @@ func leaseRow(l *coordinationv1.Lease) StateObject {
 		row.Detail = "expired, was held by " + holder
 	default:
 		row.Detail = "held by " + holder
+	}
+	if expired {
+		row.Orphan = "expired, its holder is gone"
 	}
 	if op := l.Annotations["kubendt/operation"]; op != "" && holder != "" {
 		row.Detail += " for " + op
@@ -522,4 +623,101 @@ func GetStateObject(namespace, kind, name string) (map[string]any, string, error
 		return nil, "", err
 	}
 	return doc, string(raw), nil
+}
+
+// Errors of DeleteStateOrphan the handler tells apart.
+var (
+	ErrNotOrphan       = errors.New("the object is not left over")
+	ErrNamespaceLocked = errors.New("the namespace has an operation in progress")
+	ErrNotManaged      = errors.New("not a namespace of KubeNDT")
+)
+
+// DeleteStateOrphan deletes one left-over object. The row the caller saw
+// decides nothing: the namespace's operation lock is taken as any operation
+// takes it, the object read again and judged by the same rules, and it goes
+// only as it was read.
+func DeleteStateOrphan(namespace, kind, name string) (StateObject, error) {
+	ctx := context.TODO()
+	// Nothing is written, the lock included, in a namespace that is not ours.
+	ns, err := stateNamespaces().Get(ctx, namespace, metav1.GetOptions{})
+	if err != nil {
+		return StateObject{}, err
+	}
+	if !managedNamespace(ns) {
+		return StateObject{}, ErrNotManaged
+	}
+	if namespace != SystemNamespace() {
+		if strings.EqualFold(kind, "Lease") && name == LockLeaseName {
+			return dropExpiredLock(namespace)
+		}
+		if _, acquired, err := AcquireNamespaceOperationLock(namespace, "state-cleanup"); err != nil {
+			return StateObject{}, err
+		} else if !acquired {
+			return StateObject{}, ErrNamespaceLocked
+		}
+		defer func() {
+			if err := ReleaseNamespaceOperationLock(namespace); err != nil {
+				log.Printf("⚠️ State cleanup: %v", err)
+			}
+		}()
+	}
+	rows, err := listStateObjects(namespace, true)
+	if err != nil {
+		return StateObject{}, err
+	}
+	row := findStateRow(rows, kind, name)
+	if row == nil {
+		return StateObject{}, apierrors.NewNotFound(schema.GroupResource{Resource: strings.ToLower(kind)}, name)
+	}
+	if row.Orphan == "" {
+		return StateObject{}, ErrNotOrphan
+	}
+	opts := metav1.DeleteOptions{Preconditions: &metav1.Preconditions{ResourceVersion: &row.ResourceVersion}}
+	switch row.Kind {
+	case "Topology":
+		err = stateTopologies(namespace).Delete(ctx, name, opts)
+	case "ConfigMap":
+		err = stateConfigMaps(namespace).Delete(ctx, name, opts)
+	case "Lease":
+		err = stateLeases(namespace).Delete(ctx, name, opts)
+	default:
+		return StateObject{}, ErrNotOrphan
+	}
+	if err != nil {
+		return StateObject{}, err
+	}
+	log.Printf("🧹 State cleanup: %s %s/%s deleted (%s)", row.Kind, namespace, name, row.Orphan)
+	return *row, nil
+}
+
+// dropExpiredLock removes a lock its holder left behind the way the next
+// operation would: taken over, then released.
+func dropExpiredLock(namespace string) (StateObject, error) {
+	l, err := stateLeases(namespace).Get(context.TODO(), LockLeaseName, metav1.GetOptions{})
+	if err != nil {
+		return StateObject{}, err
+	}
+	row := leaseRow(l, lockNow().UTC())
+	if row.Orphan == "" {
+		return StateObject{}, ErrNamespaceLocked
+	}
+	if _, acquired, err := AcquireNamespaceOperationLock(namespace, "state-cleanup"); err != nil {
+		return StateObject{}, err
+	} else if !acquired {
+		return StateObject{}, ErrNamespaceLocked
+	}
+	if err := ReleaseNamespaceOperationLock(namespace); err != nil {
+		return StateObject{}, err
+	}
+	log.Printf("🧹 State cleanup: Lease %s/%s deleted (%s)", namespace, LockLeaseName, row.Orphan)
+	return row, nil
+}
+
+func findStateRow(rows []StateObject, kind, name string) *StateObject {
+	for i := range rows {
+		if strings.EqualFold(rows[i].Kind, kind) && rows[i].Name == name {
+			return &rows[i]
+		}
+	}
+	return nil
 }

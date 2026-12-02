@@ -479,6 +479,13 @@ definitions:
       name:
         example: k8s-worker-1
         type: string
+      pods:
+        description: The pods the node runs and how many its kubelet takes.
+        example: 41
+        type: integer
+      pods_allowed:
+        example: 110
+        type: integer
       roles:
         example:
         - worker
@@ -1281,7 +1288,7 @@ definitions:
         example: 100000
         type: integer
       stroke:
-        description: 'How the graph draws it: solid, serial or wireless.'
+        description: 'How the graph draws it: solid, serial, wireless or wifi.'
         example: solid
         type: string
     type: object
@@ -2295,6 +2302,17 @@ definitions:
         items:
           type: string
         type: array
+      pod_ranges:
+        description: |-
+          How much of each of the node's pod ranges is taken, absent where the
+          cluster's network gives addresses from a pool of its own.
+        items:
+          $ref: '#/definitions/types.PodRangeDoc'
+        type: array
+      pods:
+        description: The pods the node runs, to read against allocatable.pods.
+        example: 41
+        type: integer
       roles:
         example:
         - worker
@@ -2772,6 +2790,19 @@ definitions:
         example: host-0
         type: string
     type: object
+  types.PodRangeDoc:
+    properties:
+      addresses:
+        description: Absent for an IPv6 range.
+        example: 254
+        type: integer
+      cidr:
+        example: 10.244.1.0/24
+        type: string
+      used:
+        example: 37
+        type: integer
+    type: object
   types.PodTimeline:
     properties:
       kubernetes:
@@ -3196,6 +3227,11 @@ definitions:
       node:
         example: r1
         type: string
+      orphan:
+        description: Why the object is left over and may be deleted, absent for one
+          that belongs.
+        example: no node of the lab has the pod r3-0
+        type: string
       resource_version:
         example: "184512"
         type: string
@@ -3226,6 +3262,11 @@ definitions:
           kind: ConfigMap
           ...
         type: string
+    type: object
+  types.StateOrphanDeletedDoc:
+    properties:
+      deleted:
+        $ref: '#/definitions/types.StateObjectDoc'
     type: object
   types.TCClassEntry:
     properties:
@@ -5887,6 +5928,53 @@ paths:
       tags:
       - state
   /state/{namespace}/{kind}/{name}:
+    delete:
+      description: 'Removes an object the listing marks with `orphan`: a Topology
+        or a history of a pod no node of the lab has, an expired lock or claim, a
+        layout kept for a deleted namespace. The object is judged again before it
+        goes. For the owner account alone.'
+      parameters:
+      - description: Namespace name
+        in: path
+        name: namespace
+        required: true
+        type: string
+      - description: topology, configmap or lease
+        in: path
+        name: kind
+        required: true
+        type: string
+      - description: Object name
+        in: path
+        name: name
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/types.StateOrphanDeletedDoc'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "409":
+          description: Not an orphan, changed meanwhile, or an operation in progress
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+      summary: Delete an orphan
+      tags:
+      - state
     get:
       description: An object as the API server holds it, without managed fields and
         with a Secret's values replaced by their sizes, as a document and as YAML.

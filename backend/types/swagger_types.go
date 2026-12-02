@@ -641,6 +641,9 @@ type ClusterNodeInfo struct {
 	// The largest MTU a link from this node to another carries without
 	// fragmenting, where KubeNDT Meshnet publishes it.
 	VXLANMTU int `json:"vxlan_mtu,omitempty" example:"1450"`
+	// The pods the node runs and how many its kubelet takes.
+	Pods        int `json:"pods,omitempty" example:"41"`
+	PodsAllowed int `json:"pods_allowed,omitempty" example:"110"`
 }
 
 // DeployFailedResponse is the 500 of a deploy. When the pods are the cause
@@ -801,6 +804,19 @@ type NodeDetailResponse struct {
 	// The largest MTU a link from this node to another carries without
 	// fragmenting, where KubeNDT Meshnet publishes it.
 	VXLANMTU int `json:"vxlan_mtu,omitempty" example:"1450"`
+	// The pods the node runs, to read against allocatable.pods.
+	Pods int `json:"pods,omitempty" example:"41"`
+	// How much of each of the node's pod ranges is taken, absent where the
+	// cluster's network gives addresses from a pool of its own.
+	PodRanges []PodRangeDoc `json:"pod_ranges,omitempty"`
+}
+
+// PodRangeDoc is one pod range of a node and the addresses taken of it.
+type PodRangeDoc struct {
+	CIDR string `json:"cidr" example:"10.244.1.0/24"`
+	// Absent for an IPv6 range.
+	Addresses int `json:"addresses,omitempty" example:"254"`
+	Used      int `json:"used" example:"37"`
 }
 
 // ─── System ──────────────────────────────────────────────────────────────────
@@ -1169,6 +1185,8 @@ type StateObjectDoc struct {
 	CreatedAt       string            `json:"created_at,omitempty" example:"2026-11-20T07:30:00Z"`
 	ResourceVersion string            `json:"resource_version" example:"184512"`
 	Labels          map[string]string `json:"labels,omitempty"`
+	// Why the object is left over and may be deleted, absent for one that belongs.
+	Orphan string `json:"orphan,omitempty" example:"no node of the lab has the pod r3-0"`
 }
 
 // NamespaceStateDoc is a namespace of the state browser with its objects.
@@ -1197,6 +1215,11 @@ type StateObjectResponseDoc struct {
 	Name      string                 `json:"name" example:"kubendt-internal-layout"`
 	Object    map[string]interface{} `json:"object"`
 	YAML      string                 `json:"yaml" example:"apiVersion: v1\nkind: ConfigMap\n..."`
+}
+
+// StateOrphanDeletedDoc is returned by DELETE /state/:namespace/:kind/:name.
+type StateOrphanDeletedDoc struct {
+	Deleted StateObjectDoc `json:"deleted"`
 }
 
 // SettingDoc is one setting the portal may change.
@@ -1236,7 +1259,7 @@ type LinkKindDoc struct {
 	RateKbit int `json:"rateKbit" example:"100000"`
 	// The same in tc units, absent without one.
 	Rate string `json:"rate,omitempty" example:"100000kbit"`
-	// How the graph draws it: solid, serial or wireless.
+	// How the graph draws it: solid, serial, wireless or wifi.
 	Stroke string `json:"stroke" example:"solid"`
 }
 

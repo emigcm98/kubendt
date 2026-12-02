@@ -210,12 +210,14 @@ func SetupRoutes(router *gin.Engine) {
 		clusterGroup.GET("/nodes/:name", handlers.GetClusterNodeDetail)
 	}
 
-	// The state browser: every object KubeNDT creates or uses, read-only
+	// The state browser: every object KubeNDT creates or uses, read-only but
+	// for what it marks as left over
 	stateGroup := router.Group("/state")
 	{
 		stateGroup.GET("", handlers.GetClusterState)
 		stateGroup.GET("/:namespace", handlers.GetNamespaceState)
 		stateGroup.GET("/:namespace/:kind/:name", handlers.GetStateObject)
+		stateGroup.DELETE("/:namespace/:kind/:name", handlers.DeleteStateOrphan)
 	}
 
 	kubeGroup := router.Group("/kube")

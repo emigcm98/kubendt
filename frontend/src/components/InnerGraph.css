@@ -487,6 +487,17 @@
 }
 
 /* What the strokes of the links mean, shown while one is not the plain one. */
+/* The flow of a selected link, a period of its own dashes per beat. */
+.react-flow__edge.animated.link-flow path.react-flow__edge-path {
+  animation: link-flow 0.5s linear infinite;
+}
+
+@keyframes link-flow {
+  from {
+    stroke-dashoffset: var(--link-period);
+  }
+}
+
 .graph-legend {
   display: flex;
   flex-direction: column;

@@ -3,7 +3,7 @@ import { ReactComponent as WarningIcon } from '../assets/images/icons/warning.sv
 import { ReactComponent as CloseIcon } from '../assets/images/icons/close.svg';
 import { ReactComponent as ClusterIcon } from '../assets/images/icons/cluster.svg';
 import { API_BASE_URL } from '../config';
-import { Meter, MeshnetLink, NodeRole, NoLabs, meshnetName } from './K8sBits';
+import { Meter, MeshnetLink, NodeRole, NoLabs, meshnetName, share } from './K8sBits';
 import './K8sNodeInfoPanel.css';
 
 // Format byte counts into a compact human-readable string ("4.32 GiB").
@@ -25,6 +25,20 @@ const formatCpu = (milli) => {
   if (milli >= 1000) return `${(milli / 1000).toFixed(2)} cores`;
   return `${milli}m`;
 };
+
+// A count against its limit, one row of the usage section. Without a limit
+// the count stands alone.
+const CountRow = ({ label, used, limit, title }) => (
+  <div className="kni-usage" title={title}>
+    <span>{label}</span>
+    <Meter value={share(used, limit)} kind="count" />
+    <span>
+      {used}
+      {limit > 0 && ` / ${limit}`}
+      {limit > 0 && <b>{share(used, limit).toFixed(1)}%</b>}
+    </span>
+  </div>
+);
 
 const sortEntries = (obj) => Object.entries(obj || {}).sort(([a], [b]) => a.localeCompare(b));
 
@@ -184,8 +198,29 @@ const K8sNodeInfoPanel = ({ nodeName, onClose }) => {
                     </div>
                   </>
                 ) : (
-                  <p className="kni-note">No metrics-server, so no usage figures.</p>
+                  <p className="kni-note">No metrics-server, so no CPU or RAM figures.</p>
                 )}
+                {/* The two limits of a large lab on one worker: the pods its
+                    kubelet takes and the addresses of its pod range. */}
+                {typeof data.pods === 'number' && (
+                  <CountRow
+                    label="Pods"
+                    used={data.pods}
+                    limit={data.allocatable?.pods}
+                    title="Pods on this node, of those its kubelet takes"
+                  />
+                )}
+                {(data.pod_ranges || [])
+                  .filter((r) => r.addresses > 0)
+                  .map((r) => (
+                    <CountRow
+                      key={r.cidr}
+                      label="IPs"
+                      used={r.used}
+                      limit={r.addresses}
+                      title={`Addresses of ${r.cidr} held by this node's pods`}
+                    />
+                  ))}
               </Section>
 
               <Section title="Meshnet">
@@ -243,7 +278,7 @@ const K8sNodeInfoPanel = ({ nodeName, onClose }) => {
                 <KV k="Created" v={data.creation_timestamp} mono />
               </Section>
 
-              <Section title="Capacity vs allocatable">
+              <Section title="Allocatable / capacity">
                 <div className="kni-cap-row">
                   <div className="kni-cap-cell">
                     <span className="kni-cap-label">CPU</span>

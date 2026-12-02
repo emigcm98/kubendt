@@ -7,6 +7,7 @@ import (
 	"kubendt/helpers"
 	"kubendt/kubeclient"
 	"kubendt/types"
+	"log"
 	"net/http"
 	"os"
 	"slices"
@@ -39,6 +40,10 @@ type NodeInfo struct {
 	// VXLANMTU is the largest MTU a link from this node to another carries
 	// without fragmenting, where KubeNDT Meshnet publishes it.
 	VXLANMTU int `json:"vxlan_mtu,omitempty"`
+	// Pods is how many pods the node runs and PodsAllowed how many its
+	// kubelet takes. Pods is absent when the pods could not be listed.
+	Pods        *int  `json:"pods,omitempty"`
+	PodsAllowed int64 `json:"pods_allowed,omitempty"`
 }
 
 // MeshnetStatus reports whether the Meshnet CNI dataplane is running. The
@@ -496,6 +501,15 @@ func GetClusterStatus(c *gin.Context) {
 		nodeMTUs = helpers.NodeLinkMTUs(meshnet.Namespace)
 	}
 
+	// One listing of the cluster's pods for every node's count, from the API
+	// server's cache: the page asks again every few seconds.
+	var podsOn map[string]int
+	if pods, err := kubeclient.Clientset.CoreV1().Pods(metav1.NamespaceAll).List(ctx, metav1.ListOptions{ResourceVersion: "0"}); err == nil {
+		podsOn = helpers.PodsPerNode(pods.Items)
+	} else {
+		log.Printf("⚠️ Could not list the cluster's pods: %v", err)
+	}
+
 	nodeInfos := []NodeInfo{}
 	readyCount := 0
 
@@ -571,6 +585,12 @@ func GetClusterStatus(c *gin.Context) {
 			nodeMeshnet = s
 		}
 
+		var podCount *int
+		if podsOn != nil {
+			n := podsOn[node.Name]
+			podCount = &n
+		}
+
 		nodeInfos = append(nodeInfos, NodeInfo{
 			Name:             node.Name,
 			Roles:            roles,
@@ -585,6 +605,8 @@ func GetClusterStatus(c *gin.Context) {
 			Meshnet:          nodeMeshnet,
 			Schedulable:      nodeSchedulable(&node),
 			VXLANMTU:         nodeMTUs[node.Name],
+			Pods:             podCount,
+			PodsAllowed:      node.Status.Allocatable.Pods().Value(),
 		})
 	}
 
@@ -693,6 +715,12 @@ type NodeDetailResponse struct {
 	// VXLANMTU is the largest MTU a link from this node to another carries
 	// without fragmenting, where KubeNDT Meshnet publishes it.
 	VXLANMTU int `json:"vxlan_mtu,omitempty"`
+	// Pods is how many pods the node runs, to read against allocatable.pods.
+	// Absent when the pods could not be listed.
+	Pods *int `json:"pods,omitempty"`
+	// PodRanges is how much of each of the node's pod ranges is taken, left
+	// out where the cluster's network gives addresses from a pool of its own.
+	PodRanges []helpers.PodRange `json:"pod_ranges,omitempty"`
 }
 
 func resourceQuantity(rl v1.ResourceList) NodeResourceQuantity {
@@ -808,6 +836,15 @@ func GetClusterNodeDetail(c *gin.Context) {
 		vxlanMTU = helpers.NodeLinkMTUs(meshnetStatus.Namespace)[node.Name]
 	}
 
+	var podCount *int
+	var podRanges []helpers.PodRange
+	if pods, err := kubeclient.Clientset.CoreV1().Pods(metav1.NamespaceAll).List(ctx, metav1.ListOptions{FieldSelector: "spec.nodeName=" + node.Name}); err == nil {
+		n, ranges := helpers.NodePodRanges(node.Spec.PodCIDRs, pods.Items)
+		podCount, podRanges = &n, ranges
+	} else {
+		log.Printf("⚠️ Could not list the pods of node %s: %v", node.Name, err)
+	}
+
 	resp := NodeDetailResponse{
 		Name:              node.Name,
 		Roles:             roles,
@@ -840,6 +877,8 @@ func GetClusterNodeDetail(c *gin.Context) {
 		Meshnet:          meshnetState,
 		MeshnetPod:       meshnetPod,
 		VXLANMTU:         vxlanMTU,
+		Pods:             podCount,
+		PodRanges:        podRanges,
 	}
 
 	c.JSON(http.StatusOK, resp)

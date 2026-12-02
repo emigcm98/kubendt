@@ -100,6 +100,8 @@ test('a link draws as its kind does, with a legend for the strokes in use', () =
 
   const wireless = paintGraph({ nodes: two, edges: link('wireless'), margin: 0, icons });
   expect(wireless.svg).toContain('stroke-dasharray="3 5"');
+  const wifi = paintGraph({ nodes: two, edges: link('wifi'), margin: 0, icons });
+  expect(wifi.svg).toMatch(/stroke-linecap="round" stroke-dasharray="0\.1 [0-9.]+"/);
 
   const legend = [{ stroke: 'serial', label: 'Serial' }];
   const serial = paintGraph({ nodes: two, edges: link('serial'), margin: 0, icons, legend });
