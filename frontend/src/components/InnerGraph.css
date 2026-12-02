@@ -485,3 +485,33 @@
 .react-flow__background circle {
   fill: var(--graph-dot);
 }
+
+/* What the strokes of the links mean, shown while one is not the plain one. */
+.graph-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 9px;
+  font-size: 11px;
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  pointer-events: none;
+  user-select: none;
+}
+
+.graph-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.graph-legend-row path {
+  fill: none;
+  stroke: var(--graph-edge);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import './TCPanel.css';
 import ToolWindowHead from './ToolWindowHead';
 import fitInView from './fitInView';
+import { speedText } from './linkKinds';
 import { API_BASE_URL } from '../config';
 import { ReactComponent as SlidersIcon } from '../assets/images/icons/sliders.svg';
 import { ReactComponent as WarningIcon } from '../assets/images/icons/warning.svg';
@@ -411,7 +412,7 @@ const actionOutcome = async (res) => {
   // What the daemon refused of a declared shaping comes apart from the actions.
   const refused = (data?.errors || []).map((e) => e.error).filter(Boolean);
   if (refused.length > 0) throw new Error(refused.join('; '));
-  return results[0];
+  return { ...results[0], warnings: data?.warnings || [] };
 };
 
 const postConfigure = (namespace, body) =>
@@ -490,6 +491,7 @@ const TCPanel = ({
   focusToken = 0,
   interfaces = null,
   peers = {},
+  linkSpeeds = {},
   symmetric = false,
   zIndex = 1000,
   minimized = false,
@@ -635,7 +637,7 @@ const TCPanel = ({
   // Auto-dismiss the feedback banner.
   useEffect(() => {
     if (!feedback) return;
-    const t = setTimeout(() => setFeedback(null), feedback.type === 'error' ? 8000 : 4000);
+    const t = setTimeout(() => setFeedback(null), feedback.type === 'ok' ? 4000 : 8000);
     return () => clearTimeout(t);
   }, [feedback]);
 
@@ -687,13 +689,19 @@ const TCPanel = ({
       await fetchStates();
       setIsDraft(false);
       const where = withPeer ? `${selected} and ${peer.node}:${peer.iface}` : selected;
-      setFeedback({
-        type: 'ok',
-        text:
-          outcome.status === 'skipped'
-            ? `${qdiscData.qdisc} already applied to ${where} with these settings`
-            : `${qdiscData.qdisc} applied to ${where}`,
-      });
+      // A rate above what the link's kind carries is kept and has no effect.
+      const above = outcome.warnings.filter((w) => w.kind === 'shaping_above_link');
+      setFeedback(
+        above.length > 0
+          ? { type: 'warn', text: `Applied. ${above.map((w) => w.detail).join('. ')}` }
+          : {
+              type: 'ok',
+              text:
+                outcome.status === 'skipped'
+                  ? `${qdiscData.qdisc} already applied to ${where} with these settings`
+                  : `${qdiscData.qdisc} applied to ${where}`,
+            }
+      );
     } catch (err) {
       console.error('❌ Error applying qdisc:', err);
       setFeedback({ type: 'error', text: `Could not apply qdisc: ${err.message}` });
@@ -1196,6 +1204,12 @@ const TCPanel = ({
         {loading && !states && <p className="tc-loading">Reading traffic control state…</p>}
         {loadError && <p className="tc-error">{loadError}</p>}
         {states && renderForm()}
+        {states && selected && linkSpeeds[selected] && (
+          <p className="tc-hint">
+            The link itself carries <strong>{speedText(linkSpeeds[selected])}</strong>, whatever is
+            shaped here.
+          </p>
+        )}
       </div>
       {states && selected && qdiscData && isManagedQdisc(qdiscData.qdisc) && renderActions()}
     </div>

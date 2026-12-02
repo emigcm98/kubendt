@@ -10,6 +10,7 @@ import {
   useStoreApi,
 } from 'reactflow';
 import { paintGraph, loadIcons, loadIconInsets, readTokens } from './graphPicture';
+import { WIRELESS_DASH, legendEntries, linkPoints, pathOf, strokeOfKind } from './linkKinds';
 import LinkEdge from './LinkEdge';
 import AnnotationNode from './AnnotationNode';
 import AnnotationToolbar from './AnnotationToolbar';
@@ -188,6 +189,7 @@ const InnerGraph = ({
   onStartTrace,
   onStartIperf,
   trace = null,
+  linkKinds = null,
 }) => {
   const containerRef = useRef(null);
   const hoverTimeoutRef = useRef(null);
@@ -344,6 +346,7 @@ const InnerGraph = ({
       icons,
       iconInsets,
       interfaceStatus: (pod, iface) => interfacesData?.[pod]?.interfaces?.[iface],
+      legend: legendEntries(linkKinds?.kinds, edges),
     });
   };
   useEffect(() => {
@@ -545,9 +548,24 @@ const InnerGraph = ({
   };
 
   const selectedNodeId = selectedNodeInfo?.name || selectedNodeInfo?.id;
+  const legend = legendEntries(linkKinds?.kinds, edges);
 
   const displayedEdges = edges.map((e) => {
     let styled = e;
+    // A link's kind draws it: a bolt on a serial one, dashes on a wireless
+    // one. The dashes sit under the styles below, which keep their own.
+    const stroke = strokeOfKind(linkKinds?.kinds, e.data?.kind);
+    if (stroke !== 'solid') {
+      styled = {
+        ...styled,
+        data: { ...styled.data, stroke },
+        style: {
+          ...(stroke === 'wireless' ? { strokeDasharray: WIRELESS_DASH } : {}),
+          strokeLinejoin: 'round',
+          ...styled.style,
+        },
+      };
+    }
     // When the user is searching, dim every link that doesn't touch a match.
     if (matchedNodeIds) {
       const touchesMatch = matchedNodeIds.has(e.source) || matchedNodeIds.has(e.target);
@@ -911,6 +929,21 @@ const InnerGraph = ({
             </button>
           </div>
           <AnnotationToolbar tool={tool} setTool={pickTool} disabled={isBusy || locked} />
+          {legend.length > 0 && (
+            <div className="graph-legend">
+              {legend.map((entry) => (
+                <div className="graph-legend-row" key={entry.stroke}>
+                  <svg width="34" height="14" aria-hidden="true">
+                    <path
+                      d={pathOf(linkPoints({ x: 2, y: 7 }, { x: 32, y: 7 }, entry.stroke))}
+                      strokeDasharray={entry.stroke === 'wireless' ? WIRELESS_DASH : undefined}
+                    />
+                  </svg>
+                  {entry.label}
+                </div>
+              ))}
+            </div>
+          )}
         </Panel>
         {selectedIds.length > 1 && (
           <Panel position="top-center" className="graph-selection-chip">
