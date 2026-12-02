@@ -74,9 +74,11 @@ The capability behind the action needs a daemon the FRR image starts only when i
 
 A link of the request names a `kind` and this cluster cannot give a link a speed of its own. That needs KubeNDT Meshnet keeping the links (not the stock Meshnet, nor `KUBENDT_MESHNET_PATH=stock`) with a CRD whose link ends take that speed, which `GET /network/link-kinds` reports as `supported`. The answer names the links: take the `kind` out of them.
 
-## An operation warns `link_kind_not_applied` or `shaping_above_link`
+## An operation warns `link_kind_not_applied`, `shaping_above_link` or `link_bandwidth_not_set`
 
 `link_kind_not_applied` means the link's kind is declared and the daemon had not shown its speed in place after five seconds, on the `peer_line_rate` of the other end's row; it is read like `shaping_not_applied` below. `shaping_above_link` is not a failure: the shaping on that end asks for more than its link's kind carries, so the link's speed is what the traffic gets. Lower the shaping's rate, or change the link's kind.
+
+`link_bandwidth_not_set` means a router could not be told the speed of its links (on FRR, `vtysh` did not take the interface's `bandwidth`): the link carries its speed all the same, only the routing cost does not follow it. The next deploy, modify, restart or change of kind in the namespace tells it again. After a pod recovered with nobody asking there is no response to carry the warning: the backend's log has it (`Link bandwidth in <namespace>`).
 
 ## An operation warns `link_mtu_fragments`
 

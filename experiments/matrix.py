@@ -181,7 +181,10 @@ class Lab:
             return up == want and entries == len(want) + 1, f"p4 ports up {up}, want {want}; {entries} entries, want {len(want) + 1}"
         if kind == "frr":
             out = self.sh(pod, "vtysh -c 'show running-config'")[1]
-            return f"network 10.{n}.1.0/24 area" in out, "the OSPF network in the running config" + ("" if f"network 10.{n}.1.0/24 area" in out else " is gone")
+            # Its ethernet link's speed, which the platform tells the router, is part of what it carries.
+            told = not self.cable or bool(re.search(r"^interface eth2\n(?: .*\n)*? bandwidth 10$", out, re.M))
+            has = f"network 10.{n}.1.0/24 area" in out
+            return has and told, "the OSPF network in the running config" + ("" if has else " is gone") + ("" if told else "; it was not told its ethernet link's bandwidth")
         if kind == "vyos":
             out = self.sh(pod, VM_IFACE(pod, "ip -br addr; /opt/vyatta/bin/vyatta-op-cmd-wrapper show configuration commands | grep 'ospf area' || true"))[1]
             got = sorted(l.split()[0] for l in out.splitlines() if l.startswith("eth") and not l.startswith(("eth0", "eth999")))
