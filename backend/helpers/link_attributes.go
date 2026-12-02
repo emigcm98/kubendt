@@ -488,6 +488,18 @@ func FillLinkAttributes(link *types.LinkSpec, podName, peerPod string, attrs map
 // section of a configure request, on the entry of whichever end the topology
 // named, so the next MTU pass and every restart apply it. 0 clears it.
 func SetLinkMTU(namespace, pod, iface, peerPod, peerIntf string, mtu int) error {
+	return setLinkEntry(namespace, pod, iface, peerPod, peerIntf, mtu != 0, func(e *linkAttrEntry) { e.MTU = mtu })
+}
+
+// SetLinkKind records the kind asked for a running link, as SetLinkMTU does
+// its MTU. "" takes it away.
+func SetLinkKind(namespace, pod, iface, peerPod, peerIntf, kind string) error {
+	return setLinkEntry(namespace, pod, iface, peerPod, peerIntf, kind != "", func(e *linkAttrEntry) { e.Kind = kind })
+}
+
+// setLinkEntry changes the entry of a link on whichever end the topology
+// named, and makes one on pod's side when neither has it and create is set.
+func setLinkEntry(namespace, pod, iface, peerPod, peerIntf string, create bool, apply func(*linkAttrEntry)) error {
 	if err := migrateLinkAttributes(namespace); err != nil {
 		return err
 	}
@@ -496,7 +508,7 @@ func SetLinkMTU(namespace, pod, iface, peerPod, peerIntf string, mtu int) error 
 		if !ok {
 			return false
 		}
-		e.MTU = mtu
+		apply(&e)
 		if e.attrs().empty() {
 			delete(entries, intf)
 		} else {
@@ -516,11 +528,13 @@ func SetLinkMTU(namespace, pod, iface, peerPod, peerIntf string, mtu int) error 
 		found = set(entries, peerIntf)
 		return found
 	})
-	if err != nil || found || mtu == 0 {
+	if err != nil || found || !create {
 		return err
 	}
 	return updateLinkAttrs(namespace, pod, func(entries map[string]linkAttrEntry) bool {
-		entries[iface] = linkAttrEntry{Peer: peerPod, PeerIntf: peerIntf, MTU: mtu}
+		e := linkAttrEntry{Peer: peerPod, PeerIntf: peerIntf}
+		apply(&e)
+		entries[iface] = e
 		return true
 	})
 }

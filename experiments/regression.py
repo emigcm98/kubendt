@@ -369,7 +369,7 @@ def ex4():
         st, r = api("POST", f"/network/configure/{ex.ns}", body={"targets": [{"pod": "user-0", "actions": [{"type": "set_dns", "dns_servers": ["192.168.10.15"], "dns_search": ["kubendt.local"]}]}]})
         ok, det, w = retry(contains(ex.ns, "user-0", "nslookup web-internal 2>&1", "Address"), 30); ex.check("user-0 resolves again after set_dns", st == 200 and ok, det, w)
         # The iperf-server node runs its own server on 5201, so the client goes alone.
-        iperf_check(ex, "user-0 iperf3 to iperf-server-1 (server=none)", f"/iperf/run/{ex.ns}/user-0?dest=192.168.10.10&duration=3&server=none")
+        base = iperf_check(ex, "user-0 iperf3 to iperf-server-1 (server=none)", f"/iperf/run/{ex.ns}/user-0?dest=192.168.10.10&duration=3&server=none") / 1e6
         # README step 13: shaping on user-0 eth1 applied and read back through the API,
         # felt by a ping, then removed. One netem carries the delay and the rate.
         shaping = {"qdisc": "netem", "delay": "30ms", "rate": "1mbit"}
@@ -397,6 +397,45 @@ def ex4():
             else:
                 ex.note(f"TCP under loss not measured: configure {st}, {len(unapplied)} unapplied, counters {got}")
             api("POST", f"/network/configure/{ex.ns}", body={"targets": [{"pod": "user-0", "actions": [{"type": "del_qdisc", "iface": "eth1"}]}]})
+        # A link's kind gives it a speed of its own, under whatever the user shapes on it.
+        st, kinds = api("GET", "/network/link-kinds")
+        if st == 200 and isinstance(kinds, dict) and kinds.get("supported"):
+            def through(label, low, high):
+                st, r = api("GET", f"/iperf/run/{ex.ns}/user-0?dest=192.168.10.10&duration=5&server=none", timeout=120)
+                mbps = ((r.get("summary") or {}).get("receivedBitsPerSecond") or 0) / 1e6 if isinstance(r, dict) else 0
+                ex.check(label, st == 200 and low <= mbps <= high, f"{mbps:.1f} Mbit/s")
+            def kind(k, label):
+                st, r = api("POST", f"/network/configure/{ex.ns}", body={"links": [{"node": "user-0", "localIntf": "eth1", "kind": k}]})
+                unapplied = [w for w in (r.get("warnings") or []) if w.get("kind") == "link_kind_not_applied"] if isinstance(r, dict) else []
+                ex.check(label, st == 200 and r.get("failures") == 0 and not unapplied, r if st != 200 else unapplied)
+            def shape(tcparams):
+                action = {"type": "add_qdisc", "iface": "eth1", "tcparams": tcparams} if tcparams else {"type": "del_qdisc", "iface": "eth1"}
+                st, r = api("POST", f"/network/configure/{ex.ns}", body={"targets": [{"pod": "user-0", "actions": [action]}]})
+                return st == 200 and r.get("failures") == 0
+            kind("serial", "user-0's link made serial by configure")
+            through("the serial link carries about 1.5 Mbit/s", 1.1, 1.6)
+            ok = shape({"qdisc": "netem", "delay": "30ms"})
+            good, det, w = retry(rtt_over("user-0", "192.168.10.10", 50), 30); ex.check("a delay of the user's on top of the serial", ok and good, det, w)
+            through("and the serial's speed under it", 1.1, 1.6)
+            ok = shape(None)
+            through("the delay removed, the serial's speed still there", 1.1, 1.6)
+            # The rows above the serial need a path faster than an ethernet.
+            fast = base >= 20
+            if not fast:
+                ex.note(f"the path carries {base:.1f} Mbit/s, the ethernet rows are not measured")
+            kind("ethernet", "the kind changed to ethernet")
+            if fast:
+                through("ethernet carries about 9.5 Mbit/s", 7, 10)
+            # A netem changed live so that it no longer caps the rate must stop capping it.
+            ok = shape({"qdisc": "netem", "rate": "2mbit"})
+            through("a netem of 2 Mbit/s under the ethernet's 10", 1.5, 2.1)
+            ok = shape({"qdisc": "netem", "delay": "5ms"}) and ok
+            if fast:
+                through("the netem without its rate: the ethernet's speed again", 7, 10)
+            shape(None)
+            kind("", "the kind taken away")
+            if fast:
+                through("no cap without a kind", 15, 100000)
         if restart(ex, "room-router-0"):
             ok, det, w = retry(ping(ex.ns, "user-0", "192.168.10.10"), 150); ex.check("user-0 ping 192.168.10.10 after room-router restart (replay)", ok, det, w)
             ok, det, w = retry(rtt_over("user-0", "192.168.10.10", 20), 30); ex.check("declared link delay back after the restart (replay on both ends)", ok, det, w)

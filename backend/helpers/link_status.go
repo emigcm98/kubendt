@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -149,33 +150,64 @@ func addDaemonStatus(namespace string, links []types.LinkStatus) {
 		if links[i].UID == nil {
 			continue
 		}
-		links[i].NodeState, links[i].NodeError, links[i].NodeShaping = endDaemonStatus(byName, links[i].Node, links[i].PeerNode, int64(*links[i].UID))
-		links[i].PeerState, links[i].PeerError, links[i].PeerShaping = endDaemonStatus(byName, links[i].PeerNode, links[i].Node, int64(*links[i].UID))
+		uid := int64(*links[i].UID)
+		node, peer := endDaemonStatus(byName, links[i].Node, links[i].PeerNode, uid), endDaemonStatus(byName, links[i].PeerNode, links[i].Node, uid)
+		links[i].NodeState, links[i].NodeError, links[i].NodeShaping, links[i].NodeKindRate = node.state, node.reason, node.shaping, node.lineRate
+		links[i].PeerState, links[i].PeerError, links[i].PeerShaping, links[i].PeerKindRate = peer.state, peer.reason, peer.shaping, peer.lineRate
+	}
+	attrs := attrsOfTopologies(list.Items)
+	for i := range links {
+		if a, ok := attrs[links[i].Node+"/"+links[i].LocalIntf]; ok && a.Kind != "" {
+			links[i].Kind, links[i].KindRate = a.Kind, lineRateOf(a.Kind)
+		}
 	}
 }
 
+// declaredEnd is the end of a link a Topology declares, by the link's uid.
+func declaredEnd(obj *unstructured.Unstructured, uid int64) map[string]interface{} {
+	links, _, _ := unstructured.NestedSlice(obj.Object, "spec", "links")
+	for _, raw := range links {
+		link, _ := raw.(map[string]interface{})
+		if n, ok := linkUID(link["uid"]); ok && n == uid {
+			return link
+		}
+	}
+	return nil
+}
+
+// endStatus is what the daemon reports of one end of a link.
+type endStatus struct {
+	state, reason, lineRate string
+	shaping                 *types.QdiscState
+}
+
 // endDaemonStatus reads one end of a link. Its state is on its own row. The
-// shaping of what it sends, and the daemon's reason when it could not apply
-// it, are on the other end's row, whose node end carries it.
-func endDaemonStatus(byName map[string]*unstructured.Unstructured, pod, other string, uid int64) (state, reason string, shaping *types.QdiscState) {
+// shaping and the speed of what it sends, and the daemon's reason when it
+// could not apply them, are on the other end's row, whose node end carries
+// them.
+func endDaemonStatus(byName map[string]*unstructured.Unstructured, pod, other string, uid int64) endStatus {
+	var out endStatus
+	var reasons []string
+	var spec map[string]interface{}
 	if obj := byName[pod]; obj != nil {
+		spec = declaredEnd(obj, uid)
 		if row := statusRow(obj, uid); row != nil {
-			state, _ = row["state"].(string)
-			if msg, _ := row["error"].(string); !strings.HasPrefix(msg, "shaping from ") {
-				reason = msg
-			}
+			out.state, _ = row["state"].(string)
+			msg, _ := row["error"].(string)
+			reasons = append(reasons, rowWiringError(msg))
 		}
 	}
 	if obj := byName[other]; obj != nil {
 		if row := statusRow(obj, uid); row != nil {
-			if msg, _ := row["error"].(string); reason == "" && strings.HasPrefix(msg, "shaping from "+pod+":") {
-				reason = msg
-			}
+			msg, _ := row["error"].(string)
+			reasons = append(reasons, rowErrorPart(msg, shapingErrorPrefix+pod+":"), rowErrorPart(msg, lineRateErrorPrefix+pod+":"))
 			if carried := shapingSet(row["peer_shaping"]); len(carried) > 0 {
-				shaping = qdiscStateOfDeclaration(carried)
-				shaping.Applied = true
+				out.shaping = qdiscStateOfDeclaration(asAsked(spec, carried))
+				out.shaping.Applied = true
 			}
+			out.lineRate, _ = row["peer_"+MeshnetLinkRateField].(string)
 		}
 	}
-	return state, reason, shaping
+	out.reason = strings.Join(slices.DeleteFunc(reasons, func(r string) bool { return r == "" }), "; ")
+	return out
 }

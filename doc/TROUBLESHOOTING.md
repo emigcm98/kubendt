@@ -70,9 +70,13 @@ The command behind the action needs a program the image does not ship and the to
 
 The capability behind the action needs a daemon the FRR image starts only when its line in `/etc/frr/daemons` says `yes`, and the node was started without it (`ospfd=no` is the file's default). FRR does not start daemons on the fly, so the backend checks the daemon's vty socket before the actions of that capability and fails them with this message instead of a vtysh error. It happens on a node that sets its own `commands` without enabling the daemon: when a node sets none, `FRRRouterDriver` enables every daemon behind its capabilities at startup. Enable it in those `commands` (`sed -i 's/^ospfd=no/ospfd=yes/' /etc/frr/daemons` before FRR starts) or drop them, and restart or redeploy the node.
 
-## A deploy or a modify is refused with `LINK_KIND_UNSUPPORTED`
+## A deploy, a modify or a configure is refused with `LINK_KIND_UNSUPPORTED`
 
 A link of the request names a `kind` and this cluster cannot give a link a speed of its own. That needs KubeNDT Meshnet keeping the links (not the stock Meshnet, nor `KUBENDT_MESHNET_PATH=stock`) with a CRD whose link ends take that speed, which `GET /network/link-kinds` reports as `supported`. The answer names the links: take the `kind` out of them.
+
+## An operation warns `link_kind_not_applied` or `shaping_above_link`
+
+`link_kind_not_applied` means the link's kind is declared and the daemon had not shown its speed in place after five seconds, on the `peer_line_rate` of the other end's row; it is read like `shaping_not_applied` below. `shaping_above_link` is not a failure: the shaping on that end asks for more than its link's kind carries, so the link's speed is what the traffic gets. Lower the shaping's rate, or change the link's kind.
 
 ## An operation warns `link_mtu_fragments`
 

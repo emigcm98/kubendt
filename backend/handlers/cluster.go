@@ -434,12 +434,17 @@ func linkKindsRefused(c *gin.Context, m MeshnetStatus, links []types.LinkSpec) b
 	if m.LinkKinds {
 		return false
 	}
+	refuseLinkKinds(c, asked)
+	return true
+}
+
+// refuseLinkKinds is the answer to kinds asked of a cluster that takes none.
+func refuseLinkKinds(c *gin.Context, asked []string) {
 	c.JSON(http.StatusBadRequest, gin.H{
 		"error":  "link kinds need " + helpers.MeshnetForkName + " with a CRD that takes a link's own speed, which this cluster does not run: " + strings.Join(asked, ", "),
 		"reason": helpers.LinkKindsUnsupported,
 		"links":  asked,
 	})
-	return true
 }
 
 // GetLinkKinds lists the kinds a link may have and whether this cluster

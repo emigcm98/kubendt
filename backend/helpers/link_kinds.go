@@ -2,6 +2,9 @@ package helpers
 
 import (
 	"fmt"
+	"maps"
+	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -40,7 +43,7 @@ func LinkKinds() []LinkKind {
 	out := make([]LinkKind, len(linkKinds))
 	for i, k := range linkKinds {
 		if k.RateKbit > 0 {
-			k.Rate = fmt.Sprintf("%dkbit", k.RateKbit)
+			k.Rate = fmtTCRate(float64(k.RateKbit) * 1000)
 		}
 		out[i] = k
 	}
@@ -121,6 +124,140 @@ func meshnetCRDTakesLinkRate(crd map[string]interface{}) bool {
 const MeshnetLinkRateField = "line_rate"
 
 // LinkKindsDeclared says this backend writes a link's speed into its
-// Topologies. Until it does, a kind is taken nowhere: a link stored as serial
+// Topologies. Without it a kind is taken nowhere: a link stored as serial
 // that runs at full speed would be worse than a refusal.
-var LinkKindsDeclared = false
+var LinkKindsDeclared = true
+
+// lineRateOf is the speed a link of that kind declares, "" for none.
+func lineRateOf(kind string) string {
+	k, _ := LinkKindOf(kind)
+	return k.Rate
+}
+
+// ShapingAboveLinks warns for each end, of those given as pod/iface (nil for
+// all), whose shaping asks a rate above what its link's kind carries. The
+// shaping stays as asked and the traffic gets the lower of the two, so the
+// rate has no effect. An htb in the pod counts by its link rate.
+func ShapingAboveLinks(namespace string, ends map[string]bool) []types.Warning {
+	attrs, err := LoadLinkAttributes(namespace)
+	if err != nil {
+		return nil
+	}
+	if !slices.ContainsFunc(slices.Collect(maps.Keys(attrs)), func(end string) bool {
+		k, _ := LinkKindOf(attrs[end].Kind)
+		return k.RateKbit > 0 && (ends == nil || ends[end])
+	}) {
+		return nil
+	}
+	histories, _, err := namespaceHistories(namespace)
+	if err != nil {
+		return nil
+	}
+	return shapingAboveLinks(attrs, histories, ends)
+}
+
+func shapingAboveLinks(attrs map[string]LinkAttrs, histories map[string][]PersistedDriverOperation, ends map[string]bool) []types.Warning {
+	var out []types.Warning
+	for pod, ops := range histories {
+		asked := map[string]string{}
+		for _, op := range ops {
+			switch a := opAction(op); a.Type {
+			case "add_qdisc":
+				if a.TCParams != nil {
+					asked[a.Iface] = a.TCParams.Rate
+				}
+			case "del_qdisc":
+				delete(asked, a.Iface)
+			}
+		}
+		for iface, rate := range asked {
+			kind, ok := LinkKindOf(attrs[pod+"/"+iface].Kind)
+			if !ok || kind.RateKbit == 0 || (ends != nil && !ends[pod+"/"+iface]) {
+				continue
+			}
+			r, err := tcRate("rate", rate)
+			if err != nil || !r.set || rateBits(r.canon) <= float64(kind.RateKbit)*1000 {
+				continue
+			}
+			out = append(out, types.Warning{Node: pod, Kind: "shaping_above_link",
+				Detail: fmt.Sprintf("%s:%s asks %s, the link is %s and carries %s, which is what the traffic gets", pod, iface, fmtTCRate(rateBits(r.canon)), kind.Name, kind.Rate)})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Detail < out[j].Detail })
+	return out
+}
+
+// LinkEnds names both ends of links, as pod/iface, the uplinks' own end only.
+func LinkEnds(links []types.LinkSpec, nodes []types.NodeSpec) map[string]bool {
+	out := map[string]bool{}
+	for _, l := range links {
+		out[ResolvePodNameFromLink(l.Node, nodes)+"/"+l.LocalIntf] = true
+		if peer := peerPodOf(l, nodes); peer != externalNodeName {
+			out[peer+"/"+l.PeerIntf] = true
+		}
+	}
+	return out
+}
+
+// netem keeps 1000 packets unless told otherwise: seconds of queue on a slow
+// link, and under a fast one too few for what a long delay holds, since the
+// cable hands it frames of the MTU. A netem declared under a link's speed
+// without a limit of its own gets one sized to the slower of the two rates,
+// the queue KubeNDT Meshnet gives a cable alone (its LineRateSizes) plus the
+// packets the delay holds.
+const netemDefaultLimit = 1000
+
+func netemLimitUnder(lineRate string, shaping map[string]interface{}, mtu int) int {
+	bits := rateBits(lineRate)
+	if r, ok := shaping["rate"].(string); ok {
+		if b := rateBits(r); b > 0 && b < bits {
+			bits = b
+		}
+	}
+	if bits <= 0 || mtu <= 0 {
+		return netemDefaultLimit
+	}
+	perSec := bits / 8
+	frame := float64(mtu + 14)
+	bucket := math.Max(perSec/1000, float64(2*(mtu+18)))
+	queue := math.Max(perSec/10, 16*1514) + bucket
+	held := 0.0
+	for _, k := range []string{"delay", "jitter"} {
+		if s, ok := shaping[k].(string); ok {
+			if v, err := tcTime(k, s, 0, tcMaxDelayMs); err == nil {
+				held += perSec * v.n / 1000
+			}
+		}
+	}
+	return int(min(math.Ceil((queue+held)/frame), tcMaxLimit))
+}
+
+// queueUnderLink gives a netem declared under a link's speed its limit.
+func queueUnderLink(shaping map[string]interface{}, lineRate string, mtu int) map[string]interface{} {
+	if len(shaping) == 0 || lineRate == "" || shaping["qdisc"] != "netem" {
+		return shaping
+	}
+	if _, has := shaping["limit"]; has {
+		return shaping
+	}
+	out := maps.Clone(shaping)
+	out["limit"] = int64(netemLimitUnder(lineRate, shaping, mtu))
+	return out
+}
+
+// asAsked is a declared shaping without the limit queueUnderLink gave it, as
+// the user asked for it. link is the end's spec.
+func asAsked(link, shaping map[string]interface{}) map[string]interface{} {
+	limit, ok := linkUID(shaping["limit"])
+	lineRate, _ := link[MeshnetLinkRateField].(string)
+	mtu, _ := linkUID(link["mtu"])
+	if !ok || lineRate == "" {
+		return shaping
+	}
+	bare := maps.Clone(shaping)
+	delete(bare, "limit")
+	if given, _ := linkUID(queueUnderLink(bare, lineRate, int(mtu))["limit"]); given != limit {
+		return shaping
+	}
+	return bare
+}

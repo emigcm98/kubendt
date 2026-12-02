@@ -3,7 +3,8 @@
 
 One lab with a node of every kind. Each has a neighbour on its own worker and one on another, so
 both a veth and a VXLAN link reach it, and a third host that a link is given to and taken from
-while everything runs. Each event is taken through each kind, and after every event the same four
+while everything runs. Where the cluster takes link kinds the VXLAN link is an ethernet one, whose
+10 Mbit/s the daemon must show on both ends after every event. Each event is taken through each kind, and after every event the same four
 things are checked on every kind: the wiring and what the Meshnet daemon says of it, what the node
 was configured with, the traffic through it, and that nothing was left behind.
 
@@ -58,7 +59,8 @@ class Lab:
         self.moved = False  # the nodes under test sit on the far worker
         meshnet = (cl.cluster_status()[1] or {}).get("meshnet") or {}
         self.fork = meshnet.get("path") == "fork"
-        C.log(f"Meshnet: {meshnet.get('flavour')} {meshnet.get('image')}, the {meshnet.get('path')} path")
+        self.cable = self.fork and bool((cl.api("GET", "/network/link-kinds")[1] or {}).get("supported"))
+        C.log(f"Meshnet: {meshnet.get('flavour')} {meshnet.get('image')}, the {meshnet.get('path')} path{', link kinds' if self.cable else ''}")
         self.grid = {}  # event -> kind -> list of what failed
         self.extras = {}  # pod -> the interfaces it has that no link declares, read after the deploy
         self.indexes = {}  # pod -> (its uid, the index of each of its interfaces), as last seen
@@ -92,8 +94,11 @@ class Lab:
     def link(self, kind, who):
         iface = f"eth{1 + 'abc'.index(who)}"
         peer_ip = self.node_ip(kind, who)
-        return {"node": self.pod(kind, who), "localIntf": "eth1", "peerNode": self.pod(kind), "peerIntf": iface,
+        link = {"node": self.pod(kind, who), "localIntf": "eth1", "peerNode": self.pod(kind), "peerIntf": iface,
                 "localIp": f"{self.host_ip(kind, who)}/24", "peerIp": f"{peer_ip}/24" if peer_ip else ""}
+        if who == "b" and self.cable:
+            link["kind"] = "ethernet"
+        return link
 
     def ifaces(self, kind):
         return ["eth1", "eth2"] + (["eth3"] if kind in self.linked else [])
@@ -240,6 +245,10 @@ class Lab:
                     bad.append(f"the daemon says {iface} is {row.get('transport')} {row.get('state')}, want {transport} up")
                 if row.get("ifindex") is not None and iface in indexes and str(row["ifindex"]) != indexes[iface]:
                     bad.append(f"the daemon says {iface} has index {row['ifindex']}, the pod has {indexes[iface]}")
+                if who == "b" and self.cable:
+                    far = rows.get(self.pod(kind, "b"), {}).get("eth1") or {}
+                    if row.get("peer_line_rate") != "10mbit" or far.get("peer_line_rate") != "10mbit":
+                        bad.append(f"the ethernet link carries {row.get('peer_line_rate')} one way and {far.get('peer_line_rate')} the other, want 10mbit")
         return not bad, "; ".join(bad) or f"{len(want)} link(s) up"
 
     def interfaces(self, pod):

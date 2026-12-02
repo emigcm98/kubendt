@@ -5428,6 +5428,11 @@ const docTemplate = `{
         "types.LinkShaping": {
             "type": "object",
             "properties": {
+                "kind": {
+                    "description": "Kind changes the link's kind, and with it the speed the link carries,\nkept like its MTU; \"\" takes it away. Needs KubeNDT Meshnet.",
+                    "type": "string",
+                    "example": "serial"
+                },
                 "localIntf": {
                     "type": "string",
                     "example": "eth1"
@@ -5545,6 +5550,15 @@ const docTemplate = `{
         "types.LinkStatus": {
             "type": "object",
             "properties": {
+                "kind": {
+                    "description": "The link's kind and the speed it gives the link, absent without one,\nand the speed the daemon has in place for what each end sends.",
+                    "type": "string",
+                    "example": "serial"
+                },
+                "kindRate": {
+                    "type": "string",
+                    "example": "1544kbit"
+                },
                 "localIntf": {
                     "type": "string",
                     "example": "eth2"
@@ -5563,6 +5577,10 @@ const docTemplate = `{
                 },
                 "nodeError": {
                     "type": "string"
+                },
+                "nodeKindRate": {
+                    "type": "string",
+                    "example": "1544kbit"
                 },
                 "nodeMaxMtu": {
                     "description": "The most a VXLAN end can carry on its worker (the NIC's MTU minus the\nencapsulation), known once a cross-worker link has been wired there.",
@@ -5591,6 +5609,10 @@ const docTemplate = `{
                 "peerIp": {
                     "type": "string",
                     "example": "10.0.0.2/30"
+                },
+                "peerKindRate": {
+                    "type": "string",
+                    "example": "1544kbit"
                 },
                 "peerMaxMtu": {
                     "type": "integer",

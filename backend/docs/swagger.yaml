@@ -1313,6 +1313,12 @@ definitions:
     type: object
   types.LinkShaping:
     properties:
+      kind:
+        description: |-
+          Kind changes the link's kind, and with it the speed the link carries,
+          kept like its MTU; "" takes it away. Needs KubeNDT Meshnet.
+        example: serial
+        type: string
       localIntf:
         example: eth1
         type: string
@@ -1421,6 +1427,15 @@ definitions:
     type: object
   types.LinkStatus:
     properties:
+      kind:
+        description: |-
+          The link's kind and the speed it gives the link, absent without one,
+          and the speed the daemon has in place for what each end sends.
+        example: serial
+        type: string
+      kindRate:
+        example: 1544kbit
+        type: string
       localIntf:
         example: eth2
         type: string
@@ -1434,6 +1449,9 @@ definitions:
         example: router1-0
         type: string
       nodeError:
+        type: string
+      nodeKindRate:
+        example: 1544kbit
         type: string
       nodeMaxMtu:
         description: |-
@@ -1462,6 +1480,9 @@ definitions:
         type: string
       peerIp:
         example: 10.0.0.2/30
+        type: string
+      peerKindRate:
+        example: 1544kbit
         type: string
       peerMaxMtu:
         example: 1450

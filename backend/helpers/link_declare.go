@@ -15,17 +15,19 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
-// On KubeNDT Meshnet the MTU, the extra addresses and the shaping of a link
-// end are declared in the Topology and the daemon applies them when the end
-// is made and whenever the declaration changes, so nothing execs into a
-// container for them. A VM end gets no addresses: its guest owns them, and
-// the tap and the guest are still the MTU pass's.
+// On KubeNDT Meshnet the MTU, the extra addresses, the shaping and the speed
+// of the link's kind are declared on each link end in the Topology, and the
+// daemon applies them when the end is made and whenever the declaration
+// changes, so nothing execs into a container for them. A VM end gets no
+// addresses: its guest owns them, and the tap and the guest are still the MTU
+// pass's.
 
 // endDeclaration is what one link end of a Topology declares.
 type endDeclaration struct {
 	MTU       int
 	Addresses []string
 	Shaping   map[string]interface{}
+	LineRate  string
 }
 
 // GuestPods names the pods of the nodes that run a VM guest, for a caller
@@ -45,11 +47,11 @@ func GuestPods(nodes []types.NodeSpec) map[string]bool {
 
 // DeclareLinks writes on every link end the MTU, the link's own or the
 // platform's, the addresses the link declares beyond local_ip, less those the
-// pod's history removed, and the shaping the history holds for the end,
-// wherever the Topology does not say so already. An uplink is left alone, its
-// MTU is the host's. With only set, just the Topologies of those pods. guests
-// names the VM pods; nil reads them from the running pods. Returns the pods
-// whose Topology it wrote.
+// pod's history removed, the shaping the history holds for the end and the
+// speed of the link's kind, wherever the Topology does not say so already. An
+// uplink is left alone, its MTU is the host's. With only set, just the
+// Topologies of those pods. guests names the VM pods; nil reads them from the
+// running pods. Returns the pods whose Topology it wrote.
 func DeclareLinks(namespace string, only map[string]bool, guests map[string]bool) ([]string, error) {
 	return declareLinks(namespace, only, guests, false)
 }
@@ -169,10 +171,11 @@ func declarationsOf(obj *unstructured.Unstructured, attrs map[string]LinkAttrs, 
 			continue
 		}
 		a := attrs[pod+"/"+intf]
-		d := endDeclaration{MTU: target, Shaping: shaping[intf]}
+		d := endDeclaration{MTU: target, Shaping: shaping[intf], LineRate: lineRateOf(a.Kind)}
 		if a.MTU > 0 {
 			d.MTU = a.MTU
 		}
+		d.Shaping = queueUnderLink(d.Shaping, d.LineRate, d.MTU)
 		if !guest {
 			for _, addr := range a.LocalAddrs {
 				if !removed[intf+" "+addr] {
@@ -220,6 +223,9 @@ func declaresAlready(obj *unstructured.Unstructured, want map[string]endDeclarat
 		if mtu, _ := linkUID(link["mtu"]); int(mtu) != d.MTU || !reflect.DeepEqual(stringsOf(link["addresses"]), d.Addresses) || !sameShaping(link["shaping"], d.Shaping) {
 			return false
 		}
+		if rate, _ := link[MeshnetLinkRateField].(string); rate != d.LineRate {
+			return false
+		}
 	}
 	return true
 }
@@ -257,6 +263,14 @@ func writeDeclarations(obj *unstructured.Unstructured, want map[string]endDeclar
 				delete(link, "shaping")
 			} else {
 				link["shaping"] = d.Shaping
+			}
+			changed = true
+		}
+		if rate, _ := link[MeshnetLinkRateField].(string); rate != d.LineRate {
+			if d.LineRate == "" {
+				delete(link, MeshnetLinkRateField)
+			} else {
+				link[MeshnetLinkRateField] = d.LineRate
 			}
 			changed = true
 		}

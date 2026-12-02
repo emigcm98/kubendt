@@ -703,6 +703,7 @@ func ModifyNetwork(c *gin.Context) {
 	// not for a cause the daemon did not name, the heal pass below runs as on the
 	// stock path, and the response says so.
 	var healReads map[string]map[string]int
+	var declaredAdd []string
 	heal := !forkPath
 	if forkPath {
 		unsettled := helpers.AwaitForkLinks(namespace, helpers.ForkSettleSet(request.Add.Links, finalNodes,
@@ -744,10 +745,11 @@ func ModifyNetwork(c *gin.Context) {
 			if err := helpers.SaveLinkAttributes(namespace, request.Add.Links, currentNodes); err != nil {
 				log.Printf("⚠️ Could not save link attributes in namespace '%s': %v", namespace, err)
 			}
-			// The new ends declare their MTU first, so their shaping goes into
-			// the Topology with the link pass below.
+			// The new ends declare their MTU and their kind's speed first, so
+			// their shaping goes into the Topology with the link pass below.
 			if forkPath {
-				if _, err := helpers.DeclareLinks(namespace, nil, nil); err != nil {
+				var err error
+				if declaredAdd, err = helpers.DeclareLinks(namespace, nil, nil); err != nil {
 					log.Printf("⚠️ Modify: %v", err)
 				}
 			}
@@ -769,7 +771,14 @@ func ModifyNetwork(c *gin.Context) {
 	}
 	warnings = append(warnings, mtuPass.Warnings...)
 	// What the pass and the move declared is waited for in the daemon's status.
-	warnings = append(warnings, helpers.ShapingWarnings(awaitShaping(namespace, meshnet, movedShaping, mtuPass.Written))...)
+	addsKinds := len(helpers.LinksWithKinds(request.Add.Links)) > 0
+	if !addsKinds {
+		declaredAdd = nil
+	}
+	warnings = append(warnings, helpers.ShapingWarnings(awaitShaping(namespace, meshnet, movedShaping, mtuPass.Written, declaredAdd))...)
+	if meshnet.LinkKinds && addsKinds {
+		warnings = append(warnings, helpers.ShapingAboveLinks(namespace, helpers.LinkEnds(request.Add.Links, finalNodes))...)
+	}
 	mtuDur := time.Since(mtuAt)
 
 	// The layout step: shapes added or replaced by id, shapes removed and
@@ -1179,8 +1188,10 @@ func DeployNetwork(c *gin.Context) {
 	if err := helpers.SaveLinkAttributes(namespace, request.Links, request.Nodes); err != nil {
 		log.Printf("⚠️ Could not save link attributes in namespace '%s': %v", namespace, err)
 	}
+	var declaredFirst []string
 	if forkPath {
-		if _, err := helpers.DeclareLinks(namespace, nil, helpers.GuestPods(request.Nodes)); err != nil {
+		var err error
+		if declaredFirst, err = helpers.DeclareLinks(namespace, nil, helpers.GuestPods(request.Nodes)); err != nil {
 			warnings = append(warnings, types.Warning{Kind: "link_mtu_not_set", Detail: err.Error()})
 		}
 	}
@@ -1316,7 +1327,15 @@ func DeployNetwork(c *gin.Context) {
 		if err != nil {
 			warnings = append(warnings, types.Warning{Kind: "shaping_not_declared", Detail: err.Error()})
 		}
-		warnings = append(warnings, helpers.ShapingWarnings(awaitShaping(namespace, m, written))...)
+		// The speed of a link's kind went in before the pods were made.
+		withKinds := len(helpers.LinksWithKinds(request.Links)) > 0
+		if !withKinds {
+			declaredFirst = nil
+		}
+		warnings = append(warnings, helpers.ShapingWarnings(awaitShaping(namespace, m, written, declaredFirst))...)
+		if m.LinkKinds && withKinds {
+			warnings = append(warnings, helpers.ShapingAboveLinks(namespace, nil)...)
+		}
 	}
 
 	// Every pod of the deploy carries what was asked of it, the ones the heal

@@ -164,6 +164,12 @@ type LinkStatus struct {
 	PeerError   string      `json:"peerError,omitempty"`
 	NodeShaping *QdiscState `json:"nodeShaping,omitempty"`
 	PeerShaping *QdiscState `json:"peerShaping,omitempty"`
+	// The link's kind and the speed it gives the link, absent without one,
+	// and the speed the daemon has in place for what each end sends.
+	Kind         string `json:"kind,omitempty" example:"serial"`
+	KindRate     string `json:"kindRate,omitempty" example:"1544kbit"`
+	NodeKindRate string `json:"nodeKindRate,omitempty" example:"1544kbit"`
+	PeerKindRate string `json:"peerKindRate,omitempty" example:"1544kbit"`
 }
 
 // LinksStatusResponse is returned by GET /network/links/:namespace.
