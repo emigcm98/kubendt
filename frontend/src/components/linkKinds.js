@@ -55,9 +55,13 @@ export const speedText = (rate) => {
   return `${+(bits / 1e3).toFixed(3)} kbit/s`;
 };
 
+// A link without a kind: it carries whatever the cluster gives its pods.
+export const NO_KIND_TEXT = 'Default, cluster speed';
+
 // A kind as a panel words it: "Serial, 1.544 Mbit/s", or the name alone for
 // one without a speed.
 export const kindText = (kinds, name) => {
+  if (!name) return NO_KIND_TEXT;
   const kind = (kinds || []).find((k) => k.name === name);
   if (!kind) return name || '';
   return kind.rate ? `${kind.label}, ${speedText(kind.rate)}` : kind.label;

@@ -67,7 +67,7 @@ Create a namespace (e.g. `dual-stack` or any name you prefer).
 - Go to the namespace graph view.
 - Click **Import topology**.
 - Select `topology-network-test-dual-stack.json`.
-- Wait until all nodes are running and visible. Open the link panel of `laptop-0`: its end lists both addresses, the IPv4 and the IPv6.
+- Wait until all nodes are running and visible. Open the link panel of `laptop-0` and its Interfaces tab: its end lists both addresses, the IPv4 and the IPv6.
 
 ### 4. Apply network configuration
 
@@ -135,3 +135,5 @@ Create a namespace (e.g. `dual-stack` or any name you prefer).
 - If an end shows only its first address, look at the `warnings` of the deploy or restart response: the platform reports an address it could not set as `link_address_not_set`.
 - If a router pod stays in `SysctlForbidden`, the kubelet does not allow `net.ipv6.conf.all.forwarding`; the cluster guide has the `allowedUnsafeSysctls` list.
 - If `wget http://[fd00:20::10]` fails while the ping works, make sure the mounted page is in place and that `web-0` has its IPv6 default route; the nginx image listens on `[::]:80` by default.
+
+> Last reviewed: 2 Dec 2026

@@ -238,7 +238,14 @@
   border-top: 1px solid var(--border-light);
 }
 
-/* The link's kind, changed in place. */
+/* The link's kind, changed in place. As tall as text as it is as a control,
+   so the card does not move between a link that can change it and one that
+   cannot. */
+.link-kind-line {
+  align-items: center;
+  min-height: 26px;
+}
+
 .link-kind-select {
   flex: 1;
   min-width: 0;
@@ -269,4 +276,97 @@
 
 .link-kind-warning {
   color: var(--warning-text);
+}
+
+/* The summary's row per end: who, state, first address, and its two actions. */
+.link-end-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin: 0.6rem 0.8rem 0;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--border-light);
+}
+
+.link-end-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.link-end-icon {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.link-end-main {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+
+.link-end-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.link-end-name {
+  font-weight: 700;
+  color: var(--text-heading);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link-end-address {
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link-end-fault {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.link-end-fault-bad {
+  color: var(--danger);
+}
+
+.link-end-actions {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.link-end-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+
+.link-end-btn:hover {
+  background: var(--panel-header-from);
+  color: var(--text-heading);
+}
+
+.link-end-btn svg {
+  height: 15px;
+  width: auto;
 }
