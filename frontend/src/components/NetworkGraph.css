@@ -329,8 +329,9 @@
   color: var(--text-subtle);
 }
 
-/* Narrow windows: the groups wrap, the view group goes last. */
-@media (max-width: 1100px) {
+/* Narrow windows: the groups wrap, the view group goes last. The three need
+   about 1195px side by side. */
+@media (max-width: 1200px) {
   .topbar {
     display: flex;
     flex-wrap: wrap;

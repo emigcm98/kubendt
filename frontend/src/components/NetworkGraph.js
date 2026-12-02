@@ -777,6 +777,16 @@ const generateEdges = (links, expandedPods, originalNodes) => {
     .filter((e) => e.source && e.target); // remove invalid edges
 };
 
+// Whether this browser left the namespace's annotations hidden.
+const HIDE_ANNOTATIONS_KEY_PREFIX = 'kubendt.graph.hideAnnotations.';
+const storedHideAnnotations = (namespace) => {
+  try {
+    return localStorage.getItem(HIDE_ANNOTATIONS_KEY_PREFIX + namespace) === 'true';
+  } catch {
+    return false;
+  }
+};
+
 const NetworkGraph = ({
   namespace,
   onError,
@@ -893,6 +903,23 @@ const NetworkGraph = ({
   const [topologyInputKind, setTopologyInputKind] = useState(null); // 'import' | 'modify' | 'config' | null
   const [graphSearchQuery, setGraphSearchQuery] = useState('');
   const [hideExternal, setHideExternal] = useState(false); // hide external-network nodes and their links when checked
+  // Hide the annotations drawn on the graph when checked. Display only: the
+  // layout keeps them and saves them. Remembered per browser and namespace.
+  // One drawn or brought by a file while they are hidden shows them again:
+  // an annotation nobody sees would look lost.
+  const [hideAnnotations, setHideAnnotationsRaw] = useState(() => storedHideAnnotations(namespace));
+  const setHideAnnotations = (hide) => {
+    setHideAnnotationsRaw(hide);
+    try {
+      if (hide) localStorage.setItem(HIDE_ANNOTATIONS_KEY_PREFIX + namespace, 'true');
+      else localStorage.removeItem(HIDE_ANNOTATIONS_KEY_PREFIX + namespace);
+    } catch {
+      /* localStorage unavailable, the switch still works for this visit */
+    }
+  };
+  useEffect(() => {
+    setHideAnnotationsRaw(storedHideAnnotations(namespace));
+  }, [namespace]);
 
   const isDeployingRef = useRef(false);
   const animatingRef = useRef(false); // true while the import force-layout animation runs
@@ -2592,7 +2619,10 @@ const NetworkGraph = ({
 
       // The annotations the file brings show with the placeholders, so the
       // picture is whole while the deploy runs.
-      if (Array.isArray(json.layout?.annotations)) showAnnotations(json.layout.annotations);
+      if (Array.isArray(json.layout?.annotations)) {
+        showAnnotations(json.layout.annotations);
+        setHideAnnotations(false);
+      }
 
       // Track what we optimistically added so we can roll it back on
       // backend errors (lock conflict, validation, etc.), otherwise the
@@ -3497,6 +3527,7 @@ const NetworkGraph = ({
           if (!delAnns.has(a.id)) byId.set(a.id, a);
         });
         showAnnotations([...byId.values()]);
+        setHideAnnotations(false);
       }
 
       // On backend error we have to drop every optimistic mutation we
@@ -4197,6 +4228,24 @@ const NetworkGraph = ({
               <span className="topbar-switch-track" aria-hidden="true" />
               External
             </label>
+
+            <label
+              className={`topbar-switch${annotationNodes.length > 0 ? '' : ' disabled'}`}
+              title={
+                annotationNodes.length > 0
+                  ? 'Show the annotations drawn on the graph'
+                  : 'No annotations on this graph'
+              }
+            >
+              <input
+                type="checkbox"
+                checked={annotationNodes.length > 0 && !hideAnnotations}
+                disabled={annotationNodes.length === 0}
+                onChange={(e) => setHideAnnotations(!e.target.checked)}
+              />
+              <span className="topbar-switch-track" aria-hidden="true" />
+              Annotations
+            </label>
           </div>
 
           <div className="topbar-group" role="group" aria-label="Layout and export">
@@ -4284,7 +4333,9 @@ const NetworkGraph = ({
             namespace={namespace}
             exportImageRef={exportImageRef}
             nodes={
-              annotationNodes.length > 0 ? [...annotationNodes, ...visibleNodes] : visibleNodes
+              annotationNodes.length > 0 && !hideAnnotations
+                ? [...annotationNodes, ...visibleNodes]
+                : visibleNodes
             }
             edges={visibleEdges}
             onNodesChange={handleNodesChange}
@@ -4297,7 +4348,10 @@ const NetworkGraph = ({
             onDeselect={requestClosePanels}
             handleNodesChange={handleNodesChange}
             onNodeDropRelax={relaxDroppedNode}
-            onAddAnnotation={addAnnotation}
+            onAddAnnotation={(kind, rect) => {
+              setHideAnnotations(false);
+              addAnnotation(kind, rect);
+            }}
             onDeleteAnnotations={removeAnnotations}
             hoveredInfo={hoveredInfo}
             setHoveredInfo={setHoveredInfo}
