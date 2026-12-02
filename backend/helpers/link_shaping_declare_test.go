@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"regexp"
+	"strings"
 	"sync"
 	"testing"
 
@@ -128,11 +129,33 @@ func TestShapingOfHistory(t *testing.T) {
 
 func TestGateDeclaredShaping(t *testing.T) {
 	plan := func(typ, iface string, p *types.TCParamEntry) PlannedAction {
-		return PlannedAction{Action: types.ActionEntry{Type: typ, Iface: iface, TCParams: p}, Executor: executor.TCUniversalExecutorName, Commands: [][]string{{"tc", "original"}}}
+		return PlannedAction{Action: types.ActionEntry{Type: typ, Iface: iface, TCParams: p}, Flags: types.ActionFlags{Persist: true},
+			Executor: executor.TCUniversalExecutorName, Commands: [][]string{{"tc", "original"}}}
 	}
+	unkept := func(typ, iface string, p *types.TCParamEntry) PlannedAction {
+		a := plan(typ, iface, p)
+		a.Flags.Persist = false
+		return a
+	}
+	reset := [][]string{tcResetCommand("eth1")}
+	original := [][]string{{"tc", "original"}}
+	type outcome struct {
+		declared bool
+		commands [][]string
+	}
+	check := func(t *testing.T, plans []PlannedAction, want []outcome) {
+		t.Helper()
+		for i, w := range want {
+			if plans[i].Declared != w.declared || !reflect.DeepEqual(plans[i].Commands, w.commands) {
+				t.Errorf("plan %d (%s %s): declared %v commands %v, want %v %v", i, plans[i].Action.Type, plans[i].Action.Iface, plans[i].Declared, plans[i].Commands, w.declared, w.commands)
+			}
+		}
+	}
+	ends := map[string]bool{"eth1": true}
+
 	plans := []PlannedAction{
 		plan("add_qdisc", "eth1", netem30), // the history left an htb in the pod: reset it
-		plan("del_qdisc", "eth1", nil),     // nothing in the pod any more
+		plan("del_qdisc", "eth1", nil),     // a del always clears the pod as well
 		plan("add_qdisc", "eth1", htb10),   // the fork cannot express it, it runs in the pod
 		plan("add_qdisc", "eth1", netem30), // so this one resets it
 		plan("add_qdisc", "eth2", netem30), // not a declared end
@@ -141,17 +164,37 @@ func TestGateDeclaredShaping(t *testing.T) {
 		plan("add_qdisc", "eth1", netem30),
 	}
 	plans[6].Skip = "duplicate"
-	reset := [][]string{tcResetCommand("eth1")}
-	original := [][]string{{"tc", "original"}}
-	GateDeclaredShaping(plans, map[string]bool{"eth1": true}, []PersistedDriverOperation{qdiscOp(1, "add_qdisc", "eth1", htb10)})
-	want := []struct {
-		declared bool
-		commands [][]string
-	}{{false, reset}, {true, nil}, {false, original}, {false, reset}, {false, original}, {false, original}, {false, original}, {true, nil}}
-	for i, w := range want {
-		if plans[i].Declared != w.declared || !reflect.DeepEqual(plans[i].Commands, w.commands) {
-			t.Errorf("plan %d (%s %s): declared %v commands %v, want %v %v", i, plans[i].Action.Type, plans[i].Action.Iface, plans[i].Declared, plans[i].Commands, w.declared, w.commands)
-		}
+	over := GateDeclaredShaping(plans, ends, []PersistedDriverOperation{qdiscOp(1, "add_qdisc", "eth1", htb10)})
+	check(t, plans, []outcome{{false, reset}, {false, original}, {false, original}, {false, reset}, {false, original}, {false, original}, {false, original}, {true, nil}})
+	if len(over) != 0 {
+		t.Errorf("nothing ran over a declared shaping: %v", over)
+	}
+
+	// A del of what the history never held, a qdisc set by hand or an add
+	// that was not persisted, still runs in the pod.
+	plans = []PlannedAction{plan("del_qdisc", "eth1", nil)}
+	GateDeclaredShaping(plans, ends, nil)
+	check(t, plans, []outcome{{false, original}})
+
+	// What is not persisted cannot be declared: it runs in the pod as
+	// written, and a kept add after it clears the pod first.
+	plans = []PlannedAction{unkept("add_qdisc", "eth1", netem30), plan("add_qdisc", "eth1", netem30)}
+	over = GateDeclaredShaping(plans, ends, nil)
+	check(t, plans, []outcome{{false, original}, {false, reset}})
+	if len(over) != 0 {
+		t.Errorf("no shaping was declared under it: %v", over)
+	}
+
+	// Over a declared shaping it acts beside it, add or del, and the end is
+	// named once. A kept del then takes the declaration away.
+	plans = []PlannedAction{unkept("add_qdisc", "eth1", htb10), unkept("del_qdisc", "eth1", nil), plan("del_qdisc", "eth1", nil), unkept("add_qdisc", "eth1", netem30)}
+	over = GateDeclaredShaping(plans, ends, []PersistedDriverOperation{qdiscOp(1, "add_qdisc", "eth1", netem30)})
+	check(t, plans, []outcome{{false, original}, {false, original}, {false, original}, {false, original}})
+	if !reflect.DeepEqual(over, []string{"eth1"}) {
+		t.Errorf("the ends that keep a declared shaping: %v", over)
+	}
+	if w := ShapingStillDeclared("ra-0", over); len(w) != 1 || w[0].Kind != "shaping_still_declared" || w[0].Node != "ra-0" || !strings.Contains(w[0].Detail, "ra-0:eth1") {
+		t.Errorf("the warning: %+v", w)
 	}
 
 	// No declared ends, nothing changes.

@@ -147,6 +147,7 @@ func ConfigureNetwork(c *gin.Context) {
 		successes     int
 		failures      int
 		skipped       int
+		warnings      []types.Warning
 	}
 
 	processPod := func(index int, podConfig types.PodConfig) podProcessResult {
@@ -221,7 +222,8 @@ func ConfigureNetwork(c *gin.Context) {
 			earlier = append(earlier, p.Action)
 		}
 		if historyErr == nil {
-			helpers.GateDeclaredShaping(plans, declared[podName], history.Operations())
+			over := helpers.GateDeclaredShaping(plans, declared[podName], history.Operations())
+			result.warnings = helpers.ShapingStillDeclared(podName, over)
 		}
 
 		outcomes, _ := helpers.RunPlannedActions(namespace, podName, plans, helpers.RunOptions{})
@@ -362,6 +364,9 @@ func ConfigureNetwork(c *gin.Context) {
 
 	response := gin.H{}
 	var warnings []types.Warning
+	for _, r := range podResultsByIndex {
+		warnings = append(warnings, r.warnings...)
+	}
 	if declared != nil || kindsDeclared {
 		written, err := helpers.DeclareLinks(namespace, nil, nil)
 		if err != nil {

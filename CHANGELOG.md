@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The import, modify and network conf dialogs take a link's `mtu`, which they refused as an unknown field.
 - A link removed from a running VyOS router takes that interface's OSPF, OSPFv3 and IS-IS settings out of the guest. Left there, they made every later commit of the protocol fail.
+- On KubeNDT Meshnet a `del_qdisc` always clears the pod's qdisc too, and a qdisc action with `persist_history: false` runs in the pod. It warns `shaping_still_declared` when the link keeps a declared shaping under it.
 
 ## [1.15.0] - 2026-12-01
 

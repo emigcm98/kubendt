@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"slices"
 	"sort"
 	"strings"
 
@@ -116,27 +117,46 @@ func shapingOfHistory(ops []PersistedDriverOperation) (declared map[string]map[s
 	return declared, inPod
 }
 
-// GateDeclaredShaping marks the qdisc actions on declared link ends as done
-// by the declaration, so nothing runs in the pod and no toolbox is needed.
-// When the history holds a qdisc on the interface that the fork cannot
-// express, it is in the pod, and the action resets it instead. ends names the
-// pod's declared ends, ops is its history before the actions.
-func GateDeclaredShaping(plans []PlannedAction, ends map[string]bool, ops []PersistedDriverOperation) {
+// GateDeclaredShaping settles where the qdisc actions on declared link ends
+// run. A shaping the fork can express is the declaration's: the action
+// succeeds with nothing to run and DeclareLinks writes it from the history.
+// What only the pod can hold runs there, and a del_qdisc always clears the
+// pod too, since a qdisc set by hand or by an action the history never held
+// is nowhere to be read. An action that is not persisted cannot be declared,
+// the declaration follows the history, so it runs in the pod as written.
+// ends names the pod's declared ends, ops is its history before the actions.
+// It returns the ends where an action that is not persisted ran over a
+// shaping that stays declared.
+func GateDeclaredShaping(plans []PlannedAction, ends map[string]bool, ops []PersistedDriverOperation) []string {
 	if len(ends) == 0 {
-		return
+		return nil
 	}
-	_, inPod := shapingOfHistory(ops)
+	declared, inPod := shapingOfHistory(ops)
+	var over []string
 	for i := range plans {
 		p := &plans[i]
 		iface := p.Action.Iface
 		if p.Err != nil || p.Skip != "" || !isQdiscAction(p.Action.Type) || !ends[iface] {
 			continue
 		}
-		if p.Action.Type == "add_qdisc" {
-			if _, ok := declaredShaping(p.Action.TCParams); !ok {
-				inPod[iface] = true
-				continue
+		add := p.Action.Type == "add_qdisc"
+		if !p.Flags.Persist {
+			if declared[iface] != nil && !slices.Contains(over, iface) {
+				over = append(over, iface)
 			}
+			inPod[iface] = add
+			continue
+		}
+		if !add {
+			inPod[iface] = false
+			delete(declared, iface)
+			continue
+		}
+		shaping, ok := declaredShaping(p.Action.TCParams)
+		if !ok {
+			inPod[iface] = true
+			delete(declared, iface)
+			continue
 		}
 		if inPod[iface] {
 			p.Commands = [][]string{tcResetCommand(iface)}
@@ -144,7 +164,20 @@ func GateDeclaredShaping(plans []PlannedAction, ends map[string]bool, ops []Pers
 			p.Commands, p.Declared = nil, true
 		}
 		inPod[iface] = false
+		declared[iface] = shaping
 	}
+	return over
+}
+
+// ShapingStillDeclared words the ends GateDeclaredShaping returns: what the
+// request put in the pod or cleared there acts beside the declared shaping.
+func ShapingStillDeclared(pod string, ifaces []string) []types.Warning {
+	out := make([]types.Warning, 0, len(ifaces))
+	for _, iface := range ifaces {
+		out = append(out, types.Warning{Node: pod, Kind: "shaping_still_declared",
+			Detail: fmt.Sprintf("%s:%s keeps the shaping its link declares: an action with persist_history false only acts in the pod, on top of it", pod, iface)})
+	}
+	return out
 }
 
 // DeclaredEnds lists, per pod, the link ends whose Topology declares their

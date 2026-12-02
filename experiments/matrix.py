@@ -422,22 +422,33 @@ class Lab:
         self.verify(removed)
 
     def shaping(self):
-        """A delay on a running link, seen in the round trip, and gone again."""
-        targets = [{"pod": self.pod(kind, "a"), "actions": [{"type": "add_qdisc", "iface": "eth1", "tcparams": {"delay": "40ms"}}]} for kind in self.kinds]
-        ok, detail = self.configure(targets, "shaping")
-        for kind in self.kinds:
-            dst = self.node_ip(kind, "a") if KINDS[kind]["role"] == "end" else self.host_ip(kind, "b")
-            def slow():
+        """A delay on a running link, seen in the round trip, and gone again: on the host's end of
+        each link, then on the node's own, where the del runs in a pod of every kind."""
+        for what, end in (("shaping", lambda kind: self.pod(kind, "a")), ("shaping the node's end", lambda kind: self.pod(kind))):
+            def trip(kind):
+                dst = self.node_ip(kind, "a") if KINDS[kind]["role"] == "end" else self.host_ip(kind, "b")
                 out = self.sh(self.pod(kind, "a"), f"ping -c 3 -W 2 {dst} | tail -1", 20)[1]
                 found = re.search(r"= *[\d.]+/([\d.]+)/", out)
-                avg = float(found.group(1)) if found else 0
-                return avg >= 35, f"round trip {avg} ms"
-            good, det, _ = C.retry(slow, 30, every=3)
-            if not ok or not good:
-                self.fail("shaping", kind, f"{detail if not ok else ''} the delay does not show: {det}")
-        ok, detail = self.configure([{"pod": self.pod(kind, "a"), "actions": [{"type": "del_qdisc", "iface": "eth1"}]} for kind in self.kinds], "unshaping")
-        if not ok:
-            self.fail("shaping", "lab", detail)
+                return float(found.group(1)) if found else 0
+            targets = [{"pod": end(kind), "actions": [{"type": "add_qdisc", "iface": "eth1", "tcparams": {"delay": "40ms"}}]} for kind in self.kinds]
+            ok, detail = self.configure(targets, what)
+            for kind in self.kinds:
+                def slow():
+                    avg = trip(kind)
+                    return avg >= 35, f"round trip {avg} ms"
+                good, det, _ = C.retry(slow, 30, every=3)
+                if not ok or not good:
+                    self.fail("shaping", kind, f"{what}: {detail if not ok else ''} the delay does not show: {det}")
+            ok, detail = self.configure([{"pod": end(kind), "actions": [{"type": "del_qdisc", "iface": "eth1"}]} for kind in self.kinds], "un" + what)
+            if not ok:
+                self.fail("shaping", "lab", detail)
+            for kind in self.kinds:
+                def quick():
+                    avg = trip(kind)
+                    return 0 < avg < 35, f"round trip {avg} ms"
+                good, det, _ = C.retry(quick, 30, every=3)
+                if not good:
+                    self.fail("shaping", kind, f"{what}: the delay stays after the del: {det}")
         self.verify("shaping")
 
     def attributes(self):
