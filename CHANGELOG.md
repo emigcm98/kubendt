@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The graph draws a serial link with a bolt and a wireless one dashed, and the link panel shows a link's kind and changes it.
 - An FRR router is told the speed of its links' kinds as the interface's `bandwidth`, so OSPF's cost follows the cable. A failure warns `link_bandwidth_not_set`.
 - The `OSPF interfaces` inspection shows each interface's bandwidth.
+- A switch in the graph's bar shows or hides the annotations, remembered per browser and namespace.
 
 ### Changed
 
