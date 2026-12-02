@@ -388,7 +388,7 @@ With `htb`, the link rate is split into classes. Each class has a guaranteed `ra
 
 Matches also take `src`, `dst` (IP or CIDR), `srcPort`, `dscp` and `vlan`. The panel builds the same tree: pick **htb classes** when adding shaping, set the link rate and add classes with their matches and queues.
 
-To shape a whole link, name one end in a `links` section and the backend finds the other in the topology. `symmetric` puts the same shaping on both interfaces (delay is one-way, so the RTT doubles it), `reverse` puts a different one on the peer, and `remove` clears both. The panel has the same option, and the link's context menu opens it for both ends.
+To shape a whole link, name one end in a `links` section and the backend finds the other in the topology. `symmetric` puts the same shaping on both interfaces (delay is one-way, so the RTT doubles it), `reverse` puts a different one on the peer, and `remove` clears both. The panel has the same option, and the link's context menu opens it for both ends. On a cluster running KubeNDT Meshnet that takes link kinds, an entry may also change the link's `kind` (`"kind": "serial"`, `""` to take it away), the speed of its cable, which stays under whatever shaping the link carries.
 
 ```json
 {
@@ -414,4 +414,4 @@ To shape a whole link, name one end in a `links` section and the backend finds t
 - **`web-internal` returns default nginx page**: the file `web_internal/index_internal.html` may have been created after the node was started. Restart `web-internal-0` to re-mount the file.
 - **Internet access not working**: verify the SNAT rule on `edge-router-0 eth0` is active (`iptables -t nat -L POSTROUTING`) and that pods in the cluster can reach the internet at all; the external IP on `eth1` only matters for the DNAT tests.
 
-> Last reviewed: 28 Nov 2026
+> Last reviewed: 2 Dec 2026

@@ -37,22 +37,58 @@ func TestEndDaemonStatus(t *testing.T) {
 	b := shapedEnd("b-0", "a-0", d10, d30, "down", "")
 	byName := map[string]*unstructured.Unstructured{"a-0": a, "b-0": b}
 
-	state, reason, shaping := endDaemonStatus(byName, "a-0", "b-0", 1)
-	if state != "up" || reason != "" || shaping == nil || shaping.Delay != "30ms" || !shaping.Applied || shaping.Limit != nil {
-		t.Errorf("a-0: %q %q %+v", state, reason, shaping)
+	got := endDaemonStatus(byName, "a-0", "b-0", 1)
+	if got.state != "up" || got.reason != "" || got.shaping == nil || got.shaping.Delay != "30ms" || !got.shaping.Applied || got.shaping.Limit != nil {
+		t.Errorf("a-0: %+v %+v", got, got.shaping)
 	}
-	state, reason, shaping = endDaemonStatus(byName, "b-0", "a-0", 1)
-	if state != "down" || !strings.Contains(reason, "jitter") || shaping == nil || shaping.Delay != "10ms" || shaping.Limit == nil || *shaping.Limit != 2000 {
-		t.Errorf("b-0: %q %q %+v", state, reason, shaping)
+	got = endDaemonStatus(byName, "b-0", "a-0", 1)
+	if got.state != "down" || !strings.Contains(got.reason, "jitter") || got.shaping == nil || got.shaping.Delay != "10ms" || got.shaping.Limit == nil || *got.shaping.Limit != 2000 {
+		t.Errorf("b-0: %+v %+v", got, got.shaping)
 	}
 
 	// A link that failed says why on its own row, and the stock Meshnet nothing.
 	byName["a-0"] = shapedEnd("a-0", "b-0", nil, nil, "failed", "no netns")
-	if state, reason, shaping := endDaemonStatus(byName, "a-0", "b-0", 1); state != "failed" || reason != "no netns" || shaping == nil {
-		t.Errorf("failed: %q %q %+v", state, reason, shaping)
+	if got := endDaemonStatus(byName, "a-0", "b-0", 1); got.state != "failed" || got.reason != "no netns" || got.shaping == nil {
+		t.Errorf("failed: %+v", got)
 	}
 	stock := map[string]*unstructured.Unstructured{"a-0": shapedEnd("a-0", "b-0", nil, nil, "", ""), "b-0": shapedEnd("b-0", "a-0", nil, nil, "", "")}
-	if state, reason, shaping := endDaemonStatus(stock, "a-0", "b-0", 1); state != "" || reason != "" || shaping != nil {
-		t.Errorf("stock: %q %q %+v", state, reason, shaping)
+	if got := endDaemonStatus(stock, "a-0", "b-0", 1); got.state != "" || got.reason != "" || got.shaping != nil || got.lineRate != "" {
+		t.Errorf("stock: %+v", got)
+	}
+}
+
+// The speed of a link's kind is carried like a shaping, on the other end's
+// row, and a row's error may hold what it could not apply of both, each the
+// sender's own and never the row's own wiring error.
+func TestEndDaemonStatusLineRate(t *testing.T) {
+	a := shapedEnd("a-0", "b-0", nil, nil, "up", "")
+	b := shapedEnd("b-0", "a-0", nil, nil, "up", "shaping from a-0: a jitter needs a delay; line rate from a-0: \"1bit\" is too low a rate")
+	rows, _, _ := unstructured.NestedSlice(b.Object, "status", "links")
+	rows[0].(map[string]interface{})["peer_line_rate"] = "1544kbit"
+	_ = unstructured.SetNestedSlice(b.Object, rows, "status", "links")
+	byName := map[string]*unstructured.Unstructured{"a-0": a, "b-0": b}
+
+	got := endDaemonStatus(byName, "a-0", "b-0", 1)
+	if got.lineRate != "1544kbit" || !strings.Contains(got.reason, "jitter") || !strings.Contains(got.reason, "too low") {
+		t.Errorf("a-0: %+v", got)
+	}
+	if got := endDaemonStatus(byName, "b-0", "a-0", 1); got.reason != "" || got.lineRate != "" {
+		t.Errorf("b-0 takes its peer's report as its own: %+v", got)
+	}
+}
+
+func TestRowErrorParts(t *testing.T) {
+	both := "shaping from a-0: x\ny; line rate from a-0: z"
+	if got := rowErrorPart(both, lineRateErrorPrefix+"a-0:"); got != "line rate from a-0: z" {
+		t.Errorf("line rate part: %q", got)
+	}
+	if got := rowErrorPart(both, shapingErrorPrefix+"a-0:"); got != "shaping from a-0: x\ny" {
+		t.Errorf("shaping part: %q", got)
+	}
+	if got := rowWiringError(both); got != "" {
+		t.Errorf("a peer's parts read as wiring: %q", got)
+	}
+	if got := rowWiringError("the interface is not in the pod"); got != "the interface is not in the pod" {
+		t.Errorf("wiring: %q", got)
 	}
 }

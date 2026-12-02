@@ -352,7 +352,7 @@ func declaredQdiscs(namespace, pod string) map[string]*types.QdiscState {
 		if !ok || intf == "" {
 			continue
 		}
-		s := qdiscStateOfDeclaration(shaping)
+		s := qdiscStateOfDeclaration(asAsked(link, shaping))
 		peer, _ := link["peer_pod"].(string)
 		peerIntf, _ := link["peer_intf"].(string)
 		p, seen := peers[peer]
@@ -382,8 +382,8 @@ func shapingErrorOf(peer *unstructured.Unstructured, peerIntf, pod string) strin
 	for _, raw := range links {
 		l, _ := raw.(map[string]interface{})
 		e, _ := l["error"].(string)
-		if l["local_intf"] == peerIntf && strings.HasPrefix(e, "shaping from "+pod+":") {
-			return e
+		if part := rowErrorPart(e, shapingErrorPrefix+pod+":"); l["local_intf"] == peerIntf && part != "" {
+			return part
 		}
 	}
 	return ""

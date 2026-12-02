@@ -22,14 +22,46 @@ var (
 	shapingAppliedPoll    = 50 * time.Millisecond
 )
 
-// ShapingUnapplied is a link end whose declared shaping the daemon does not
-// show applied. Why is the daemon's own reason when it gave one. Wiring says
-// the link itself failed, which no wait changes.
+// ShapingUnapplied is a link end whose declared shaping, or the speed its
+// kind gives it (LineRate), the daemon does not show applied. Why is the
+// daemon's own reason when it gave one. Wiring says the link itself failed,
+// which no wait changes.
 type ShapingUnapplied struct {
-	Pod    string
-	Iface  string
-	Why    string
-	Wiring bool
+	Pod      string
+	Iface    string
+	Why      string
+	Wiring   bool
+	LineRate bool
+}
+
+// A status row's error joins its parts with "; ": the end's own wiring error,
+// which replaces everything else, or what the row's node end could not apply
+// for the peer, one part per layer.
+const (
+	shapingErrorPrefix  = "shaping from "
+	lineRateErrorPrefix = "line rate from "
+)
+
+// rowErrorPart is the part of a row's error that starts with prefix.
+func rowErrorPart(msg, prefix string) string {
+	var out []string
+	for _, part := range strings.Split(msg, "; ") {
+		if strings.HasPrefix(part, prefix) {
+			out = append(out, part)
+		}
+	}
+	return strings.Join(out, "; ")
+}
+
+// rowWiringError is what a row's error says of the end's own wiring.
+func rowWiringError(msg string) string {
+	var out []string
+	for _, part := range strings.Split(msg, "; ") {
+		if part != "" && !strings.HasPrefix(part, shapingErrorPrefix) && !strings.HasPrefix(part, lineRateErrorPrefix) {
+			out = append(out, part)
+		}
+	}
+	return strings.Join(out, "; ")
 }
 
 // shapingSet is a declared or reported shaping without its empty and zero
@@ -102,29 +134,31 @@ func shapingUnapplied(items []unstructured.Unstructured, senders map[string]bool
 			iface, _ := link["local_intf"].(string)
 			msg, _ := row["error"].(string)
 			want := shapingSet(link["shaping"])
+			wantRate, _ := link[MeshnetLinkRateField].(string)
 			if state == "failed" {
 				// A link down for its own reasons is the wiring check's to
-				// tell, unless a shaping waits on it.
-				if len(want) > 0 {
-					out = append(out, ShapingUnapplied{Pod: pod, Iface: iface, Why: msg, Wiring: true})
+				// tell, unless a shaping or a speed waits on it.
+				if len(want) > 0 || wantRate != "" {
+					out = append(out, ShapingUnapplied{Pod: pod, Iface: iface, Why: msg, Wiring: true, LineRate: len(want) == 0})
 				}
 				continue
 			}
-			if sameShaping(shapingSet(row["peer_shaping"]), want) {
-				continue
+			if !sameShaping(shapingSet(row["peer_shaping"]), want) {
+				out = append(out, ShapingUnapplied{Pod: pod, Iface: iface, Why: rowErrorPart(msg, shapingErrorPrefix+pod+":")})
 			}
-			u := ShapingUnapplied{Pod: pod, Iface: iface}
-			if strings.HasPrefix(msg, "shaping from "+pod+":") {
-				u.Why = msg
+			if have, _ := row["peer_"+MeshnetLinkRateField].(string); have != wantRate {
+				out = append(out, ShapingUnapplied{Pod: pod, Iface: iface, Why: rowErrorPart(msg, lineRateErrorPrefix+pod+":"), LineRate: true})
 			}
-			out = append(out, u)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Pod != out[j].Pod {
 			return out[i].Pod < out[j].Pod
 		}
-		return out[i].Iface < out[j].Iface
+		if out[i].Iface != out[j].Iface {
+			return out[i].Iface < out[j].Iface
+		}
+		return !out[i].LineRate && out[j].LineRate
 	})
 	return out
 }
@@ -170,22 +204,31 @@ func AwaitShapingApplied(namespace string, senders []string) []ShapingUnapplied 
 // Detail words an end for an error or a warning.
 func (u ShapingUnapplied) Detail() string {
 	end := strings.TrimSpace(u.Pod + " " + u.Iface)
+	what := "shaping"
+	if u.LineRate {
+		what = "speed of its link's kind"
+	}
 	switch {
 	case u.Wiring:
-		return fmt.Sprintf("%s: the link failed, so its shaping is not applied: %s", end, u.Why)
+		return fmt.Sprintf("%s: the link failed, so its %s is not applied: %s", end, what, u.Why)
 	case u.Why != "" && end == "":
 		return u.Why
 	case u.Why != "":
-		return fmt.Sprintf("%s: KubeNDT Meshnet could not apply the shaping: %s", end, u.Why)
+		return fmt.Sprintf("%s: KubeNDT Meshnet could not apply the %s: %s", end, what, u.Why)
 	}
-	return fmt.Sprintf("%s: KubeNDT Meshnet did not show the shaping applied within %s", end, shapingAppliedTimeout)
+	return fmt.Sprintf("%s: KubeNDT Meshnet did not show the %s applied within %s", end, what, shapingAppliedTimeout)
 }
 
-// ShapingWarnings is one shaping_not_applied warning per end left.
+// ShapingWarnings is one warning per end left: shaping_not_applied, or
+// link_kind_not_applied for the speed of a link's kind.
 func ShapingWarnings(left []ShapingUnapplied) []types.Warning {
 	out := make([]types.Warning, 0, len(left))
 	for _, u := range left {
-		out = append(out, types.Warning{Node: u.Pod, Kind: "shaping_not_applied", Detail: u.Detail()})
+		kind := "shaping_not_applied"
+		if u.LineRate {
+			kind = "link_kind_not_applied"
+		}
+		out = append(out, types.Warning{Node: u.Pod, Kind: kind, Detail: u.Detail()})
 	}
 	return out
 }

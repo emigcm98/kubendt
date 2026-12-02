@@ -6,6 +6,7 @@ import (
 	"kubendt/helpers"
 	"kubendt/types"
 	"log"
+	"maps"
 	"net/http"
 	"runtime"
 	"slices"
@@ -39,9 +40,36 @@ func ConfigureNetwork(c *gin.Context) {
 		return
 	}
 	req.Targets = append(req.Targets, linkTargets...)
+	// A link entry may change the link's kind, kept with the link: the daemon
+	// changes the link's speed in place. Checked before anything is written.
+	var meshnet MeshnetStatus
+	meshnetRead := false
+	asked, err := helpers.LinkKindsAsked(req.Links)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if len(asked) > 0 {
+		meshnet, _ = fullMeshnetStatus(c.Request.Context())
+		meshnetRead = true
+		if !meshnet.LinkKinds {
+			refuseLinkKinds(c, asked)
+			return
+		}
+	}
+	kinds, err := helpers.PlanLinkKinds(namespace, req.Links)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 	// A link entry may also set the link's MTU: kept as a property of the
 	// link and written by the MTU pass on both ends once the actions ran.
 	mtuPods, err := helpers.RecordLinkMTUs(namespace, req.Links)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	kindEnds, err := kinds.Record(namespace)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -75,11 +103,12 @@ func ConfigureNetwork(c *gin.Context) {
 	shaping := slices.ContainsFunc(req.Targets, func(t types.PodConfig) bool {
 		return slices.ContainsFunc(t.Actions, func(a types.ActionEntry) bool { return a.Type == "add_qdisc" || a.Type == "del_qdisc" })
 	})
-	var meshnet MeshnetStatus
 	var declared map[string]map[string]bool
 	var moved []string
-	if shaping || len(mtuPods) > 0 {
-		meshnet, _ = fullMeshnetStatus(c.Request.Context())
+	if shaping || len(mtuPods) > 0 || len(kindEnds) > 0 {
+		if !meshnetRead {
+			meshnet, _ = fullMeshnetStatus(c.Request.Context())
+		}
 		var err error
 		if moved, err = placeShaping(namespace, meshnet, nil); err != nil {
 			log.Printf("⚠️ Configure: %v", err)
@@ -88,6 +117,9 @@ func ConfigureNetwork(c *gin.Context) {
 			declared = helpers.DeclaredEndsOnPath(namespace, meshnet.Path == helpers.MeshnetPathFork)
 		}
 	}
+	// A kind is declared only where the daemon keeps the links. Taking one
+	// away elsewhere only forgets it.
+	kindsDeclared := len(kindEnds) > 0 && meshnet.Path == helpers.MeshnetPathFork
 
 	type ErrorEntry struct {
 		Pod    string `json:"pod"`
@@ -329,10 +361,10 @@ func ConfigureNetwork(c *gin.Context) {
 
 	response := gin.H{}
 	var warnings []types.Warning
-	if declared != nil {
+	if declared != nil || kindsDeclared {
 		written, err := helpers.DeclareLinks(namespace, nil, nil)
 		if err != nil {
-			errorList = append(errorList, ErrorEntry{Error: "the shaping is in the history but not declared: " + err.Error()})
+			errorList = append(errorList, ErrorEntry{Error: "the shaping or the link's kind is kept but not declared: " + err.Error()})
 			failures++
 		}
 		// The answer waits for the daemon to carry what was declared. What it
@@ -344,6 +376,9 @@ func ConfigureNetwork(c *gin.Context) {
 			} else {
 				warnings = append(warnings, helpers.ShapingWarnings([]helpers.ShapingUnapplied{u})...)
 			}
+		}
+		if meshnet.LinkKinds {
+			warnings = append(warnings, helpers.ShapingAboveLinks(namespace, shapedEnds(namespace, req.Targets, kindEnds))...)
 		}
 	}
 	if len(mtuPods) > 0 {
@@ -383,4 +418,24 @@ func ConfigureNetwork(c *gin.Context) {
 	}
 	response["speedup"] = speedup
 	c.JSON(http.StatusOK, response)
+}
+
+// shapedEnds names the ends a configure shaped or gave a kind, as pod/iface.
+func shapedEnds(namespace string, targets []types.PodConfig, kindEnds map[string]bool) map[string]bool {
+	out := maps.Clone(kindEnds)
+	if out == nil {
+		out = map[string]bool{}
+	}
+	for _, t := range targets {
+		pod, err := helpers.ResolvePodReference(namespace, t.Pod)
+		if err != nil {
+			continue
+		}
+		for _, a := range t.Actions {
+			if a.Type == "add_qdisc" {
+				out[pod+"/"+a.Iface] = true
+			}
+		}
+	}
+	return out
 }

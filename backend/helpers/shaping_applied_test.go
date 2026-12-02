@@ -86,6 +86,52 @@ func TestShapingUnapplied(t *testing.T) {
 	}
 }
 
+// The speed of a link's kind is waited for like a shaping, on the peer's row,
+// and reported apart from it.
+func TestLineRateUnapplied(t *testing.T) {
+	d30 := map[string]interface{}{"qdisc": "netem", "delay": "30ms"}
+	end := func(pod, peer string, declares map[string]interface{}, rate string, carries map[string]interface{}, carriedRate, state, errMsg string) unstructured.Unstructured {
+		obj := shapedEnd(pod, peer, declares, carries, state, errMsg)
+		links, _, _ := unstructured.NestedSlice(obj.Object, "spec", "links")
+		if rate != "" {
+			links[0].(map[string]interface{})[MeshnetLinkRateField] = rate
+		}
+		_ = unstructured.SetNestedSlice(obj.Object, links, "spec", "links")
+		if rows, _, _ := unstructured.NestedSlice(obj.Object, "status", "links"); len(rows) > 0 && carriedRate != "" {
+			rows[0].(map[string]interface{})["peer_"+MeshnetLinkRateField] = carriedRate
+			_ = unstructured.SetNestedSlice(obj.Object, rows, "status", "links")
+		}
+		return *obj
+	}
+	for name, tc := range map[string]struct {
+		items []unstructured.Unstructured
+		want  []string // "pod iface", rate or shaping, a word of the reason
+	}{
+		"carried both ways": {[]unstructured.Unstructured{end("a-0", "b-0", nil, "1544kbit", nil, "1544kbit", "up", ""), end("b-0", "a-0", nil, "1544kbit", nil, "1544kbit", "up", "")}, nil},
+		"not carried yet":   {[]unstructured.Unstructured{end("a-0", "b-0", nil, "1544kbit", nil, "1544kbit", "up", ""), end("b-0", "a-0", nil, "1544kbit", nil, "", "up", "")}, []string{"a-0 eth1|rate|"}},
+		"a kind taken away": {[]unstructured.Unstructured{end("a-0", "b-0", nil, "", nil, "", "up", ""), end("b-0", "a-0", nil, "", nil, "100mbit", "up", "")}, []string{"a-0 eth1|rate|"}},
+		"both refused": {[]unstructured.Unstructured{end("a-0", "b-0", d30, "1bit", nil, "", "up", ""), end("b-0", "a-0", nil, "", nil, "", "up", "shaping from a-0: a jitter needs a delay; line rate from a-0: \"1bit\" is too low a rate")},
+			[]string{"a-0 eth1|shaping|jitter", "a-0 eth1|rate|too low"}},
+		"a failed link a speed waits on": {[]unstructured.Unstructured{end("a-0", "b-0", nil, "100mbit", nil, "", "up", ""), end("b-0", "a-0", nil, "", nil, "", "failed", "the interface is not in the pod")}, []string{"a-0 eth1|rate|not in the pod"}},
+	} {
+		got := shapingUnapplied(tc.items, map[string]bool{"a-0": true})
+		if len(got) != len(tc.want) {
+			t.Errorf("%s: got %+v, want %v", name, got, tc.want)
+			continue
+		}
+		for i, w := range tc.want {
+			parts := strings.SplitN(w, "|", 3)
+			if got[i].Pod+" "+got[i].Iface != parts[0] || got[i].LineRate != (parts[1] == "rate") || !strings.Contains(got[i].Why, parts[2]) || (parts[2] == "" && got[i].Why != "") {
+				t.Errorf("%s: got %+v, want %q", name, got[i], w)
+			}
+		}
+	}
+	w := ShapingWarnings([]ShapingUnapplied{{Pod: "a-0", Iface: "eth1", LineRate: true}})
+	if len(w) != 1 || w[0].Kind != "link_kind_not_applied" || !strings.Contains(w[0].Detail, "speed of its link's kind") {
+		t.Errorf("warning: %+v", w)
+	}
+}
+
 func TestAwaitShapingApplied(t *testing.T) {
 	oldClient, oldTimeout, oldPoll := kubeclient.DynamicClient, shapingAppliedTimeout, shapingAppliedPoll
 	t.Cleanup(func() {

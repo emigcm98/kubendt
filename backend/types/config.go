@@ -43,6 +43,9 @@ type LinkShaping struct {
 	// MTU sets the link's MTU on both ends, kept as a property of the link
 	// and re-applied after a restart; 0 goes back to the platform's value.
 	MTU *int `json:"mtu,omitempty" example:"1400"`
+	// Kind changes the link's kind, and with it the speed the link carries,
+	// kept like its MTU; "" takes it away. Needs KubeNDT Meshnet.
+	Kind *string `json:"kind,omitempty" example:"serial"`
 }
 
 type PodConfig struct {
