@@ -91,6 +91,8 @@ const LINK_SPEC_FIELDS = new Set([
   'jitter',
   'loss',
   'bandwidth',
+  'mtu',
+  'kind',
 ]);
 const MOUNT_SPEC_FIELDS = new Set(['file', 'mountTo', 'sensitive']);
 const DEVICE_SPEC_FIELDS = new Set(['path']);
@@ -104,6 +106,8 @@ const CONFIGURE_LINK_FIELDS = new Set([
   'symmetric',
   'reverse',
   'remove',
+  'mtu',
+  'kind',
 ]);
 const SCALE_SPEC_FIELDS = new Set(['name', 'replicas']);
 
@@ -218,10 +222,13 @@ const validateLinkSpecFields = (link, label) => {
   if (link.uid !== undefined && link.uid !== null && !Number.isInteger(link.uid)) {
     throw new Error(`${label}: 'uid' must be an integer.`);
   }
-  for (const f of ['peerLabel', 'name', 'delay', 'jitter', 'loss', 'bandwidth']) {
+  for (const f of ['peerLabel', 'name', 'delay', 'jitter', 'loss', 'bandwidth', 'kind']) {
     if (link[f] !== undefined && link[f] !== null && typeof link[f] !== 'string') {
       throw new Error(`${label}: '${f}' must be a string.`);
     }
+  }
+  if (link.mtu !== undefined && link.mtu !== null && !Number.isInteger(link.mtu)) {
+    throw new Error(`${label}: 'mtu' must be an integer.`);
   }
   // An end's addresses: one string, or an array of them.
   for (const f of ['localIp', 'peerIp']) {
@@ -747,6 +754,7 @@ const generateEdges = (links, expandedPods, originalNodes) => {
           uid: link.uid,
           ...parallelOf(index, src, dst),
           linkName: link.name || null,
+          kind: link.kind || null,
           // Declared link properties, shown in the link panel.
           attributes:
             link.delay || link.jitter || link.loss || link.bandwidth || link.mtu
@@ -796,6 +804,21 @@ const NetworkGraph = ({
   const edgesRef = useRef([]);
   const [selectedNodeInfo, setSelectedNodeInfo] = useState(null);
   const [selectedLink, setSelectedLink] = useState(null);
+  // The kinds a link may have and whether this cluster takes them, read once:
+  // how each is drawn, and what the link panel offers.
+  const [linkKinds, setLinkKinds] = useState({ kinds: [], supported: false });
+  useEffect(() => {
+    let gone = false;
+    fetch(`${API_BASE_URL}/network/link-kinds`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!gone && data) setLinkKinds({ kinds: data.kinds || [], supported: !!data.supported });
+      })
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, []);
   // Bumped to ask the open info panel to play its exit animation before it
   // unmounts (e.g. when the user clicks the graph background).
   const [closeSignal, setCloseSignal] = useState(0);
@@ -1530,6 +1553,42 @@ const NetworkGraph = ({
       }
     });
     return peers;
+  };
+
+  // The speed the kind of each of a pod's links gives it, by interface, for
+  // its traffic-control panel: a shaping above it has no effect.
+  const podLinkSpeeds = (pod) => {
+    const speeds = {};
+    edges.forEach((e) => {
+      const rate = linkKinds.kinds.find((k) => k.name === e.data?.kind)?.rate;
+      if (!rate) return;
+      if (e.source === pod && e.data?.localIntf) speeds[e.data.localIntf] = rate;
+      else if (e.target === pod && e.data?.peerIntf) speeds[e.data.peerIntf] = rate;
+    });
+    return speeds;
+  };
+
+  // Changes a running link's kind through the links section of a configure,
+  // and resolves to what the link panel has to say of it.
+  const setLinkKind = async (edge, kind) => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/network/configure/${namespace}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          links: [{ node: edge.source, localIntf: edge.data?.localIntf, kind }],
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) return { error: data?.error || `HTTP ${res.status}` };
+      // The graph follows on its own, the panel does not wait for it.
+      fetchTopology(true);
+      const errors = (data?.errors || []).map((e) => e.error).filter(Boolean);
+      if (errors.length > 0) return { error: errors.join('; ') };
+      return { warnings: (data?.warnings || []).map((w) => w.detail).filter(Boolean) };
+    } catch (err) {
+      return { error: err.message };
+    }
   };
 
   // The interfaces a pod has in the topology, in link order, for its
@@ -2677,6 +2736,13 @@ const NetworkGraph = ({
       ensureAllowedFields(l, CONFIGURE_LINK_FIELDS, `links[${i}]`);
       if (!isNonEmptyString(l.node) || !isNonEmptyString(l.localIntf)) {
         throw new Error(`links[${i}]: must include 'node' and 'localIntf' (strings).`);
+      }
+      if (l.mtu !== undefined && l.mtu !== null && !Number.isInteger(l.mtu)) {
+        throw new Error(`links[${i}]: 'mtu' must be an integer.`);
+      }
+      // An empty kind takes the link's kind away.
+      if (l.kind !== undefined && l.kind !== null && typeof l.kind !== 'string') {
+        throw new Error(`links[${i}]: 'kind' must be a string.`);
       }
     }
     const targets = json.targets ?? [];
@@ -3871,6 +3937,8 @@ const NetworkGraph = ({
           onStartTC={openTC}
           closeSignal={closeSignal}
           isBusy={isBusy}
+          linkKinds={linkKinds}
+          onSetKind={canEdit ? setLinkKind : null}
         />
       )}
 
@@ -4225,6 +4293,7 @@ const NetworkGraph = ({
             setSelectedNodeInfo={setSelectedNodeInfo}
             selectedLink={selectedLink}
             setSelectedLink={setSelectedLink}
+            linkKinds={linkKinds}
             onDeselect={requestClosePanels}
             handleNodesChange={handleNodesChange}
             onNodeDropRelax={relaxDroppedNode}
@@ -4316,6 +4385,7 @@ const NetworkGraph = ({
           focusToken={tc.focusToken}
           interfaces={podInterfaces(tc.pod)}
           peers={podPeers(tc.pod)}
+          linkSpeeds={podLinkSpeeds(tc.pod)}
           symmetric={!!tc.symmetric}
           zIndex={tc.zIndex}
           minimized={!!tc.minimized}

@@ -58,6 +58,12 @@
   border-color: color-mix(in srgb, var(--danger) 30%, transparent);
 }
 
+.tc-feedback.warn {
+  color: var(--warning-text);
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+}
+
 .tc-feedback .app-icon {
   width: 14px;
   height: 14px;

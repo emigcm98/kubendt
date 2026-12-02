@@ -1,9 +1,10 @@
 import React from 'react';
-import { BaseEdge, getStraightPath } from 'reactflow';
+import { BaseEdge } from 'reactflow';
+import { linkPoints, pathOf } from './linkKinds';
 
-// A straight cable between two node centers. data.offset moves it sideways,
-// so several links between the same two nodes sit next to each other
-// instead of on top of one another.
+// A cable between two node centers. data.offset moves it sideways, so several
+// links between the same two nodes sit next to each other instead of on top
+// of one another. data.stroke is how its kind is drawn.
 const LinkEdge = ({
   sourceX,
   sourceY,
@@ -20,12 +21,14 @@ const LinkEdge = ({
   const len = Math.hypot(dx, dy) || 1;
   const ox = (-dy / len) * offset;
   const oy = (dx / len) * offset;
-  const [path] = getStraightPath({
-    sourceX: sourceX + ox,
-    sourceY: sourceY + oy,
-    targetX: targetX + ox,
-    targetY: targetY + oy,
-  });
+  const path = pathOf(
+    linkPoints(
+      { x: sourceX + ox, y: sourceY + oy },
+      { x: targetX + ox, y: targetY + oy },
+      data?.stroke,
+      !!data?.linkName
+    )
+  );
   return (
     <BaseEdge path={path} style={style} markerEnd={markerEnd} interactionWidth={interactionWidth} />
   );

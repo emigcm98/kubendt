@@ -5,6 +5,7 @@
 // out, the picture is the diagram.
 import { NODE_SIZE } from './CustomNode';
 import { anchorAxes, defaultAnchor } from './useLayout';
+import { WIRELESS_DASH, linkPoints, pathOf } from './linkKinds';
 import hostIcon from '../assets/images/nodes/host.svg';
 import routerIcon from '../assets/images/nodes/router.svg';
 import switchIcon from '../assets/images/nodes/switch.svg';
@@ -423,8 +424,22 @@ const union = (boxes) =>
     { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity }
   );
 
+// A link's line as its kind draws it (data.stroke): a bolt on a serial link,
+// dashes on a wireless one.
+const linkSvg = (a, b, stroke, named, color) => {
+  const look = `stroke="${color}" stroke-width="1.4" stroke-linecap="round"`;
+  if (stroke === 'serial') {
+    return `<path d="${pathOf(linkPoints(a, b, stroke, named))}" fill="none" ${look} stroke-linejoin="round"/>`;
+  }
+  const dash = stroke === 'wireless' ? ` stroke-dasharray="${WIRELESS_DASH}"` : '';
+  return `<line x1="${a.x.toFixed(2)}" y1="${a.y.toFixed(2)}" x2="${b.x.toFixed(2)}" y2="${b.y.toFixed(2)}" ${look}${dash}/>`;
+};
+
+const LEGEND_SAMPLE = 26;
+
 // The picture: `interfaceStatus(pod, iface)` says up (true), down (false) or
-// unknown for the colour of a label's border.
+// unknown for the colour of a label's border. `legend` is what the strokes
+// in use mean (legendEntries), drawn under the graph.
 export const paintGraph = ({
   nodes = [],
   edges = [],
@@ -434,6 +449,7 @@ export const paintGraph = ({
   icons = {},
   iconInsets = {},
   interfaceStatus = () => undefined,
+  legend = [],
 }) => {
   const shown = nodes.filter((n) => !n.hidden);
   const byId = new Map(shown.map((n) => [n.id, n]));
@@ -464,7 +480,13 @@ export const paintGraph = ({
     const offset = e.data?.offset || 0;
     const ox = -uy * offset;
     const oy = ux * offset;
-    edgeLayer += `<line x1="${(sc.x + ox).toFixed(2)}" y1="${(sc.y + oy).toFixed(2)}" x2="${(tc.x + ox).toFixed(2)}" y2="${(tc.y + oy).toFixed(2)}" stroke="${tokens['graph-edge']}" stroke-width="1.4" stroke-linecap="round"/>`;
+    edgeLayer += linkSvg(
+      { x: sc.x + ox, y: sc.y + oy },
+      { x: tc.x + ox, y: tc.y + oy },
+      e.data?.stroke,
+      !!e.data?.linkName,
+      tokens['graph-edge']
+    );
     const sr = labelRadii(s.data?.type);
     const tr = labelRadii(t.data?.type);
     const vfactor = Math.abs(uy);
@@ -547,6 +569,24 @@ export const paintGraph = ({
     boxes.push(...p.boxes);
   });
   if (boxes.length === 0) return null;
+  let legendLayer = '';
+  if (legend.length > 0) {
+    const drawn = union(boxes);
+    const size = NODE_SIZE / 8;
+    legend.forEach((entry, i) => {
+      const x = drawn.left;
+      const y = drawn.bottom + 18 + i * size * 1.8;
+      legendLayer +=
+        linkSvg({ x, y }, { x: x + LEGEND_SAMPLE, y }, entry.stroke, false, tokens['graph-edge']) +
+        `<text x="${(x + LEGEND_SAMPLE + 6).toFixed(2)}" y="${(y + size * 0.36).toFixed(2)}" font-size="${size}" fill="${tokens['text-muted']}">${esc(entry.label)}</text>`;
+      boxes.push({
+        left: x,
+        top: y - size,
+        right: x + LEGEND_SAMPLE + 6 + textWidth(entry.label, size, 400),
+        bottom: y + size,
+      });
+    });
+  }
   const b = union(boxes);
   const width = Math.ceil(b.right - b.left + margin * 2);
   const height = Math.ceil(b.bottom - b.top + margin * 2);
@@ -557,7 +597,7 @@ export const paintGraph = ({
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="${FONT_FAMILY}">` +
     background +
-    `<g transform="${shift}">${annLayer}${edgeLayer}${labelLayer}${nodeLayer}</g></svg>`;
+    `<g transform="${shift}">${annLayer}${edgeLayer}${labelLayer}${nodeLayer}${legendLayer}</g></svg>`;
   return { svg, width, height };
 };
 

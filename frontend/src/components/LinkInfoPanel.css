@@ -237,3 +237,36 @@
   padding-top: 4px;
   border-top: 1px solid var(--border-light);
 }
+
+/* The link's kind, changed in place. */
+.link-kind-select {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  font: inherit;
+  color: var(--text-body);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.link-kind-select:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+
+.link-kind-select:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.link-kind-select.is-pending {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.link-kind-warning {
+  color: var(--warning-text);
+}

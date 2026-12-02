@@ -90,3 +90,23 @@ test('a hidden node leaves the frame', () => {
   const withGone = paintGraph({ nodes: [...nodes.slice(0, 2), nodes[4]], edges, margin: 0, icons });
   expect(withGone.width).toBe(only.width);
 });
+
+test('a link draws as its kind does, with a legend for the strokes in use', () => {
+  const two = nodes.slice(0, 2);
+  const link = (stroke) => [{ ...edges[0], data: { ...edges[0].data, stroke } }];
+  const plain = paintGraph({ nodes: two, edges, margin: 0, icons });
+  expect(plain.svg).not.toContain('stroke-dasharray');
+  expect(plain.svg).not.toContain('<path d="M');
+
+  const wireless = paintGraph({ nodes: two, edges: link('wireless'), margin: 0, icons });
+  expect(wireless.svg).toContain('stroke-dasharray="3 5"');
+
+  const legend = [{ stroke: 'serial', label: 'Serial' }];
+  const serial = paintGraph({ nodes: two, edges: link('serial'), margin: 0, icons, legend });
+  // the cable with its bolt and the legend's sample, neither filled
+  expect(serial.svg.match(/<path d="M[^"]+" fill="none"/g)).toHaveLength(2);
+  expect(serial.svg).toContain('>Serial<');
+  // the legend sits under the graph and is inside the frame
+  expect(serial.height).toBeGreaterThan(plain.height);
+  expect(serial.width).toBe(plain.width);
+});

@@ -5,6 +5,7 @@ import './LinkInfoPanel.css';
 import usePanelClose from './usePanelClose';
 import { API_BASE_URL } from '../config';
 import { useCounters, CountersRows } from './counters';
+import { kindText, speedText } from './linkKinds';
 import { ReactComponent as PcapIcon } from '../assets/images/icons/pcap.svg';
 import { ReactComponent as SlidersIcon } from '../assets/images/icons/sliders.svg';
 import { ReactComponent as TrashIcon } from '../assets/images/icons/trash.svg';
@@ -50,11 +51,18 @@ const LinkInfoPanel = ({
   onStartTC,
   closeSignal,
   isBusy = false,
+  linkKinds = null,
+  onSetKind = null,
 }) => {
   const [localInfo, setLocalInfo] = useState(null);
   const [peerInfo, setPeerInfo] = useState(null);
   // What KubeNDT Meshnet reports of the link, by pod. Empty with the stock one.
   const [daemon, setDaemon] = useState({});
+  // A change of kind on its way: the kind picked, shown until the link says
+  // it, and what the backend said of the last one.
+  const [kindPending, setKindPending] = useState(false);
+  const [kindChoice, setKindChoice] = useState(null);
+  const [kindResult, setKindResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const { isClosing, requestClose, handleAnimationEnd } = usePanelClose(onClosePanel, closeSignal);
@@ -105,8 +113,18 @@ const LinkInfoPanel = ({
         const st = ((await res.json()).links || []).find((l) => l.uid === link.data?.uid);
         if (!st) return {};
         return {
-          [st.node]: { state: st.nodeState, error: st.nodeError, shaping: st.nodeShaping },
-          [st.peerNode]: { state: st.peerState, error: st.peerError, shaping: st.peerShaping },
+          [st.node]: {
+            state: st.nodeState,
+            error: st.nodeError,
+            shaping: st.nodeShaping,
+            kindRate: st.nodeKindRate,
+          },
+          [st.peerNode]: {
+            state: st.peerState,
+            error: st.peerError,
+            shaping: st.peerShaping,
+            kindRate: st.peerKindRate,
+          },
         };
       } catch (err) {
         return {};
@@ -142,6 +160,18 @@ const LinkInfoPanel = ({
       aborted = true;
     };
   }, [link, namespace, localIntf, peerIntf, sourceIsExternal, targetIsExternal]);
+
+  // What the backend said of a change of kind stays with the link it was for,
+  // and the kind picked gives way once the graph's refresh brings it.
+  const linkId = link?.id;
+  const linkKind = link?.data?.kind || '';
+  useEffect(() => {
+    setKindResult(null);
+    setKindChoice(null);
+  }, [linkId]);
+  useEffect(() => {
+    setKindChoice((choice) => (choice === linkKind ? null : choice));
+  }, [linkKind]);
 
   if (!link) return null;
 
@@ -186,6 +216,24 @@ const LinkInfoPanel = ({
         .filter(Boolean)
         .join(', ')
     : null;
+
+  // The link's kind. Where the cluster takes kinds and the account may change
+  // the lab, the line is the control that changes it.
+  const kinds = linkKinds?.kinds || [];
+  const kind = link?.data?.kind || '';
+  const kindRate = kinds.find((k) => k.name === kind)?.rate || '';
+  const isUplink = sourceIsExternal || targetIsExternal;
+  const canSetKind = !!onSetKind && !!linkKinds?.supported && !isUplink && kinds.length > 0;
+  const changeKind = async (next) => {
+    if (kindPending || next === (kindChoice ?? kind)) return;
+    setKindPending(true);
+    setKindResult(null);
+    setKindChoice(next);
+    const result = await onSetKind(link, next);
+    setKindPending(false);
+    setKindResult(result || null);
+    if (result?.error) setKindChoice(null);
+  };
 
   const renderEndpoint = (side, podName, nodeData, ifaceName, info, isExternal) => {
     const iconKey = nodeData?.type || 'host';
@@ -280,6 +328,17 @@ const LinkInfoPanel = ({
                 </span>
               </div>
             )}
+            {kindRate && reported.state && reported.kindRate !== kindRate && (
+              <div className="link-endpoint-detail">
+                <span className="link-detail-key">speed</span>
+                <span
+                  className="link-detail-val link-detail-wrap link-detail-error"
+                  title="What this end sends is not held to the speed of the link's kind yet"
+                >
+                  {reported.kindRate ? speedText(reported.kindRate) : 'not applied'}
+                </span>
+              </div>
+            )}
             {reported.error && (
               <div className="link-endpoint-detail">
                 <span className="link-detail-key">error</span>
@@ -368,6 +427,45 @@ const LinkInfoPanel = ({
               <span className="pod-value">{realizationText}</span>
             </div>
           )}
+          {(kind || canSetKind) && (
+            <div className="pod-line">
+              <span className="pod-label">Kind:</span>
+              {canSetKind ? (
+                <select
+                  // Not disabled while its own change is on its way: a native
+                  // select disabled from its change event can hold the next
+                  // click. A second pick meanwhile is ignored.
+                  className={`link-kind-select${kindPending ? ' is-pending' : ''}`}
+                  value={kindChoice ?? kind}
+                  disabled={isBusy}
+                  aria-busy={kindPending}
+                  onChange={(e) => changeKind(e.target.value)}
+                  title="What the cable is: its speed, under any shaping on the link"
+                >
+                  <option value="">None</option>
+                  {kinds.map((k) => (
+                    <option key={k.name} value={k.name}>
+                      {kindText(kinds, k.name)}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="pod-value">{kindText(kinds, kind)}</span>
+              )}
+            </div>
+          )}
+          {kindResult?.error && (
+            <div className="pod-line">
+              <span className="pod-label" />
+              <span className="pod-value link-detail-error">{kindResult.error}</span>
+            </div>
+          )}
+          {(kindResult?.warnings || []).map((w) => (
+            <div className="pod-line" key={w}>
+              <span className="pod-label" />
+              <span className="pod-value link-kind-warning">{w}</span>
+            </div>
+          ))}
           {declaredText && (
             <div className="pod-line">
               <span className="pod-label">Declared:</span>
