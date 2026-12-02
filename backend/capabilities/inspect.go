@@ -111,7 +111,9 @@ func init() {
 	actions.RegisterInspections[OSPFInspector]("OSPFCapable",
 		actions.Inspection[OSPFInspector]{ID: "ospf_neighbors", Label: "OSPF neighbors", Columns: cols("neighbor", "Neighbor", "address", "Address", "interface", "Interface", "state", "State", "role", "Role", "priority", "Priority", "dead_time", "Dead time"),
 			Run: func(c OSPFInspector, ns, pod string) (Rows, error) { return c.OSPFNeighbors(ns, pod) }},
-		actions.Inspection[OSPFInspector]{ID: "ospf_interfaces", Label: "OSPF interfaces", Columns: cols("interface", "Interface", "address", "Address", "area", "Area", "network_type", "Network type", "state", "State", "cost", "Cost", "priority", "Priority", "neighbors", "Neighbors", "passive", "Passive"),
+		actions.Inspection[OSPFInspector]{ID: "ospf_interfaces", Label: "OSPF interfaces", Columns: append(cols("interface", "Interface", "address", "Address", "area", "Area", "network_type", "Network type", "state", "State", "cost", "Cost"),
+			append([]actions.Column{{Name: "bandwidth", Label: "Bandwidth", Description: "Mbit/s, what the cost is reckoned from unless one is set; a link's kind tells it to an FRR router"}},
+				cols("priority", "Priority", "neighbors", "Neighbors", "passive", "Passive")...)...),
 			Run: func(c OSPFInspector, ns, pod string) (Rows, error) { return c.OSPFInterfaces(ns, pod) }})
 	actions.RegisterInspections[OSPF6Inspector]("OSPF6Capable",
 		actions.Inspection[OSPF6Inspector]{ID: "ospf6_neighbors", Label: "OSPFv3 neighbors", Columns: cols("neighbor", "Neighbor", "interface", "Interface", "state", "State", "role", "Role", "priority", "Priority", "dead_time", "Dead time"),

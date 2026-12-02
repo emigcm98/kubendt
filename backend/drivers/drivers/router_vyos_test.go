@@ -1,7 +1,9 @@
 package drivers
 
 import (
+	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -250,5 +252,59 @@ func TestVyOSMACAndStaticNeighbor(t *testing.T) {
 		if !reflect.DeepEqual(c.got, c.want) {
 			t.Errorf("%s:\n got  %v\n want %v", c.name, c.got, c.want)
 		}
+	}
+}
+
+// What the guest's config holds of a removed interface outside the
+// interface's own node, and only that.
+func TestVyOSForgetInterfaceLines(t *testing.T) {
+	var cfg map[string]interface{}
+	raw := `{"interfaces":{"ethernet":{"eth1":{},"eth2":{},"eth3":{}}},
+		"protocols":{
+			"ospf":{"interface":{"eth1":{"cost":"10"},"eth2":{"cost":"30"},"eth2.10":{"passive":{}},"eth20":{"cost":"5"}},"area":{"0":{"network":"10.0.0.0/24"}}},
+			"ospfv3":{"interface":{"eth2":{"area":"0"}}},
+			"isis":{"interface":{"eth3":{}}},
+			"static":{"arp":{"interface":{"eth2":{"address":{"10.0.0.9":{"mac":"02:00:00:00:00:09"}}}}}},
+			"rip":{"passive-interface":["eth1","eth2"]},
+			"ripng":{"passive-interface":"eth3"}}}`
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	lines := func(ifaces ...string) []string {
+		var out []string
+		var commands [][]string
+		commands, kept = vyosForgetInterfaceLines(cfg, ifaces)
+		for _, c := range commands {
+			out = append(out, strings.Join(c, " "))
+		}
+		return out
+	}
+	want := []string{
+		"delete protocols ospf interface eth2",
+		"delete protocols ospf interface eth2.10",
+		"delete protocols ospfv3 interface eth2",
+		"delete protocols static arp interface eth2",
+		"delete protocols rip passive-interface eth2",
+	}
+	if got := lines("eth2"); !reflect.DeepEqual(got, want) {
+		t.Errorf("eth2: got %v, want %v", got, want)
+	}
+	// eth3 is the router's only IS-IS interface: VyOS would refuse its delete,
+	// so it is left and said, and the rest still goes.
+	if got := lines("eth3"); !reflect.DeepEqual(got, []string{"delete protocols ripng passive-interface eth3"}) || !reflect.DeepEqual(kept, []string{"eth3"}) {
+		t.Errorf("eth3: %v, kept %v", got, kept)
+	}
+	// With another interface in IS-IS it goes like the others.
+	cfg["protocols"].(map[string]interface{})["isis"].(map[string]interface{})["interface"].(map[string]interface{})["eth1"] = map[string]interface{}{}
+	if got := lines("eth3"); !reflect.DeepEqual(got, []string{"delete protocols isis interface eth3", "delete protocols ripng passive-interface eth3"}) || len(kept) != 0 {
+		t.Errorf("eth3 with eth1 in IS-IS: %v, kept %v", got, kept)
+	}
+	// Nothing held, nothing to delete: no commit is made for it.
+	if got := lines("eth4"); len(got) != 0 {
+		t.Errorf("eth4: %v", got)
+	}
+	if got, kept := vyosForgetInterfaceLines(map[string]interface{}{}, []string{"eth2"}); len(got) != 0 || len(kept) != 0 {
+		t.Errorf("an empty config: %v %v", got, kept)
 	}
 }

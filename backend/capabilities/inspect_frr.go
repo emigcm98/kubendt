@@ -148,11 +148,21 @@ func parseFRROSPFInterfaces(data []byte) (Rows, error) {
 		}
 		rows = append(rows, map[string]string{
 			"interface": name, "address": address, "area": str(i["area"]), "network_type": strings.ToLower(str(i["networkType"])),
-			"state": str(i["state"]), "cost": str(i["cost"]), "priority": str(i["priority"]), "neighbors": str(i["nbrAdjacentCount"]),
+			"state": str(i["state"]), "cost": str(i["cost"]), "bandwidth": frrBandwidth(i["bandwidthMbit"]),
+			"priority": str(i["priority"]), "neighbors": str(i["nbrAdjacentCount"]),
 			"passive": str(i["timerPassiveIface"]),
 		})
 	}
 	return rows, nil
+}
+
+// frrBandwidth is an interface's bandwidth in Mbit/s, empty where zebra has
+// none to give, as on a guest's NIC that reports no speed.
+func frrBandwidth(v any) string {
+	if n, ok := v.(float64); !ok || n <= 0 {
+		return ""
+	}
+	return str(v)
 }
 
 func sortedKeysOf(m map[string]map[string]any) []string {

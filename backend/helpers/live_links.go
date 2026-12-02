@@ -2,6 +2,7 @@ package helpers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"sort"
@@ -10,6 +11,7 @@ import (
 
 	drivers_meta "kubendt/drivers/meta"
 	drivers_registry "kubendt/drivers/registry"
+	"kubendt/executor"
 	"kubendt/kubeclient"
 	"kubendt/types"
 
@@ -160,15 +162,24 @@ func ReleaseRemovedInterfaces(namespace string, removed map[string]*RemovedEnds,
 		if err != nil {
 			continue
 		}
-		rel, ok := drv.(drivers_meta.InterfaceReleaser)
-		if !ok {
-			continue
-		}
 		ifaces := make([]string, 0, len(removed[podName].Ifaces))
 		for iface := range removed[podName].Ifaces {
 			ifaces = append(ifaces, iface)
 		}
 		sort.Strings(ifaces)
+		// What the node's own config says of those interfaces goes first, or
+		// it is left naming interfaces that are gone.
+		if forgetter, ok := drv.(drivers_meta.InterfaceForgetter); ok {
+			if err := forgetInterfaces(namespace, podName, drv, forgetter, ifaces); err != nil {
+				log.Printf("⚠️ Modify: could not clear what %s/%s configured on %s: %v", namespace, podName, strings.Join(ifaces, ", "), err)
+				warnings = append(warnings, types.Warning{Node: podName, Kind: "interface_not_released",
+					Detail: fmt.Sprintf("the node's configuration may still name %s, whose link was removed: %v", strings.Join(ifaces, ", "), err)})
+			}
+		}
+		rel, ok := drv.(drivers_meta.InterfaceReleaser)
+		if !ok {
+			continue
+		}
 		var failed []string
 		for _, iface := range ifaces {
 			for _, cmd := range rel.ReleaseInterface(iface) {
@@ -185,4 +196,23 @@ func ReleaseRemovedInterfaces(namespace string, removed map[string]*RemovedEnds,
 		}
 	}
 	return warnings
+}
+
+// forgetInterfaces runs, in one go through the driver's executor, what takes
+// out of the node's config the settings that name the interfaces.
+func forgetInterfaces(namespace, pod string, drv interface{}, forgetter drivers_meta.InterfaceForgetter, ifaces []string) error {
+	// The driver may give both what it can take out and why something stays.
+	commands, stays := forgetter.ForgetInterfaceCommands(namespace, pod, ifaces)
+	if len(commands) == 0 {
+		return stays
+	}
+	exec, _, err := executor.ResolveForDriver(drv)
+	if err != nil {
+		return errors.Join(stays, err)
+	}
+	lines := make([]string, 0, len(commands))
+	for _, command := range commands {
+		lines = append(lines, strings.Join(command, " "))
+	}
+	return errors.Join(stays, exec.ExecCommand(pod, namespace, executor.NewArgsCommand(lines)))
 }
