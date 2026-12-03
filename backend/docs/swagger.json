@@ -7711,6 +7711,14 @@
                     "description": "False on the kernel default (noqueue, pfifo_fast, mq), true for anything installed on purpose.",
                     "type": "boolean",
                     "example": true
+                },
+                "slot": {
+                    "description": "Slot is netem's slot, as asked: max_delay is left out when it is\nmin_delay, a count when there is no cap.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.SlotSpec"
+                        }
+                    ]
                 }
             }
         },
@@ -8039,6 +8047,27 @@
                 }
             }
         },
+        "types.SlotSpec": {
+            "type": "object",
+            "properties": {
+                "bytes": {
+                    "type": "integer",
+                    "example": 100000
+                },
+                "max_delay": {
+                    "type": "string",
+                    "example": "10ms"
+                },
+                "min_delay": {
+                    "type": "string",
+                    "example": "5ms"
+                },
+                "packets": {
+                    "type": "integer",
+                    "example": 64
+                }
+            }
+        },
         "types.StateObjectDoc": {
             "type": "object",
             "properties": {
@@ -8286,7 +8315,7 @@
                     "example": "netem"
                 },
                 "rate": {
-                    "description": "Rate caps the bandwidth: netem's link rate emulation, or tbf's rate (required there).",
+                    "description": "Rate caps the bandwidth: netem's link rate emulation, or tbf's rate (required there).\nA netem with a rate and no limit gets a queue sized to that rate, its delay and its slot.",
                     "type": "string",
                     "example": "10mbit"
                 },
@@ -8298,6 +8327,14 @@
                 "reorder_correlation": {
                     "type": "string",
                     "example": "50%"
+                },
+                "slot": {
+                    "description": "Slot releases what netem holds in bursts, as a radio or Wi-Fi MAC sends.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.SlotSpec"
+                        }
+                    ]
                 }
             }
         },

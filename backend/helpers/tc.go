@@ -158,6 +158,7 @@ const (
 	netemRate
 	netemDistribution
 	netemLossModel
+	netemSlot
 )
 
 // buildAddQdiscCommand emits the tc CLI that installs a root qdisc on an
@@ -206,6 +207,8 @@ const (
 	tcMaxLatencyMs = 5000
 	tcMinLimit     = 1
 	tcMaxLimit     = 1000000
+	// What a slot's packets and bytes may cap, the kernel's signed 32 bits.
+	tcMaxSlotCount = 1<<31 - 1
 )
 
 // Defaults for the tbf parameters tc insists on when the request only gives a
@@ -453,6 +456,10 @@ func netemShaping(p *types.TCParamEntry) ([]string, int, error) {
 	if p.Limit != nil && (*p.Limit < tcMinLimit || *p.Limit > tcMaxLimit) {
 		return nil, 0, fmt.Errorf("tcparams.limit %d is out of range (%d to %d packets)", *p.Limit, tcMinLimit, tcMaxLimit)
 	}
+	slot, slotWait, err := slotArgs(p.Slot)
+	if err != nil {
+		return nil, 0, err
+	}
 
 	// Zero means "none" for every impairment, so it is left out rather than
 	// sent as an explicit zero.
@@ -500,10 +507,60 @@ func netemShaping(p *types.TCParamEntry) ([]string, int, error) {
 		args = append(args, "rate", rate.canon)
 		kept |= netemRate
 	}
-	if p.Limit != nil {
+	if slot != nil {
+		args = append(args, slot...)
+		kept |= netemSlot
+	}
+	// netem's own 1000 packets are seconds of queue behind a slow rate, so a
+	// rate without a limit gets one sized to it, with room for what its
+	// delay holds and for what waits for a slot to open.
+	switch {
+	case p.Limit != nil:
 		args = append(args, "limit", strconv.Itoa(*p.Limit))
+	case rate.set:
+		mtu, _, _ := PlatformLinkMTU()
+		args = append(args, "limit", strconv.Itoa(netemQueueLimit(rateBits(rate.canon), delay.n+jitter.n+slotWait, mtu)))
 	}
 	return args, kept, nil
+}
+
+// slotArgs emits `slot MIN [MAX] [packets N] [bytes N]`, and says the
+// longest a packet waits for a slot, in ms.
+func slotArgs(s *types.SlotSpec) (args []string, waitMs float64, err error) {
+	if s == nil {
+		return nil, 0, nil
+	}
+	lo, err := tcTime("slot.min_delay", s.MinDelay, 0, tcMaxDelayMs)
+	if err != nil {
+		return nil, 0, err
+	}
+	if lo.n <= 0 {
+		return nil, 0, fmt.Errorf("tcparams.slot.min_delay is required and greater than zero")
+	}
+	args, waitMs = []string{"slot", lo.canon}, lo.n
+	hi, err := tcTime("slot.max_delay", s.MaxDelay, 0, tcMaxDelayMs)
+	if err != nil {
+		return nil, 0, err
+	}
+	if hi.set {
+		if hi.n < lo.n {
+			return nil, 0, fmt.Errorf("tcparams.slot.max_delay %s is below its min_delay %s", hi.canon, lo.canon)
+		}
+		args, waitMs = append(args, hi.canon), hi.n
+	}
+	for _, c := range []struct {
+		name string
+		val  *int
+	}{{"packets", s.Packets}, {"bytes", s.Bytes}} {
+		if c.val == nil {
+			continue
+		}
+		if *c.val < 1 || *c.val > tcMaxSlotCount {
+			return nil, 0, fmt.Errorf("tcparams.slot.%s %d is out of range (1 to %d)", c.name, *c.val, tcMaxSlotCount)
+		}
+		args = append(args, c.name, strconv.Itoa(*c.val))
+	}
+	return args, waitMs, nil
 }
 
 // gemodelArgs emits `loss gemodel p [r [1-h [1-k]]]`. tc reads the values by
@@ -546,6 +603,9 @@ func tbfArgs(p *types.TCParamEntry) ([]string, error) {
 	}
 	if p.Gemodel != nil {
 		return nil, fmt.Errorf("tcparams.gemodel is a netem parameter and does not apply to tbf")
+	}
+	if p.Slot != nil {
+		return nil, fmt.Errorf("tcparams.slot is a netem parameter and does not apply to tbf")
 	}
 	if p.Limit != nil {
 		return nil, fmt.Errorf("tcparams.limit is a netem parameter and does not apply to tbf")

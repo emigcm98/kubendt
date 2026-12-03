@@ -3009,6 +3009,12 @@ definitions:
           anything installed on purpose.
         example: true
         type: boolean
+      slot:
+        allOf:
+        - $ref: '#/definitions/types.SlotSpec'
+        description: |-
+          Slot is netem's slot, as asked: max_delay is left out when it is
+          min_delay, a count when there is no cap.
     type: object
   types.QuotaDoc:
     properties:
@@ -3247,6 +3253,21 @@ definitions:
           $ref: '#/definitions/types.SettingDoc'
         type: array
     type: object
+  types.SlotSpec:
+    properties:
+      bytes:
+        example: 100000
+        type: integer
+      max_delay:
+        example: 10ms
+        type: string
+      min_delay:
+        example: 5ms
+        type: string
+      packets:
+        example: 64
+        type: integer
+    type: object
   types.StateObjectDoc:
     properties:
       created_at:
@@ -3441,8 +3462,9 @@ definitions:
         example: netem
         type: string
       rate:
-        description: 'Rate caps the bandwidth: netem''s link rate emulation, or tbf''s
-          rate (required there).'
+        description: |-
+          Rate caps the bandwidth: netem's link rate emulation, or tbf's rate (required there).
+          A netem with a rate and no limit gets a queue sized to that rate, its delay and its slot.
         example: 10mbit
         type: string
       reorder:
@@ -3452,6 +3474,11 @@ definitions:
       reorder_correlation:
         example: 50%
         type: string
+      slot:
+        allOf:
+        - $ref: '#/definitions/types.SlotSpec'
+        description: Slot releases what netem holds in bursts, as a radio or Wi-Fi
+          MAC sends.
     type: object
   types.TraceHopDoc:
     properties:

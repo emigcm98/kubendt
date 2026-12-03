@@ -227,6 +227,40 @@ func TestNetemLimitUnder(t *testing.T) {
 	}
 }
 
+// A netem with a rate of its own is sized to it with no kind on the link,
+// and reads back as asked.
+func TestNetemLimitByItsOwnRate(t *testing.T) {
+	slow := map[string]interface{}{"qdisc": "netem", "delay": "4ms", "rate": "50kbit"}
+	got := queueUnderLink(slow, "", 1450)
+	if got["limit"] != int64(19) || slow["limit"] != nil {
+		t.Errorf("a slow rate: %v, the declaration %v", got, slow)
+	}
+	if got := queueUnderLink(map[string]interface{}{"qdisc": "netem", "delay": "100ms", "rate": "100mbit"}, "", 1450); got["limit"] != int64(1717) {
+		t.Errorf("a fast rate and a long delay: %v", got)
+	}
+	for name, s := range map[string]map[string]interface{}{
+		"no rate and no kind":   {"qdisc": "netem", "delay": "30ms"},
+		"a limit asked for":     {"qdisc": "netem", "rate": "1mbit", "limit": int64(700)},
+		"a tbf has its latency": {"qdisc": "tbf", "rate": "1mbit"},
+	} {
+		if out := queueUnderLink(s, "", 1450); !reflect.DeepEqual(out, s) {
+			t.Errorf("%s: left as it is, got %v", name, out)
+		}
+	}
+	link := map[string]interface{}{"mtu": int64(1450)}
+	if back := asAsked(link, got); back["limit"] != nil || back["rate"] != "50kbit" {
+		t.Errorf("the limit KubeNDT gave is not shown: %v", back)
+	}
+	if back := asAsked(link, map[string]interface{}{"qdisc": "netem", "rate": "50kbit", "limit": int64(50)}); back["limit"] != int64(50) {
+		t.Errorf("the user's own is: %v", back)
+	}
+	// The pod's command and the declaration size alike.
+	args, _, err := netemShaping(&types.TCParamEntry{Delay: "4ms", Rate: "50kbit"})
+	if err != nil || args[len(args)-1] != "19" {
+		t.Errorf("the pod's netem: %v %v", args, err)
+	}
+}
+
 func TestShapingAboveLinks(t *testing.T) {
 	op := func(typ, iface, rate string) PersistedDriverOperation {
 		a := types.ActionEntry{Type: typ, Iface: iface}

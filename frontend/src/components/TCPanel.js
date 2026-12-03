@@ -45,7 +45,9 @@ const defaultNetem = {
   reorder: 0,
   reorderCorrelation: 0,
   rate: { value: 0, unit: 'mbit' },
-  limit: 1000,
+  // 0 leaves the queue to the platform: sized to the rate, or netem's own.
+  limit: 0,
+  slot: { min: 0, max: 0, packets: 0, bytes: 0 },
   extras: [],
 };
 
@@ -151,9 +153,17 @@ const leafShapingFromApi = (leaf) => ({
   reorder: percentToNumber(leaf?.reorder),
 });
 
+const slotFromApi = (slot) => ({
+  min: timeToMs(slot?.min_delay),
+  max: timeToMs(slot?.max_delay),
+  packets: Number(slot?.packets) || 0,
+  bytes: Number(slot?.bytes) || 0,
+});
+
 // tc does not report the jitter distribution nor class names, so they come
 // from the persisted action for the interface (the intent), when there is one.
-const fromApi = (tcparams, intent) => {
+// So does the queue limit: tc shows the one the platform sized as any other.
+export const fromApi = (tcparams, intent) => {
   const kind = tcparams?.qdisc;
   const shaped = typeof tcparams?.shaped === 'boolean' ? tcparams.shaped : isShapedQdisc(kind);
   if (!shaped) return null;
@@ -178,7 +188,8 @@ const fromApi = (tcparams, intent) => {
       reorder: percentToNumber(tcparams.reorder),
       reorderCorrelation: percentToNumber(tcparams.reorder_correlation),
       rate: tcparams.rate ? parseRate(tcparams.rate) : { value: 0, unit: 'mbit' },
-      limit: Number(tcparams.limit) || 1000,
+      limit: Number(intent ? intent.limit : tcparams.limit) || 0,
+      slot: slotFromApi(tcparams.slot),
       extras,
     };
   }
@@ -229,7 +240,7 @@ const fromApi = (tcparams, intent) => {
 const numberOrUndefined = (v) =>
   v === '' || v === null || v === undefined ? undefined : Number(v);
 
-const toApi = (qd) => {
+export const toApi = (qd) => {
   if (qd.qdisc === 'tbf') {
     return {
       qdisc: 'tbf',
@@ -286,8 +297,14 @@ const toApi = (qd) => {
     duplicate: `${qd.duplicate}%`,
     corrupt: `${qd.corrupt}%`,
     reorder: `${qd.reorder}%`,
-    limit: qd.limit,
   };
+  if (qd.limit > 0) out.limit = qd.limit;
+  if (qd.slot?.min > 0) {
+    out.slot = { min_delay: `${qd.slot.min}ms` };
+    if (qd.slot.max > qd.slot.min) out.slot.max_delay = `${qd.slot.max}ms`;
+    if (qd.slot.packets > 0) out.slot.packets = qd.slot.packets;
+    if (qd.slot.bytes > 0) out.slot.bytes = qd.slot.bytes;
+  }
   if (qd.jitter > 0 && qd.distribution !== 'uniform') out.distribution = qd.distribution;
   if (qd.lossModel === 'gemodel') {
     out.gemodel = {
@@ -308,7 +325,7 @@ const pct = (v, label, errors) => {
   if (v < 0 || v > 100) errors.push(`${label} must be between 0% and 100%`);
 };
 
-const validateNetem = (qd) => {
+export const validateNetem = (qd) => {
   const errors = [];
   if (qd.delay < 0 || qd.delay > 60000) errors.push('Delay must be between 0 and 60000 ms');
   if (qd.jitter < 0 || qd.jitter > 10000) errors.push('Jitter must be between 0 and 10000 ms');
@@ -329,7 +346,14 @@ const validateNetem = (qd) => {
   pct(qd.reorderCorrelation, 'Reorder correlation', errors);
   if (qd.reorder > 0 && qd.delay <= 0) errors.push('Reorder requires a non-zero Delay');
   if (qd.rate.value < 0) errors.push('Rate cannot be negative');
-  if (qd.limit < 1 || qd.limit > 1000000) errors.push('Limit must be between 1 and 1000000');
+  if (qd.limit !== 0 && (qd.limit < 1 || qd.limit > 1000000))
+    errors.push('Limit must be between 1 and 1000000, or 0 for automatic');
+  const slot = qd.slot || {};
+  if (slot.min < 0 || slot.min > 60000) errors.push('Slot must be between 0 and 60000 ms');
+  if (slot.max > 0 && slot.max < slot.min) errors.push('Slot max cannot be below Slot');
+  if (!(slot.min > 0) && (slot.max > 0 || slot.packets > 0 || slot.bytes > 0))
+    errors.push('A slot max or cap needs a non-zero Slot');
+  if (slot.packets < 0 || slot.bytes < 0) errors.push('A slot cap cannot be negative');
   return errors;
 };
 
@@ -950,7 +974,17 @@ const TCPanel = ({
         units={RATE_UNITS}
         onChange={(rate) => set({ rate })}
       />
-      {numberField('Queue limit (packets)', 'limit', 1, 1000000)}
+      {numberField('Queue limit (packets, 0 = automatic)', 'limit', 0, 1000000)}
+
+      <div className="tc-section">Slots</div>
+      {numberField('Slot (ms, 0 = none)', 'min', 0, 60000, 0.1, 'slot')}
+      {qdiscData.slot?.min > 0 && (
+        <>
+          {numberField('Slot max (ms, 0 = same)', 'max', 0, 60000, 0.1, 'slot')}
+          {numberField('Packets per slot (0 = no cap)', 'packets', 0, 2147483647, 1, 'slot')}
+          {numberField('Bytes per slot (0 = no cap)', 'bytes', 0, 2147483647, 1, 'slot')}
+        </>
+      )}
       {renderExtras()}
       {renderBothEnds()}
     </div>

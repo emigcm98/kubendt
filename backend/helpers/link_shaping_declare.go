@@ -30,7 +30,7 @@ const declaredShapingOutput = "declared in the Topology, KubeNDT Meshnet applies
 // spelling the request used. ok is false for a request the fork cannot
 // express or that does not validate.
 func declaredShaping(p *types.TCParamEntry) (map[string]interface{}, bool) {
-	if p == nil || len(p.Classes) > 0 || p.Gemodel != nil {
+	if p == nil || len(p.Classes) > 0 || p.Gemodel != nil || p.Slot != nil {
 		return nil, false
 	}
 	if d := strings.ToLower(strings.TrimSpace(p.Distribution)); d != "" && d != "uniform" {
