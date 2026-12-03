@@ -50,7 +50,9 @@ import DeleteExtrasCheckboxes from './DeleteExtrasCheckboxes';
 import { podLogTailsText } from './podLogTails';
 import ErrorModal from './ErrorModal';
 import { API_BASE_URL } from '../config';
-import { specType } from './nodeIcons';
+import { iconOf, specType } from './nodeIcons';
+import AddLinkDialog from './AddLinkDialog';
+import { usedInterfaces } from './addLink';
 
 Modal.setAppElement('#root');
 
@@ -3048,6 +3050,23 @@ const NetworkGraph = ({
     if (hasScale) validateScale(json.scale);
   };
 
+  // The link tool's two picks, the dialog open while they are set.
+  const [addLinkEnds, setAddLinkEnds] = useState(null);
+  const openAddLink = (fromId, toId) => {
+    const nodes = nodesRef.current || [];
+    const end = (id) => {
+      const data = nodes.find((n) => n.id === id)?.data || {};
+      return {
+        pod: id,
+        label: data.label || id,
+        icon: iconOf(data).src,
+        liveLinks: data.fullInfo?.liveLinks,
+        used: usedInterfaces(id, edgesRef.current, interfacesData),
+      };
+    };
+    setAddLinkEnds([end(fromId), end(toId)]);
+  };
+
   const handleModifyTopologyClick = () => {
     if (!hasGraph) {
       setAlertModal({
@@ -4365,6 +4384,7 @@ const NetworkGraph = ({
           <InnerGraph
             namespace={namespace}
             exportImageRef={exportImageRef}
+            onAddLink={canEdit && !modifyingTopology ? openAddLink : null}
             nodes={
               annotationNodes.length > 0 && !hideAnnotations
                 ? [...annotationNodes, ...visibleNodes]
@@ -4652,6 +4672,18 @@ const NetworkGraph = ({
       )}
       <ResultDialog open={resultOpen} onClose={() => setResultOpen(false)} result={applyResult} />
 
+      {/* The link tool's dialog, for the two nodes picked on the graph. */}
+      {addLinkEnds && (
+        <AddLinkDialog
+          ends={addLinkEnds}
+          kinds={linkKinds.supported ? linkKinds.kinds : null}
+          onCancel={() => setAddLinkEnds(null)}
+          onSubmit={(spec) => {
+            setAddLinkEnds(null);
+            applyModifyTopology({ add: { links: [spec] } });
+          }}
+        />
+      )}
       {/* Unified topology input modal: paste JSON or load from file */}
       <TopologyInputModal
         isOpen={topologyInputKind === 'import'}

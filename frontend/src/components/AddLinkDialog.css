@@ -1,0 +1,73 @@
+/* The two ends side by side, each in a box of its own. */
+.add-link-ends {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.add-link-end {
+  min-width: 0;
+  margin: 0;
+  padding: 4px 12px 12px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+}
+
+.add-link-node {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
+.add-link-node img {
+  width: 28px;
+  height: 28px;
+}
+
+.add-link-node span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.add-link-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.add-link-problem {
+  color: var(--danger);
+}
+
+.add-link-recreate {
+  color: var(--warning-text);
+}
+
+/* The link's own shaping and MTU, folded away until wanted. */
+.add-link-shaping {
+  margin-top: 12px;
+}
+
+.add-link-shaping summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.add-link-shaping-set {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.add-link-shaping-fields {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
