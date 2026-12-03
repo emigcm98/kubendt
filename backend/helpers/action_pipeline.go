@@ -127,8 +127,8 @@ type RunOptions struct {
 // outcome per action. Consecutive actions that share a batchable executor
 // (a guest commit) and capture no output go as one command, so a run of
 // VyOS actions is one commit; consecutive kubectl actions go as one shell
-// script, so a configure or a replay is one exec per pod. An action stops
-// at its first failing command.
+// script, and so do consecutive tc ones, so a configure or a replay is one
+// exec per pod. An action stops at its first failing command.
 func RunPlannedActions(namespace, podName string, plans []PlannedAction, opts RunOptions) ([]ActionOutcome, error) {
 	exec := opts.Exec
 	if exec == nil {
@@ -202,6 +202,35 @@ func RunPlannedActions(namespace, podName string, plans []PlannedAction, opts Ru
 				outcomes[k] = ActionOutcome{Ran: true, Err: execErr}
 				if execErr != nil {
 					log.Printf("❌ %s on %s/%s: %v", plans[k].Action.Type, namespace, podName, execErr)
+				}
+			}
+			i = j
+			continue
+		}
+
+		// Consecutive tc actions go as one script too, where the pod's tc
+		// is. One alone keeps its own batch, which needs no sh.
+		if j := tcGroupEnd(plans, i); j-i > 1 {
+			var output string
+			execErr := exec(func() error {
+				var err error
+				output, err = p.Exec.ExecCommandAndGet(podName, namespace, executor.NewLineCommand(shellScript(plans[i:j])))
+				return err
+			})
+			if execErr != nil && opts.Abort != nil && opts.Abort(execErr) {
+				outcomes[i].Err = execErr
+				return outcomes, execErr
+			}
+			results := parseShellScript(output, j-i)
+			for k := i; k < j; k++ {
+				err := execErr
+				if err == nil {
+					err = results[k-i].tcErr()
+				}
+				outcomes[k] = ActionOutcome{Ran: true, Output: results[k-i].Output, Err: err}
+				if err != nil {
+					outcomes[k].Output = ""
+					log.Printf("❌ %s on %s/%s: %v", plans[k].Action.Type, namespace, podName, err)
 				}
 			}
 			i = j
@@ -320,6 +349,21 @@ func shellScript(plans []PlannedAction) string {
 	return b.String()
 }
 
+// tcGroupEnd is where the run of tc actions that starts at i ends: the ones
+// that run in the pod one after another, with nothing declared, skipped or
+// read in between.
+func tcGroupEnd(plans []PlannedAction, i int) int {
+	j := i
+	for j < len(plans) {
+		p := plans[j]
+		if p.Executor != executor.TCUniversalExecutorName || p.Skip != "" || p.Err != nil || p.Declared || p.Flags.Get {
+			break
+		}
+		j++
+	}
+	return j
+}
+
 // batchResult is what one action of the script produced.
 type batchResult struct {
 	Output string
@@ -341,6 +385,14 @@ func (r batchResult) err() error {
 		}
 	}
 	return fmt.Errorf("exec error: exit status %d | output: %s", r.RC, r.Output)
+}
+
+// tcErr is err in the words a tc action alone fails with.
+func (r batchResult) tcErr() error {
+	if !r.Seen || r.RC == 0 {
+		return r.err()
+	}
+	return fmt.Errorf("command terminated with exit code %d: %s", r.RC, r.Output)
 }
 
 // parseShellScript splits the script's output back into one result per

@@ -17,8 +17,7 @@
   "add_qdisc": {
     "executor": "tc_universal",
     "commands": [
-      ["tc","qdisc","replace","dev","eth1","root","noqueue"],
-      ["tc","qdisc","replace","dev","eth1","root","netem","delay","50ms","5ms","loss","1%","rate","10mbit"]
+      ["tc","qdisc","replace","dev","eth1","root","handle","7008:","netem","delay","50ms","5ms","loss","1%","rate","10mbit"]
     ]
   },
   "add_static_neighbor": { "unsupported": true },

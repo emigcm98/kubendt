@@ -21,6 +21,10 @@ var RunTCHook func(namespace, podName string, args []string) (stdout, stderr str
 // the "tc" prefix. tc stops at the first failing line.
 var RunTCBatchHook func(namespace, podName string, lines []string) (stdout, stderr string, err error)
 
+// RunTCScriptHook runs a shell script of tc commands in one exec, where the
+// pod's tc is: several actions of a pod at once.
+var RunTCScriptHook func(namespace, podName, script string) (stdout, stderr string, err error)
+
 // tcUniversalExecutor adapts RunTCHook to the CommandExecutor interface so the
 // configure and replay paths dispatch tc like any other executor.
 type tcUniversalExecutor struct{}
@@ -49,8 +53,13 @@ func (tcUniversalExecutor) ExecCommandAndGet(podName, namespace string, command 
 			return "", fmt.Errorf("executor %q is not wired (RunTCBatchHook is nil)", TCUniversalExecutorName)
 		}
 		stdout, stderr, err = RunTCBatchHook(namespace, podName, command.Lines)
+	case CommandKindLine:
+		if RunTCScriptHook == nil {
+			return "", fmt.Errorf("executor %q is not wired (RunTCScriptHook is nil)", TCUniversalExecutorName)
+		}
+		stdout, stderr, err = RunTCScriptHook(namespace, podName, command.Line)
 	default:
-		return "", fmt.Errorf("executor %q expects args or batch commands, but got %q", TCUniversalExecutorName, command.Kind)
+		return "", fmt.Errorf("executor %q expects args, batch or script commands, but got %q", TCUniversalExecutorName, command.Kind)
 	}
 	if err != nil {
 		if s := strings.TrimSpace(stderr); s != "" {

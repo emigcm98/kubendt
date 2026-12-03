@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The cluster guide says how to give each node a larger pod range and a higher pod limit.
 - The external network is drawn as a cloud. The examples name each node's driver, give their hosts icons and use link kinds, so 5, 8 and 9 need KubeNDT Meshnet with them.
 - On KubeNDT Meshnet the recovery tells an interface made anew from the daemon's count of remakes, and asks the pod only when the count does not say.
+- `add_qdisc` changes a netem or a tbf of the same kind in place, keeping what it has queued, and a configure runs a pod's shaping actions in one exec.
 
 ### Fixed
 

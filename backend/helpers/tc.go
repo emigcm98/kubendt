@@ -33,6 +33,7 @@ func init() {
 	// since the executor package must not import helpers.
 	executor.RunTCHook = RunTC
 	executor.RunTCBatchHook = RunTCBatch
+	executor.RunTCScriptHook = RunTCScript
 }
 
 // RunTC runs a tc command in a pod's network namespace. Shaping is universal:
@@ -47,6 +48,16 @@ func RunTC(namespace, podName string, args []string) (stdout, stderr string, err
 // tc stops at the first line that fails and reports it.
 func RunTCBatch(namespace, podName string, lines []string) (stdout, stderr string, err error) {
 	return runTCWith(namespace, podName, []string{"tc", "-b", "-"}, strings.Join(lines, "\n")+"\n")
+}
+
+// tcScriptGuard makes a script end before it runs anything where there is
+// no tc, in the words a missing binary has, so it goes to the toolbox.
+const tcScriptGuard = "command -v tc >/dev/null 2>&1 || { echo 'tc: executable file not found' >&2; exit 127; }\n"
+
+// RunTCScript runs a shell script of tc commands in one exec, in the pod or
+// in its toolbox as RunTC does.
+func RunTCScript(namespace, podName, script string) (stdout, stderr string, err error) {
+	return runTCWith(namespace, podName, []string{"sh", "-c", tcScriptGuard + script}, "")
 }
 
 func runTCWith(namespace, podName string, args []string, stdin string) (stdout, stderr string, err error) {
@@ -122,22 +133,40 @@ func isBinaryNotFound(err error, stderr string) bool {
 }
 
 // tcResetCommand puts the root of an interface back to an explicit noqueue.
-// `tc qdisc replace` over a qdisc of the same kind changes it in place and the
-// kernel keeps every parameter the request does not mention (corrupt, reorder,
-// rate), so a re-apply has to start from a clean root. Replacing with noqueue
-// succeeds whether or not something is installed, where `tc qdisc del` exits 2
-// on an unshaped interface.
+// Replacing with noqueue succeeds whether or not something is installed,
+// where `tc qdisc del` exits 2 on an unshaped interface.
 func tcResetCommand(iface string) []string {
 	return []string{"tc", "qdisc", "replace", "dev", iface, "root", "noqueue"}
 }
 
+// The handles of a root netem and tbf. `tc qdisc replace` under the handle
+// the root already has changes that qdisc in place and keeps its queue, under
+// another it makes a new one with nothing of the old. Clear of htb's 1: and
+// its leaves, and of the kernel's own from 8000:.
+const (
+	tcNetemHandle = 0x7000
+	tcTBFHandle   = 0x7100
+)
+
+// The attributes a netem keeps across a change that does not send them, a
+// bit each in its handle: a netem asked with another set is made anew, so
+// nothing of the old one stays.
+const (
+	netemCorrelation = 1 << iota
+	netemReorder
+	netemCorrupt
+	netemRate
+	netemDistribution
+	netemLossModel
+)
+
 // buildAddQdiscCommand emits the tc CLI that installs a root qdisc on an
-// interface: a reset, then the qdisc itself. Shaping is universal, so the
-// commands are the same for every node and live here rather than on a driver
-// capability.
-func buildAddQdiscCommand(iface, qdisc string, params []string) [][]string {
-	cmd := append([]string{"tc", "qdisc", "replace", "dev", iface, "root", qdisc}, params...)
-	return [][]string{tcResetCommand(iface), cmd}
+// interface, in place when the root is already that qdisc. Shaping is
+// universal, so the command is the same for every node and lives here rather
+// than on a driver capability.
+func buildAddQdiscCommand(iface, qdisc string, handle int, params []string) [][]string {
+	cmd := []string{"tc", "qdisc", "replace", "dev", iface, "root", "handle", strconv.FormatInt(int64(handle), 16) + ":", qdisc}
+	return [][]string{append(cmd, params...)}
 }
 
 // Shaping is universal: tc runs in the pod's netns, so any pod can be shaped
@@ -283,7 +312,7 @@ func tcSize(field, s string) (tcValue, error) {
 }
 
 // buildShapingCommands validates a shaping request and returns the tc rows
-// that install it: a reset, then one qdisc for netem and tbf, or the htb tree
+// that install it: one qdisc for netem and tbf, or a reset and the htb tree
 // with its classes, leaves and filters. Every problem is an error naming the
 // field and the accepted values, nothing is dropped on the way.
 func buildShapingCommands(iface string, p *types.TCParamEntry) ([][]string, error) {
@@ -293,21 +322,27 @@ func buildShapingCommands(iface string, p *types.TCParamEntry) ([][]string, erro
 	if strings.TrimSpace(p.Qdisc) == "htb" || (p.Qdisc == "" && len(p.Classes) > 0) {
 		return htbCommands(iface, p)
 	}
-	qdisc, params, err := buildTCParams(p)
+	qdisc, handle, params, err := classlessShaping(p)
 	if err != nil {
 		return nil, err
 	}
-	return buildAddQdiscCommand(iface, qdisc, params), nil
+	return buildAddQdiscCommand(iface, qdisc, handle, params), nil
 }
 
 // buildTCParams validates a classless shaping request and returns the qdisc
 // kind and the tc arguments that follow it.
 func buildTCParams(p *types.TCParamEntry) (qdisc string, args []string, err error) {
+	qdisc, _, args, err = classlessShaping(p)
+	return qdisc, args, err
+}
+
+// classlessShaping is buildTCParams with the handle the qdisc goes under.
+func classlessShaping(p *types.TCParamEntry) (qdisc string, handle int, args []string, err error) {
 	if p == nil {
-		return "", nil, fmt.Errorf("tcparams is required")
+		return "", 0, nil, fmt.Errorf("tcparams is required")
 	}
 	if len(p.Classes) > 0 {
-		return "", nil, fmt.Errorf("tcparams.classes needs qdisc htb")
+		return "", 0, nil, fmt.Errorf("tcparams.classes needs qdisc htb")
 	}
 	qdisc = strings.TrimSpace(p.Qdisc)
 	if qdisc == "" {
@@ -315,13 +350,16 @@ func buildTCParams(p *types.TCParamEntry) (qdisc string, args []string, err erro
 	}
 	switch qdisc {
 	case "netem":
-		args, err = netemArgs(p)
+		var kept int
+		args, kept, err = netemShaping(p)
+		handle = tcNetemHandle | kept
 	case "tbf":
 		args, err = tbfArgs(p)
+		handle = tcTBFHandle
 	default:
 		err = fmt.Errorf("tcparams.qdisc %q is not supported (netem, tbf, htb)", p.Qdisc)
 	}
-	return qdisc, args, err
+	return qdisc, handle, args, err
 }
 
 // netemDistributions are the jitter distributions tc ships tables for.
@@ -329,98 +367,107 @@ func buildTCParams(p *types.TCParamEntry) (qdisc string, args []string, err erro
 var netemDistributions = map[string]bool{"uniform": true, "normal": true, "pareto": true, "paretonormal": true}
 
 func netemArgs(p *types.TCParamEntry) ([]string, error) {
+	args, _, err := netemShaping(p)
+	return args, err
+}
+
+// netemShaping is netemArgs with the attributes of the request that a netem
+// keeps across a change, as the bits of its handle.
+func netemShaping(p *types.TCParamEntry) ([]string, int, error) {
 	for _, f := range []struct{ name, val string }{{"burst", p.Burst}, {"latency", p.Latency}} {
 		if f.val != "" {
-			return nil, fmt.Errorf("tcparams.%s is a tbf parameter and does not apply to netem", f.name)
+			return nil, 0, fmt.Errorf("tcparams.%s is a tbf parameter and does not apply to netem", f.name)
 		}
 	}
 	delay, err := tcTime("delay", p.Delay, 0, tcMaxDelayMs)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	jitter, err := tcTime("jitter", p.Jitter, 0, tcMaxJitterMs)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if jitter.n > 0 && delay.n <= 0 {
-		return nil, fmt.Errorf("tcparams.jitter requires a delay greater than zero")
+		return nil, 0, fmt.Errorf("tcparams.jitter requires a delay greater than zero")
 	}
 	delayCorr, err := tcPercent("delay_correlation", p.DelayCorrelation)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if delayCorr.n > 0 && jitter.n <= 0 {
-		return nil, fmt.Errorf("tcparams.delay_correlation requires a jitter greater than zero")
+		return nil, 0, fmt.Errorf("tcparams.delay_correlation requires a jitter greater than zero")
 	}
 	distribution := strings.ToLower(strings.TrimSpace(p.Distribution))
 	if distribution != "" {
 		if !netemDistributions[distribution] {
-			return nil, fmt.Errorf("tcparams.distribution %q is not supported (uniform, normal, pareto, paretonormal)", p.Distribution)
+			return nil, 0, fmt.Errorf("tcparams.distribution %q is not supported (uniform, normal, pareto, paretonormal)", p.Distribution)
 		}
 		if jitter.n <= 0 {
-			return nil, fmt.Errorf("tcparams.distribution requires a jitter greater than zero")
+			return nil, 0, fmt.Errorf("tcparams.distribution requires a jitter greater than zero")
 		}
 	}
 	loss, err := tcPercent("loss", p.Loss)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	lossCorr, err := tcPercent("loss_correlation", p.LossCorrelation)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if lossCorr.n > 0 && loss.n <= 0 {
-		return nil, fmt.Errorf("tcparams.loss_correlation requires a loss greater than zero")
+		return nil, 0, fmt.Errorf("tcparams.loss_correlation requires a loss greater than zero")
 	}
 	gemodel, err := gemodelArgs(p.Gemodel)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if gemodel != nil && loss.n > 0 {
-		return nil, fmt.Errorf("tcparams.loss and tcparams.gemodel are exclusive, pick one loss model")
+		return nil, 0, fmt.Errorf("tcparams.loss and tcparams.gemodel are exclusive, pick one loss model")
 	}
 	duplicate, err := tcPercent("duplicate", p.Duplicate)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	corrupt, err := tcPercent("corrupt", p.Corrupt)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	reorder, err := tcPercent("reorder", p.Reorder)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if reorder.n > 0 && delay.n <= 0 {
-		return nil, fmt.Errorf("tcparams.reorder requires a delay greater than zero")
+		return nil, 0, fmt.Errorf("tcparams.reorder requires a delay greater than zero")
 	}
 	reorderCorr, err := tcPercent("reorder_correlation", p.ReorderCorrelation)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if reorderCorr.n > 0 && reorder.n <= 0 {
-		return nil, fmt.Errorf("tcparams.reorder_correlation requires a reorder greater than zero")
+		return nil, 0, fmt.Errorf("tcparams.reorder_correlation requires a reorder greater than zero")
 	}
 	rate, err := tcRate("rate", p.Rate)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if p.Limit != nil && (*p.Limit < tcMinLimit || *p.Limit > tcMaxLimit) {
-		return nil, fmt.Errorf("tcparams.limit %d is out of range (%d to %d packets)", *p.Limit, tcMinLimit, tcMaxLimit)
+		return nil, 0, fmt.Errorf("tcparams.limit %d is out of range (%d to %d packets)", *p.Limit, tcMinLimit, tcMaxLimit)
 	}
 
 	// Zero means "none" for every impairment, so it is left out rather than
 	// sent as an explicit zero.
-	args := []string{}
+	args, kept := []string{}, 0
 	if delay.n > 0 {
 		args = append(args, "delay", delay.canon)
 		if jitter.n > 0 {
 			args = append(args, jitter.canon)
 			if delayCorr.n > 0 {
 				args = append(args, delayCorr.canon)
+				kept |= netemCorrelation
 			}
 			if distribution != "" && distribution != "uniform" {
 				args = append(args, "distribution", distribution)
+				kept |= netemDistribution
 			}
 		}
 	}
@@ -428,30 +475,35 @@ func netemArgs(p *types.TCParamEntry) ([]string, error) {
 		args = append(args, "loss", loss.canon)
 		if lossCorr.n > 0 {
 			args = append(args, lossCorr.canon)
+			kept |= netemCorrelation
 		}
 	}
-	args = append(args, gemodel...)
-	for _, v := range []struct {
-		name string
-		val  tcValue
-	}{{"duplicate", duplicate}, {"corrupt", corrupt}} {
-		if v.val.n > 0 {
-			args = append(args, v.name, v.val.canon)
-		}
+	if gemodel != nil {
+		args = append(args, gemodel...)
+		kept |= netemLossModel
+	}
+	if duplicate.n > 0 {
+		args = append(args, "duplicate", duplicate.canon)
+	}
+	if corrupt.n > 0 {
+		args = append(args, "corrupt", corrupt.canon)
+		kept |= netemCorrupt
 	}
 	if reorder.n > 0 {
 		args = append(args, "reorder", reorder.canon)
+		kept |= netemReorder
 		if reorderCorr.n > 0 {
 			args = append(args, reorderCorr.canon)
 		}
 	}
 	if rate.set {
 		args = append(args, "rate", rate.canon)
+		kept |= netemRate
 	}
 	if p.Limit != nil {
 		args = append(args, "limit", strconv.Itoa(*p.Limit))
 	}
-	return args, nil
+	return args, kept, nil
 }
 
 // gemodelArgs emits `loss gemodel p [r [1-h [1-k]]]`. tc reads the values by

@@ -89,23 +89,52 @@ func TestBuildTCParams(t *testing.T) {
 	}
 }
 
-// Every apply resets the root first: `tc qdisc replace` over a qdisc of the
-// same kind keeps the parameters the new request does not mention.
-func TestQdiscCommandsStartFromACleanRoot(t *testing.T) {
-	reset := []string{"tc", "qdisc", "replace", "dev", "eth1", "root", "noqueue"}
-
-	got := buildAddQdiscCommand("eth1", "netem", []string{"delay", "10ms"})
-	want := [][]string{reset, {"tc", "qdisc", "replace", "dev", "eth1", "root", "netem", "delay", "10ms"}}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("add commands = %v, want %v", got, want)
+// A netem or a tbf is one replace under a handle of KubeNDT's own, so the
+// kernel changes it in place when the root already is that qdisc.
+func TestAddQdiscIsOneReplaceUnderAHandle(t *testing.T) {
+	got, err := buildShapingCommands("eth1", &types.TCParamEntry{Delay: "10ms"})
+	want := [][]string{{"tc", "qdisc", "replace", "dev", "eth1", "root", "handle", "7000:", "netem", "delay", "10ms"}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("add commands = %v, %v, want %v", got, err, want)
 	}
 
 	// The delete succeeds on an unshaped interface too, and leaves the
 	// kernel default rather than an explicit noqueue.
 	got = buildDelQdiscCommand("eth1")
-	want = [][]string{reset, {"tc", "qdisc", "del", "dev", "eth1", "root"}}
+	want = [][]string{{"tc", "qdisc", "replace", "dev", "eth1", "root", "noqueue"}, {"tc", "qdisc", "del", "dev", "eth1", "root"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("del commands = %v, want %v", got, want)
+	}
+}
+
+// The handle says which of the attributes a netem keeps across a change the
+// request has: the same set changes in place, another makes the qdisc anew.
+func TestShapingHandles(t *testing.T) {
+	cases := []struct {
+		name string
+		p    types.TCParamEntry
+		want string
+	}{
+		{"a delay", types.TCParamEntry{Delay: "10ms"}, "7000:"},
+		{"what a change always overwrites", types.TCParamEntry{Delay: "10ms", Jitter: "2ms", Loss: "1%", Duplicate: "1%", Limit: intPtr(500)}, "7000:"},
+		{"a delay correlation", types.TCParamEntry{Delay: "10ms", Jitter: "2ms", DelayCorrelation: "25%"}, "7001:"},
+		{"a loss correlation", types.TCParamEntry{Loss: "1%", LossCorrelation: "30%"}, "7001:"},
+		{"a reorder", types.TCParamEntry{Delay: "10ms", Reorder: "25%", ReorderCorrelation: "50%"}, "7002:"},
+		{"a corrupt", types.TCParamEntry{Corrupt: "1%"}, "7004:"},
+		{"a rate", types.TCParamEntry{Rate: "1mbit"}, "7008:"},
+		{"a rate with another value", types.TCParamEntry{Delay: "4ms", Rate: "300kbit"}, "7008:"},
+		{"a distribution", types.TCParamEntry{Delay: "20ms", Jitter: "5ms", Distribution: "normal"}, "7010:"},
+		{"uniform is no table", types.TCParamEntry{Delay: "20ms", Jitter: "5ms", Distribution: "uniform"}, "7000:"},
+		{"Gilbert-Elliott", types.TCParamEntry{Gemodel: &types.GemodelSpec{P: "1%", R: "10%"}}, "7020:"},
+		{"all of them", types.TCParamEntry{Delay: "10ms", Jitter: "2ms", DelayCorrelation: "25%", Distribution: "pareto", Gemodel: &types.GemodelSpec{P: "1%"}, Corrupt: "1%", Reorder: "25%", Rate: "1mbit"}, "703f:"},
+		{"a tbf, which a change overwrites whole", types.TCParamEntry{Qdisc: "tbf", Rate: "1mbit"}, "7100:"},
+		{"a tbf with its own burst", types.TCParamEntry{Qdisc: "tbf", Rate: "2mbit", Burst: "64kbit", Latency: "20ms"}, "7100:"},
+	}
+	for _, c := range cases {
+		got, err := buildShapingCommands("eth1", &c.p)
+		if err != nil || len(got) != 1 || got[0][7] != c.want {
+			t.Errorf("%s: got %v, %v, want handle %s", c.name, got, err, c.want)
+		}
 	}
 }
 
