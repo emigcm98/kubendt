@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"mime/multipart"
 	"os"
 	"path"
@@ -20,6 +19,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 
 	v1 "k8s.io/api/core/v1"
@@ -1045,7 +1045,7 @@ func migrateNamespaceFiles(namespace string) error {
 		}
 		p, err := cleanFilePath(rel)
 		if err != nil {
-			log.Printf("⚠️ Files of %s: %s left on disk, %v", namespace, rel, err)
+			applog.Warnf("Files of %s: %s left on disk, %v", namespace, rel, err)
 			return nil
 		}
 		data, err := os.ReadFile(fp)
@@ -1053,7 +1053,7 @@ func migrateNamespaceFiles(namespace string) error {
 			return err
 		}
 		if err := validateMountableContent(p, data); err != nil {
-			log.Printf("⚠️ Files of %s: %s left on disk, %v", namespace, rel, err)
+			applog.Warnf("Files of %s: %s left on disk, %v", namespace, rel, err)
 			return nil
 		}
 		if err := writeNamespaceFile(namespace, p, data, meta[p].Sensitive); err != nil {
@@ -1069,11 +1069,11 @@ func migrateNamespaceFiles(namespace string) error {
 		return fmt.Errorf("could not mark the files of %s as moved: %w", namespace, err)
 	}
 	if err := DeleteAllFileMetaForNamespace(namespace); err != nil {
-		log.Printf("⚠️ Files of %s: could not drop the metadata rows: %v", namespace, err)
+		applog.Warnf("Files of %s: could not drop the metadata rows: %v", namespace, err)
 	}
 	failed = false
 	if moved > 0 {
-		log.Printf("ℹ️ Files of namespace '%s' moved from disk to the cluster (%d files)", namespace, moved)
+		applog.Infof("Files of namespace '%s' moved from disk to the cluster (%d files)", namespace, moved)
 	}
 	return nil
 }

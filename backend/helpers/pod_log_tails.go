@@ -2,11 +2,11 @@ package helpers
 
 import (
 	"context"
-	"log"
 	"sort"
 	"strings"
 	"time"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 	"kubendt/types"
 
@@ -125,7 +125,7 @@ func UnreadyPodLogs(namespace string, podNames []string) []types.PodLogTail {
 		if tail.Log == "" && tail.PreviousLog == "" {
 			continue
 		}
-		log.Printf("📜 %s/%s did not hold up (%d restart(s)), the end of its log:\n%s", namespace, pod.Name, tail.Restarts,
+		applog.Warnf("%s/%s did not hold up (%d restart(s)), the end of its log:\n%s", namespace, pod.Name, tail.Restarts,
 			strings.TrimSpace(tail.PreviousLog+"\n"+tail.Log))
 		out = append(out, tail)
 	}

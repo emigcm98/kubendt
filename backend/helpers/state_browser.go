@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 
 	coordinationv1 "k8s.io/api/coordination/v1"
@@ -657,7 +657,7 @@ func DeleteStateOrphan(namespace, kind, name string) (StateObject, error) {
 		}
 		defer func() {
 			if err := ReleaseNamespaceOperationLock(namespace); err != nil {
-				log.Printf("⚠️ State cleanup: %v", err)
+				applog.Warnf("State cleanup: %v", err)
 			}
 		}()
 	}
@@ -686,7 +686,7 @@ func DeleteStateOrphan(namespace, kind, name string) (StateObject, error) {
 	if err != nil {
 		return StateObject{}, err
 	}
-	log.Printf("🧹 State cleanup: %s %s/%s deleted (%s)", row.Kind, namespace, name, row.Orphan)
+	applog.Infof("State cleanup: %s %s/%s deleted (%s)", row.Kind, namespace, name, row.Orphan)
 	return *row, nil
 }
 
@@ -709,7 +709,7 @@ func dropExpiredLock(namespace string) (StateObject, error) {
 	if err := ReleaseNamespaceOperationLock(namespace); err != nil {
 		return StateObject{}, err
 	}
-	log.Printf("🧹 State cleanup: Lease %s/%s deleted (%s)", namespace, LockLeaseName, row.Orphan)
+	applog.Infof("State cleanup: Lease %s/%s deleted (%s)", namespace, LockLeaseName, row.Orphan)
 	return row, nil
 }
 

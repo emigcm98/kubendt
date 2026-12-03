@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"math/rand"
 	"regexp"
 	"strings"
 
+	"kubendt/applog"
 	drivers_meta "kubendt/drivers/meta"
 	drivers_registry "kubendt/drivers/registry"
 	"kubendt/kubeclient"
@@ -71,7 +71,7 @@ func ResolvePodNameFromLink(name string, nodes []types.NodeSpec) string {
 	for _, n := range nodes {
 		if n.Name == name {
 			if n.Replicas > 1 {
-				log.Printf("⚠️ Ambiguous link reference: '%s' has %d replicas; expected '%s-N'. Defaulting to '%s-0'.",
+				applog.Warnf("Ambiguous link reference: '%s' has %d replicas; expected '%s-N'. Defaulting to '%s-0'.",
 					name, n.Replicas, name, name)
 			}
 			return name + "-0"
@@ -195,7 +195,7 @@ func createTopologyForPod(namespace, podName string, links []types.LinkSpec, res
 			linkNames[fmt.Sprintf("%d", uid)] = link.Name
 		}
 
-		log.Printf("🔗 Link for %s => %s(%s) <-> %s(%s)", podName, localIntf, localIP, peerPod, peerIP)
+		applog.Debugf("Link for %s => %s(%s) <-> %s(%s)", podName, localIntf, localIP, peerPod, peerIP)
 
 		podLinks = append(podLinks, map[string]interface{}{
 			"local_intf": localIntf,
@@ -246,7 +246,7 @@ func createTopologyForPod(namespace, podName string, links []types.LinkSpec, res
 		return fmt.Errorf("error creating topology for %s: %w", podName, err)
 	}
 
-	log.Printf("✅ Topology created for %s", podName)
+	applog.Debugf("Topology created for %s", podName)
 	return nil
 }
 

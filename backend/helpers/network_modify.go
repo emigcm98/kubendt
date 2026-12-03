@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"math/rand"
 	"sort"
 	"strconv"
 	"strings"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 	"kubendt/types"
 
@@ -116,7 +116,7 @@ func ApplyAddToExistingTopology(namespace string, request types.DeployRequest, e
 		for _, mount := range node.Mounts {
 			if mount.Sensitive {
 				if err := SetFileSensitive(namespace, mount.File, true); err != nil {
-					log.Printf("⚠️ Could not mark file %q as sensitive: %v", mount.File, err)
+					applog.Warnf("Could not mark file %q as sensitive: %v", mount.File, err)
 				}
 			}
 		}
@@ -128,7 +128,7 @@ func ApplyAddToExistingTopology(namespace string, request types.DeployRequest, e
 			_, _, err := CreateMountResourceForFile(namespace, mount.File)
 			if err != nil {
 				if errors.Is(err, ErrFileMissing) {
-					log.Printf("⚠️ File %s does not exist. Skipping ConfigMap creation: %v", mount.File, err)
+					applog.Warnf("File %s does not exist. Skipping ConfigMap creation: %v", mount.File, err)
 					warnings = append(warnings, types.Warning{
 						Node:   node.Name,
 						Kind:   "mount_file_missing",
@@ -168,7 +168,7 @@ func ApplyAddToExistingTopology(namespace string, request types.DeployRequest, e
 		for i := 0; i < node.Replicas; i++ {
 			podName := fmt.Sprintf("%s-%d", node.Name, i)
 			if err := injectPeerSkipEntries(namespace, podName); err != nil {
-				log.Printf("⚠️ Could not pre-inject peer skip entries for %s: %v (continuing)", podName, err)
+				applog.Warnf("Could not pre-inject peer skip entries for %s: %v (continuing)", podName, err)
 			}
 		}
 	}
@@ -181,7 +181,7 @@ func ApplyAddToExistingTopology(namespace string, request types.DeployRequest, e
 	// ADD and can leave QEMU launched with zero TAPs.
 	if len(request.Nodes) > 0 {
 		if err := UpdateIfaceCountsConfigMap(namespace, allNodes); err != nil {
-			log.Printf("⚠️ add: could not update iface counts ConfigMap pre-create: %v (new pods may fall back to fixed sleep)", err)
+			applog.Warnf("add: could not update iface counts ConfigMap pre-create: %v (new pods may fall back to fixed sleep)", err)
 		}
 	}
 
@@ -253,7 +253,7 @@ func ApplyDeleteOnExistingTopology(namespace string, deleteNodes []string, delet
 			return nil, nil, err
 		}
 		if err := DeleteLinkAttributesForLinks(namespace, deleteLinks, existingNodes); err != nil {
-			log.Printf("⚠️ Could not drop the attributes of deleted links in %s: %v", namespace, err)
+			applog.Warnf("Could not drop the attributes of deleted links in %s: %v", namespace, err)
 		}
 		for _, pod := range touched {
 			restartedSet[pod] = struct{}{}
@@ -296,7 +296,7 @@ func ApplyDeleteOnExistingTopology(namespace string, deleteNodes []string, delet
 	}
 	if len(deletedPods) > 0 {
 		if err := DeleteLinkAttributesForPods(namespace, deletedPods); err != nil {
-			log.Printf("⚠️ Could not drop the link attributes of deleted pods in %s: %v", namespace, err)
+			applog.Warnf("Could not drop the link attributes of deleted pods in %s: %v", namespace, err)
 		}
 	}
 
@@ -847,7 +847,7 @@ func DeleteNodeStatefulSetAndTopologies(namespace string, node types.NodeSpec) e
 	// Env ConfigMaps are per-node, never shared. Safe to delete unconditionally.
 	for _, name := range envCMs {
 		if err := kubeclient.Clientset.CoreV1().ConfigMaps(namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-			log.Printf("⚠️ delete-node: could not delete env ConfigMap %s: %v", name, err)
+			applog.Warnf("delete-node: could not delete env ConfigMap %s: %v", name, err)
 		}
 	}
 
@@ -887,7 +887,7 @@ func DeleteNodeStatefulSetAndTopologies(namespace string, node types.NodeSpec) e
 				continue
 			}
 			if err := kubeclient.Clientset.CoreV1().ConfigMaps(namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-				log.Printf("⚠️ delete-node: could not delete mount ConfigMap %s: %v", name, err)
+				applog.Warnf("delete-node: could not delete mount ConfigMap %s: %v", name, err)
 			}
 		}
 		for _, name := range mountSecrets {
@@ -898,7 +898,7 @@ func DeleteNodeStatefulSetAndTopologies(namespace string, node types.NodeSpec) e
 				continue
 			}
 			if err := kubeclient.Clientset.CoreV1().Secrets(namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-				log.Printf("⚠️ delete-node: could not delete mount Secret %s: %v", name, err)
+				applog.Warnf("delete-node: could not delete mount Secret %s: %v", name, err)
 			}
 		}
 	}
@@ -1077,7 +1077,7 @@ func addLinkNames(obj *unstructured.Unstructured, names map[string]string) error
 	all := map[string]string{}
 	if raw := annotations["kubendt/linknames"]; raw != "" {
 		if err := json.Unmarshal([]byte(raw), &all); err != nil {
-			log.Printf("⚠️ modify: could not parse kubendt/linknames on %s, writing it anew: %v", obj.GetName(), err)
+			applog.Warnf("modify: could not parse kubendt/linknames on %s, writing it anew: %v", obj.GetName(), err)
 			all = map[string]string{}
 		}
 	}

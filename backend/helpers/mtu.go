@@ -4,13 +4,13 @@ import (
 	"bufio"
 	"context"
 	"fmt"
-	"log"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"kubendt/applog"
 	"kubendt/capabilities"
 	drivers_meta "kubendt/drivers/meta"
 	"kubendt/executor"
@@ -206,7 +206,7 @@ func applyLinkMTU(namespace string, known map[string]map[string]int, only map[st
 	}
 	attrs, err := LoadLinkAttributes(namespace)
 	if err != nil {
-		log.Printf("⚠️ MTU pass: could not load the link attributes of %s, links get the platform value: %v", namespace, err)
+		applog.Warnf("MTU pass: could not load the link attributes of %s, links get the platform value: %v", namespace, err)
 		attrs = map[string]LinkAttrs{}
 	}
 	podList, err := kubeclient.Clientset.CoreV1().Pods(namespace).List(context.TODO(), metav1.ListOptions{})
@@ -310,7 +310,7 @@ func applyLinkMTU(namespace string, known map[string]map[string]int, only map[st
 
 	setNamespaceMTU(namespace, eff)
 
-	log.Printf("📏 MTU pass in %s: %d links at %d, %d interface(s) changed, %d address(es) written, %d warning(s)", namespace, nLinks, eff, changed, addressed, len(warnings))
+	applog.Infof("MTU pass in %s: %d links at %d, %d interface(s) changed, %d address(es) written, %d warning(s)", namespace, nLinks, eff, changed, addressed, len(warnings))
 	return MTUPass{MTU: eff, Links: nLinks, Changed: changed, Addresses: addressed, Warnings: warnings}, nil
 }
 
@@ -462,7 +462,7 @@ func podLinkMTUs(namespace, pod string, ends []mtuEnd) map[string]int {
 	script := "for i in " + strings.Join(names, " ") + "; do [ -r /sys/class/net/$i/mtu ] && echo \"$i $(cat /sys/class/net/$i/mtu)\"; done"
 	stdout, _, err = ExecInPod(namespace, pod, []string{"sh", "-c", script})
 	if err != nil {
-		log.Printf("⚠️ MTU pass: could not read the interfaces of %s/%s: %v", namespace, pod, err)
+		applog.Warnf("MTU pass: could not read the interfaces of %s/%s: %v", namespace, pod, err)
 		return map[string]int{}
 	}
 	return parseSysfsMTUs(stdout)
@@ -566,7 +566,7 @@ func parseSetFailures(out string) map[string]bool {
 func removedAddresses(namespace, pod string) map[string]bool {
 	ops, err := ListDriverOperationsForPod(namespace, pod)
 	if err != nil {
-		log.Printf("⚠️ MTU pass: could not read the history of %s/%s: %v", namespace, pod, err)
+		applog.Warnf("MTU pass: could not read the history of %s/%s: %v", namespace, pod, err)
 		return map[string]bool{}
 	}
 	return addressesRemovedBy(ops)
@@ -830,7 +830,7 @@ func execWhenRunning(namespace, podName string, argv []string) (string, string, 
 		if err == nil || !containerRestarting(err) {
 			return stdout, stderr, err
 		}
-		log.Printf("⏳ %s/%s: container restarting, retrying the link write once it is Ready", namespace, podName)
+		applog.Infof("%s/%s: container restarting, retrying the link write once it is Ready", namespace, podName)
 		if !waitPodReadyUntil(namespace, podName, deadline) {
 			return stdout, stderr, err
 		}

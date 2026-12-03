@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 	"kubendt/types"
 
@@ -109,7 +109,7 @@ func linkNamesFromTopologyCRDs(namespace string) map[int]string {
 	names := map[int]string{}
 	list, err := kubeclient.DynamicClient.Resource(TopologyGVR).Namespace(namespace).List(context.TODO(), metav1.ListOptions{})
 	if err != nil {
-		log.Printf("⚠️ link status: could not list Topology CRDs for link names: %v", err)
+		applog.Warnf("link status: could not list Topology CRDs for link names: %v", err)
 		return names
 	}
 	for _, item := range list.Items {
@@ -119,7 +119,7 @@ func linkNamesFromTopologyCRDs(namespace string) map[int]string {
 		}
 		var byUID map[string]string
 		if err := json.Unmarshal([]byte(raw), &byUID); err != nil {
-			log.Printf("⚠️ link status: could not parse kubendt/linknames on %s: %v", item.GetName(), err)
+			applog.Warnf("link status: could not parse kubendt/linknames on %s: %v", item.GetName(), err)
 			continue
 		}
 		for k, v := range byUID {

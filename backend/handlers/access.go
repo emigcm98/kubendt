@@ -1,10 +1,10 @@
 package handlers
 
 import (
-	"log"
 	"net/http"
 	"strconv"
 
+	"kubendt/applog"
 	"kubendt/auth"
 	"kubendt/helpers"
 
@@ -54,6 +54,7 @@ var routePermissions = []routeRule{
 	{"PUT", "/settings", auth.PermAdmin},
 	{"GET", "/cluster/status", auth.PermAdmin},
 	{"GET", "/cluster/nodes/:name", auth.PermAdmin},
+	{"GET", "/backend/logs", auth.PermAdmin},
 	{"GET", "/kube/config", auth.PermAdmin},
 	{"POST", "/kube/context", auth.PermAdmin},
 	{"GET", "/state", auth.PermAdmin},
@@ -219,7 +220,7 @@ func RequireAccess() gin.HandlerFunc {
 			} else {
 				who += " (" + p.Role + ")"
 			}
-			log.Printf("👤 %s %s %s", who, c.Request.Method, c.Request.URL.Path)
+			applog.Infof("%s %s %s", who, c.Request.Method, c.Request.URL.Path)
 		}
 		c.Next()
 	}

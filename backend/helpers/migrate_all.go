@@ -3,10 +3,10 @@ package helpers
 import (
 	"context"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -49,10 +49,10 @@ func MigrateAllNamespaces() error {
 		checked++
 		for _, step := range steps {
 			if err := step.run(ns.Name); err != nil {
-				log.Printf("⚠️ Could not move the %s of namespace '%s' into the cluster: %v", step.what, ns.Name, err)
+				applog.Warnf("Could not move the %s of namespace '%s' into the cluster: %v", step.what, ns.Name, err)
 			}
 		}
 	}
-	log.Printf("ℹ️ Looked for state kept outside the cluster in %d namespace(s); what there was has moved", checked)
+	applog.Infof("Looked for state kept outside the cluster in %d namespace(s); what there was has moved", checked)
 	return nil
 }

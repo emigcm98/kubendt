@@ -10,13 +10,13 @@ package settings
 import (
 	"context"
 	"fmt"
-	"log"
 	"os"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 
 	corev1 "k8s.io/api/core/v1"
@@ -34,9 +34,10 @@ const (
 	GroupQuotas    = "quotas"
 	GroupResources = "resources"
 	GroupLabs      = "labs"
+	GroupBackend   = "backend"
 )
 
-var groupOrder = map[string]int{GroupPasswords: 0, GroupQuotas: 1, GroupResources: 2, GroupLabs: 3}
+var groupOrder = map[string]int{GroupPasswords: 0, GroupQuotas: 1, GroupResources: 2, GroupLabs: 3, GroupBackend: 4}
 
 // Setting is one value the owner may change, named by its environment
 // variable. Check answers whether a value is usable, the empty one included.
@@ -121,7 +122,7 @@ func saved() map[string]string {
 		snapshot, warned = map[string]string{}, false
 	case err != nil:
 		if !warned {
-			log.Printf("⚠️ Could not read the settings, keeping the last reading: %v", err)
+			applog.Warnf("Could not read the settings, keeping the last reading: %v", err)
 			warned = true
 		}
 		if snapshot == nil {

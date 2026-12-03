@@ -27,6 +27,39 @@
   border-radius: var(--radius-md);
 }
 
+/* The page's two views, the cluster and the backend's log. */
+.cl-tabs {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  width: calc(100% - 44px);
+  max-width: 1296px;
+  margin: 14px auto 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.cl-tab {
+  padding: 8px 14px;
+  margin-bottom: -1px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+
+.cl-tab:hover {
+  color: var(--text-heading);
+}
+
+.cl-tab.active {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+}
+
 .cl-main {
   display: grid;
   flex: 1;
@@ -39,6 +72,11 @@
   margin: 0 auto;
   padding: 22px;
   box-sizing: border-box;
+}
+
+/* The overview stays mounted under the Logs tab, out of sight. */
+.cl-main[hidden] {
+  display: none;
 }
 
 .cl-card {

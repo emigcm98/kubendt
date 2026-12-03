@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import AppHeader from '../components/AppHeader';
 import K8sNodeInfoPanel from '../components/K8sNodeInfoPanel';
+import BackendLogs from './BackendLogs';
 import { useAuth } from '../auth/AuthContext';
 import { API_BASE_URL } from '../config';
 import { ReactComponent as WarningIcon } from '../assets/images/icons/warning.svg';
@@ -31,7 +32,8 @@ import '../components/Dialog.css';
 import './ClusterPage.css';
 
 // The admins' page for the cluster under KubeNDT: its nodes and their use,
-// and the kubeconfig and context the backend talks to it with.
+// the kubeconfig and context the backend talks to it with, and in a tab of
+// its own the backend's log.
 const ClusterPage = () => {
   const auth = useAuth();
   const [clusterStatus, setClusterStatus] = useState(null);
@@ -54,6 +56,8 @@ const ClusterPage = () => {
   const [switchError, setSwitchError] = useState('');
   const [selectedNodeName, setSelectedNodeName] = useState(null);
   const isOwner = !auth.enabled || auth.role === 'owner';
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') === 'logs' ? 'logs' : 'overview';
 
   const fetchClusterStatus = async () => {
     try {
@@ -232,7 +236,7 @@ const ClusterPage = () => {
         title={{
           icon: ClusterIcon,
           label: 'Cluster',
-          hint: 'The nodes, the kubeconfig and the context',
+          hint: "The nodes, the context and the backend's log",
         }}
       />
       {kubeConfigured === false && (
@@ -244,7 +248,25 @@ const ClusterPage = () => {
           </span>
         </div>
       )}
-      <div className="cl-main">
+      <div className="cl-tabs" role="tablist">
+        {[
+          ['overview', 'Overview'],
+          ['logs', 'Logs'],
+        ].map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            className={`cl-tab${tab === id ? ' active' : ''}`}
+            onClick={() => setParams(id === 'logs' ? { tab: 'logs' } : {}, { replace: true })}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === 'logs' && <BackendLogs canSetLevel={isOwner} />}
+      <div className="cl-main" hidden={tab === 'logs'}>
         <section className="cl-card cl-nodes">
           <div className="cl-card-head">
             <h2 className="cl-card-title">Nodes</h2>
@@ -570,7 +592,7 @@ const ClusterPage = () => {
           </form>
         </div>
       )}
-      {selectedNodeName && (
+      {selectedNodeName && tab !== 'logs' && (
         <K8sNodeInfoPanel nodeName={selectedNodeName} onClose={() => setSelectedNodeName(null)} />
       )}
     </div>

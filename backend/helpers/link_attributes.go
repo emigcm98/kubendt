@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"reflect"
 	"strings"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 	"kubendt/types"
 
@@ -63,7 +63,7 @@ func decodeAddrs(raw string) []string {
 	}
 	var out []string
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		log.Printf("⚠️ Link attributes: unreadable address list %q", raw)
+		applog.Warnf("Link attributes: unreadable address list %q", raw)
 		return nil
 	}
 	return out
@@ -210,7 +210,7 @@ func ApplyPodActions(namespace, podName string, actions []types.ActionEntry, dec
 		}
 	}
 	for _, w := range warnings {
-		log.Printf("⚠️ Link attributes: %s: %s", w.Node, w.Detail)
+		applog.Warnf("Link attributes: %s: %s", w.Node, w.Detail)
 	}
 	return warnings
 }
@@ -250,7 +250,7 @@ func linkAttrEntries(obj *unstructured.Unstructured) map[string]linkAttrEntry {
 		return entries
 	}
 	if err := json.Unmarshal([]byte(raw), &entries); err != nil {
-		log.Printf("⚠️ Link attributes: unreadable annotation on %s/%s, taken as none: %v", obj.GetNamespace(), obj.GetName(), err)
+		applog.Warnf("Link attributes: unreadable annotation on %s/%s, taken as none: %v", obj.GetNamespace(), obj.GetName(), err)
 		return map[string]linkAttrEntry{}
 	}
 	return entries
@@ -590,6 +590,6 @@ func migrateLinkAttributes(namespace string) error {
 	if _, err := DB.Exec(`DELETE FROM link_attributes WHERE cluster_id = ? AND namespace = ?`, clusterID, namespace); err != nil {
 		return err
 	}
-	log.Printf("ℹ️ Link attributes of namespace '%s' moved from the database to its Topology objects", namespace)
+	applog.Infof("Link attributes of namespace '%s' moved from the database to its Topology objects", namespace)
 	return nil
 }

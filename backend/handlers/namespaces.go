@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"strings"
 
-	"log"
 	"net/http"
 	"time"
 
+	"kubendt/applog"
 	"kubendt/helpers"
 	"kubendt/kubeclient"
 
@@ -25,7 +25,7 @@ func ListNamespaces(c *gin.Context) {
 		LabelSelector: "kubendt/enabled=true",
 	})
 	if err != nil {
-		log.Printf("Error fetching namespaces: %v", err)
+		applog.Errorf("Error fetching namespaces: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -34,7 +34,7 @@ func ListNamespaces(c *gin.Context) {
 	// the counts are left out.
 	sizes, err := helpers.LabSizes(c.Request.Context())
 	if err != nil {
-		log.Printf("⚠️ Could not size the labs at once: %v", err)
+		applog.Warnf("Could not size the labs at once: %v", err)
 	}
 
 	// Admins see every namespace; an account sees the ones it owns or is a
@@ -61,7 +61,7 @@ func ListNamespaces(c *gin.Context) {
 				size = s
 			}
 		} else if has, err := helpers.NamespaceHasTopology(namespace.Name); err != nil {
-			log.Printf("⚠️ Could not sync topology state for '%s': %v", namespace.Name, err)
+			applog.Warnf("Could not sync topology state for '%s': %v", namespace.Name, err)
 		} else {
 			size.HasTopology = has
 		}
@@ -95,7 +95,7 @@ func CreateNamespace(c *gin.Context) {
 	}
 
 	if err := c.ShouldBindJSON(&request); err != nil {
-		log.Printf("❌ Error en la solicitud JSON: %v", err)
+		applog.Errorf("Invalid JSON in the request: %v", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid JSON format"})
 		return
 	}
@@ -122,21 +122,21 @@ func CreateNamespace(c *gin.Context) {
 	if err != nil {
 		switch {
 		case errors.Is(err, helpers.ErrNamespaceHasResources):
-			log.Printf("ℹ️ Namespace '%s' already exists and contains resources", namespace)
+			applog.Infof("Namespace '%s' already exists and contains resources", namespace)
 			c.JSON(http.StatusConflict, gin.H{"error": fmt.Sprintf("Namespace '%s' already exists and contains resources. Choose a different name or open the existing one.", namespace)})
 			return
 		case errors.Is(err, helpers.ErrNamespaceExistsEmpty):
-			log.Printf("ℹ️ Namespace '%s' already exists (empty)", namespace)
+			applog.Infof("Namespace '%s' already exists (empty)", namespace)
 			c.JSON(http.StatusConflict, gin.H{"error": fmt.Sprintf("Namespace '%s' already exists. Choose a different name.", namespace)})
 			return
 		default:
-			log.Printf("❌ Error creating or validating namespace '%s': %v", namespace, err)
+			applog.Errorf("Error creating or validating namespace '%s': %v", namespace, err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Could not create or verify namespace %s", namespace)})
 			return
 		}
 	}
 
-	log.Printf("✅ Namespace '%s' created successfully", namespace)
+	applog.Infof("Namespace '%s' created successfully", namespace)
 	c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("Namespace %s created successfully", namespace)})
 }
 
@@ -151,23 +151,23 @@ func DeleteNamespace(c *gin.Context) {
 	if err != nil {
 		switch {
 		case strings.Contains(err.Error(), "not found"):
-			log.Printf("❌ Namespace '%s' does not exist", namespace)
+			applog.Errorf("Namespace '%s' does not exist", namespace)
 			c.JSON(http.StatusNotFound, gin.H{"error": fmt.Sprintf("Namespace %s does not exist", namespace)})
 			return
 		case strings.Contains(err.Error(), "does not have the label"):
-			log.Printf("⚠️ Namespace '%s' cannot be deleted because it was not created by KubeNDT", namespace)
+			applog.Warnf("Namespace '%s' cannot be deleted because it was not created by KubeNDT", namespace)
 			c.JSON(http.StatusForbidden, gin.H{"error": fmt.Sprintf("Namespace %s cannot be deleted: it was not created by KubeNDT", namespace)})
 			return
 		case strings.Contains(err.Error(), "deleting positions"):
-			log.Printf("⚠️ Could not delete positions for '%s' in database", namespace)
+			applog.Warnf("Could not delete positions for '%s' in database", namespace)
 		default:
-			log.Printf("❌ Error deleting namespace '%s': %v", namespace, err)
+			applog.Errorf("Error deleting namespace '%s': %v", namespace, err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Could not delete namespace %s", namespace)})
 			return
 		}
 	}
 
-	log.Printf("✅ Namespace '%s' deleted successfully", namespace)
+	applog.Infof("Namespace '%s' deleted successfully", namespace)
 	c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("Namespace %s deleted successfully", namespace)})
 }
 
@@ -175,7 +175,7 @@ func GetInterfacesInNamespace(c *gin.Context) {
 	namespace := c.Param("namespace")
 	interfaces, err := helpers.GetInterfacesInNamespace(namespace)
 	if err != nil {
-		log.Printf("❌ Error fetching interfaces for namespace '%s': %v", namespace, err)
+		applog.Errorf("Error fetching interfaces for namespace '%s': %v", namespace, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not retrieve interfaces information"})
 		return
 	}
@@ -190,7 +190,7 @@ func GetNamespaceOperation(c *gin.Context) {
 	namespace := c.Param("namespace")
 	lock, err := helpers.GetNamespaceOperationLock(namespace)
 	if err != nil {
-		log.Printf("⚠️ Could not read operation lock for '%s': %v", namespace, err)
+		applog.Warnf("Could not read operation lock for '%s': %v", namespace, err)
 		c.JSON(http.StatusOK, gin.H{"operation_lock": nil})
 		return
 	}
@@ -202,7 +202,7 @@ func GetNamespaceSummary(c *gin.Context) {
 	namespace := c.Param("namespace")
 
 	if err := helpers.ValidateNamespaceEnabled(namespace); err != nil {
-		log.Printf("❌ Invalid namespace: %v", err)
+		applog.Errorf("Invalid namespace: %v", err)
 		switch {
 		case strings.Contains(err.Error(), "does not exist"):
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
@@ -248,18 +248,18 @@ func GetNamespaceSummary(c *gin.Context) {
 
 	hasTopology, err := helpers.NamespaceHasTopology(namespace)
 	if err != nil {
-		log.Printf("⚠️ Could not read the topology state of '%s': %v", namespace, err)
+		applog.Warnf("Could not read the topology state of '%s': %v", namespace, err)
 		hasTopology = len(stsList.Items) > 0 || len(topologyList.Items) > 0
 	}
 
 	operationLock, err := helpers.GetNamespaceOperationLock(namespace)
 	if err != nil {
-		log.Printf("⚠️ Could not read operation lock for '%s': %v", namespace, err)
+		applog.Warnf("Could not read operation lock for '%s': %v", namespace, err)
 	}
 
 	history, err := helpers.ListDriverOperationsForNamespace(namespace)
 	if err != nil {
-		log.Printf("⚠️ Could not read driver operation history for '%s': %v", namespace, err)
+		applog.Warnf("Could not read driver operation history for '%s': %v", namespace, err)
 		history = nil
 	}
 

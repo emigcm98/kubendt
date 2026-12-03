@@ -267,6 +267,52 @@
                 }
             }
         },
+        "/backend/logs": {
+            "get": {
+                "description": "The backend's log as it keeps it in memory since it started, the newest 5000 lines, each with its level. With `after`, only what came after that line, which is how a reader follows it. `instance` changes when the backend restarts, and `first` above the reader's last line plus one means lines were dropped in between. Nothing below `KUBENDT_LOG_LEVEL` is logged. Admins only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "cluster"
+                ],
+                "summary": "Read the backend's log",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Number of the last line already read",
+                        "name": "after",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "At most this many lines, the newest",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/applog.Snapshot"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/capture/clear/{namespace}/{podName}/{container}": {
             "post": {
                 "description": "Empties a stopped capture's pcap so a later export starts fresh.",
@@ -3821,6 +3867,66 @@
         }
     },
     "definitions": {
+        "applog.Entry": {
+            "type": "object",
+            "properties": {
+                "level": {
+                    "type": "string",
+                    "enum": [
+                        "debug",
+                        "info",
+                        "warn",
+                        "error"
+                    ]
+                },
+                "message": {
+                    "type": "string"
+                },
+                "seq": {
+                    "type": "integer"
+                },
+                "time": {
+                    "type": "string"
+                }
+            }
+        },
+        "applog.Snapshot": {
+            "type": "object",
+            "properties": {
+                "capacity": {
+                    "type": "integer"
+                },
+                "entries": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/applog.Entry"
+                    }
+                },
+                "first": {
+                    "description": "First and Last are the oldest and newest lines held, 0 when none.",
+                    "type": "integer"
+                },
+                "instance": {
+                    "description": "Instance changes when the backend restarts, Started says when.",
+                    "type": "string"
+                },
+                "last": {
+                    "type": "integer"
+                },
+                "level": {
+                    "type": "string",
+                    "enum": [
+                        "debug",
+                        "info",
+                        "warn",
+                        "error"
+                    ]
+                },
+                "started": {
+                    "type": "string"
+                }
+            }
+        },
         "types.APIToken": {
             "type": "object",
             "properties": {

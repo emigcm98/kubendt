@@ -96,6 +96,8 @@
   --console-fg: #d6dde6;
   --console-muted: #7d8a99;
   --console-accent: #7bd88f;
+  --console-warn: #e5c07b;
+  --console-error: #f28b82;
   --console-border: transparent;
 
   /* Shadows and backdrops. Each use mixes the base at its own alpha,

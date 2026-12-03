@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	drivers_meta "kubendt/drivers/meta"
-	"log"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 	"kubendt/types"
 
@@ -100,7 +100,7 @@ func WaitForPodsReadyTimeline(namespace string, podNames []string, requestStart 
 	for _, name := range podNames {
 		pending[name] = "not-seen"
 	}
-	log.Printf("⏳ Waiting for %d pod(s) to be Ready in %s: %v", len(pending), namespace, podNames)
+	applog.Infof("Waiting for %d pod(s) to be Ready in %s: %v", len(pending), namespace, podNames)
 
 	sinceStart := func() int64 { return time.Since(requestStart).Milliseconds() }
 
@@ -149,7 +149,7 @@ func WaitForPodsReadyTimeline(namespace string, podNames []string, requestStart 
 		ms := sinceStart()
 		obs.ReadySeen = &ms
 		delete(pending, pod.Name)
-		log.Printf("✅ Pod %s is Ready (%d pending)", pod.Name, len(pending))
+		applog.Debugf("Pod %s is Ready (%d pending)", pod.Name, len(pending))
 		return nil
 	}
 
@@ -162,7 +162,7 @@ func WaitForPodsReadyTimeline(namespace string, podNames []string, requestStart 
 			ms := sinceStart()
 			tr.timeline.Observed.OldPodGone = &ms
 		}
-		log.Printf("♻️ Pod %s deleted, waiting for its replacement", pod.Name)
+		applog.Infof("Pod %s deleted, waiting for its replacement", pod.Name)
 	}
 
 	for {
@@ -182,7 +182,7 @@ func WaitForPodsReadyTimeline(namespace string, podNames []string, requestStart 
 			}
 		}
 		if len(pending) == 0 {
-			log.Printf("✅ All pods are Running and Ready: %v", podNames)
+			applog.Infof("All pods are Running and Ready: %v", podNames)
 			return timelinesOf(trackers), nil
 		}
 
@@ -199,7 +199,7 @@ func WaitForPodsReadyTimeline(namespace string, podNames []string, requestStart 
 			return timelinesOf(trackers), err
 		}
 		if done {
-			log.Printf("✅ All pods are Running and Ready: %v", podNames)
+			applog.Infof("All pods are Running and Ready: %v", podNames)
 			return timelinesOf(trackers), nil
 		}
 		if ctx.Err() != nil {
@@ -266,7 +266,7 @@ func ExitedPods(namespace string, podNames []string, since time.Time) (finished 
 	// and the kubelet records the exit a second or two later. An exec says so
 	// at once, and only then is the record waited for.
 	if gone := endedUnrecorded(namespace, list.Items, wanted, since); len(gone) > 0 {
-		log.Printf("ℹ️ %s: %v read as running and take no exec, waiting for their exit to show", namespace, gone)
+		applog.Infof("%s: %v read as running and take no exec, waiting for their exit to show", namespace, gone)
 		if later := awaitExitRecorded(namespace, gone, since); later != nil {
 			list = later
 		}

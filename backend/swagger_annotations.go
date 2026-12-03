@@ -749,6 +749,20 @@ func swaggerGetClusterStatus() {}
 //	@Router       /cluster/nodes/{name} [get]
 func swaggerGetClusterNodeDetail() {}
 
+// swaggerGetBackendLogs godoc
+//
+//	@Summary      Read the backend's log
+//	@Description  The backend's log as it keeps it in memory since it started, the newest 5000 lines, each with its level. With `after`, only what came after that line, which is how a reader follows it. `instance` changes when the backend restarts, and `first` above the reader's last line plus one means lines were dropped in between. Nothing below `KUBENDT_LOG_LEVEL` is logged. Admins only.
+//	@Tags         cluster
+//	@Produce      json
+//	@Param        after  query     int  false  "Number of the last line already read"
+//	@Param        limit  query     int  false  "At most this many lines, the newest"
+//	@Success      200    {object}  applog.Snapshot
+//	@Failure      400    {object}  types.ErrorResponse
+//	@Failure      403    {object}  types.ErrorResponse
+//	@Router       /backend/logs [get]
+func swaggerGetBackendLogs() {}
+
 // ─── Kubeconfig ───────────────────────────────────────────────────────────────
 
 // swaggerGetKubeConfigInfo godoc

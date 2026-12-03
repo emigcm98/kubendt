@@ -5,11 +5,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"log"
 	"os"
 	"sync"
 	"time"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 
 	coordinationv1 "k8s.io/api/coordination/v1"
@@ -133,7 +133,7 @@ func acquireLease(namespace, name, kind, operationType string) (*NamespaceOperat
 		}
 		return nil, false, fmt.Errorf("could not take over the expired %s of %s: %w", name, namespace, err)
 	}
-	log.Printf("ℹ️ Took over the expired %s of '%s' (%s held it)", name, namespace, previous)
+	applog.Infof("Took over the expired %s of '%s' (%s held it)", name, namespace, previous)
 	startRenewer(namespace, name)
 	return lockOf(taken), true, nil
 }
@@ -155,7 +155,7 @@ func releaseLease(namespace, name string) error {
 		return fmt.Errorf("could not read %s of %s: %w", name, namespace, err)
 	}
 	if ptr.Deref(current.Spec.HolderIdentity, "") != lockHolder {
-		log.Printf("ℹ️ %s of '%s' is held by %s now, left alone", name, namespace, ptr.Deref(current.Spec.HolderIdentity, ""))
+		applog.Infof("%s of '%s' is held by %s now, left alone", name, namespace, ptr.Deref(current.Spec.HolderIdentity, ""))
 		return nil
 	}
 	opts := metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &current.UID}}
@@ -233,7 +233,7 @@ func renewLease(namespace, name string) bool {
 	ctx := context.TODO()
 	current, err := leases(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
-		log.Printf("⚠️ Could not renew %s of '%s': %v", name, namespace, err)
+		applog.Warnf("Could not renew %s of '%s': %v", name, namespace, err)
 		return !apierrors.IsNotFound(err)
 	}
 	if ptr.Deref(current.Spec.HolderIdentity, "") != lockHolder {
@@ -241,7 +241,7 @@ func renewLease(namespace, name string) bool {
 	}
 	current.Spec.RenewTime = &metav1.MicroTime{Time: lockNow().UTC()}
 	if _, err := leases(namespace).Update(ctx, current, metav1.UpdateOptions{}); err != nil {
-		log.Printf("⚠️ Could not renew %s of '%s': %v", name, namespace, err)
+		applog.Warnf("Could not renew %s of '%s': %v", name, namespace, err)
 	}
 	return true
 }
@@ -283,14 +283,14 @@ func PodClaim(namespace, pod string) (*NamespaceOperationLock, error) {
 func DropPodClaims(namespace string) {
 	list, err := leases(namespace).List(context.TODO(), metav1.ListOptions{LabelSelector: "kubendt/kind=claim"})
 	if err != nil {
-		log.Printf("⚠️ Could not list the pod claims of '%s': %v", namespace, err)
+		applog.Warnf("Could not list the pod claims of '%s': %v", namespace, err)
 		return
 	}
 	for i := range list.Items {
 		name := list.Items[i].Name
 		stopRenewer(namespace, name)
 		if err := leases(namespace).Delete(context.TODO(), name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-			log.Printf("⚠️ Could not delete the pod claim %s/%s: %v", namespace, name, err)
+			applog.Warnf("Could not delete the pod claim %s/%s: %v", namespace, name, err)
 		}
 	}
 }

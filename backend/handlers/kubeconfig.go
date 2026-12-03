@@ -1,12 +1,12 @@
 package handlers
 
 import (
-	"log"
 	"net/http"
 	"sort"
 	"sync"
 	"sync/atomic"
 
+	"kubendt/applog"
 	"kubendt/auth"
 	"kubendt/helpers"
 	"kubendt/kubeclient"
@@ -157,7 +157,7 @@ func SetKubeContext(c *gin.Context) {
 	}
 	goBack := func(cause error) {
 		if err := kubeclient.RestoreContext(previous); err != nil {
-			log.Printf("⚠️ Could not go back to the previous context after a failed switch: %v", err)
+			applog.Warnf("Could not go back to the previous context after a failed switch: %v", err)
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "The switch was undone: " + cause.Error()})
 	}
@@ -174,9 +174,9 @@ func SetKubeContext(c *gin.Context) {
 		helpers.ForgetClusterCaches()
 	}
 	if err := helpers.RecordActiveCluster(); err != nil {
-		log.Printf("⚠️ Could not record active cluster after context switch: %v", err)
+		applog.Warnf("Could not record active cluster after context switch: %v", err)
 	}
-	log.Printf("🔀 Switched to context %s (cluster %s)", req.Context, target)
+	applog.Infof("Switched to context %s (cluster %s)", req.Context, target)
 
 	if other && auth.Enabled() {
 		raw, err := auth.CreateSession(auth.OwnerAccount)

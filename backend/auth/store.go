@@ -5,10 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
 	"strconv"
 	"time"
 
+	"kubendt/applog"
 	"kubendt/database"
 	"kubendt/kubeclient"
 
@@ -379,7 +379,7 @@ func migrateFromDatabase() error {
 		}
 	}
 	if moved > 0 {
-		log.Printf("ℹ️ Admin password and API tokens moved from the database to the cluster (%d objects)", moved)
+		applog.Infof("Admin password and API tokens moved from the database to the cluster (%d objects)", moved)
 	}
 	return nil
 }

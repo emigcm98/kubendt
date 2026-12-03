@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"kubendt/applog"
 	"kubendt/helpers"
 	"kubendt/kubeclient"
-	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -74,7 +74,7 @@ func InteractiveShellWebSocket(c *gin.Context) {
 
 	ws, err := upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
-		log.Println("❌ Error WebSocket upgrade:", err)
+		applog.Errorf("Error WebSocket upgrade: %v", err)
 		return
 	}
 
@@ -200,13 +200,13 @@ func InteractiveShellWebSocket(c *gin.Context) {
 					websocket.CloseNormalClosure,
 					websocket.CloseGoingAway,
 					websocket.CloseNoStatusReceived) {
-					log.Printf("ℹ️ Shell closed by client (pod=%s, mode=%s)", pod, mode)
+					applog.Debugf("Shell closed by client (pod=%s, mode=%s)", pod, mode)
 				} else if websocket.IsUnexpectedCloseError(err,
 					websocket.CloseNormalClosure,
 					websocket.CloseGoingAway,
 					websocket.CloseNoStatusReceived,
 					websocket.CloseAbnormalClosure) {
-					log.Printf("🔴 Unexpected error reading WebSocket: %v", err)
+					applog.Warnf("Unexpected error reading WebSocket: %v", err)
 				}
 				stdinWriter.Write([]byte("exit\n"))
 				stdinWriter.Close()
@@ -291,10 +291,10 @@ func InteractiveShellWebSocket(c *gin.Context) {
 		if strings.Contains(msg, "command terminated with exit code 127") ||
 			strings.Contains(msg, "command terminated with exit code 130") ||
 			strings.Contains(msg, "command terminated with exit code 129") {
-			log.Printf("ℹ️ Interactive shell closed (client disconnect): %s", msg)
+			applog.Debugf("Interactive shell closed (client disconnect): %s", msg)
 		} else {
-			log.Println("❌ Error in interactive stream:", err)
-			log.Printf("exec.Stream finished with error: %v", err)
+			applog.Errorf("Error in interactive stream: %v", err)
+			applog.Debugf("exec.Stream finished with error: %v", err)
 		}
 	}
 }

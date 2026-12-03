@@ -54,5 +54,7 @@ func SaveSettings(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	// The log's level is the one setting that is pushed, not read when used.
+	followLogLevel()
 	c.JSON(http.StatusOK, gin.H{"settings": settings.List(), "editable": true})
 }

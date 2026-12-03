@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"sort"
 	"strings"
 	"sync"
 
+	"kubendt/applog"
 	drivers_meta "kubendt/drivers/meta"
 	drivers_registry "kubendt/drivers/registry"
 	"kubendt/executor"
@@ -125,7 +125,7 @@ func AttachAddedInterfaces(namespace string, added map[string][]string, skip map
 		for _, iface := range added[podName] {
 			for _, cmd := range att.AttachInterface(iface) {
 				if _, stderr, err := ExecInPod(namespace, podName, cmd); err != nil {
-					log.Printf("⚠️ Modify: could not attach %s on %s/%s: %v %s", iface, namespace, podName, err, stderr)
+					applog.Warnf("Modify: could not attach %s on %s/%s: %v %s", iface, namespace, podName, err, stderr)
 					failed = append(failed, iface)
 					break
 				}
@@ -171,7 +171,7 @@ func ReleaseRemovedInterfaces(namespace string, removed map[string]*RemovedEnds,
 		// it is left naming interfaces that are gone.
 		if forgetter, ok := drv.(drivers_meta.InterfaceForgetter); ok {
 			if err := forgetInterfaces(namespace, podName, drv, forgetter, ifaces); err != nil {
-				log.Printf("⚠️ Modify: could not clear what %s/%s configured on %s: %v", namespace, podName, strings.Join(ifaces, ", "), err)
+				applog.Warnf("Modify: could not clear what %s/%s configured on %s: %v", namespace, podName, strings.Join(ifaces, ", "), err)
 				warnings = append(warnings, types.Warning{Node: podName, Kind: "interface_not_released",
 					Detail: fmt.Sprintf("the node's configuration may still name %s, whose link was removed: %v", strings.Join(ifaces, ", "), err)})
 			}
@@ -184,7 +184,7 @@ func ReleaseRemovedInterfaces(namespace string, removed map[string]*RemovedEnds,
 		for _, iface := range ifaces {
 			for _, cmd := range rel.ReleaseInterface(iface) {
 				if _, stderr, err := ExecInPod(namespace, podName, cmd); err != nil {
-					log.Printf("⚠️ Modify: could not release %s on %s/%s: %v %s", iface, namespace, podName, err, stderr)
+					applog.Warnf("Modify: could not release %s on %s/%s: %v %s", iface, namespace, podName, err, stderr)
 					failed = append(failed, iface)
 					break
 				}

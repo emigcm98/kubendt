@@ -1,0 +1,94 @@
+/* The Logs tab of the cluster page: one card as tall as the window, the
+   log scrolling inside its console well. The bar and the well are the tool
+   windows' (ToolWindow.css, PodLogsModal.css). */
+/* Over .cl-card, whose sheet loads after this one. */
+.cl-card.bl-card {
+  flex: 1;
+  width: calc(100% - 44px);
+  max-width: 1296px;
+  min-height: 0;
+  margin: 22px auto;
+  padding-bottom: 0;
+  overflow: hidden;
+}
+
+.bl-since {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.bl-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.bl-level strong {
+  color: var(--text-body);
+}
+
+.bl-alert {
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-radius: var(--radius-md);
+}
+
+/* The bar and the well reach the card's edges. */
+.bl-bar,
+.bl-body {
+  margin: 0 -16px;
+}
+
+.bl-bar {
+  border-top: 1px solid var(--border-light);
+}
+
+.bl-body {
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+.bl-line {
+  display: grid;
+  grid-template-columns: 64px 44px minmax(0, 1fr);
+  column-gap: 10px;
+}
+
+.bl-time {
+  color: var(--console-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bl-lvl {
+  text-transform: uppercase;
+}
+
+.bl-msg {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.bl-debug {
+  color: var(--console-muted);
+}
+
+.bl-warn .bl-lvl,
+.bl-warn .bl-msg {
+  color: var(--console-warn);
+}
+
+.bl-error .bl-lvl,
+.bl-error .bl-msg {
+  color: var(--console-error);
+}
+
+.bl-gap {
+  margin: 4px 0;
+  font-style: italic;
+  text-align: center;
+  color: var(--console-muted);
+}

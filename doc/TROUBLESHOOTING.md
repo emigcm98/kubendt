@@ -122,6 +122,10 @@ The cluster runs a Meshnet this KubeNDT was not made for: KubeNDT Meshnet older 
 
 The node's image is not one its driver was tried with (`GET /drivers` lists them as `knownImages`). The deploy goes on: the warning says the platform checked nothing on that image, not that it fails. Use the image the driver names, or try the node and, if it works, add the reference to the driver's list in `backend/drivers/drivers/`.
 
+## Reading the backend's log
+
+Admins read it in the cluster page's Logs tab, which follows it, filters it by level and searches it. It is the last 5000 lines the backend kept in memory since it started, so what came before a restart is in the container's own log (`kubectl logs`, `docker logs`). `KUBENDT_LOG_LEVEL=debug`, also in the settings, adds every request and a line per link and per operation.
+
 ## Backend changes not reflected during development
 
 - Make sure you are running `go run .` directly and not a stale binary.
@@ -184,11 +188,11 @@ ls -la /dev/kvm /dev/net/tun
 
 ## "exec timeout after Xs" during network-configure or modify
 
-Symptom: backend logs show `⏱️ Exec TIMEOUT executor='...' pod='...' after 30s ...` and one or more actions (`replace_ip`, `enable_snat`, `ospf_*`, etc.) are reported as failed in the result dialog. Frequently the changes are visible inside the pod afterwards, the command just took longer than the deadline.
+Symptom: backend logs show `WARN  Exec TIMEOUT executor='...' pod='...' after 30s ...` and one or more actions (`replace_ip`, `enable_snat`, `ospf_*`, etc.) are reported as failed in the result dialog. Frequently the changes are visible inside the pod afterwards, the command just took longer than the deadline.
 
 This is the global in-pod exec deadline. It bounds every single `kubectl exec` and every `ssh_qemu` into a QEMU guest. Since the consecutive Linux actions of a pod in a configure or a replay run as one exec, the deadline covers that whole script, not each action on its own. For QEMU-based pods, a single batched VyOS commit can legitimately take 10-20s the first time after the guest boots, when configd caches are cold.
 
 - Default is **30 seconds**, dimensioned for first-boot VyOS commits with many subsystems touched (interfaces, NAT, OSPF, DNS, firewall).
 - If your cluster is slow, the K8s API server is under pressure, or your guest images take longer to apply config, raise it via the `KUBECTL_EXEC_TIMEOUT_SECONDS` env var on the backend. Values of 45-60s are reasonable on shared lab clusters.
-- The backend also logs `⚠️ Slow exec ...` when a command succeeds but eats more than 70% of the deadline. Watch those: if you see them frequently, raise the timeout before they start tripping.
+- The backend also logs `WARN  Slow exec ...` when a command succeeds but eats more than 70% of the deadline. Watch those: if you see them frequently, raise the timeout before they start tripping.
 - The SSH layer used by `ssh_qemu` detects dead sessions independently within ~14s (ConnectTimeout 5 + ServerAliveInterval 3 × ServerAliveCountMax 3), so raising this deadline does not delay real failure detection. It only gives more room to genuinely-long commands. Note that `ssh_qemu` multiplexes connections (ControlMaster/ControlPersist), so only the first command after a quiet period pays the SSH handshake.

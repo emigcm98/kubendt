@@ -3,7 +3,7 @@ package kubeclient
 import (
 	"context"
 	"errors"
-	"log"
+	"kubendt/applog"
 	"net/http"
 	"sync"
 	"time"
@@ -71,7 +71,7 @@ func noteProbe(err error) {
 	defer reach.Unlock()
 	if err == nil {
 		if reach.down {
-			log.Printf("✅ The cluster's API answers again")
+			applog.Infof("The cluster's API answers again")
 		}
 		reach.down, reach.fails = false, 0
 		return
@@ -79,7 +79,7 @@ func noteProbe(err error) {
 	reach.fails++
 	if !reach.down && reach.fails >= probesToTurn {
 		reach.down = true
-		log.Printf("⚠️ The cluster's API does not answer: %v", err)
+		applog.Warnf("The cluster's API does not answer: %v", err)
 	}
 }
 

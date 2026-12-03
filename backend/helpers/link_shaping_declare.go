@@ -3,11 +3,11 @@ package helpers
 import (
 	"context"
 	"fmt"
-	"log"
 	"slices"
 	"sort"
 	"strings"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 	"kubendt/types"
 
@@ -255,7 +255,7 @@ func DeclaredEndsOnPath(namespace string, forkPath bool) map[string]map[string]b
 		err = refreshShapingExtras()
 	}
 	if err != nil {
-		log.Printf("⚠️ %v, the shaping runs in the pods", err)
+		applog.Warnf("%v, the shaping runs in the pods", err)
 		return nil
 	}
 	return ends
@@ -277,7 +277,7 @@ func namespaceHistories(namespace string) (out map[string][]PersistedDriverOpera
 		pod := historyPodOf(&list.Items[i])
 		ops, err := decodeHistory(namespace, pod, &list.Items[i])
 		if err != nil {
-			log.Printf("⚠️ %v", err)
+			applog.Warnf("%v", err)
 			unreadable[pod] = true
 			continue
 		}
@@ -359,7 +359,7 @@ func ReturnShapingToPods(namespace string, except map[string]bool) error {
 		}
 		h, err := OpenPodHistory(namespace, pod)
 		if err != nil {
-			log.Printf("⚠️ Shaping back in %s/%s: %v", namespace, pod, err)
+			applog.Warnf("Shaping back in %s/%s: %v", namespace, pod, err)
 			continue
 		}
 		var acts []types.ActionEntry
@@ -375,12 +375,12 @@ func ReturnShapingToPods(namespace string, except map[string]bool) error {
 		outcomes, _ := RunPlannedActions(namespace, pod, PlanActions(namespace, pod, driver, derr, acts), RunOptions{})
 		for i, o := range outcomes {
 			if o.Err != nil {
-				log.Printf("⚠️ Shaping back in %s/%s on %s: %v", namespace, pod, acts[i].Iface, o.Err)
+				applog.Warnf("Shaping back in %s/%s on %s: %v", namespace, pod, acts[i].Iface, o.Err)
 			}
 		}
 	}
 	if len(pods) > 0 {
-		log.Printf("📏 Shaping back in the pods of %s: %d Topology(ies)", namespace, len(pods))
+		applog.Infof("Shaping back in the pods of %s: %d Topology(ies)", namespace, len(pods))
 	}
 	return firstErr
 }

@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
-	"log"
+	"kubendt/applog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,23 +37,23 @@ func InitDB() {
 	if dbPath == "" {
 		if !fileExists(defaultDBPath) && !fileExists(legacyDBPath) {
 			DB = nil
-			log.Printf("ℹ️ No database: the state lives in the cluster (set KUBENDT_DB_PATH to open one)")
+			applog.Infof("No database: the state lives in the cluster (set KUBENDT_DB_PATH to open one)")
 			return
 		}
 		dbPath = defaultDBPath
 	}
 
 	if err := ensureDBDirectory(dbPath); err != nil {
-		log.Fatalf("❌ Error preparing database directory: %v", err)
+		applog.Fatalf("Error preparing database directory: %v", err)
 	}
 
 	if err := migrateLegacyDB(legacyDBPath, dbPath); err != nil {
-		log.Fatalf("❌ Error migrating legacy database: %v", err)
+		applog.Fatalf("Error migrating legacy database: %v", err)
 	}
 
 	DB, err = sql.Open("sqlite3", dbPath)
 	if err != nil {
-		log.Fatalf("❌ Error opening database: %v", err)
+		applog.Fatalf("Error opening database: %v", err)
 	}
 
 	createTables()
@@ -66,14 +66,14 @@ func InitDB() {
 func applyMigrations() {
 	var version int
 	if err := DB.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
-		log.Fatalf("❌ Error reading database schema version: %v", err)
+		applog.Fatalf("Error reading database schema version: %v", err)
 	}
 
 	if version == schemaVersion {
 		return
 	}
 	if version > schemaVersion {
-		log.Fatalf("❌ Database schema version %d is newer than this build supports (%d); upgrade KubeNDT", version, schemaVersion)
+		applog.Fatalf("Database schema version %d is newer than this build supports (%d); upgrade KubeNDT", version, schemaVersion)
 	}
 
 	// Each step brings the schema forward one version. A new database is
@@ -90,9 +90,9 @@ func applyMigrations() {
 	// PRAGMA does not accept bound parameters, so the version is interpolated
 	// (it is a trusted integer constant, not user input).
 	if _, err := DB.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
-		log.Fatalf("❌ Error stamping database schema version: %v", err)
+		applog.Fatalf("Error stamping database schema version: %v", err)
 	}
-	log.Printf("📐 Database schema at version %d", schemaVersion)
+	applog.Infof("Database schema at version %d", schemaVersion)
 }
 
 func createTables() {
@@ -219,7 +219,7 @@ func createTables() {
 
 	for _, query := range queries {
 		if _, err := DB.Exec(query); err != nil {
-			log.Fatalf("❌ Error creating table: %v", err)
+			applog.Fatalf("Error creating table: %v", err)
 		}
 	}
 }
@@ -237,7 +237,7 @@ func ensureDBDirectory(dbPath string) error {
 func addColumnIfMissing(table, column, decl string) {
 	rows, err := DB.Query(fmt.Sprintf(`PRAGMA table_info(%s)`, table))
 	if err != nil {
-		log.Fatalf("❌ Error reading the columns of %s: %v", table, err)
+		applog.Fatalf("Error reading the columns of %s: %v", table, err)
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -246,16 +246,16 @@ func addColumnIfMissing(table, column, decl string) {
 		var notnull, pk int
 		var dflt any
 		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
-			log.Fatalf("❌ Error reading the columns of %s: %v", table, err)
+			applog.Fatalf("Error reading the columns of %s: %v", table, err)
 		}
 		if name == column {
 			return
 		}
 	}
 	if _, err := DB.Exec(fmt.Sprintf(`ALTER TABLE %s ADD COLUMN %s %s`, table, column, decl)); err != nil {
-		log.Fatalf("❌ Error adding %s.%s: %v", table, column, err)
+		applog.Fatalf("Error adding %s.%s: %v", table, column, err)
 	}
-	log.Printf("📐 Added column %s.%s", table, column)
+	applog.Infof("Added column %s.%s", table, column)
 }
 
 func migrateLegacyDB(oldPath, newPath string) error {
@@ -292,7 +292,7 @@ func migrateLegacyDB(oldPath, newPath string) error {
 		return err
 	}
 
-	log.Printf("ℹ️ Migrated legacy database from %s to %s", oldPath, newPath)
+	applog.Infof("Migrated legacy database from %s to %s", oldPath, newPath)
 	return nil
 }
 

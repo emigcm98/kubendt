@@ -2,10 +2,10 @@ package helpers
 
 import (
 	"context"
-	"log"
 	"sort"
 	"sync"
 
+	"kubendt/applog"
 	"kubendt/executor"
 	"kubendt/kubeclient"
 	"kubendt/types"
@@ -59,7 +59,7 @@ func ReapplyPeerInterfaceState(namespace string, recreated []string, declared ma
 
 	links, err := BuildLinksFromTopologyCRDs(namespace)
 	if err != nil {
-		log.Printf("⚠️ Peer replay: could not read links in %s: %v", namespace, err)
+		applog.Warnf("Peer replay: could not read links in %s: %v", namespace, err)
 		return stats
 	}
 	ifacesByPeer := map[string]map[string]bool{}
@@ -136,9 +136,9 @@ func ReapplyPeerInterfaceState(namespace string, recreated []string, declared ma
 	if qemuPeers > 0 {
 		nodes, err := GetExistingNodes(namespace)
 		if err != nil {
-			log.Printf("⚠️ Peer replay: could not list nodes for the QEMU rewire: %v", err)
+			applog.Warnf("Peer replay: could not list nodes for the QEMU rewire: %v", err)
 		} else if err := RewireQemuPeersAfterRestart(namespace, recreated, nodes); err != nil {
-			log.Printf("⚠️ Peer replay: QEMU rewire: %v", err)
+			applog.Warnf("Peer replay: QEMU rewire: %v", err)
 		} else {
 			stats.QemuRewired = qemuPeers
 		}
@@ -147,7 +147,7 @@ func ReapplyPeerInterfaceState(namespace string, recreated []string, declared ma
 	// KubeNDT's own doing and with their operations back on them.
 	RefreshLinksOf(namespace, ifacesByPeer)
 	if stats.Peers > 0 || qemuPeers > 0 {
-		log.Printf("🔁 Peer replay after recreating %v: %d peer(s), %d op(s) re-applied, %d failed, %d QEMU peer(s) rewired", recreated, stats.Peers, stats.Reapplied, stats.Failed, stats.QemuRewired)
+		applog.Infof("Peer replay after recreating %v: %d peer(s), %d op(s) re-applied, %d failed, %d QEMU peer(s) rewired", recreated, stats.Peers, stats.Reapplied, stats.Failed, stats.QemuRewired)
 	}
 	return stats
 }
@@ -161,7 +161,7 @@ func reapplyOpsOnIfaces(namespace, podName string, ifaces, declared map[string]b
 	}
 	driver, err := GetDriverForPod(namespace, podName)
 	if err != nil {
-		log.Printf("⚠️ Peer replay: cannot resolve driver for %s/%s: %v", namespace, podName, err)
+		applog.Warnf("Peer replay: cannot resolve driver for %s/%s: %v", namespace, podName, err)
 		return 0, 0
 	}
 
@@ -171,11 +171,11 @@ func reapplyOpsOnIfaces(namespace, podName string, ifaces, declared map[string]b
 		switch {
 		case plans[i].Skip != "":
 		case o.Err != nil:
-			log.Printf("⚠️ Peer replay: op id=%d (%s) on %s/%s not re-applied (kept in history): %v", opIDs[i], plans[i].Action.Type, namespace, podName, o.Err)
+			applog.Warnf("Peer replay: op id=%d (%s) on %s/%s not re-applied (kept in history): %v", opIDs[i], plans[i].Action.Type, namespace, podName, o.Err)
 			failed++
 		default:
 			reapplied++
-			log.Printf("✅ Peer replay: re-applied op id=%d (%s) on %s/%s", opIDs[i], plans[i].Action.Type, namespace, podName)
+			applog.Debugf("Peer replay: re-applied op id=%d (%s) on %s/%s", opIDs[i], plans[i].Action.Type, namespace, podName)
 		}
 	}
 	return reapplied, failed

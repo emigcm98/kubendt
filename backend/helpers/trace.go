@@ -8,8 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"kubendt/applog"
 	"kubendt/capabilities"
-	"log"
 	"net"
 	"regexp"
 	"strconv"
@@ -563,7 +563,7 @@ func BuildTraceClusterInfo() *TraceClusterInfo {
 	info := &TraceClusterInfo{ips: map[string]bool{}}
 	nodes, err := kubeclient.Clientset.CoreV1().Nodes().List(context.TODO(), metav1.ListOptions{})
 	if err != nil {
-		log.Printf("⚠️ Trace: could not list nodes for cluster info: %v (cluster hops will show as external)", err)
+		applog.Warnf("Trace: could not list nodes for cluster info: %v (cluster hops will show as external)", err)
 		return info
 	}
 	for _, n := range nodes.Items {

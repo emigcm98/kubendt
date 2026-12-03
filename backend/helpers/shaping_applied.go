@@ -3,11 +3,11 @@ package helpers
 import (
 	"context"
 	"fmt"
-	"log"
 	"sort"
 	"strings"
 	"time"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 	"kubendt/types"
 
@@ -193,7 +193,7 @@ func AwaitShapingApplied(namespace string, senders []string) []ShapingUnapplied 
 			if err != nil {
 				return []ShapingUnapplied{{Why: "the Topologies could not be read: " + err.Error()}}
 			}
-			log.Printf("📏 Shaping in %s: waited %d ms (%d read(s)) for the daemon on %d Topology(ies), %d end(s) left",
+			applog.Infof("Shaping in %s: waited %d ms (%d read(s)) for the daemon on %d Topology(ies), %d end(s) left",
 				namespace, time.Since(start).Milliseconds(), round, len(senders), len(left))
 			return left
 		}

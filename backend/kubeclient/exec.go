@@ -1,7 +1,7 @@
 package kubeclient
 
 import (
-	"log"
+	"kubendt/applog"
 	"net/url"
 	"os"
 	"regexp"
@@ -44,7 +44,7 @@ func NewExecutor(method string, u *url.URL) (remotecommand.Executor, error) {
 			return false
 		}
 		if upgradeRefused(err) && spdyOnly.CompareAndSwap(false, true) {
-			log.Printf("⚠️ The API server does not upgrade execs to WebSocket (%v): using SPDY from now on, as before 1.6.0", err)
+			applog.Warnf("The API server does not upgrade execs to WebSocket (%v): using SPDY from now on, as before 1.6.0", err)
 		}
 		return true
 	})

@@ -2,11 +2,11 @@ package helpers
 
 import (
 	"fmt"
-	"log"
 	"net/netip"
 	"sort"
 	"strings"
 
+	"kubendt/applog"
 	"kubendt/types"
 )
 
@@ -250,7 +250,7 @@ func ForgetRemovedInterfaces(namespace string, removed map[string]*RemovedEnds, 
 	for _, pod := range pods {
 		h, err := OpenPodHistory(namespace, pod)
 		if err != nil {
-			log.Printf("⚠️ Could not open the history of %s/%s to forget its removed interfaces: %v", namespace, pod, err)
+			applog.Warnf("Could not open the history of %s/%s to forget its removed interfaces: %v", namespace, pod, err)
 			continue
 		}
 		forgotten := h.ForgetRemoved(removed[pod], remaining[pod])
@@ -258,11 +258,11 @@ func ForgetRemovedInterfaces(namespace string, removed map[string]*RemovedEnds, 
 			continue
 		}
 		if err := h.Commit(); err != nil {
-			log.Printf("⚠️ Could not write the history of %s/%s after removing its interfaces: %v", namespace, pod, err)
+			applog.Warnf("Could not write the history of %s/%s after removing its interfaces: %v", namespace, pod, err)
 			continue
 		}
 		warnings = append(warnings, types.Warning{Node: pod, Kind: "operations_forgotten", Detail: forgottenDetail(forgotten)})
-		log.Printf("🧹 Forgot %d persisted operation(s) of %s/%s on what the removed links carried", len(forgotten), namespace, pod)
+		applog.Infof("Forgot %d persisted operation(s) of %s/%s on what the removed links carried", len(forgotten), namespace, pod)
 	}
 	return warnings
 }

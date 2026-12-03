@@ -15,7 +15,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"sort"
 	"strconv"
@@ -23,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 	"kubendt/settings"
 
@@ -110,7 +110,7 @@ func (LocalAuthenticator) Authenticate(username, password string) (*Principal, e
 func Init() error {
 	if strings.EqualFold(os.Getenv("KUBENDT_AUTH_DISABLED"), "true") {
 		enabled = false
-		log.Printf("⚠️  AUTH DISABLED (KUBENDT_AUTH_DISABLED=true): the API is UNAUTHENTICATED. Run only on a trusted network.")
+		applog.Warnf("AUTH DISABLED (KUBENDT_AUTH_DISABLED=true): the API is UNAUTHENTICATED. Run only on a trusted network.")
 		return nil
 	}
 	enabled = true
@@ -128,7 +128,7 @@ func Init() error {
 	// A cluster that is configured and does not answer holds the accounts:
 	// nobody signs in and nothing is written until Bind reads them.
 	if kubeclient.Waiting() {
-		log.Printf("ℹ️ The accounts live in the cluster, nobody can sign in until its API answers")
+		applog.Infof("The accounts live in the cluster, nobody can sign in until its API answers")
 		return nil
 	}
 	if err := Bind(); err != nil {
@@ -138,7 +138,7 @@ func Init() error {
 		if err := resolveOwnerPassword(nil); err != nil {
 			return err
 		}
-		log.Printf("ℹ️ No cluster yet: the admin password is this process's, sessions end with it, users and API tokens wait for a kubeconfig")
+		applog.Infof("No cluster yet: the admin password is this process's, sessions end with it, users and API tokens wait for a kubeconfig")
 	}
 	return nil
 }
@@ -225,7 +225,7 @@ func resolveOwnerPassword(stored *userRecord) error {
 	// changed theirs does not reset it.
 	if owner.Hash != "" {
 		if pw := os.Getenv("KUBENDT_ADMIN_PASSWORD"); pw != "" && bcrypt.CompareHashAndPassword([]byte(owner.Hash), []byte(pw)) != nil {
-			log.Printf("ℹ️ KUBENDT_ADMIN_PASSWORD is not the owner's password, which stays: the variable only sets the first one. To reset it, delete the Secret %s and restart", userSecretName(OwnerAccount))
+			applog.Infof("KUBENDT_ADMIN_PASSWORD is not the owner's password, which stays: the variable only sets the first one. To reset it, delete the Secret %s and restart", userSecretName(OwnerAccount))
 		}
 		if needsRole {
 			if err := persist(); err != nil {
@@ -247,7 +247,7 @@ func resolveOwnerPassword(stored *userRecord) error {
 			return err
 		}
 		if checkPassword(OwnerAccount, pw) != nil {
-			log.Printf("⚠️ KUBENDT_ADMIN_PASSWORD does not meet the password policy")
+			applog.Warnf("KUBENDT_ADMIN_PASSWORD does not meet the password policy")
 		}
 		owner.Hash = h
 		if err := persist(); err != nil {
@@ -281,8 +281,8 @@ func resolveOwnerPassword(stored *userRecord) error {
 		return err
 	}
 	keep()
-	log.Printf("🔑 Generated admin password (shown once, change it from the account menu):")
-	log.Printf("      user: admin   password: %s", pw)
+	applog.Consolef("Generated admin password (shown once, change it from the account menu):")
+	applog.Consolef("      user: admin   password: %s", pw)
 	return nil
 }
 
@@ -490,7 +490,7 @@ func refreshStoreIfStale() {
 		return
 	}
 	if err := reloadStore(); err != nil {
-		log.Printf("⚠️ Could not re-read the auth store: %v", err)
+		applog.Warnf("Could not re-read the auth store: %v", err)
 		// The next try waits its turn, or every request would wait on a
 		// cluster that does not answer.
 		mu.Lock()

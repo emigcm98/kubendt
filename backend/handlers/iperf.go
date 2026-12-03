@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"kubendt/applog"
 	drivers_meta "kubendt/drivers/meta"
 	"kubendt/helpers"
 	"kubendt/kubeclient"
@@ -178,7 +178,7 @@ func IperfWebSocket(c *gin.Context) {
 
 	ws, err := upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
-		log.Println("❌ Iperf WebSocket upgrade error:", err)
+		applog.Errorf("Iperf WebSocket upgrade error: %v", err)
 		return
 	}
 	defer ws.Close()
@@ -217,13 +217,13 @@ func IperfWebSocket(c *gin.Context) {
 
 	client, server, err := prepareIperf(run, q, func() { sendCtl(gin.H{"type": "status", "state": "starting"}) })
 	if err != nil {
-		log.Printf("❌ Iperf: no runner for %s/%s: %v", namespace, run.source, err)
+		applog.Errorf("Iperf: no runner for %s/%s: %v", namespace, run.source, err)
 		sendCtl(gin.H{"type": "error", "message": err.Error()})
 		return
 	}
 	sendCtl(iperfMeta(run, q, server, client))
 	sendCtl(gin.H{"type": "status", "state": "running"})
-	log.Printf("📶 Iperf: %s from %s/%s to %s (server=%s)", q.opts.Proto, namespace, run.source, q.opts.Dest, serverName)
+	applog.Infof("Iperf: %s from %s/%s to %s (server=%s)", q.opts.Proto, namespace, run.source, q.opts.Dest, serverName)
 
 	summary, err := helpers.RunIperf(ctx, namespace, run.source, client, server, q.opts, func(iv types.IperfInterval) {
 		sendCtl(iperfIntervalFrame{Type: "interval", IperfInterval: iv})
@@ -235,7 +235,7 @@ func IperfWebSocket(c *gin.Context) {
 	case ctx.Err() != nil:
 		return
 	case err != nil:
-		log.Printf("❌ Iperf from %s/%s failed: %v", namespace, run.source, err)
+		applog.Errorf("Iperf from %s/%s failed: %v", namespace, run.source, err)
 		sendCtl(gin.H{"type": "error", "message": err.Error()})
 		return
 	}

@@ -26,7 +26,7 @@ The kubeconfig is never written. A switch lasts until the backend restarts, whic
 KubeNDT can run inside the cluster it manages, on a ServiceAccount, with no kubeconfig: `deploy/k8s` holds the manifests, a kustomization that installs the `kubendt-system` namespace, the ServiceAccount with its ClusterRole, the backend and the UI.
 
 ```bash
-# The owner's first password. Without this Secret one is generated and printed once in the backend's log.
+# The owner's first password. Without this Secret one is generated and printed once in the backend container's log.
 kubectl create namespace kubendt-system
 kubectl -n kubendt-system create secret generic kubendt-backend-env --from-literal=KUBENDT_ADMIN_PASSWORD='change-me'
 # Or from a file written without a newline: --from-file keeps it, and the password typed at the login would not match.
@@ -139,7 +139,7 @@ The backend's credentials (the kubeconfig, or the ServiceAccount of `deploy/k8s/
 
 ## Environment Variables Reference
 
-The owner may override some of these from the portal's settings: the password's minimum length, the sessions' hours, the default quotas, the pods' requests and limits, the largest capture, the placement and the link MTU. A value saved there wins over the environment until it is dropped, and is kept in the ConfigMap `kubendt-internal-settings` of the system namespace, so every backend follows it. The rest are the process's own and only the environment sets them.
+The owner may override some of these from the portal's settings: the password's minimum length, the sessions' hours, the default quotas, the pods' requests and limits, the largest capture, the placement, the link MTU and the log's level. A value saved there wins over the environment until it is dropped, and is kept in the ConfigMap `kubendt-internal-settings` of the system namespace, so every backend follows it. The rest are the process's own and only the environment sets them.
 
 ### Backend
 
@@ -164,10 +164,11 @@ The owner may override some of these from the portal's settings: the password's 
 - `KUBENDT_MESHNET_PATH`: `stock` makes the backend keep a lab's links with its own passes (recreating a pod to wire a link, the shaping in the pods) even when the cluster runs KubeNDT Meshnet, which by default wires and removes them live. Unset, the backend picks the path from what the cluster runs.
 - `KUBENDT_RECOVERY_INTERFACES`: what the recovery does about an interface made anew in a running pod, which takes what the node carried on it. By default the pod is recreated and recovered; `report` only says so in the log, `off` does not look and keeps no record on the pods. `doc/FAILURE_MODEL.md` has the case.
 - `KUBENDT_RECOVERY`: `off` stops the backend from putting back on its own the configuration of a pod Kubernetes recreated (a deleted pod, an eviction, a worker down). On by default: the lab pods of the cluster are read every five seconds, and `doc/FAILURE_MODEL.md` says what is done and what is left to a Restart.
+- `KUBENDT_LOG_LEVEL`: the level the backend logs from, `debug`, `info` (the default), `warn` or `error`. A request that only reads is `debug`, one that changes something is `info`. Admins read the log in the cluster page's Logs tab or with `GET /backend/logs`, the last 5000 lines the backend kept in memory since it started.
 
 #### Authentication
 
-- `KUBENDT_ADMIN_PASSWORD`: the owner's password on a cluster that has no owner yet, so at the first start. After that it is ignored and the owner changes theirs on the profile page. Unset, a random one is generated, printed once in the log and its hash stored. To reset a lost one, delete the Secret `kubendt-user-admin` of the system namespace and restart the backend: it takes the variable again or generates one, the owner's sessions end and their API tokens stay.
+- `KUBENDT_ADMIN_PASSWORD`: the owner's password on a cluster that has no owner yet, so at the first start. After that it is ignored and the owner changes theirs on the profile page. Unset, a random one is generated, printed once in the container's log (`kubectl logs`, `docker logs`, never the Logs tab) and its hash stored. To reset a lost one, delete the Secret `kubendt-user-admin` of the system namespace and restart the backend: it takes the variable again or generates one, the owner's sessions end and their API tokens stay.
 - `KUBENDT_AUTH_DISABLED`: set to `true` to run the API **unauthenticated** (dev / trusted network only). A loud warning is logged at startup.
 - `KUBENDT_COOKIE_SECURE`: set to `true` when serving over HTTPS so the session cookie is only sent over TLS (default `false`, since the stock compose serves plain HTTP behind nginx).
 - `KUBENDT_QUOTA_NAMESPACES`, `KUBENDT_QUOTA_PODS`, `KUBENDT_QUOTA_PODS_PER_NAMESPACE`: the quota of an account that has none of its own, namespaces owned, pods across them and pods in any one of them; `0` or unset is no limit. Admins are never counted; a lab counts against its owner whoever deploys into it.

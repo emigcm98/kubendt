@@ -1,9 +1,9 @@
 package helpers
 
 import (
-	"log"
 	"time"
 
+	"kubendt/applog"
 	"kubendt/types"
 )
 
@@ -61,7 +61,7 @@ func recoverPod(namespace, podName string, forkPath bool, since time.Time, keep 
 		// history it should restore, so it waits for the next recovery. The
 		// neighbours' ends were recreated with the pod whatever its state, so
 		// they get their wiring back now, or a QEMU peer's links stay dead.
-		log.Printf("⚠️ Pod '%s' was not Ready in time, its configuration was not replayed: %v", podName, waitErr)
+		applog.Warnf("Pod '%s' was not Ready in time, its configuration was not replayed: %v", podName, waitErr)
 		if !forkPath {
 			ReapplyPeerInterfaceState(namespace, []string{podName}, nil)
 		}

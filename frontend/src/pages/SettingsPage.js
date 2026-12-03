@@ -15,6 +15,7 @@ const GROUPS = [
     'For containers without their own, in new namespaces. Empty is none.',
   ],
   ['labs', 'Labs', 'For labs deployed and captures started from now on.'],
+  ['backend', 'Backend', 'For every backend on this cluster, within seconds.'],
 ];
 
 const SOURCE = { saved: 'saved here', environment: 'environment', default: 'default' };

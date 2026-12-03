@@ -3,10 +3,10 @@ package helpers
 import (
 	"context"
 	"fmt"
-	"log"
 	"sort"
 	"strings"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 	"kubendt/types"
 
@@ -95,7 +95,7 @@ func BuildScalePlans(
 			current = 1
 		}
 		if entry.Replicas == current {
-			log.Printf("ℹ️ Scale: node '%s' already at %d replicas. No-op, dropping entry", name, current)
+			applog.Infof("Scale: node '%s' already at %d replicas. No-op, dropping entry", name, current)
 			continue
 		}
 
@@ -198,7 +198,7 @@ func ApplyScaleDowns(namespace string, plans []ScalePlan) (touchedPeers []string
 			orphanSet[pod] = struct{}{}
 		}
 
-		log.Printf("⬇️  Scaled '%s' %d → %d (removed %d pods)", plan.Node.Name, plan.CurrentReplicas, plan.NewReplicas, plan.CurrentReplicas-plan.NewReplicas)
+		applog.Infof("Scaled '%s' from %d to %d (removed %d pods)", plan.Node.Name, plan.CurrentReplicas, plan.NewReplicas, plan.CurrentReplicas-plan.NewReplicas)
 	}
 
 	touchedPeers = make([]string, 0, len(touchedSet))
@@ -300,7 +300,7 @@ func ApplyScaleUps(
 		// creates its veth(s) on the spot. See ApplyAddToExistingTopology.
 		for _, podName := range newPodNames {
 			if err := injectPeerSkipEntries(namespace, podName); err != nil {
-				log.Printf("⚠️ Could not pre-inject peer skip entries for %s: %v (continuing)", podName, err)
+				applog.Warnf("Could not pre-inject peer skip entries for %s: %v (continuing)", podName, err)
 			}
 		}
 
@@ -311,7 +311,7 @@ func ApplyScaleUps(
 		// and falls back to the fixed 5s sleep, which races with meshnet CNI
 		// ADD and leaves QEMU launched with zero TAPs.
 		if err := UpdateIfaceCountsConfigMap(namespace, allNodesAfter); err != nil {
-			log.Printf("⚠️ scale-up: could not update iface counts ConfigMap pre-scale: %v (new pod may fall back to fixed sleep)", err)
+			applog.Warnf("scale-up: could not update iface counts ConfigMap pre-scale: %v (new pod may fall back to fixed sleep)", err)
 		}
 
 		// 5) Patch StatefulSet replicas. K8s creates the new ordinals. We do
@@ -323,7 +323,7 @@ func ApplyScaleUps(
 		}
 
 		created = append(created, newPodNames...)
-		log.Printf("⬆️  Scaled '%s' %d → %d (added %d pods, wait deferred to unified phase)", plan.Node.Name, plan.CurrentReplicas, plan.NewReplicas, plan.NewReplicas-plan.CurrentReplicas)
+		applog.Infof("Scaled '%s' from %d to %d (added %d pods, wait deferred to unified phase)", plan.Node.Name, plan.CurrentReplicas, plan.NewReplicas, plan.NewReplicas-plan.CurrentReplicas)
 	}
 
 	if len(allTouchedPeers) > 0 {
