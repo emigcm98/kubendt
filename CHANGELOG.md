@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On KubeNDT Meshnet the recovery tells an interface made anew from the daemon's count of remakes, and asks the pod only when the count does not say.
 - `add_qdisc` changes a netem or a tbf of the same kind in place, keeping what it has queued, and a configure runs a pod's shaping actions in one exec.
 - A netem with a `rate` and no `limit` gets a queue sized to that rate in place of netem's 1000 packets, and the panel leaves the limit to the platform unless one is typed.
+- On KubeNDT Meshnet a jitter distribution, a Gilbert-Elliott loss and a slot are declared in the Topology like the rest of a netem, where the installed CRD has them.
 
 ### Fixed
 

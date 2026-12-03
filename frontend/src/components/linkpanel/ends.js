@@ -33,10 +33,12 @@ export const shapingText = (s) =>
   [
     s.delay && `delay ${s.delay}${s.jitter ? ` ±${s.jitter}` : ''}`,
     s.loss && `loss ${s.loss}`,
+    s.loss_model === 'gemodel' && `bursty loss${s.gemodel?.p ? ` ${s.gemodel.p}` : ''}`,
     s.duplicate && `duplicate ${s.duplicate}`,
     s.corrupt && `corrupt ${s.corrupt}`,
     s.reorder && `reorder ${s.reorder}`,
     s.rate && `rate ${s.rate}`,
+    s.slot && `slot ${s.slot.min_delay}`,
   ]
     .filter(Boolean)
     .join(', ') || s.qdisc;
