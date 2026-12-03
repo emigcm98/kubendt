@@ -325,6 +325,22 @@ func swaggerGetLinkKinds() {}
 //	@Router       /network/node-icons [get]
 func swaggerGetNodeIcons() {}
 
+// swaggerPutNodeIcon godoc
+//
+//	@Summary      Change a node's icon
+//	@Description  Gives a node of a running lab another icon, one of `GET /network/node-icons`, or its type's again with an empty one. Every replica of the node takes it and no pod is recreated.
+//	@Tags         network
+//	@Accept       json
+//	@Param        namespace  path      string                 true  "Namespace name"
+//	@Param        node       path      string                 true  "Node name, as in the topology"
+//	@Param        body       body      types.NodeIconRequest  true  "The icon"
+//	@Success      204        "No Content"
+//	@Failure      400        {object}  types.ErrorResponse
+//	@Failure      404        {object}  types.ErrorResponse
+//	@Failure      500        {object}  types.ErrorResponse
+//	@Router       /network/node-icon/{namespace}/{node} [put]
+func swaggerPutNodeIcon() {}
+
 // swaggerGetNetwork godoc
 //
 //	@Summary      Get network topology

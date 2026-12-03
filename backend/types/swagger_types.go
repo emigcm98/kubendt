@@ -1277,6 +1277,12 @@ type NodeIconsResponse struct {
 	ByType map[string]string `json:"by_type" example:"host:server,router:router,switch:switch"`
 }
 
+// NodeIconRequest is the body of PUT /network/node-icon: one of the names of
+// GET /network/node-icons, or empty for the icon of the node's type.
+type NodeIconRequest struct {
+	Icon string `json:"icon" example:"firewall"`
+}
+
 type LinkKindsResponse struct {
 	Kinds []LinkKindDoc `json:"kinds"`
 	// Whether this cluster takes a kind on a link.

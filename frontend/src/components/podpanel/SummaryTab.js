@@ -3,6 +3,23 @@ import { createPortal } from 'react-dom';
 import { capabilityCode } from './history';
 import { imageKnown } from './images';
 import { recoveryNote } from '../CustomNode';
+import { API_BASE_URL } from '../../config';
+
+// The catalogue of icons, read once for every panel. A read that fails is
+// not kept, so the next panel asks again.
+let iconCatalogue = null;
+const readIconCatalogue = () => {
+  if (!iconCatalogue) {
+    iconCatalogue = fetch(`${API_BASE_URL}/network/node-icons`)
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null)
+      .then((read) => {
+        if (!read) iconCatalogue = null;
+        return read;
+      });
+  }
+  return iconCatalogue;
+};
 
 // The pod's card: identity, placement, status and the metrics the parent
 // polls while the tab is open.
@@ -16,7 +33,32 @@ const SummaryTab = ({
   podMetrics,
   onCopyImage,
   copyFloater,
+  onSetIcon,
+  isBusy,
 }) => {
+  // The icon the node is drawn with, changed here while it runs.
+  const [catalogue, setCatalogue] = useState(null);
+  const [iconPending, setIconPending] = useState(false);
+  const [iconError, setIconError] = useState('');
+  useEffect(() => {
+    let live = true;
+    readIconCatalogue().then((c) => live && setCatalogue(c));
+    return () => {
+      live = false;
+    };
+  }, []);
+  useEffect(() => setIconError(''), [pod.name]);
+  const iconLabel = (name) => (catalogue?.icons || []).find((i) => i.name === name)?.label || name;
+  const typeIcon = catalogue?.by_type?.[pod.type] || 'server';
+  const changeIcon = async (icon) => {
+    if (iconPending) return;
+    setIconPending(true);
+    setIconError('');
+    const result = await onSetIcon(pod.baseName || pod.name, icon);
+    setIconPending(false);
+    if (result?.error) setIconError(result.error);
+  };
+
   // Three capabilities and a count, so every card has the same rows; the
   // count unfolds the rest in place. Folded again on another pod.
   const [capsOpen, setCapsOpen] = useState(false);
@@ -54,6 +96,34 @@ const SummaryTab = ({
         <span className="pod-label">Type:</span>
         <span className={`pod-value type-${pod.type.toLowerCase()}`}>{pod.type}</span>
       </div>
+      <div className="pod-line link-kind-line">
+        <span className="pod-label">Icon:</span>
+        {onSetIcon && catalogue ? (
+          <select
+            className={`link-kind-select${iconPending ? ' is-pending' : ''}`}
+            value={pod.icon || ''}
+            disabled={isBusy}
+            aria-busy={iconPending}
+            onChange={(e) => changeIcon(e.target.value)}
+            title="What the node is drawn with. Every replica of the node takes it, and no pod is restarted."
+          >
+            <option value="">{`Default (${iconLabel(typeIcon)})`}</option>
+            {catalogue.icons.map((i) => (
+              <option key={i.name} value={i.name}>
+                {i.label}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span className="pod-value">{iconLabel(pod.icon || typeIcon)}</span>
+        )}
+      </div>
+      {iconError && (
+        <div className="pod-line">
+          <span className="pod-label" />
+          <span className="pod-value link-detail-error">{iconError}</span>
+        </div>
+      )}
       <div className="pod-line">
         <span className="pod-label">Driver:</span>
         <span className="pod-value">{driverDisplay}</span>

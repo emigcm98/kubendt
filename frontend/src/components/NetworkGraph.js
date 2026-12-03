@@ -1652,6 +1652,28 @@ const NetworkGraph = ({
     }
   };
 
+  // The icon of a node, every replica of it. The graph follows on its own.
+  const setNodeIcon = async (node, icon) => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/network/node-icon/${namespace}/${node}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ icon }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        return { error: data?.error || `HTTP ${res.status}` };
+      }
+      setSelectedNodeInfo((prev) =>
+        prev && (prev.baseName || prev.name) === node ? { ...prev, icon: icon || undefined } : prev
+      );
+      fetchTopology(true);
+      return {};
+    } catch (err) {
+      return { error: err.message };
+    }
+  };
+
   // The interfaces a pod has in the topology, in link order, for its
   // traffic-control panel.
   const podInterfaces = (pod) => [
@@ -3757,6 +3779,9 @@ const NetworkGraph = ({
           setEdges(payload.edges);
           setSelectedNodeInfo(payload.selectedNodeInfo || null);
           setInterfacesData(payload.interfacesData || {});
+          // No layout is read on this path, so the annotations come from the
+          // cache too and are painted with the nodes.
+          showAnnotations(payload.annotations, Boolean(payload.annotationsDirty));
           // Derive hasGraph from the restored nodes, not the cached flag: a
           // snapshot taken mid-import has "creating" placeholders but a stale
           // hasGraph=false, which would show the "No topology" banner on top of
@@ -3820,7 +3845,7 @@ const NetworkGraph = ({
     };
 
     fetchSavedLayout();
-  }, [namespace, setNodes, setEdges, loadLayout]);
+  }, [namespace, setNodes, setEdges, loadLayout, showAnnotations]);
 
   useEffect(() => {
     if (!namespace) return;
@@ -3835,10 +3860,21 @@ const NetworkGraph = ({
       interfacesData,
       hasGraph,
       positionRef: positionRef.current,
+      annotations: annotationNodes.map(nodeToAnnotation),
+      annotationsDirty,
       version: currentVersion, // Store version for validation
     };
     sessionStorage.setItem(cacheKey, JSON.stringify(payload));
-  }, [namespace, nodes, edges, selectedNodeInfo, interfacesData, hasGraph]);
+  }, [
+    namespace,
+    nodes,
+    edges,
+    selectedNodeInfo,
+    interfacesData,
+    hasGraph,
+    annotationNodes,
+    annotationsDirty,
+  ]);
 
   useEffect(() => {
     if (!namespace) return;
@@ -3997,6 +4033,7 @@ const NetworkGraph = ({
             onOpenLogs={openPodLogs}
             onRestartPod={handleRestartPod}
             onDeletePod={handleDeleteNode}
+            onSetIcon={canEdit ? setNodeIcon : null}
             isBusy={isBusy}
             showInteractiveShell={openShells.length > 0}
             onClosePanel={() => setSelectedNodeInfo(null)}
@@ -4386,7 +4423,9 @@ const NetworkGraph = ({
             exportImageRef={exportImageRef}
             onAddLink={canEdit && !modifyingTopology ? openAddLink : null}
             nodes={
-              annotationNodes.length > 0 && !hideAnnotations
+              // The layout answers before the network does: its annotations
+              // wait for the nodes, so the graph appears whole.
+              annotationNodes.length > 0 && !hideAnnotations && !initialLoading
                 ? [...annotationNodes, ...visibleNodes]
                 : visibleNodes
             }

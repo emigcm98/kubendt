@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"kubendt/helpers"
 	"kubendt/kubeclient"
@@ -452,14 +453,35 @@ func refuseLinkKinds(c *gin.Context, asked []string) {
 	})
 }
 
-// GetLinkKinds lists the kinds a link may have and whether this cluster
-// takes them.
 // GET /network/node-icons -> the drawings a node may name, and the one each
 // node type is drawn with when it names none.
 func GetNodeIcons(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"icons": helpers.NodeIcons(), "by_type": helpers.IconsOfTypes()})
 }
 
+// PUT /network/node-icon/:namespace/:node -> the icon a running node is
+// drawn with, "" for its type's.
+func PutNodeIcon(c *gin.Context) {
+	var body types.NodeIconRequest
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid JSON"})
+		return
+	}
+	err := helpers.SetNodeIcon(c.Param("namespace"), c.Param("node"), body.Icon)
+	switch {
+	case errors.Is(err, helpers.ErrUnknownIcon):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	case errors.Is(err, helpers.ErrNoSuchNode):
+		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+	case err != nil:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	default:
+		c.Status(http.StatusNoContent)
+	}
+}
+
+// GetLinkKinds lists the kinds a link may have and whether this cluster
+// takes them.
 func GetLinkKinds(c *gin.Context) {
 	m, _ := fullMeshnetStatus(c.Request.Context())
 	c.JSON(http.StatusOK, gin.H{"kinds": helpers.LinkKinds(), "supported": m.LinkKinds})

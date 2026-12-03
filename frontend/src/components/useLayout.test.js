@@ -107,3 +107,16 @@ test('annotation ids are told apart from pod ids', () => {
   expect(isAnnotationId('router1-0')).toBe(false);
   expect(isAnnotationId(undefined)).toBe(false);
 });
+
+test('annotations shown from the session come back as they were left, saved or not', () => {
+  const { result } = renderHook(() => useLayout());
+  const kept = [{ id: 'n1', type: 'note', x: 40, y: 60, width: 140, height: 40, text: 'a note' }];
+  act(() => result.current.showAnnotations(kept, true));
+  expect(result.current.annotationNodes.map(nodeToAnnotation)).toEqual(kept);
+  expect(result.current.annotationsDirty).toBe(true);
+  // What a topology file brings is already written.
+  act(() => result.current.showAnnotations(kept));
+  expect(result.current.annotationsDirty).toBe(false);
+  act(() => result.current.showAnnotations(undefined));
+  expect(result.current.annotationNodes).toEqual([]);
+});
