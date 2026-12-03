@@ -3,11 +3,11 @@ package helpers
 import (
 	"context"
 	"encoding/json"
-	"log"
 	"strconv"
 	"sync"
 	"time"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 
 	v1 "k8s.io/api/core/v1"
@@ -137,7 +137,7 @@ func (p *StampedPod) stamp(value, sandbox string) {
 		}
 	}
 	if err != nil {
-		log.Printf("⚠️ Could not stamp %s/%s as %s: %v", p.Namespace, p.Name, value, err)
+		applog.Warnf("Could not stamp %s/%s as %s: %v", p.Namespace, p.Name, value, err)
 	}
 }
 
@@ -167,7 +167,7 @@ func StampApplied(namespace string, podNames []string) {
 	}
 	list, err := kubeclient.Clientset.CoreV1().Pods(namespace).List(context.TODO(), metav1.ListOptions{})
 	if err != nil {
-		log.Printf("⚠️ Could not list the pods of %s to stamp them: %v", namespace, err)
+		applog.Warnf("Could not list the pods of %s to stamp them: %v", namespace, err)
 		return
 	}
 	wanted := make(map[string]bool, len(podNames))

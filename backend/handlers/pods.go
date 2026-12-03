@@ -4,13 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	drivers_meta "kubendt/drivers/meta"
-	"log"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"kubendt/applog"
 	"kubendt/helpers"
 	"kubendt/kubeclient"
 	"kubendt/types"
@@ -26,7 +26,7 @@ func ListPods(c *gin.Context) {
 
 	pods, err := kubeclient.Clientset.CoreV1().Pods(namespace).List(c.Request.Context(), metav1.ListOptions{})
 	if err != nil {
-		log.Printf("Error fetching pods: %v", err)
+		applog.Errorf("Error fetching pods: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -120,7 +120,7 @@ func RestartPod(c *gin.Context) {
 	podRef := c.Param("podName")
 	podName, err := helpers.ResolvePodReference(namespace, podRef)
 	if err != nil {
-		log.Printf("❌ Invalid pod reference '%s': %v", podRef, err)
+		applog.Errorf("Invalid pod reference '%s': %v", podRef, err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -129,7 +129,7 @@ func RestartPod(c *gin.Context) {
 	// Kubernetes recreated, waits for this one.
 	claim, claimed, err := helpers.AcquirePodClaim(namespace, podName, "restart")
 	if err != nil {
-		log.Printf("❌ Error claiming pod %s/%s: %v", namespace, podName, err)
+		applog.Errorf("Error claiming pod %s/%s: %v", namespace, podName, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not claim the pod for the restart"})
 		return
 	}
@@ -143,21 +143,21 @@ func RestartPod(c *gin.Context) {
 	}
 	defer func() {
 		if err := helpers.ReleasePodClaim(namespace, podName); err != nil {
-			log.Printf("⚠️ Could not release the claim on %s/%s: %v", namespace, podName, err)
+			applog.Warnf("Could not release the claim on %s/%s: %v", namespace, podName, err)
 		}
 	}()
 
 	nudgePodAndTopology := func(phase, target string) {
 		if err := helpers.NudgePodReconcile(namespace, target); err != nil {
-			log.Printf("⚠️ Restart %s-heal: could not nudge Pod '%s': %v", phase, target, err)
+			applog.Warnf("Restart %s-heal: could not nudge Pod '%s': %v", phase, target, err)
 		} else {
-			log.Printf("ℹ️ Restart %s-heal: nudged Pod '%s'", phase, target)
+			applog.Debugf("Restart %s-heal: nudged Pod '%s'", phase, target)
 		}
 
 		if err := helpers.NudgeTopologyReconcile(namespace, target); err != nil {
-			log.Printf("⚠️ Restart %s-heal: could not nudge Topology '%s': %v", phase, target, err)
+			applog.Warnf("Restart %s-heal: could not nudge Topology '%s': %v", phase, target, err)
 		} else {
-			log.Printf("ℹ️ Restart %s-heal: nudged Topology '%s'", phase, target)
+			applog.Debugf("Restart %s-heal: nudged Topology '%s'", phase, target)
 		}
 	}
 
@@ -173,19 +173,19 @@ func RestartPod(c *gin.Context) {
 	// stock path forced on such a cluster the shaping goes back to the pods,
 	// this one getting it from its replay.
 	if _, err := placeShaping(namespace, meshnet, map[string]bool{podName: true}); err != nil {
-		log.Printf("⚠️ Restart: %v", err)
+		applog.Warnf("Restart: %v", err)
 	}
 
 	err = helpers.RestartPod(namespace, podName, forkPath)
 	if err != nil {
 		if strings.Contains(err.Error(), "no pertenece a un StatefulSet") {
-			log.Printf("⚠️ %v", err)
+			applog.Warnf("%v", err)
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		} else if strings.Contains(err.Error(), "not found") {
-			log.Printf("❌ %v", err)
+			applog.Errorf("%v", err)
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 		} else {
-			log.Printf("❌ Error restarting pod %s: %v", podName, err)
+			applog.Errorf("Error restarting pod %s: %v", podName, err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not restart pod"})
 		}
 		return
@@ -203,10 +203,10 @@ func RestartPod(c *gin.Context) {
 		case helpers.RecoverStageWait:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("pod %s restarted but was not Ready in time, so its configuration was not replayed; restart it again once it is Ready: %v", podName, recErr.Err)})
 		case helpers.RecoverStageMTU:
-			log.Printf("❌ MTU pass after restarting %s/%s: %v", namespace, podName, recErr.Err)
+			applog.Errorf("MTU pass after restarting %s/%s: %v", namespace, podName, recErr.Err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": recErr.Error()})
 		default:
-			log.Printf("❌ Pod %s restarted but failed to replay persisted operations: %v", podName, recErr.Err)
+			applog.Errorf("Pod %s restarted but failed to replay persisted operations: %v", podName, recErr.Err)
 			c.JSON(http.StatusInternalServerError, gin.H{
 				"error":   "Pod restarted but failed to replay persisted driver operations",
 				"details": recErr.Error(),
@@ -221,7 +221,7 @@ func RestartPod(c *gin.Context) {
 
 	nudgePodAndTopology("soft", podName)
 
-	log.Printf("✅ Pod %s restarted successfully in namespace %s", podName, namespace)
+	applog.Infof("Pod %s restarted successfully in namespace %s", podName, namespace)
 	c.JSON(http.StatusOK, gin.H{
 		"message":             fmt.Sprintf("Pod %s restarted successfully", podName),
 		"replayed_operations": replayStats.Replayed,
@@ -254,7 +254,7 @@ func GetInterfacesFromPod(c *gin.Context) {
 	requestedIntf := strings.TrimSpace(c.Query("intf"))
 	pod, err := helpers.ResolvePodReference(namespace, podRef)
 	if err != nil {
-		log.Printf("❌ Invalid pod reference '%s': %v", podRef, err)
+		applog.Errorf("Invalid pod reference '%s': %v", podRef, err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -269,7 +269,7 @@ func GetInterfacesFromPod(c *gin.Context) {
 	var topoSet map[string]bool
 	if topoScope {
 		if s, terr := helpers.GetTopologyInterfaceSetForPod(namespace, pod); terr != nil {
-			log.Printf("⚠️ scope=topology: could not read Topology interfaces for %s/%s: %v (returning all)", namespace, pod, terr)
+			applog.Warnf("scope=topology: could not read Topology interfaces for %s/%s: %v (returning all)", namespace, pod, terr)
 			topoScope = false
 		} else {
 			topoSet = s
@@ -297,7 +297,7 @@ func GetInterfacesFromPod(c *gin.Context) {
 			if singleInspector, ok := drv.(drivers_meta.EffectiveSingleInterfaceInspector); ok {
 				entry, inspErr := singleInspector.GetEffectiveInterface(namespace, pod, requestedIntf)
 				if inspErr != nil {
-					log.Printf("⚠️ EffectiveSingleInterfaceInspector failed for %s/%s intf=%s: %v, falling back", namespace, pod, requestedIntf, inspErr)
+					applog.Warnf("EffectiveSingleInterfaceInspector failed for %s/%s intf=%s: %v, falling back", namespace, pod, requestedIntf, inspErr)
 				} else {
 					c.JSON(http.StatusOK, gin.H{"interfaces": []map[string]string{entry}})
 					return
@@ -308,7 +308,7 @@ func GetInterfacesFromPod(c *gin.Context) {
 		if inspector, ok := drv.(drivers_meta.EffectiveInterfaceInspector); ok {
 			result, inspErr := inspector.GetEffectiveInterfaces(namespace, pod)
 			if inspErr != nil {
-				log.Printf("⚠️ EffectiveInterfaceInspector failed for %s/%s: %v, falling back to ip a", namespace, pod, inspErr)
+				applog.Warnf("EffectiveInterfaceInspector failed for %s/%s: %v, falling back to ip a", namespace, pod, inspErr)
 			} else {
 				if requestedIntf != "" {
 					filtered := make([]map[string]string, 0, 1)
@@ -329,7 +329,7 @@ func GetInterfacesFromPod(c *gin.Context) {
 
 	result, err := helpers.GetInterfacesFromPod(pod, namespace)
 	if err != nil {
-		log.Printf("❌ Error fetching pod interfaces '%s': %v", pod, err)
+		applog.Errorf("Error fetching pod interfaces '%s': %v", pod, err)
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": fmt.Sprintf("Error fetching interfaces: %v", err),
 		})

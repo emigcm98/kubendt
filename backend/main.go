@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"kubendt/applog"
 	"kubendt/auth"
 	"kubendt/database"
 	docs "kubendt/docs"
@@ -14,7 +15,6 @@ import (
 	"kubendt/handlers"
 	"kubendt/helpers"
 	"kubendt/kubeclient"
-	"log"
 	"net/http"
 	"os"
 	"os/signal"
@@ -37,7 +37,7 @@ func main() {
 	// server still starts and serves the endpoints needed to load one; the
 	// gate middleware returns 503 for cluster operations until then.
 	if err := kubeclient.InitClient(); err != nil {
-		log.Printf("ℹ️ Starting without a Kubernetes connection; load a kubeconfig via the UI/API to begin")
+		applog.Infof("Starting without a Kubernetes connection; load a kubeconfig via the UI/API to begin")
 	}
 
 	// What the start does on the cluster waits for a cluster that answers.
@@ -46,7 +46,7 @@ func main() {
 	if kubeclient.IsConfigured() {
 		if err := kubeclient.CheckCluster(context.Background()); err != nil {
 			kubeclient.SetWaiting(true)
-			log.Printf("⚠️ The cluster's API does not answer (%v): serving the UI and the health endpoints until it does", err)
+			applog.Warnf("The cluster's API does not answer (%v): serving the UI and the health endpoints until it does", err)
 		} else {
 			startOnCluster()
 		}
@@ -55,7 +55,7 @@ func main() {
 	// Authentication binds to the cluster's system namespace (the admin, the
 	// tokens, the session key), or runs on its own until one is loaded.
 	if err := auth.Init(); err != nil {
-		log.Fatalf("❌ Could not initialize authentication: %v", err)
+		applog.Fatalf("Could not initialize authentication: %v", err)
 	}
 
 	// Capabilities declare their actions at import time, drivers register here.
@@ -73,9 +73,12 @@ func main() {
 	// annotation value, which never changes between releases.
 	docs.SwaggerInfo.Version = handlers.AppVersion()
 
-	// Create router (gin.New avoids the "already attached" warning from gin.Default)
+	// gin's own route table at start is for whoever asks for it with GIN_MODE.
+	if os.Getenv(gin.EnvGinMode) == "" {
+		gin.SetMode(gin.ReleaseMode)
+	}
 	router := gin.New()
-	router.Use(gin.Logger(), gin.Recovery())
+	router.Use(handlers.RequestLog(), handlers.Recover())
 
 	// Skip /shell (websocket) and */export (ZIPs are already compressed).
 	router.Use(gzip.Gzip(
@@ -88,7 +91,7 @@ func main() {
 
 	// Trust only direct connections (no reverse proxy in front)
 	if err := router.SetTrustedProxies(nil); err != nil {
-		log.Printf("⚠️ Failed to set trusted proxies: %v", err)
+		applog.Warnf("Failed to set trusted proxies: %v", err)
 	}
 
 	// Configure CORS
@@ -138,11 +141,11 @@ func main() {
 
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("❌ HTTP server error: %v", err)
+			applog.Fatalf("HTTP server error: %v", err)
 		}
 	}()
 	if _, _, err := helpers.PlatformLinkMTU(); err != nil {
-		log.Printf("⚠️ %v, every deploy will fail until it is fixed", err)
+		applog.Warnf("%v, every deploy will fail until it is fixed", err)
 	}
 	// Pods Kubernetes recreates on its own get their configuration back.
 	watchCtx, stopWatch := context.WithCancel(context.Background())
@@ -152,21 +155,21 @@ func main() {
 		go waitForCluster(watchCtx)
 	}
 	handlers.StartRecoveryWatcher(watchCtx)
-	log.Printf("Pod exec transport: %s", kubeclient.ExecTransport())
-	log.Printf("KubeNDT backend listening on :%s", port)
+	applog.Infof("Pod exec transport: %s", kubeclient.ExecTransport())
+	applog.Infof("KubeNDT backend listening on :%s", port)
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
-	log.Printf("🛑 Shutdown signal received, draining in-flight requests (max 30s)...")
+	applog.Infof("Shutdown signal received, draining in-flight requests (max 30s)...")
 	stopWatch()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {
-		log.Printf("⚠️ Forced shutdown after timeout: %v", err)
+		applog.Warnf("Forced shutdown after timeout: %v", err)
 	} else {
-		log.Printf("✅ Clean shutdown complete")
+		applog.Infof("Clean shutdown complete")
 	}
 }
 
@@ -174,15 +177,15 @@ func main() {
 // A failure of any of these is a warning, they are done again when needed.
 func startOnCluster() {
 	if err := helpers.RecordActiveCluster(); err != nil {
-		log.Printf("⚠️ Could not record active cluster in registry: %v", err)
+		applog.Warnf("Could not record active cluster in registry: %v", err)
 	}
 	if err := helpers.EnsureSystemNamespace(); err != nil {
-		log.Printf("⚠️ Could not ensure the system namespace: %v", err)
+		applog.Warnf("Could not ensure the system namespace: %v", err)
 	}
 	// What an older backend kept in its database or on disk moves into
 	// the cluster now, so the volume behind them can go.
 	if err := helpers.MigrateAllNamespaces(); err != nil {
-		log.Printf("⚠️ Could not move the state kept outside the cluster: %v", err)
+		applog.Warnf("Could not move the state kept outside the cluster: %v", err)
 	}
 }
 
@@ -204,10 +207,10 @@ func waitForCluster(ctx context.Context) {
 		// The same end a start on an answering cluster has when the accounts
 		// cannot be read.
 		if err := auth.Bind(); err != nil {
-			log.Fatalf("❌ Could not initialize authentication: %v", err)
+			applog.Fatalf("Could not initialize authentication: %v", err)
 		}
 		kubeclient.SetWaiting(false)
-		log.Printf("✅ The cluster's API answers, the backend is bound to it")
+		applog.Infof("The cluster's API answers, the backend is bound to it")
 		return
 	}
 }

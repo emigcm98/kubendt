@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"sort"
 	"strings"
 	"time"
 
+	"kubendt/applog"
 	"kubendt/helpers"
 	"kubendt/kubeclient"
 	"kubendt/types"
@@ -61,7 +61,7 @@ func ModifyNetwork(c *gin.Context) {
 	decoder := json.NewDecoder(c.Request.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&request); err != nil {
-		log.Printf("❌ Error en la solicitud JSON (network-modify): %v", err)
+		applog.Errorf("Invalid JSON in the modify request: %v", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -85,7 +85,7 @@ func ModifyNetwork(c *gin.Context) {
 	}
 
 	if err := helpers.ValidateNamespaceEnabled(namespace); err != nil {
-		log.Printf("❌ Invalid namespace: %v", err)
+		applog.Errorf("Invalid namespace: %v", err)
 		switch {
 		case strings.Contains(err.Error(), "does not exist"):
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
@@ -138,7 +138,7 @@ func ModifyNetwork(c *gin.Context) {
 		preValStart := time.Now()
 		preExistingNodes, err := helpers.GetExistingNodes(namespace)
 		if err != nil {
-			log.Printf("❌ pre-validation: could not list existing nodes: %v", err)
+			applog.Errorf("pre-validation: could not list existing nodes: %v", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not read existing nodes"})
 			return
 		}
@@ -166,7 +166,7 @@ func ModifyNetwork(c *gin.Context) {
 		validationNodes = append(validationNodes, preExistingNodes...)
 		validationNodes = append(validationNodes, request.Add.Nodes...)
 		if err := helpers.ValidateLinkInterfaceNamesForDrivers(request.Add.Links, validationNodes); err != nil {
-			log.Printf("ℹ️ modify pre-validation rejected request after %s: %v", time.Since(preValStart), err)
+			applog.Infof("modify pre-validation rejected request after %s: %v", time.Since(preValStart), err)
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
@@ -175,7 +175,7 @@ func ModifyNetwork(c *gin.Context) {
 		// peerLabel ↔ peerIntf mapping. Catches relabel attempts and label
 		// reuse across distinct ifaces before any state mutation happens.
 		if err := helpers.ValidateExternalLabelConsistency(namespace, request.Add.Links); err != nil {
-			log.Printf("ℹ️ modify pre-validation rejected request after %s: %v", time.Since(preValStart), err)
+			applog.Infof("modify pre-validation rejected request after %s: %v", time.Since(preValStart), err)
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
@@ -183,7 +183,7 @@ func ModifyNetwork(c *gin.Context) {
 
 	lock, acquired, err := helpers.AcquireNamespaceOperationLock(namespace, "modify-network")
 	if err != nil {
-		log.Printf("❌ Error acquiring lock for namespace '%s': %v", namespace, err)
+		applog.Errorf("Error acquiring lock for namespace '%s': %v", namespace, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not acquire operation lock"})
 		return
 	}
@@ -193,13 +193,13 @@ func ModifyNetwork(c *gin.Context) {
 	}
 	defer func() {
 		if err := helpers.ReleaseNamespaceOperationLock(namespace); err != nil {
-			log.Printf("⚠️ Could not release lock for namespace '%s': %v", namespace, err)
+			applog.Warnf("Could not release lock for namespace '%s': %v", namespace, err)
 		}
 	}()
 
 	hasTopology, err := helpers.NamespaceHasTopology(namespace)
 	if err != nil {
-		log.Printf("❌ Error checking namespace topology state: %v", err)
+		applog.Errorf("Error checking namespace topology state: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not read topology state"})
 		return
 	}
@@ -210,7 +210,7 @@ func ModifyNetwork(c *gin.Context) {
 
 	existingNodes, err := helpers.GetExistingNodes(namespace)
 	if err != nil {
-		log.Printf("❌ Error fetching existing nodes: %v", err)
+		applog.Errorf("Error fetching existing nodes: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not read existing nodes"})
 		return
 	}
@@ -222,7 +222,7 @@ func ModifyNetwork(c *gin.Context) {
 	if hasAdd || hasDelete || hasScale {
 		var err error
 		if movedShaping, err = placeShaping(namespace, meshnet, nil); err != nil {
-			log.Printf("⚠️ Modify: %v", err)
+			applog.Warnf("Modify: %v", err)
 		}
 	}
 
@@ -283,7 +283,7 @@ func ModifyNetwork(c *gin.Context) {
 	// interface again, so it reads them too.
 	if hasDelete || hasScale || (hasAdd && len(request.Add.Links) > 0) {
 		if links, err := helpers.BuildLinksFromTopologyCRDs(namespace); err != nil {
-			log.Printf("⚠️ Modify: could not read the links before the changes: %v", err)
+			applog.Warnf("Modify: could not read the links before the changes: %v", err)
 		} else {
 			linksBefore, trackRemoved = links, true
 		}
@@ -422,7 +422,7 @@ func ModifyNetwork(c *gin.Context) {
 	var addedEnds map[string][]string
 	if trackRemoved {
 		if linksAfter, err := helpers.BuildLinksFromTopologyCRDs(namespace); err != nil {
-			log.Printf("⚠️ Modify: could not read the links after the changes: %v", err)
+			applog.Warnf("Modify: could not read the links after the changes: %v", err)
 		} else {
 			removedEnds = helpers.RemovedLinkEnds(linksBefore, linksAfter)
 			addedEnds = helpers.AddedLinkEnds(linksBefore, linksAfter)
@@ -537,13 +537,13 @@ func ModifyNetwork(c *gin.Context) {
 		} else {
 			alive, err := helpers.MeshnetAlive(namespace)
 			if err != nil {
-				log.Printf("⚠️ Modify: could not read which pods Meshnet holds as alive: %v", err)
+				applog.Warnf("Modify: could not read which pods Meshnet holds as alive: %v", err)
 			}
 			endpoints = helpers.EndpointsToRestartForNewLinks(request.Add.Links, finalNodes, newPodsToWait, restartSet, alive)
 		}
 		for _, p := range endpoints {
 			restartSet[p] = struct{}{}
-			log.Printf("ℹ️ Modify: recreating %s to give it its new link(s)", p)
+			applog.Infof("Modify: recreating %s to give it its new link(s)", p)
 		}
 	}
 	if forkPath && len(removedEnds) > 0 {
@@ -563,7 +563,7 @@ func ModifyNetwork(c *gin.Context) {
 	// entrypoint waits for exactly the number of dataplane interfaces it
 	// is supposed to see post-modify.
 	if err := helpers.UpdateIfaceCountsConfigMap(namespace, finalNodes); err != nil {
-		log.Printf("⚠️ Could not update iface counts ConfigMap: %v (entrypoints will fall back to fixed sleep)", err)
+		applog.Warnf("Could not update iface counts ConfigMap: %v (entrypoints will fall back to fixed sleep)", err)
 	}
 
 	// Trigger restarts (RestartPod just disposes of the pod and returns;
@@ -655,7 +655,7 @@ func ModifyNetwork(c *gin.Context) {
 	if len(restartedPods) > 0 {
 		allLinks, err := helpers.BuildLinksFromTopologyCRDs(namespace)
 		if err != nil {
-			log.Printf("⚠️ Modify soft-heal: could not build links from Topology CRDs: %v", err)
+			applog.Warnf("Modify soft-heal: could not build links from Topology CRDs: %v", err)
 		} else {
 			scoped := helpers.FilterLinksByPods(allLinks, restartedPods)
 			for _, l := range scoped {
@@ -678,15 +678,15 @@ func ModifyNetwork(c *gin.Context) {
 
 		for _, pod := range nudgedPods {
 			if err := helpers.NudgePodReconcile(namespace, pod); err != nil {
-				log.Printf("⚠️ Modify soft-heal: could not nudge Pod '%s': %v", pod, err)
+				applog.Warnf("Modify soft-heal: could not nudge Pod '%s': %v", pod, err)
 			} else {
-				log.Printf("ℹ️ Modify soft-heal: nudged Pod '%s'", pod)
+				applog.Debugf("Modify soft-heal: nudged Pod '%s'", pod)
 			}
 
 			if err := helpers.NudgeTopologyReconcile(namespace, pod); err != nil {
-				log.Printf("⚠️ Modify soft-heal: could not nudge Topology '%s': %v", pod, err)
+				applog.Warnf("Modify soft-heal: could not nudge Topology '%s': %v", pod, err)
 			} else {
-				log.Printf("ℹ️ Modify soft-heal: nudged Topology '%s'", pod)
+				applog.Debugf("Modify soft-heal: nudged Topology '%s'", pod)
 			}
 		}
 	}
@@ -730,27 +730,27 @@ func ModifyNetwork(c *gin.Context) {
 	if hasAdd && len(request.Add.Links) > 0 {
 		currentNodes, nodesErr := helpers.GetExistingNodes(namespace)
 		if nodesErr != nil {
-			log.Printf("⚠️ Modify heal: could not get current nodes: %v", nodesErr)
+			applog.Warnf("Modify heal: could not get current nodes: %v", nodesErr)
 		} else {
 			if heal {
-				log.Printf("🔁 Modify: verifying %d new link(s)...", len(request.Add.Links))
+				applog.Infof("Modify: verifying %d new link(s)...", len(request.Add.Links))
 				var healErr error
 				if healReads, healErr = helpers.HealMissingInterfaces(namespace, currentNodes, request.Add.Links, 2, forkPath); healErr != nil {
 					// The change is in, but not every new link has its two
 					// ends: said, not only logged.
-					log.Printf("⚠️ Modify heal: %v", healErr)
+					applog.Warnf("Modify heal: %v", healErr)
 					warnings = append(warnings, linksNotWired)
 				}
 			}
 			if err := helpers.SaveLinkAttributes(namespace, request.Add.Links, currentNodes); err != nil {
-				log.Printf("⚠️ Could not save link attributes in namespace '%s': %v", namespace, err)
+				applog.Warnf("Could not save link attributes in namespace '%s': %v", namespace, err)
 			}
 			// The new ends declare their MTU and their kind's speed first, so
 			// their shaping goes into the Topology with the link pass below.
 			if forkPath {
 				var err error
 				if declaredAdd, err = helpers.DeclareLinks(namespace, nil, nil); err != nil {
-					log.Printf("⚠️ Modify: %v", err)
+					applog.Warnf("Modify: %v", err)
 				}
 			}
 			warnings = append(warnings, helpers.ApplyLinkAttributes(namespace, request.Add.Links, currentNodes, helpers.DeclaredEndsOnPath(namespace, forkPath))...)
@@ -765,7 +765,7 @@ func ModifyNetwork(c *gin.Context) {
 	// namespace is passed again; only what differs is written.
 	mtuPass, mtuErr := helpers.LinkPass(namespace, healReads, nil, forkPath)
 	if mtuErr != nil {
-		log.Printf("❌ MTU pass after modify in %s: %v", namespace, mtuErr)
+		applog.Errorf("MTU pass after modify in %s: %v", namespace, mtuErr)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": mtuErr.Error()})
 		return
 	}
@@ -785,7 +785,7 @@ func ModifyNetwork(c *gin.Context) {
 	// positions merged per pod. A failure is a warning, the change is in.
 	if hasLayout {
 		if err := helpers.ModifyLayout(namespace, request.Add.Annotations, request.Delete.Annotations, request.Positions); err != nil {
-			log.Printf("⚠️ Could not update the layout of namespace '%s': %v", namespace, err)
+			applog.Warnf("Could not update the layout of namespace '%s': %v", namespace, err)
 			warnings = append(warnings, types.Warning{Kind: "layout_not_saved", Detail: err.Error()})
 		}
 	}
@@ -800,7 +800,7 @@ func ModifyNetwork(c *gin.Context) {
 		finished, crashed := helpers.ExitedPods(namespace, waited, startedAt)
 		if len(finished) > 0 {
 			exitErr := helpers.ExitedPodsError(finished)
-			log.Printf("❌ Modify in %s: %v", namespace, exitErr)
+			applog.Errorf("Modify in %s: %v", namespace, exitErr)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": exitErr.Error()})
 			return
 		}
@@ -873,13 +873,13 @@ func DeployNetwork(c *gin.Context) {
 	decoder := json.NewDecoder(c.Request.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&request); err != nil {
-		log.Printf("❌ Error en la solicitud JSON: %v", err)
+		applog.Errorf("Invalid JSON in the request: %v", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
 	if len(request.Nodes) < 1 {
-		log.Printf("❌ Invalid JSON: 'nodes' must have at least 1 entry.")
+		applog.Errorf("Invalid JSON: 'nodes' must have at least 1 entry.")
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error": "'nodes' must have at least 1 entry.",
 		})
@@ -894,7 +894,7 @@ func DeployNetwork(c *gin.Context) {
 
 	// 2. Validate namespace
 	if err := helpers.ValidateNamespaceEnabled(namespace); err != nil {
-		log.Printf("❌ Invalid namespace: %v", err)
+		applog.Errorf("Invalid namespace: %v", err)
 		switch {
 		case strings.Contains(err.Error(), "does not exist"):
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
@@ -910,9 +910,9 @@ func DeployNetwork(c *gin.Context) {
 	// namespace that was deleted behind our back. Drop it before it can make
 	// configure skip actions or replay push a dead topology onto new pods.
 	if purged, err := helpers.PurgeStaleDriverOperations(namespace); err != nil {
-		log.Printf("⚠️ Could not check for stale operation history in '%s': %v", namespace, err)
+		applog.Warnf("Could not check for stale operation history in '%s': %v", namespace, err)
 	} else if purged > 0 {
-		log.Printf("🧹 Dropped %d stale operation(s) recorded before namespace '%s' was created", purged, namespace)
+		applog.Infof("Dropped %d stale operation(s) recorded before namespace '%s' was created", purged, namespace)
 	}
 
 	// Meshnet gate: refuse to deploy when the CNI dataplane is missing, since
@@ -941,7 +941,7 @@ func DeployNetwork(c *gin.Context) {
 
 	lock, acquired, err := helpers.AcquireNamespaceOperationLock(namespace, "deploy-network")
 	if err != nil {
-		log.Printf("❌ Error acquiring lock for namespace '%s': %v", namespace, err)
+		applog.Errorf("Error acquiring lock for namespace '%s': %v", namespace, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not acquire operation lock"})
 		return
 	}
@@ -951,13 +951,13 @@ func DeployNetwork(c *gin.Context) {
 	}
 	defer func() {
 		if err := helpers.ReleaseNamespaceOperationLock(namespace); err != nil {
-			log.Printf("⚠️ Could not release lock for namespace '%s': %v", namespace, err)
+			applog.Warnf("Could not release lock for namespace '%s': %v", namespace, err)
 		}
 	}()
 
 	hasTopology, err := helpers.NamespaceHasTopology(namespace)
 	if err != nil {
-		log.Printf("❌ Error checking namespace topology state: %v", err)
+		applog.Errorf("Error checking namespace topology state: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not read topology state"})
 		return
 	}
@@ -1009,7 +1009,7 @@ func DeployNetwork(c *gin.Context) {
 	// 4. Validate that all drivers specified in nodes are known and can be used
 	driverWarnings, err := helpers.ResolveDriversForNodes(request.Nodes)
 	if err != nil {
-		log.Printf("❌ Driver resolution: %v", err)
+		applog.Errorf("Driver resolution: %v", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -1069,20 +1069,20 @@ func DeployNetwork(c *gin.Context) {
 	for i, node := range request.Nodes {
 		switch {
 		case node.Replicas == 0:
-			log.Printf("ℹ️ Node '%s': 'replicas' not specified, defaulting to 1.", node.Name)
+			applog.Infof("Node '%s': 'replicas' not specified, defaulting to 1.", node.Name)
 			request.Nodes[i].Replicas = 1
 		case node.Replicas < 0:
-			log.Printf("❌ Node '%s': invalid replicas count (%d).", node.Name, node.Replicas)
+			applog.Errorf("Node '%s': invalid replicas count (%d).", node.Name, node.Replicas)
 			c.JSON(http.StatusBadRequest, gin.H{
 				"error": fmt.Sprintf("Node '%s' has invalid replicas count (%d). Must be >= 1.", node.Name, node.Replicas),
 			})
 			return
 		case node.Replicas > types.MaxReplicas:
-			log.Printf("⚠️ Node '%s': replicas %d exceed maximum (%d). Forcing to %d.", node.Name, node.Replicas, types.MaxReplicas, types.MaxReplicas)
+			applog.Warnf("Node '%s': replicas %d exceed maximum (%d). Forcing to %d.", node.Name, node.Replicas, types.MaxReplicas, types.MaxReplicas)
 			request.Nodes[i].Replicas = types.MaxReplicas
 		}
 		if err := helpers.NormalizeTerminationGracePeriod(&request.Nodes[i]); err != nil {
-			log.Printf("❌ %v", err)
+			applog.Errorf("%v", err)
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
@@ -1092,7 +1092,7 @@ func DeployNetwork(c *gin.Context) {
 	// nodeName or selector would otherwise leave pods Pending until the
 	// readiness wait times out and rolls everything back.
 	if err := helpers.ValidateNodePlacement(request.Nodes); err != nil {
-		log.Printf("❌ %v", err)
+		applog.Errorf("%v", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -1101,7 +1101,7 @@ func DeployNetwork(c *gin.Context) {
 	}
 	placement, err := helpers.ResolvePlacement(request.Placement)
 	if err != nil {
-		log.Printf("❌ %v", err)
+		applog.Errorf("%v", err)
 		status := http.StatusBadRequest
 		if request.Placement == "" {
 			status = http.StatusInternalServerError
@@ -1129,7 +1129,7 @@ func DeployNetwork(c *gin.Context) {
 	// 6. Create topology for each real pod, with or without links
 	for _, node := range request.Nodes {
 		if err := helpers.CreateTopologyObject(namespace, node, request.Links, request.Nodes); err != nil {
-			log.Printf("❌ Topology: %v", err)
+			applog.Errorf("Topology: %v", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
@@ -1143,7 +1143,7 @@ func DeployNetwork(c *gin.Context) {
 		for _, mount := range node.Mounts {
 			if mount.Sensitive {
 				if err := helpers.SetFileSensitive(namespace, mount.File, true); err != nil {
-					log.Printf("⚠️ Could not mark file %q as sensitive: %v", mount.File, err)
+					applog.Warnf("Could not mark file %q as sensitive: %v", mount.File, err)
 				}
 			}
 		}
@@ -1159,7 +1159,7 @@ func DeployNetwork(c *gin.Context) {
 			_, _, err := helpers.CreateMountResourceForFile(namespace, mount.File)
 			if err != nil {
 				if errors.Is(err, helpers.ErrFileMissing) {
-					log.Printf("⚠️ File %s does not exist. Skipping ConfigMap creation: %v", mount.File, err)
+					applog.Warnf("File %s does not exist. Skipping ConfigMap creation: %v", mount.File, err)
 					warnings = append(warnings, types.Warning{
 						Node:   node.Name,
 						Kind:   "mount_file_missing",
@@ -1168,7 +1168,7 @@ func DeployNetwork(c *gin.Context) {
 					})
 					continue
 				} else {
-					log.Printf("❌ Error creating ConfigMap for %s: %v", mount.File, err)
+					applog.Errorf("Error creating ConfigMap for %s: %v", mount.File, err)
 					c.JSON(http.StatusInternalServerError, gin.H{
 						"error": fmt.Sprintf("Error creating ConfigMap for file %s on node %s", mount.File, node.Name),
 					})
@@ -1185,7 +1185,7 @@ func DeployNetwork(c *gin.Context) {
 	// the MTU and the extra addresses are declared there before any pod is
 	// made, so the daemon gives each end its own as it wires it.
 	if err := helpers.SaveLinkAttributes(namespace, request.Links, request.Nodes); err != nil {
-		log.Printf("⚠️ Could not save link attributes in namespace '%s': %v", namespace, err)
+		applog.Warnf("Could not save link attributes in namespace '%s': %v", namespace, err)
 	}
 	var declaredFirst []string
 	if forkPath {
@@ -1203,13 +1203,13 @@ func DeployNetwork(c *gin.Context) {
 	// where deletePeerVethsForPod could otherwise destroy a peer-side veth
 	// during the entrypoint's settle window.
 	if err := helpers.UpdateIfaceCountsConfigMap(namespace, request.Nodes); err != nil {
-		log.Printf("⚠️ Could not update iface counts ConfigMap: %v (entrypoints will fall back to fixed sleep)", err)
+		applog.Warnf("Could not update iface counts ConfigMap: %v (entrypoints will fall back to fixed sleep)", err)
 	}
 
 	// 8. The placement goes on the namespace first, the pod templates read it
 	// from there; then a StatefulSet for each node.
 	if err := helpers.SetNamespacePlacement(namespace, placement); err != nil {
-		log.Printf("❌ Could not set the placement of namespace '%s': %v", namespace, err)
+		applog.Errorf("Could not set the placement of namespace '%s': %v", namespace, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Could not set the placement of namespace '%s': %v", namespace, err)})
 		return
 	}
@@ -1217,7 +1217,7 @@ func DeployNetwork(c *gin.Context) {
 		mounts := validMountsMap[node.Name]
 		err := helpers.CreateNetworkStatefulSet(namespace, node, mounts, request.Links)
 		if err != nil {
-			log.Printf("❌ Error creating StatefulSet %s: %v", node.Name, err)
+			applog.Errorf("Error creating StatefulSet %s: %v", node.Name, err)
 			c.JSON(http.StatusInternalServerError, gin.H{
 				"error": fmt.Sprintf("Error creating StatefulSet %s", node.Name),
 			})
@@ -1233,7 +1233,7 @@ func DeployNetwork(c *gin.Context) {
 	// surface it rather than a generic timeout message.
 	timelines, waitErr := helpers.WaitForPodsReadyTimeline(namespace, helpers.PodNamesForNodes(request.Nodes), startedAt)
 	if waitErr != nil {
-		log.Printf("❌ Pods did not become ready, rolling back created resources: %v", waitErr)
+		applog.Errorf("Pods did not become ready, rolling back created resources: %v", waitErr)
 		// A fresh deploy that can't bring all pods up is unusable, so roll back
 		// what was created and leave the namespace clean (positions and files
 		// are kept so the user can fix the input and re-import). The end of
@@ -1244,14 +1244,14 @@ func DeployNetwork(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, rolledBack(waitErr, podLogs))
 		return
 	}
-	log.Println("✅ All nodes are in Running state.")
+	applog.Infof("All nodes are in Running state.")
 
 	// What the file's layout brings replaces that part of the namespace's,
 	// so a scenario comes back with its picture and what the file leaves out
 	// stays. A failure here is a warning, the lab is up.
 	if request.Layout != nil {
 		if err := helpers.MergeLayout(namespace, *request.Layout); err != nil {
-			log.Printf("⚠️ Could not save the layout of namespace '%s': %v", namespace, err)
+			applog.Warnf("Could not save the layout of namespace '%s': %v", namespace, err)
 			warnings = append(warnings, types.Warning{Kind: "layout_not_saved", Detail: err.Error()})
 		}
 	}
@@ -1276,7 +1276,7 @@ func DeployNetwork(c *gin.Context) {
 	}
 	if heal {
 		if healReads, err = helpers.HealMissingInterfaces(namespace, request.Nodes, request.Links, 2, forkPath); err != nil {
-			log.Printf("⚠️ Heal pass ended with remaining issues: %v", err)
+			applog.Warnf("Heal pass ended with remaining issues: %v", err)
 			warnings = append(warnings, linksNotWired)
 		}
 	}
@@ -1291,7 +1291,7 @@ func DeployNetwork(c *gin.Context) {
 	// got Ready.
 	mtuPass, mtuErr := helpers.LinkPass(namespace, healReads, nil, forkPath)
 	if mtuErr != nil {
-		log.Printf("❌ MTU pass failed, rolling back created resources: %v", mtuErr)
+		applog.Errorf("MTU pass failed, rolling back created resources: %v", mtuErr)
 		helpers.RollbackNamespaceTopology(namespace)
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error":      mtuErr.Error(),
@@ -1307,7 +1307,7 @@ func DeployNetwork(c *gin.Context) {
 	finished, crashed := helpers.ExitedPods(namespace, helpers.PodNamesForNodes(request.Nodes), startedAt)
 	if len(finished) > 0 {
 		exitErr := helpers.ExitedPodsError(finished)
-		log.Printf("❌ %v, rolling back created resources", exitErr)
+		applog.Errorf("%v, rolling back created resources", exitErr)
 		podLogs := helpers.UnreadyPodLogs(namespace, helpers.PodNamesForNodes(request.Nodes))
 		helpers.RollbackNamespaceTopology(namespace)
 		c.JSON(http.StatusInternalServerError, rolledBack(exitErr, podLogs))
@@ -1369,7 +1369,7 @@ func ClearTopology(c *gin.Context) {
 	namespace := c.Param("namespace")
 
 	if err := helpers.ValidateNamespaceEnabled(namespace); err != nil {
-		log.Printf("❌ Invalid namespace: %v", err)
+		applog.Errorf("Invalid namespace: %v", err)
 		switch {
 		case strings.Contains(err.Error(), "does not exist"):
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
@@ -1383,7 +1383,7 @@ func ClearTopology(c *gin.Context) {
 
 	lock, acquired, err := helpers.AcquireNamespaceOperationLock(namespace, "clear-topology")
 	if err != nil {
-		log.Printf("❌ Error acquiring lock for namespace '%s': %v", namespace, err)
+		applog.Errorf("Error acquiring lock for namespace '%s': %v", namespace, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not acquire operation lock"})
 		return
 	}
@@ -1393,7 +1393,7 @@ func ClearTopology(c *gin.Context) {
 	}
 	defer func() {
 		if err := helpers.ReleaseNamespaceOperationLock(namespace); err != nil {
-			log.Printf("⚠️ Could not release lock for namespace '%s': %v", namespace, err)
+			applog.Warnf("Could not release lock for namespace '%s': %v", namespace, err)
 		}
 	}()
 
@@ -1401,19 +1401,19 @@ func ClearTopology(c *gin.Context) {
 	deleteFiles := c.Query("deleteFiles") == "true"
 
 	if err := helpers.ClearNamespaceTopologyResources(namespace, deletePositions, deleteFiles); err != nil {
-		log.Printf("❌ Error clearing topology in namespace '%s': %v", namespace, err)
+		applog.Errorf("Error clearing topology in namespace '%s': %v", namespace, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not clear topology resources"})
 		return
 	}
 
 	if err := helpers.DeleteNamespaceDriverOperationHistory(namespace); err != nil {
-		log.Printf("⚠️ Could not cleanup driver operation history after clear in namespace '%s': %v", namespace, err)
+		applog.Warnf("Could not cleanup driver operation history after clear in namespace '%s': %v", namespace, err)
 	}
 	if err := helpers.DeleteNamespaceLinkAttributes(namespace); err != nil {
-		log.Printf("⚠️ Could not cleanup link attributes after clear in namespace '%s': %v", namespace, err)
+		applog.Warnf("Could not cleanup link attributes after clear in namespace '%s': %v", namespace, err)
 	}
 	if err := helpers.DeleteIfaceCountsConfigMap(namespace); err != nil {
-		log.Printf("⚠️ Could not delete iface counts ConfigMap after clear in namespace '%s': %v", namespace, err)
+		applog.Warnf("Could not delete iface counts ConfigMap after clear in namespace '%s': %v", namespace, err)
 	}
 
 	c.JSON(http.StatusOK, gin.H{
@@ -1447,7 +1447,7 @@ func GetNetwork(c *gin.Context) {
 
 	// Validate namespace
 	if err := helpers.ValidateNamespaceEnabled(namespace); err != nil {
-		log.Printf("❌ Invalid namespace: %v", err)
+		applog.Errorf("Invalid namespace: %v", err)
 		switch {
 		case strings.Contains(err.Error(), "does not exist"):
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
@@ -1463,7 +1463,7 @@ func GetNetwork(c *gin.Context) {
 	ctx := c.Request.Context()
 	stsList, err := kubeclient.Clientset.AppsV1().StatefulSets(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
-		log.Printf("❌ Error fetching StatefulSets in namespace %s: %v", namespace, err)
+		applog.Errorf("Error fetching StatefulSets in namespace %s: %v", namespace, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not fetch StatefulSets"})
 		return
 	}
@@ -1471,7 +1471,7 @@ func GetNetwork(c *gin.Context) {
 	// Get Pods to extract 'kubendt/type'
 	podList, err := kubeclient.Clientset.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
-		log.Printf("❌ Error fetching Pods in namespace %s: %v", namespace, err)
+		applog.Errorf("Error fetching Pods in namespace %s: %v", namespace, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not fetch Pods"})
 		return
 	}
@@ -1490,7 +1490,7 @@ func GetNetwork(c *gin.Context) {
 	cmData := make(map[string]map[string]string) // name -> Data (env-from)
 	cmMountPath := make(map[string]string)       // name -> mount-file-path annotation
 	if cmList, err := kubeclient.Clientset.CoreV1().ConfigMaps(namespace).List(ctx, metav1.ListOptions{}); err != nil {
-		log.Printf("⚠️ Could not list ConfigMaps in namespace %s: %v", namespace, err)
+		applog.Warnf("Could not list ConfigMaps in namespace %s: %v", namespace, err)
 	} else {
 		for i := range cmList.Items {
 			cm := &cmList.Items[i]
@@ -1501,7 +1501,7 @@ func GetNetwork(c *gin.Context) {
 
 	secretMountPath := make(map[string]string) // name -> mount-file-path annotation
 	if secretList, err := kubeclient.Clientset.CoreV1().Secrets(namespace).List(ctx, metav1.ListOptions{}); err != nil {
-		log.Printf("⚠️ Could not list Secrets in namespace %s: %v", namespace, err)
+		applog.Warnf("Could not list Secrets in namespace %s: %v", namespace, err)
 	} else {
 		for i := range secretList.Items {
 			s := &secretList.Items[i]
@@ -1551,7 +1551,7 @@ func GetNetwork(c *gin.Context) {
 				cmName := envFrom.ConfigMapRef.Name
 				data, ok := cmData[cmName]
 				if !ok {
-					log.Printf("⚠️ Could not retrieve ConfigMap %s: not found in namespace listing", cmName)
+					applog.Warnf("Could not retrieve ConfigMap %s: not found in namespace listing", cmName)
 					continue
 				}
 				for k, v := range data {
@@ -1644,7 +1644,7 @@ func GetNetwork(c *gin.Context) {
 	}
 	topologyList, err := kubeclient.DynamicClient.Resource(gvr).Namespace(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
-		log.Printf("❌ Error fetching topologies: %v", err)
+		applog.Errorf("Error fetching topologies: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not retrieve topology"})
 		return
 	}
@@ -1655,7 +1655,7 @@ func GetNetwork(c *gin.Context) {
 	var links []types.LinkSpec
 	linkAttrs, err := helpers.LoadLinkAttributes(namespace)
 	if err != nil {
-		log.Printf("⚠️ get-network: could not load link attributes: %v", err)
+		applog.Warnf("get-network: could not load link attributes: %v", err)
 	}
 
 	for _, topology := range topologyList.Items {
@@ -1672,7 +1672,7 @@ func GetNetwork(c *gin.Context) {
 		linkNamesMap := make(map[string]string)
 		if rawNames, ok := annotations["kubendt/linknames"]; ok && rawNames != "" {
 			if err := json.Unmarshal([]byte(rawNames), &linkNamesMap); err != nil {
-				log.Printf("⚠️ get-network: could not parse kubendt/linknames annotation on %s: %v", topology.GetName(), err)
+				applog.Warnf("get-network: could not parse kubendt/linknames annotation on %s: %v", topology.GetName(), err)
 			}
 		}
 
@@ -1732,7 +1732,7 @@ func GetNetwork(c *gin.Context) {
 	if c.Query("layout") == "true" {
 		l, err := helpers.GetLayout(namespace)
 		if err != nil {
-			log.Printf("❌ get-network: could not read the layout: %v", err)
+			applog.Errorf("get-network: could not read the layout: %v", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
@@ -1743,7 +1743,7 @@ func GetNetwork(c *gin.Context) {
 
 	responseJSON, err := json.MarshalIndent(response, "", "  ")
 	if err != nil {
-		log.Printf("❌ Error serializing JSON: %v", err)
+		applog.Errorf("Error serializing JSON: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not generate JSON"})
 		return
 	}
@@ -1771,11 +1771,11 @@ func quotaExceeded(c *gin.Context, namespace string, planned int) bool {
 		return false
 	}
 	if errors.Is(err, helpers.ErrQuotaExceeded) {
-		log.Printf("⛔ %s: %v", namespace, err)
+		applog.Warnf("%s: %v", namespace, err)
 		c.JSON(http.StatusForbidden, gin.H{"error": err.Error(), "code": "QUOTA_EXCEEDED"})
 		return true
 	}
-	log.Printf("⚠️ Could not check the quota of %s: %v", namespace, err)
+	applog.Warnf("Could not check the quota of %s: %v", namespace, err)
 	c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 	return true
 }

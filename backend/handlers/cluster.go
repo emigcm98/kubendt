@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"kubendt/applog"
 	"kubendt/helpers"
 	"kubendt/kubeclient"
 	"kubendt/types"
-	"log"
 	"net/http"
 	"os"
 	"slices"
@@ -535,7 +535,7 @@ func GetClusterStatus(c *gin.Context) {
 	if pods, err := kubeclient.Clientset.CoreV1().Pods(metav1.NamespaceAll).List(ctx, metav1.ListOptions{ResourceVersion: "0"}); err == nil {
 		podsOn = helpers.PodsPerNode(pods.Items)
 	} else {
-		log.Printf("⚠️ Could not list the cluster's pods: %v", err)
+		applog.Warnf("Could not list the cluster's pods: %v", err)
 	}
 
 	nodeInfos := []NodeInfo{}
@@ -870,7 +870,7 @@ func GetClusterNodeDetail(c *gin.Context) {
 		n, ranges := helpers.NodePodRanges(node.Spec.PodCIDRs, pods.Items)
 		podCount, podRanges = &n, ranges
 	} else {
-		log.Printf("⚠️ Could not list the pods of node %s: %v", node.Name, err)
+		applog.Warnf("Could not list the pods of node %s: %v", node.Name, err)
 	}
 
 	resp := NodeDetailResponse{

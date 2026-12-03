@@ -3,9 +3,9 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
+	"kubendt/applog"
 	"kubendt/helpers"
 	"kubendt/types"
-	"log"
 	"maps"
 	"net/http"
 	"runtime"
@@ -27,7 +27,7 @@ func ConfigureNetwork(c *gin.Context) {
 	decoder := json.NewDecoder(c.Request.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&req); err != nil {
-		log.Println("❌ Error parsing JSON:", err)
+		applog.Errorf("Error parsing JSON: %v", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -112,7 +112,7 @@ func ConfigureNetwork(c *gin.Context) {
 		}
 		var err error
 		if moved, err = placeShaping(namespace, meshnet, nil); err != nil {
-			log.Printf("⚠️ Configure: %v", err)
+			applog.Warnf("Configure: %v", err)
 		}
 		if shaping {
 			declared = helpers.DeclaredEndsOnPath(namespace, meshnet.Path == helpers.MeshnetPathFork)
@@ -156,7 +156,7 @@ func ConfigureNetwork(c *gin.Context) {
 
 		podName, err := helpers.ResolvePodReference(namespace, podConfig.Pod)
 		if err != nil {
-			log.Printf("❌ Could not resolve pod '%s': %v", podConfig.Pod, err)
+			applog.Errorf("Could not resolve pod '%s': %v", podConfig.Pod, err)
 			for _, action := range podConfig.Actions {
 				result.errorList = append(result.errorList, ErrorEntry{
 					Pod:    podConfig.Pod,
@@ -180,7 +180,7 @@ func ConfigureNetwork(c *gin.Context) {
 		driver, driverErr := helpers.GetDriverForPod(namespace, podName)
 		driverType := ""
 		if driverErr != nil {
-			log.Printf("⚠️ No driver for pod '%s': %v (universal actions will still run)", podName, driverErr)
+			applog.Warnf("No driver for pod '%s': %v (universal actions will still run)", podName, driverErr)
 		} else {
 			driverType = fmt.Sprintf("%T", driver)
 		}
@@ -190,7 +190,7 @@ func ConfigureNetwork(c *gin.Context) {
 		// back to matching by payload alone.
 		podCreated, podErr := helpers.PodCreationTime(namespace, podName)
 		if podErr != nil {
-			log.Printf("⚠️ Could not read creation time of pod '%s': %v (duplicate check by payload only)", podName, podErr)
+			applog.Warnf("Could not read creation time of pod '%s': %v (duplicate check by payload only)", podName, podErr)
 		}
 
 		// The pod's history is read once and written once at the end, so a
@@ -256,7 +256,7 @@ func ConfigureNetwork(c *gin.Context) {
 				})
 				result.skipped++
 			case p.Err != nil:
-				log.Printf("❌ Error resolving action '%s' on '%s': %v", p.Action.Type, podName, p.Err)
+				applog.Errorf("Error resolving action '%s' on '%s': %v", p.Action.Type, podName, p.Err)
 				fail(p, p.Err, nil)
 			case o.Err != nil:
 				fail(p, o.Err, p.CommandStrings())
@@ -282,7 +282,7 @@ func ConfigureNetwork(c *gin.Context) {
 		if len(persisted) > 0 {
 			if persistErr := history.Commit(); persistErr != nil {
 				err := fmt.Errorf("operation executed but could not persist history: %v", persistErr)
-				log.Printf("❌ %v", err)
+				applog.Errorf("%v", err)
 				for _, idx := range persisted {
 					r := &result.actionResults[idx]
 					r.Status, r.Error = "failed", err.Error()

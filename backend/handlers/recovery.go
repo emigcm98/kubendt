@@ -3,13 +3,13 @@ package handlers
 import (
 	"context"
 	"fmt"
-	"log"
 	"os"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"kubendt/applog"
 	drivers_meta "kubendt/drivers/meta"
 	"kubendt/helpers"
 	"kubendt/kubeclient"
@@ -105,11 +105,11 @@ func newRecoveryWatcher() *recoveryWatcher {
 // start: with no cluster to read, a sweep is nothing.
 func StartRecoveryWatcher(ctx context.Context) {
 	if !RecoveryEnabled() {
-		log.Printf("ℹ️ Recovery of recreated pods is off (%s)", RecoveryEnv)
+		applog.Infof("Recovery of recreated pods is off (%s)", RecoveryEnv)
 		return
 	}
 	w := newRecoveryWatcher()
-	log.Printf("ℹ️ Recovery of recreated pods is on, the lab pods are read every %s", recoverySweepEvery)
+	applog.Infof("Recovery of recreated pods is on, the lab pods are read every %s", recoverySweepEvery)
 	go func() {
 		t := time.NewTicker(recoverySweepEvery)
 		defer t.Stop()
@@ -328,10 +328,10 @@ func (w *recoveryWatcher) adopt(namespace string, pods []*v1.Pod) {
 	}
 	helpers.StampApplied(namespace, names)
 	if err := helpers.MarkRecoveryAdopted(namespace); err != nil {
-		log.Printf("⚠️ Recovery: could not mark %s as adopted: %v", namespace, err)
+		applog.Warnf("Recovery: could not mark %s as adopted: %v", namespace, err)
 		return
 	}
-	log.Printf("ℹ️ Recovery: took the %d pod(s) of %s as they are, from now on a pod recreated there is recovered", len(names), namespace)
+	applog.Infof("Recovery: took the %d pod(s) of %s as they are, from now on a pod recreated there is recovered", len(names), namespace)
 }
 
 // work does the tasks of one namespace, one at a time, under the namespace's
@@ -360,7 +360,7 @@ func (w *recoveryWatcher) work(ctx context.Context, namespace string, tasks []re
 	}
 	defer func() {
 		if err := helpers.ReleaseNamespaceOperationLock(namespace); err != nil {
-			log.Printf("⚠️ Recovery: could not release the lock of %s: %v", namespace, err)
+			applog.Warnf("Recovery: could not release the lock of %s: %v", namespace, err)
 		}
 	}()
 	meshnet, daemons := fullMeshnetStatus(ctx)
@@ -378,7 +378,7 @@ func (w *recoveryWatcher) workOne(namespace string, t recoveryTask, cluster Mesh
 	}
 	defer func() {
 		if err := helpers.ReleasePodClaim(namespace, t.Pod); err != nil {
-			log.Printf("⚠️ Recovery: could not release the claim on %s/%s: %v", namespace, t.Pod, err)
+			applog.Warnf("Recovery: could not release the claim on %s/%s: %v", namespace, t.Pod, err)
 		}
 	}()
 	// The sweep read a cache: the pod as it is now decides.
@@ -396,7 +396,7 @@ func (w *recoveryWatcher) workOne(namespace string, t recoveryTask, cluster Mesh
 		said := w.notBefore["held/"+namespace+"/"+t.Pod]
 		if time.Now().After(said) {
 			w.notBefore["held/"+namespace+"/"+t.Pod] = time.Now().Add(time.Minute)
-			log.Printf("⏳ Recovery: %s/%s waits for Meshnet (%s, %s on %s)", namespace, t.Pod, cluster.State, daemons[pod.Spec.NodeName], pod.Spec.NodeName)
+			applog.Infof("Recovery: %s/%s waits for Meshnet (%s, %s on %s)", namespace, t.Pod, cluster.State, daemons[pod.Spec.NodeName], pod.Spec.NodeName)
 		}
 		w.mu.Unlock()
 		return
@@ -412,10 +412,10 @@ func (w *recoveryWatcher) workOne(namespace string, t recoveryTask, cluster Mesh
 		// Whoever was putting its configuration back is gone, with part of it
 		// applied. A replay on top could double what appends, so the pod is
 		// made anew and recovered from nothing.
-		log.Printf("♻️ Recovery: %s/%s was left half configured, recreating it", namespace, t.Pod)
+		applog.Infof("Recovery: %s/%s was left half configured, recreating it", namespace, t.Pod)
 		helpers.RecordPodEvent(id, v1.EventTypeNormal, "RecoveryRestarted", "KubeNDT recreates the pod: its configuration was left half applied")
 		if err := helpers.RestartPod(namespace, t.Pod, forkPath); err != nil {
-			log.Printf("⚠️ Recovery: could not recreate %s/%s: %v", namespace, t.Pod, err)
+			applog.Warnf("Recovery: could not recreate %s/%s: %v", namespace, t.Pod, err)
 		}
 	case state == "" && podIsReady(pod):
 		w.recoverPod(namespace, id, meshnet)
@@ -425,9 +425,9 @@ func (w *recoveryWatcher) workOne(namespace string, t recoveryTask, cluster Mesh
 func (w *recoveryWatcher) recoverPod(namespace string, id *helpers.StampedPod, meshnet MeshnetStatus) {
 	key := namespace + "/" + id.Name
 	forkPath := meshnet.Path == helpers.MeshnetPathFork
-	log.Printf("♻️ Recovery: %s was recreated behind KubeNDT's back, putting its configuration back", key)
+	applog.Infof("Recovery: %s was recreated behind KubeNDT's back, putting its configuration back", key)
 	if _, err := placeShaping(namespace, meshnet, map[string]bool{id.Name: true}); err != nil {
-		log.Printf("⚠️ Recovery: %v", err)
+		applog.Warnf("Recovery: %v", err)
 	}
 	startedAt := time.Now()
 	rec, recErr := helpers.RecoverPodKeepingHistory(namespace, id.Name, forkPath, startedAt)
@@ -439,7 +439,7 @@ func (w *recoveryWatcher) recoverPod(namespace string, id *helpers.StampedPod, m
 		id.SetRecoveryError("")
 		msg := fmt.Sprintf("KubeNDT put the pod's configuration back after it was recreated: %d operation(s) replayed", rec.Replay.Replayed)
 		helpers.RecordPodEvent(id, v1.EventTypeNormal, "Recovered", msg)
-		log.Printf("✅ Recovery: %s recovered in %s (%d operation(s) replayed)", key, time.Since(startedAt).Round(time.Millisecond), rec.Replay.Replayed)
+		applog.Infof("Recovery: %s recovered in %s (%d operation(s) replayed)", key, time.Since(startedAt).Round(time.Millisecond), rec.Replay.Replayed)
 		return
 	}
 
@@ -458,14 +458,14 @@ func (w *recoveryWatcher) recoverPod(namespace string, id *helpers.StampedPod, m
 		id.SetRecoveryError(recErr.Error())
 		helpers.RecordPodEvent(id, v1.EventTypeWarning, "RecoveryFailed",
 			fmt.Sprintf("KubeNDT could not put the pod's configuration back after %d tries, restart it to try again: %v", tries, recErr.Err))
-		log.Printf("❌ Recovery: gave up on %s after %d tries: %v", key, tries, recErr.Err)
+		applog.Errorf("Recovery: gave up on %s after %d tries: %v", key, tries, recErr.Err)
 		return
 	}
 	// Part of the history is on the pod now. The next try starts from a new
 	// pod, after a wait that grows.
-	log.Printf("⚠️ Recovery: %s failed (try %d of %d), recreating it for another in %s: %v", key, tries, recoveryTries, wait, recErr.Err)
+	applog.Warnf("Recovery: %s failed (try %d of %d), recreating it for another in %s: %v", key, tries, recoveryTries, wait, recErr.Err)
 	if err := helpers.RestartPod(namespace, id.Name, forkPath); err != nil {
-		log.Printf("⚠️ Recovery: could not recreate %s: %v", key, err)
+		applog.Warnf("Recovery: could not recreate %s: %v", key, err)
 	}
 }
 
@@ -576,7 +576,7 @@ func (w *recoveryWatcher) rewired(namespace string, pod *v1.Pod, id *helpers.Sta
 	}
 	lost := "its interface " + strings.Join(remade, ", ") + " was made anew and what it carried on it went with it"
 	if recoveryInterfaces() == "report" {
-		log.Printf("ℹ️ Recovery: %s, %s; it would be recreated, %s=report only says so", key, lost, RecoveryInterfacesEnv)
+		applog.Infof("Recovery: %s, %s; it would be recreated, %s=report only says so", key, lost, RecoveryInterfacesEnv)
 		w.settle(pod.UID, recoveryReportRest)
 		return
 	}
@@ -598,7 +598,7 @@ func (w *recoveryWatcher) restartedInPlace(namespace string, pod *v1.Pod, id *he
 	history, err := helpers.OpenPodHistory(namespace, id.Name)
 	if err != nil {
 		// Not known whether it lost anything: the next sweep asks again.
-		log.Printf("⚠️ Recovery: could not read the history of %s: %v", key, err)
+		applog.Warnf("Recovery: could not read the history of %s: %v", key, err)
 		return
 	}
 	// The kernel kept its state only if the pod is in the sandbox it was
@@ -608,7 +608,7 @@ func (w *recoveryWatcher) restartedInPlace(namespace string, pod *v1.Pod, id *he
 	if sameSandbox && keepsItsState(driver, history.Operations()) {
 		// Stamped once the container runs again, not while it is still down.
 		if podIsReady(pod) {
-			log.Printf("ℹ️ Recovery: the container of %s restarted in place, its configuration lives in the pod's kernel and is still there", key)
+			applog.Infof("Recovery: the container of %s restarted in place, its configuration lives in the pod's kernel and is still there", key)
 			id.Restamp()
 		}
 		return
@@ -637,7 +637,7 @@ func (w *recoveryWatcher) recreate(namespace string, id *helpers.StampedPod, mes
 		id.Stamp(helpers.PodStampFailed)
 		id.SetRecoveryError(why)
 		helpers.RecordPodEvent(id, v1.EventTypeWarning, "RecoveryFailed", "KubeNDT stops recreating the pod, "+why+"; its logs say why, restart it once that is fixed")
-		log.Printf("❌ Recovery: gave up on %s, %s", key, why)
+		applog.Errorf("Recovery: gave up on %s, %s", key, why)
 		// The failed stamp is what stops it from here on; the count starts
 		// again for whoever restarts the pod.
 		w.mu.Lock()
@@ -645,9 +645,9 @@ func (w *recoveryWatcher) recreate(namespace string, id *helpers.StampedPod, mes
 		w.mu.Unlock()
 		return
 	}
-	log.Printf("♻️ Recovery: %s: %s, recreating the pod", key, lost)
+	applog.Infof("Recovery: %s: %s, recreating the pod", key, lost)
 	helpers.RecordPodEvent(id, v1.EventTypeNormal, "RecoveryRestarted", "KubeNDT recreates the pod: "+lost)
 	if err := helpers.RestartPod(namespace, id.Name, meshnet.Path == helpers.MeshnetPathFork); err != nil {
-		log.Printf("⚠️ Recovery: could not recreate %s: %v", key, err)
+		applog.Warnf("Recovery: could not recreate %s: %v", key, err)
 	}
 }

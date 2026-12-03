@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"kubendt/applog"
 	"kubendt/helpers"
-	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -67,7 +67,7 @@ func CaptureWebSocket(c *gin.Context) {
 
 	ws, err := upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
-		log.Println("❌ Capture WebSocket upgrade error:", err)
+		applog.Errorf("Capture WebSocket upgrade error: %v", err)
 		return
 	}
 	defer ws.Close()
@@ -97,7 +97,7 @@ func CaptureWebSocket(c *gin.Context) {
 			sendCtl(gin.H{"type": "status", "state": "starting"})
 		})
 		if err != nil {
-			log.Printf("❌ Capture: toolbox failed for %s/%s: %v", namespace, pod, err)
+			applog.Errorf("Capture: toolbox failed for %s/%s: %v", namespace, pod, err)
 			sendCtl(gin.H{"type": "error", "message": err.Error()})
 			return
 		}
@@ -111,7 +111,7 @@ func CaptureWebSocket(c *gin.Context) {
 	// that hasn't fully exited on reconnect/restart) can't corrupt this one.
 	runID := helpers.NewCaptureRunID()
 	pcapPath := helpers.CapturePcapPathFor(runID)
-	log.Printf("📡 Capture: %s %s on %s/%s (iface=%s filter=%q run=%s)",
+	applog.Infof("Capture: %s %s on %s/%s (iface=%s filter=%q run=%s)",
 		map[bool]string{true: "reusing", false: "injected"}[reused], container, namespace, pod, iface, bpf, runID)
 	sendCtl(gin.H{"type": "meta", "container": container, "pod": pod, "namespace": namespace, "iface": iface, "reused": reused, "pcap": runID})
 	sendCtl(gin.H{"type": "status", "state": "capturing"})
@@ -152,9 +152,9 @@ func CaptureWebSocket(c *gin.Context) {
 					websocket.CloseNormalClosure,
 					websocket.CloseGoingAway,
 					websocket.CloseNoStatusReceived) {
-					log.Printf("ℹ️ Capture closed by client (pod=%s, iface=%s, container=%s)", pod, iface, container)
+					applog.Debugf("Capture closed by client (pod=%s, iface=%s, container=%s)", pod, iface, container)
 				} else {
-					log.Printf("ℹ️ Capture stream ended (pod=%s, container=%s): %v", pod, container, err)
+					applog.Debugf("Capture stream ended (pod=%s, container=%s): %v", pod, container, err)
 				}
 				cancel()
 				_ = stdoutWriter.Close()
@@ -187,7 +187,7 @@ func CaptureWebSocket(c *gin.Context) {
 	<-streamDone
 
 	if execErr != nil {
-		log.Printf("❌ Capture stream ended with error (%s): %v", container, execErr)
+		applog.Errorf("Capture stream ended with error (%s): %v", container, execErr)
 		sendCtl(gin.H{"type": "error", "message": fmt.Sprintf("capture ended: %v", execErr)})
 		return
 	}
@@ -195,7 +195,7 @@ func CaptureWebSocket(c *gin.Context) {
 		sendCtl(gin.H{"type": "status", "state": "stopped"})
 		return
 	}
-	log.Printf("ℹ️ Capture reached its %d MB cap (pod=%s, iface=%s, run=%s)", maxMB, pod, iface, runID)
+	applog.Infof("Capture reached its %d MB cap (pod=%s, iface=%s, run=%s)", maxMB, pod, iface, runID)
 	sendCtl(gin.H{"type": "status", "state": "stopped", "reason": "size_cap", "max_mb": maxMB})
 }
 
@@ -244,7 +244,7 @@ func DownloadCapturePcap(c *gin.Context) {
 	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
 
 	if err := helpers.ExecStreamIntoContainer(context.Background(), namespace, pod, container, command, c.Writer); err != nil {
-		log.Printf("❌ Capture pcap download failed (%s): %v", container, err)
+		applog.Errorf("Capture pcap download failed (%s): %v", container, err)
 		// Headers are likely already sent; nothing more we can cleanly do.
 	}
 }

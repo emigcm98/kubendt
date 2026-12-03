@@ -3,10 +3,10 @@ package helpers
 import (
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 )
 
@@ -80,6 +80,6 @@ func writeClustersManifest() error {
 		return fmt.Errorf("error writing clusters manifest %s: %w", manifestPath, err)
 	}
 
-	log.Printf("🗂️  Updated cluster registry (%d cluster(s)) at %s", len(manifest), manifestPath)
+	applog.Infof("Updated cluster registry (%d cluster(s)) at %s", len(manifest), manifestPath)
 	return nil
 }

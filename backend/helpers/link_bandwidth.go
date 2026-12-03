@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 
+	"kubendt/applog"
 	drivers_meta "kubendt/drivers/meta"
 	"kubendt/executor"
 	"kubendt/kubeclient"
@@ -157,7 +157,7 @@ func tellLinkBandwidth(namespace string, links []types.LinkSpec, attrs map[strin
 			if err := runLinkBandwidth(namespace, pod, drv, setter.LinkBandwidthCommands(changes), want, changes); err != nil {
 				detail := fmt.Sprintf("could not tell %s the speed of its links (%s): %v", pod.Name, formatBandwidthRecord(changes), err)
 				// Logged too: a pass run by a recovery has no answer to carry it.
-				log.Printf("⚠️ Link bandwidth in %s: %s", namespace, detail)
+				applog.Warnf("Link bandwidth in %s: %s", namespace, detail)
 				mu.Lock()
 				warnings = append(warnings, types.Warning{Node: pod.Name, Kind: "link_bandwidth_not_set", Detail: detail})
 				mu.Unlock()
@@ -184,9 +184,9 @@ func runLinkBandwidth(namespace string, pod *v1.Pod, drv interface{}, commands [
 		"uid": string(pod.UID), "annotations": map[string]interface{}{PodBandwidthAnnotation: record}}})
 	if _, err := bandwidthPods(namespace).Patch(context.TODO(), pod.Name, k8stypes.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
 		// Told but not recorded: the next pass tells it again, which changes nothing.
-		log.Printf("⚠️ Link bandwidth: %s/%s was told but its record was not written: %v", namespace, pod.Name, err)
+		applog.Warnf("Link bandwidth: %s/%s was told but its record was not written: %v", namespace, pod.Name, err)
 		return nil
 	}
-	log.Printf("📏 Link bandwidth in %s: %s told %s (kbit/s, 0 forgets)", namespace, pod.Name, formatBandwidthRecord(changes))
+	applog.Infof("Link bandwidth in %s: %s told %s (kbit/s, 0 forgets)", namespace, pod.Name, formatBandwidthRecord(changes))
 	return nil
 }

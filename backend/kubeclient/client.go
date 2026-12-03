@@ -2,7 +2,7 @@ package kubeclient
 
 import (
 	"errors"
-	"log"
+	"kubendt/applog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -97,7 +97,7 @@ func envPositiveInt(name string, def int) int {
 	}
 	n, err := strconv.Atoi(v)
 	if err != nil || n <= 0 {
-		log.Printf("⚠️ %s=%q is not a positive integer, using %d", name, v, def)
+		applog.Warnf("%s=%q is not a positive integer, using %d", name, v, def)
 		return def
 	}
 	return n
@@ -142,13 +142,13 @@ func InitClient() error {
 	cfg, err := loadConfig(kubeconfigPath, kubeContext)
 	if err != nil {
 		Config, Clientset, DynamicClient, mode = nil, nil, nil, ""
-		log.Printf("⚠️ No usable kubeconfig: %v (mount one and restart to begin)", err)
+		applog.Warnf("No usable kubeconfig: %v (mount one and restart to begin)", err)
 		return err
 	}
 
 	if err := applyConfig(cfg); err != nil {
 		Config, Clientset, DynamicClient, mode = nil, nil, nil, ""
-		log.Printf("⚠️ Could not initialize Kubernetes client: %v", err)
+		applog.Warnf("Could not initialize Kubernetes client: %v", err)
 		return err
 	}
 	mode = ModeInCluster
@@ -156,7 +156,7 @@ func InitClient() error {
 		mode = ModeKubeconfig
 	}
 
-	log.Println("✅ Kubernetes client initialized successfully")
+	applog.Infof("Kubernetes client initialized successfully")
 	return nil
 }
 
@@ -186,7 +186,7 @@ func GetKubeConfigInfo() (*KubeConfigInfo, error) {
 			}, nil
 		}
 		// If file load failed, log but continue to in-cluster fallback
-		log.Printf("Failed to load kubeconfig from file at %s: %v", path, err)
+		applog.Warnf("Failed to load kubeconfig from file at %s: %v", path, err)
 	}
 
 	// Fallback: use in-cluster config if available

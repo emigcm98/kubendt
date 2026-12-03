@@ -7,7 +7,7 @@ KubeNDT has accounts. Each one has a role on the platform and a level in every n
 | Role | What it is |
 |---|---|
 | `owner` | The account `admin`, created at the first start on a cluster with `KUBENDT_ADMIN_PASSWORD`, which is ignored after that. It names and demotes admins, saves the platform's settings, switches the cluster and deletes the orphans the state browser marks, and cannot be disabled, deleted or demoted. |
-| `admin` | Has the owner level in every namespace, sees the cluster and its kubeconfig and manages the plain users. It never changes the owner or another admin. |
+| `admin` | Has the owner level in every namespace, sees the cluster, its kubeconfig and the backend's log and manages the plain users. It never changes the owner or another admin. |
 | `user` | Sees only the namespaces it owns or was invited to. It creates namespaces only when its account says so. |
 
 An admin creates accounts from the **Accounts** page or with `POST /users`. A password left empty is generated and shown once. Either way the account must set its own at the first sign-in, and nothing else answers until it does.

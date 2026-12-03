@@ -18,6 +18,7 @@ var kubeconfigGateAllowlist = []string{
 	"/version",
 	"/auth",
 	"/kube",
+	"/backend",
 	"/swagger",
 }
 

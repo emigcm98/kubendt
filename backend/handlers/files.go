@@ -3,9 +3,9 @@ package handlers
 
 import (
 	"io"
+	"kubendt/applog"
 	"kubendt/helpers"
 	"kubendt/types"
-	"log"
 	"net/http"
 	"strings"
 
@@ -18,7 +18,7 @@ func ListFiles(c *gin.Context) {
 
 	// Check namespace
 	if err := helpers.ValidateNamespaceEnabled(namespace); err != nil {
-		log.Printf("❌ Invalid namespace: %v", err)
+		applog.Errorf("Invalid namespace: %v", err)
 
 		switch {
 		case strings.Contains(err.Error(), "does not exist"):
@@ -33,7 +33,7 @@ func ListFiles(c *gin.Context) {
 
 	files, err := helpers.ListFiles(namespace)
 	if err != nil {
-		log.Printf("❌ Error listing files for %s: %v", namespace, err)
+		applog.Errorf("Error listing files for %s: %v", namespace, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -47,7 +47,7 @@ func GetFileContent(c *gin.Context) {
 
 	data, err := helpers.GetFileContent(namespace, filename)
 	if err != nil {
-		log.Printf("❌ Error reading file %s in namespace %s: %v", filename, namespace, err)
+		applog.Errorf("Error reading file %s in namespace %s: %v", filename, namespace, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -59,14 +59,14 @@ func UploadFile(c *gin.Context) {
 	namespace := c.Param("namespace")
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
-		log.Printf("❌ Error reading uploaded file: %v", err)
+		applog.Errorf("Error reading uploaded file: %v", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "File not provided"})
 		return
 	}
 
 	file, err := fileHeader.Open()
 	if err != nil {
-		log.Printf("❌ Error opening file: %v", err)
+		applog.Errorf("Error opening file: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not open file"})
 		return
 	}
@@ -80,12 +80,12 @@ func UploadFile(c *gin.Context) {
 	}
 
 	if err := helpers.UploadFile(namespace, filename, file); err != nil {
-		log.Printf("❌ Error saving file: %v", err)
+		applog.Errorf("Error saving file: %v", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	log.Printf("✅ File '%s' uploaded to namespace '%s'", filename, namespace)
+	applog.Infof("File '%s' uploaded to namespace '%s'", filename, namespace)
 
 	// The object written is the one pods mount, and a SubPath mount does not
 	// follow it, so pods mounting the file need a restart to see it.
@@ -101,19 +101,19 @@ func UpdateFileContent(c *gin.Context) {
 	}
 
 	if err := c.ShouldBindJSON(&body); err != nil {
-		log.Printf("❌ Error parsing update JSON: %v", err)
+		applog.Errorf("Error parsing update JSON: %v", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body. Expected 'content' field"})
 		return
 	}
 
 	err := helpers.UpdateFileContent(namespace, filename, body.Content)
 	if err != nil {
-		log.Printf("❌ Error updating content of '%s': %v", filename, err)
+		applog.Errorf("Error updating content of '%s': %v", filename, err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	log.Printf("✅ Updated content of '%s' in namespace '%s'", filename, namespace)
+	applog.Infof("Updated content of '%s' in namespace '%s'", filename, namespace)
 	c.JSON(http.StatusOK, withMountHints(namespace, filename, gin.H{"message": "Content updated successfully"}))
 }
 
@@ -124,7 +124,7 @@ func DeleteFile(c *gin.Context) {
 	// Try deleting as file first
 	fileErr := helpers.DeleteFile(namespace, filename)
 	if fileErr == nil {
-		log.Printf("✅ File '%s' deleted from namespace '%s'", filename, namespace)
+		applog.Infof("File '%s' deleted from namespace '%s'", filename, namespace)
 		c.JSON(http.StatusOK, gin.H{"message": "File deleted successfully"})
 		return
 	}
@@ -132,13 +132,13 @@ func DeleteFile(c *gin.Context) {
 	// If it fails, try deleting as folder
 	folderErr := helpers.DeleteFolder(namespace, filename)
 	if folderErr == nil {
-		log.Printf("✅ Folder '%s' deleted from namespace '%s'", filename, namespace)
+		applog.Infof("Folder '%s' deleted from namespace '%s'", filename, namespace)
 		c.JSON(http.StatusOK, gin.H{"message": "Folder deleted successfully"})
 		return
 	}
 
 	// If both fail, return error
-	log.Printf("❌ Error deleting '%s' in namespace '%s': %v", filename, namespace, fileErr)
+	applog.Errorf("Error deleting '%s' in namespace '%s': %v", filename, namespace, fileErr)
 	c.JSON(http.StatusInternalServerError, gin.H{"error": fileErr.Error()})
 }
 
@@ -151,18 +151,18 @@ func CreateFolder(c *gin.Context) {
 	}
 
 	if err := c.ShouldBindJSON(&body); err != nil {
-		log.Printf("❌ Error parsing JSON for folder creation: %v", err)
+		applog.Errorf("Error parsing JSON for folder creation: %v", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "'path' field is required"})
 		return
 	}
 
 	if err := helpers.CreateDirectory(namespace, body.Path); err != nil {
-		log.Printf("❌ Error creating folder '%s' in '%s': %v", body.Path, namespace, err)
+		applog.Errorf("Error creating folder '%s' in '%s': %v", body.Path, namespace, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
-	log.Printf("✅ Folder '%s' created in namespace '%s'", body.Path, namespace)
+	applog.Infof("Folder '%s' created in namespace '%s'", body.Path, namespace)
 	c.JSON(http.StatusOK, gin.H{"message": "Folder created successfully"})
 }
 
@@ -173,7 +173,7 @@ func DeleteAllNamespaceFiles(c *gin.Context) {
 	namespace := c.Param("namespace")
 
 	if err := helpers.ValidateNamespaceEnabled(namespace); err != nil {
-		log.Printf("❌ Invalid namespace: %v", err)
+		applog.Errorf("Invalid namespace: %v", err)
 		switch {
 		case strings.Contains(err.Error(), "does not exist"):
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
@@ -186,12 +186,12 @@ func DeleteAllNamespaceFiles(c *gin.Context) {
 	}
 
 	if err := helpers.DeleteNamespaceFilesAll(namespace); err != nil {
-		log.Printf("❌ Error deleting all files for namespace '%s': %v", namespace, err)
+		applog.Errorf("Error deleting all files for namespace '%s': %v", namespace, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not delete namespace files"})
 		return
 	}
 
-	log.Printf("✅ All files deleted for namespace '%s'", namespace)
+	applog.Infof("All files deleted for namespace '%s'", namespace)
 	c.JSON(http.StatusOK, gin.H{"message": "All files deleted successfully"})
 }
 
@@ -201,12 +201,12 @@ func DeleteFolder(c *gin.Context) {
 	folderPath := c.Param("folderpath")
 
 	if err := helpers.DeleteFolder(namespace, folderPath); err != nil {
-		log.Printf("❌ Error deleting folder '%s' in '%s': %v", folderPath, namespace, err)
+		applog.Errorf("Error deleting folder '%s' in '%s': %v", folderPath, namespace, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
-	log.Printf("✅ Folder '%s' deleted from namespace '%s'", folderPath, namespace)
+	applog.Infof("Folder '%s' deleted from namespace '%s'", folderPath, namespace)
 	c.JSON(http.StatusOK, gin.H{"message": "Folder deleted successfully"})
 }
 
@@ -217,14 +217,14 @@ func ImportArchive(c *gin.Context) {
 	// Get uploaded archive
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
-		log.Printf("❌ Error reading file: %v", err)
+		applog.Errorf("Error reading file: %v", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "File not provided"})
 		return
 	}
 
 	file, err := fileHeader.Open()
 	if err != nil {
-		log.Printf("❌ Error opening file: %v", err)
+		applog.Errorf("Error opening file: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not open file"})
 		return
 	}
@@ -240,18 +240,18 @@ func ImportArchive(c *gin.Context) {
 	} else if strings.HasSuffix(filename, ".tar.gz") || strings.HasSuffix(filename, ".tgz") {
 		report, importErr = helpers.ExtractTarGz(namespace, file)
 	} else {
-		log.Printf("❌ Unsupported file type: %s", filename)
+		applog.Errorf("Unsupported file type: %s", filename)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Only .zip, .tar.gz and .tgz are supported"})
 		return
 	}
 
 	if importErr != nil {
-		log.Printf("❌ Error importing file '%s': %v", filename, importErr)
+		applog.Errorf("Error importing file '%s': %v", filename, importErr)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": importErr.Error()})
 		return
 	}
 
-	log.Printf("✅ File '%s' imported (%d files, %d skipped) into namespace '%s'", filename, report.Imported, len(report.Skipped), namespace)
+	applog.Infof("File '%s' imported (%d files, %d skipped) into namespace '%s'", filename, report.Imported, len(report.Skipped), namespace)
 	c.JSON(http.StatusOK, types.ImportArchiveResponse{Message: "File imported successfully", Imported: report.Imported, Skipped: report.Skipped})
 }
 
@@ -265,18 +265,18 @@ func RenameFile(c *gin.Context) {
 	}
 
 	if err := c.ShouldBindJSON(&body); err != nil {
-		log.Printf("❌ Error parsing rename JSON: %v", err)
+		applog.Errorf("Error parsing rename JSON: %v", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "'oldPath' and 'newPath' are required"})
 		return
 	}
 
 	if err := helpers.RenameFile(namespace, body.OldPath, body.NewPath); err != nil {
-		log.Printf("❌ Error renaming %s to %s: %v", body.OldPath, body.NewPath, err)
+		applog.Errorf("Error renaming %s to %s: %v", body.OldPath, body.NewPath, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
-	log.Printf("✅ Renamed '%s' to '%s' in namespace '%s'", body.OldPath, body.NewPath, namespace)
+	applog.Infof("Renamed '%s' to '%s' in namespace '%s'", body.OldPath, body.NewPath, namespace)
 	c.JSON(http.StatusOK, gin.H{"message": "Renamed successfully"})
 }
 
@@ -300,7 +300,7 @@ func UpdateFileMeta(c *gin.Context) {
 	}
 
 	if err := helpers.SetFileSensitive(namespace, filename, *body.Sensitive); err != nil {
-		log.Printf("❌ could not set sensitive flag on '%s' in '%s': %v", filename, namespace, err)
+		applog.Errorf("could not set sensitive flag on '%s' in '%s': %v", filename, namespace, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -345,7 +345,7 @@ func ExportArchive(c *gin.Context) {
 	// Headers are already on the wire; a mid-stream failure truncates the
 	// archive and the client sees a corrupt download.
 	if err := stream(namespace, c.Writer); err != nil {
-		log.Printf("❌ Error exporting namespace '%s': %v", namespace, err)
+		applog.Errorf("Error exporting namespace '%s': %v", namespace, err)
 		return
 	}
 }

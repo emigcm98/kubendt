@@ -3,13 +3,13 @@ package handlers
 import (
 	"context"
 	"encoding/json"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"kubendt/applog"
 	drivers_meta "kubendt/drivers/meta"
 	"kubendt/helpers"
 	"kubendt/kubeclient"
@@ -82,7 +82,7 @@ func TraceWebSocket(c *gin.Context) {
 
 	ws, err := upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
-		log.Println("❌ Trace WebSocket upgrade error:", err)
+		applog.Errorf("Trace WebSocket upgrade error: %v", err)
 		return
 	}
 	defer ws.Close()
@@ -104,12 +104,12 @@ func TraceWebSocket(c *gin.Context) {
 		sendCtl(gin.H{"type": "status", "state": "starting"})
 	})
 	if err != nil {
-		log.Printf("❌ Trace: no runner for %s/%s: %v", namespace, pod, err)
+		applog.Errorf("Trace: no runner for %s/%s: %v", namespace, pod, err)
 		sendCtl(gin.H{"type": "error", "message": err.Error()})
 		return
 	}
 	container, probeWrapper := run.Container, run.Wrapper
-	log.Printf("🧭 Trace: %s from %s/%s to %q (method=%s, container=%s)",
+	applog.Infof("Trace: %s from %s/%s to %q (method=%s, container=%s)",
 		map[bool]string{true: "reusing", false: "injected"}[run.Reused], namespace, pod, dest, method, container)
 	sendCtl(gin.H{"type": "meta", "source": pod, "dest": dest, "method": method, "container": container, "reused": run.Reused})
 
@@ -118,7 +118,7 @@ func TraceWebSocket(c *gin.Context) {
 	sendCtl(gin.H{"type": "status", "state": "resolving"})
 	ipIndex, err := helpers.BuildTraceIPIndex(namespace)
 	if err != nil {
-		log.Printf("⚠️ Trace: could not build IP index: %v (hops will be unresolved)", err)
+		applog.Warnf("Trace: could not build IP index: %v (hops will be unresolved)", err)
 		ipIndex = map[string]helpers.TraceIPNode{}
 	}
 	adjacency := helpers.BuildPodAdjacency(namespace)
@@ -142,7 +142,7 @@ func TraceWebSocket(c *gin.Context) {
 	outcome, runErr := helpers.RunTrace(ctx, namespace, pod, container, dest, method, metrics, cycles, ipIndex, adjacency, cluster, probeWrapper,
 		func(hop helpers.TraceHop) { sendCtl(traceHopFrame{Type: "hop", TraceHop: hop}) })
 	if runErr != nil && ctx.Err() == nil {
-		log.Printf("❌ Trace stream ended with error (%s): %v", container, runErr)
+		applog.Errorf("Trace stream ended with error (%s): %v", container, runErr)
 		sendCtl(gin.H{"type": "error", "message": runErr.Error()})
 		return
 	}

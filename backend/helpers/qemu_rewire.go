@@ -2,10 +2,10 @@ package helpers
 
 import (
 	"fmt"
-	"log"
 	"sort"
 	"sync"
 
+	"kubendt/applog"
 	"kubendt/types"
 )
 
@@ -87,7 +87,7 @@ func RewireQemuPeersAfterRestart(namespace string, restartedPods []string, allNo
 		targetList = append(targetList, p)
 	}
 	sort.Strings(targetList)
-	log.Printf("ℹ️ Post-restart QEMU rewire: refreshing TC on %d peer(s): %v", len(targetList), targetList)
+	applog.Infof("Post-restart QEMU rewire: refreshing TC on %d peer(s): %v", len(targetList), targetList)
 
 	// Run all rewires in parallel; each is a single kubectl exec.
 	var wg sync.WaitGroup
@@ -102,13 +102,13 @@ func RewireQemuPeersAfterRestart(namespace string, restartedPods []string, allNo
 				mu.Lock()
 				failures = append(failures, fmt.Sprintf("%s: %v (stderr=%q)", p, execErr, stderr))
 				mu.Unlock()
-				log.Printf("⚠️ Post-restart QEMU rewire: %s failed: %v (stderr=%q)", p, execErr, stderr)
+				applog.Warnf("Post-restart QEMU rewire: %s failed: %v (stderr=%q)", p, execErr, stderr)
 				return
 			}
 			if stdout != "" {
-				log.Printf("ℹ️ Post-restart QEMU rewire: %s output: %s", p, stdout)
+				applog.Debugf("Post-restart QEMU rewire: %s output: %s", p, stdout)
 			} else {
-				log.Printf("ℹ️ Post-restart QEMU rewire: %s OK", p)
+				applog.Debugf("Post-restart QEMU rewire: %s OK", p)
 			}
 		}(pod)
 	}

@@ -3,12 +3,12 @@ package helpers
 import (
 	"context"
 	"fmt"
-	"log"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 	"kubendt/types"
 
@@ -53,12 +53,12 @@ func HealMissingInterfaces(namespace string, nodes []types.NodeSpec, links []typ
 	reads := map[string]map[string]int{}
 
 	if len(desired) == 0 {
-		log.Printf("ℹ️ Heal: no links to validate.")
+		applog.Infof("Heal: no links to validate.")
 		return reads, nil
 	}
 
 	for round := 1; round <= maxRounds; round++ {
-		log.Printf("🔁 Heal pass %d/%d: validating expected interfaces (by links, restart 1 endpoint per link)...", round, maxRounds)
+		applog.Infof("Heal pass %d/%d: validating expected interfaces (by links, restart 1 endpoint per link)...", round, maxRounds)
 
 		// On the stock Meshnet, which pods it holds as alive, read each round:
 		// a restart changes it.
@@ -81,7 +81,7 @@ func HealMissingInterfaces(namespace string, nodes []types.NodeSpec, links []typ
 		}
 
 		if len(issues) == 0 {
-			log.Printf("✅ Heal: all expected interfaces are present.")
+			applog.Infof("Heal: all expected interfaces are present.")
 			return reads, nil
 		}
 
@@ -112,13 +112,13 @@ func HealMissingInterfaces(namespace string, nodes []types.NodeSpec, links []typ
 					if missA && is.PodA != "external" {
 						toRestartSet[is.PodA] = struct{}{}
 						restartWhy[is.PodA] = append(restartWhy[is.PodA],
-							fmt.Sprintf("%s ↔ %s | missing [%s] | round=%d restart only missing side",
+							fmt.Sprintf("%s <-> %s | missing [%s] | round=%d restart only missing side",
 								is.PodA, is.PodB, strings.Join(parts, " ; "), round))
 					}
 					if missB && is.PodB != "external" {
 						toRestartSet[is.PodB] = struct{}{}
 						restartWhy[is.PodB] = append(restartWhy[is.PodB],
-							fmt.Sprintf("%s ↔ %s | missing [%s] | round=%d restart only missing side",
+							fmt.Sprintf("%s <-> %s | missing [%s] | round=%d restart only missing side",
 								is.PodA, is.PodB, strings.Join(parts, " ; "), round))
 					}
 				} else {
@@ -131,7 +131,7 @@ func HealMissingInterfaces(namespace string, nodes []types.NodeSpec, links []typ
 					for _, pod := range []string{is.PodA, is.PodB} {
 						if pod != "external" {
 							restartWhy[pod] = append(restartWhy[pod],
-								fmt.Sprintf("%s ↔ %s | missing [%s] | round=%d restart both (unilateral skip persists)",
+								fmt.Sprintf("%s <-> %s | missing [%s] | round=%d restart both (unilateral skip persists)",
 									is.PodA, is.PodB, strings.Join(parts, " ; "), round))
 						}
 					}
@@ -145,7 +145,7 @@ func HealMissingInterfaces(namespace string, nodes []types.NodeSpec, links []typ
 			if dead := notAlive(alive, is.PodA, is.PodB); len(dead) > 0 {
 				for _, pod := range dead {
 					toRestartSet[pod] = struct{}{}
-					restartWhy[pod] = append(restartWhy[pod], fmt.Sprintf("%s ↔ %s | Meshnet does not hold %s as alive", is.PodA, is.PodB, pod))
+					restartWhy[pod] = append(restartWhy[pod], fmt.Sprintf("%s <-> %s | Meshnet does not hold %s as alive", is.PodA, is.PodB, pod))
 				}
 				continue
 			}
@@ -173,14 +173,14 @@ func HealMissingInterfaces(namespace string, nodes []types.NodeSpec, links []typ
 			}
 
 			restartWhy[chosen] = append(restartWhy[chosen],
-				fmt.Sprintf("%s ↔ %s | missing [%s] | chosen=%s (both broken)",
+				fmt.Sprintf("%s <-> %s | missing [%s] | chosen=%s (both broken)",
 					is.PodA, is.PodB, strings.Join(parts, " ; "), chosen))
 		}
 
 		if len(toRestartSet) == 0 {
-			log.Printf("⏳ Heal: there are broken links but no stable pods to restart in this round.")
+			applog.Infof("Heal: there are broken links but no stable pods to restart in this round.")
 			sleep := time.Duration(2*round) * time.Second
-			log.Printf("⏳ Heal: waiting %s before retrying...", sleep)
+			applog.Infof("Heal: waiting %s before retrying...", sleep)
 			time.Sleep(sleep)
 			continue
 		}
@@ -192,22 +192,22 @@ func HealMissingInterfaces(namespace string, nodes []types.NodeSpec, links []typ
 		}
 		sort.Strings(toRestart)
 
-		log.Printf("🧯 Heal: restarting %d pods (due to broken links; on unilateral failures both endpoints are restarted): %v", len(toRestart), toRestart)
+		applog.Infof("Heal: restarting %d pods (due to broken links; on unilateral failures both endpoints are restarted): %v", len(toRestart), toRestart)
 
 		for _, pod := range toRestart {
-			log.Printf("💥 Heal: restarting pod=%s type=%s missing_total=%d", pod, podTypeOrUnknown(podType, pod), missingCountByPod[pod])
+			applog.Warnf("Heal: restarting pod=%s type=%s missing_total=%d", pod, podTypeOrUnknown(podType, pod), missingCountByPod[pod])
 			for _, why := range restartWhy[pod] {
-				log.Printf("   • %s", why)
+				applog.Warnf("   - %s", why)
 			}
 			// A rescue: both ends are remade, on any Meshnet, and the neighbours
 			// get their operations again below.
 			if err := RestartPod(namespace, pod, false); err != nil {
-				log.Printf("❌ Heal: failed restarting pod=%s: %v", pod, err)
+				applog.Errorf("Heal: failed restarting pod=%s: %v", pod, err)
 			}
 		}
 
 		if err := WaitForPodsReadyByName(namespace, toRestart); err != nil {
-			log.Printf("❌ Heal: error waiting for Ready after restarts: %v", err)
+			applog.Errorf("Heal: error waiting for Ready after restarts: %v", err)
 		}
 
 		// Declared extra addresses and the MTU back before the replay, as a
@@ -217,18 +217,18 @@ func HealMissingInterfaces(namespace string, nodes []types.NodeSpec, links []typ
 			only[pod] = true
 		}
 		if _, err := LinkPass(namespace, nil, only, forkPath); err != nil {
-			log.Printf("⚠️ Heal: MTU pass before the replay of restarted pods: %v", err)
+			applog.Warnf("Heal: MTU pass before the replay of restarted pods: %v", err)
 		}
 
 		declared := DeclaredEndsOnPath(namespace, forkPath)
 		if err := ReplayDriverOperationsForPods(namespace, toRestart, declared); err != nil {
-			log.Printf("❌ Heal: failed replaying persisted driver operations after restarts: %v", err)
+			applog.Errorf("Heal: failed replaying persisted driver operations after restarts: %v", err)
 		}
 		ReapplyPeerInterfaceState(namespace, toRestart, declared)
 		forgetReads(reads, toRestart, desired)
 
 		if round == maxRounds {
-			log.Printf("🔎 Heal: final validation after restarts (round %d/%d)...", round, maxRounds)
+			applog.Infof("Heal: final validation after restarts (round %d/%d)...", round, maxRounds)
 
 			// Re-check issues with a fresh counter map
 			finalMissingCount := make(map[string]int)
@@ -236,17 +236,17 @@ func HealMissingInterfaces(namespace string, nodes []types.NodeSpec, links []typ
 			mergeReads(reads, finalReads)
 
 			if len(finalIssues) == 0 {
-				log.Printf("✅ Heal: OK after restarts. No missing interfaces.")
+				applog.Infof("Heal: OK after restarts. No missing interfaces.")
 				return reads, nil
 			}
 
-			log.Printf("⚠️ Heal: issues still remain after restarts.")
+			applog.Warnf("Heal: issues still remain after restarts.")
 			logLinkIssuesPretty(finalIssues)
 			return reads, fmt.Errorf("heal: interfaces are still missing after %d rounds", maxRounds)
 		}
 
 		sleep := time.Duration(2*round) * time.Second
-		log.Printf("⏳ Heal: waiting %s before next validation...", sleep)
+		applog.Infof("Heal: waiting %s before next validation...", sleep)
 		time.Sleep(sleep)
 	}
 
@@ -310,10 +310,10 @@ func recheckLinkIssues(namespace string, desired []desiredLink, issues []linkIss
 		issues, roundReads = collectLinkIssues(namespace, subset, missingCountByPod)
 		mergeReads(reads, roundReads)
 		if len(issues) == 0 {
-			log.Printf("✅ Heal: interfaces showed up on re-check %d/%d, nothing to restart.", attempt, linkRecheckAttempts)
+			applog.Infof("Heal: interfaces showed up on re-check %d/%d, nothing to restart.", attempt, linkRecheckAttempts)
 			return nil
 		}
-		log.Printf("⏳ Heal: %d link(s) still missing interfaces after re-check %d/%d", len(issues), attempt, linkRecheckAttempts)
+		applog.Infof("Heal: %d link(s) still missing interfaces after re-check %d/%d", len(issues), attempt, linkRecheckAttempts)
 	}
 	return issues
 }
@@ -412,7 +412,7 @@ func collectLinkIssues(namespace string, desired []desiredLink, missingCountByPo
 			continue
 		}
 		if !shouldCountAsMissing(r.reason) {
-			log.Printf("ℹ️ Heal: skipping %s/%s (reason: %s)", r.pod, r.iface, r.reason)
+			applog.Debugf("Heal: skipping %s/%s (reason: %s)", r.pod, r.iface, r.reason)
 			continue
 		}
 		missingCountByPod[r.pod]++
@@ -459,7 +459,7 @@ func collectLinkIssues(namespace string, desired []desiredLink, missingCountByPo
 }
 
 func logLinkIssuesPretty(issues []linkIssue) {
-	log.Printf("🧩 Heal: links with issues (grouped by pairs):")
+	applog.Warnf("Heal: links with issues (grouped by pairs):")
 
 	// Group by unordered pair
 	group := make(map[string][]linkIssue)
@@ -475,20 +475,20 @@ func logLinkIssuesPretty(issues []linkIssue) {
 	for _, k := range keys {
 		items := group[k]
 		// Print pair headline using the stable key
-		log.Printf("  🔗 %s", k)
+		applog.Warnf("  %s", k)
 
 		// Within the pair, we can have multiple "links" (different ifnames)
 		for _, is := range items {
 			// Build nice side strings
 			aStr := is.PodA
 			if len(is.MissingA) > 0 {
-				aStr = fmt.Sprintf("%s falta[%s]", is.PodA, joinIfaceReasons(is.MissingA, is.ReasonA))
+				aStr = fmt.Sprintf("%s missing[%s]", is.PodA, joinIfaceReasons(is.MissingA, is.ReasonA))
 			}
 			bStr := is.PodB
 			if len(is.MissingB) > 0 {
-				bStr = fmt.Sprintf("%s falta[%s]", is.PodB, joinIfaceReasons(is.MissingB, is.ReasonB))
+				bStr = fmt.Sprintf("%s missing[%s]", is.PodB, joinIfaceReasons(is.MissingB, is.ReasonB))
 			}
-			log.Printf("     • %s  ↔  %s", aStr, bStr)
+			applog.Warnf("     - %s <-> %s", aStr, bStr)
 		}
 	}
 }

@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 	"kubendt/types"
 
@@ -592,7 +592,7 @@ func migrateDriverHistory(namespace string) error {
 			return err
 		}
 		if err := json.Unmarshal([]byte(actionJSON), &op.Action); err != nil {
-			log.Printf("⚠️ History row %d of %s/%s is not readable and is left behind: %v", op.ID, namespace, op.PodName, err)
+			applog.Warnf("History row %d of %s/%s is not readable and is left behind: %v", op.ID, namespace, op.PodName, err)
 			continue
 		}
 		op.Namespace = namespace
@@ -637,7 +637,7 @@ func migrateDriverHistory(namespace string) error {
 	if _, err := DB.Exec(`DELETE FROM driver_operation_history WHERE cluster_id = ? AND namespace = ?`, clusterID, namespace); err != nil {
 		return err
 	}
-	log.Printf("ℹ️ Operation history of namespace '%s' moved from the database to the cluster (%d pods)", namespace, len(pods))
+	applog.Infof("Operation history of namespace '%s' moved from the database to the cluster (%d pods)", namespace, len(pods))
 	ok = true
 	return nil
 }

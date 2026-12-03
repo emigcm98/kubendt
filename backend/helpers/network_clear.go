@@ -3,9 +3,9 @@ package helpers
 import (
 	"context"
 	"fmt"
-	"log"
 	"time"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 
 	v1 "k8s.io/api/core/v1"
@@ -19,16 +19,16 @@ import (
 // individual cleanup errors.
 func RollbackNamespaceTopology(namespace string) {
 	if err := ClearNamespaceTopologyResources(namespace, false, false); err != nil {
-		log.Printf("⚠️ Rollback incomplete for '%s': %v", namespace, err)
+		applog.Warnf("Rollback incomplete for '%s': %v", namespace, err)
 	}
 	if err := DeleteNamespaceDriverOperationHistory(namespace); err != nil {
-		log.Printf("⚠️ Could not clean driver history during rollback for '%s': %v", namespace, err)
+		applog.Warnf("Could not clean driver history during rollback for '%s': %v", namespace, err)
 	}
 	if err := DeleteNamespaceLinkAttributes(namespace); err != nil {
-		log.Printf("⚠️ Could not clean link attributes during rollback for '%s': %v", namespace, err)
+		applog.Warnf("Could not clean link attributes during rollback for '%s': %v", namespace, err)
 	}
 	if err := DeleteIfaceCountsConfigMap(namespace); err != nil {
-		log.Printf("⚠️ Could not delete iface counts ConfigMap during rollback for '%s': %v", namespace, err)
+		applog.Warnf("Could not delete iface counts ConfigMap during rollback for '%s': %v", namespace, err)
 	}
 }
 
@@ -74,7 +74,7 @@ func ClearNamespaceTopologyResources(namespace string, deletePositions, deleteFi
 		}
 	}
 	if err := SetNamespacePlacement(namespace, ""); err != nil {
-		log.Printf("⚠️ Could not drop the placement of namespace '%s': %v", namespace, err)
+		applog.Warnf("Could not drop the placement of namespace '%s': %v", namespace, err)
 	}
 
 	topologyList, err := kubeclient.DynamicClient.Resource(TopologyGVR).Namespace(namespace).List(ctx, metav1.ListOptions{})

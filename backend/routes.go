@@ -213,6 +213,9 @@ func SetupRoutes(router *gin.Engine) {
 		clusterGroup.GET("/nodes/:name", handlers.GetClusterNodeDetail)
 	}
 
+	// The backend's own log, as it keeps it in memory since it started
+	router.GET("/backend/logs", handlers.GetBackendLogs)
+
 	// The state browser: every object KubeNDT creates or uses, read-only but
 	// for what it marks as left over
 	stateGroup := router.Group("/state")

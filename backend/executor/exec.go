@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"regexp"
 	"strconv"
@@ -13,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 
 	v1 "k8s.io/api/core/v1"
@@ -175,11 +175,11 @@ func execViaKubectl(podName, namespace, container string, prefix []string, comma
 	duration := time.Since(startedAt)
 	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
-			log.Printf("⏱️ Exec TIMEOUT executor='%s' pod='%s' ns='%s' after %s cmd=%q", executorName, podName, namespace, duration.Round(time.Millisecond), cmdText)
+			applog.Warnf("Exec TIMEOUT executor='%s' pod='%s' ns='%s' after %s cmd=%q", executorName, podName, namespace, duration.Round(time.Millisecond), cmdText)
 			return "", fmt.Errorf("exec timeout after %s", duration.Round(time.Millisecond))
 		}
 		combined := strings.TrimSpace(outBuf.String() + "\n" + errBuf.String())
-		log.Printf("❌ Exec failed executor='%s' pod='%s' ns='%s' took=%s cmd=%q err=%v", executorName, podName, namespace, duration.Round(time.Millisecond), cmdText, err)
+		applog.Errorf("Exec failed executor='%s' pod='%s' ns='%s' took=%s cmd=%q err=%v", executorName, podName, namespace, duration.Round(time.Millisecond), cmdText, err)
 		if prog := missingProgram(effectiveCommand, err, combined); prog != "" {
 			detail := firstLine(combined)
 			if detail == "" {
@@ -194,7 +194,7 @@ func execViaKubectl(podName, namespace, container string, prefix []string, comma
 	// gradual slowdowns (busy API server, slow guest after boot, growing
 	// commit fanout) before they start tripping the timeout.
 	if duration > (deadline*7)/10 {
-		log.Printf("⚠️ Slow exec executor='%s' pod='%s' ns='%s' took=%s (%.0f%% of %s deadline) cmd=%q",
+		applog.Warnf("Slow exec executor='%s' pod='%s' ns='%s' took=%s (%.0f%% of %s deadline) cmd=%q",
 			executorName, podName, namespace,
 			duration.Round(time.Millisecond),
 			float64(duration)/float64(deadline)*100,
@@ -202,7 +202,7 @@ func execViaKubectl(podName, namespace, container string, prefix []string, comma
 			cmdText)
 	}
 
-	// log.Printf("✅ Exec ok executor='%s' pod='%s' ns='%s' took=%s cmd=%q", executorName, podName, namespace, duration.Round(time.Millisecond), cmdText)
+	// applog.Infof("Exec ok executor='%s' pod='%s' ns='%s' took=%s cmd=%q", executorName, podName, namespace, duration.Round(time.Millisecond), cmdText)
 	return outBuf.String(), nil
 }
 

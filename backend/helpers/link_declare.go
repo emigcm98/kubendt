@@ -3,11 +3,11 @@ package helpers
 import (
 	"context"
 	"fmt"
-	"log"
 	"reflect"
 	"sort"
 	"sync"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 	"kubendt/types"
 
@@ -83,7 +83,7 @@ func declareLinks(namespace string, only map[string]bool, guests map[string]bool
 	// is, rather than taking it away.
 	histories, unreadable, err := namespaceHistories(namespace)
 	if err != nil {
-		log.Printf("⚠️ Link declarations: %v, the shaping stays as declared", err)
+		applog.Warnf("Link declarations: %v, the shaping stays as declared", err)
 	}
 
 	var todo []string
@@ -127,7 +127,7 @@ func declareLinks(namespace string, only map[string]bool, guests map[string]bool
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
-				log.Printf("⚠️ Link declarations: could not write the Topology of %s/%s: %v", namespace, pod, err)
+				applog.Warnf("Link declarations: could not write the Topology of %s/%s: %v", namespace, pod, err)
 				if firstErr == nil {
 					firstErr = fmt.Errorf("could not declare the links of %s: %w", pod, err)
 				}
@@ -141,7 +141,7 @@ func declareLinks(namespace string, only map[string]bool, guests map[string]bool
 	wg.Wait()
 	sort.Strings(written)
 	if len(written) > 0 {
-		log.Printf("📏 Link declarations in %s: %d Topology(ies) written", namespace, len(written))
+		applog.Infof("Link declarations in %s: %d Topology(ies) written", namespace, len(written))
 	}
 	return written, firstErr
 }
@@ -204,7 +204,7 @@ func resetMovedShaping(namespace string, obj *unstructured.Unstructured, want ma
 			continue
 		}
 		if _, stderr, err := RunTC(namespace, obj.GetName(), tcResetCommand(intf)); err != nil {
-			log.Printf("⚠️ Link declarations: could not reset %s on %s/%s, its shaping stays in the pod: %v %s", intf, namespace, obj.GetName(), err, stderr)
+			applog.Warnf("Link declarations: could not reset %s on %s/%s, its shaping stays in the pod: %v %s", intf, namespace, obj.GetName(), err, stderr)
 			d := want[intf]
 			d.Shaping = nil
 			want[intf] = d

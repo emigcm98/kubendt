@@ -6,11 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"kubendt/applog"
 	drivers_meta "kubendt/drivers/meta"
 	drvers_registry "kubendt/drivers/registry"
 	"kubendt/kubeclient"
 	"kubendt/types"
-	"log"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -533,7 +533,7 @@ func CreateNetworkStatefulSet(namespace string, node types.NodeSpec, validMounts
 		return fmt.Errorf("error creating StatefulSet %s: %w", node.Name, err)
 	}
 
-	log.Printf("✅ StatefulSet %s [replicas=%d] deployed successfully in namespace %s", node.Name, node.Replicas, namespace)
+	applog.Debugf("StatefulSet %s [replicas=%d] deployed successfully in namespace %s", node.Name, node.Replicas, namespace)
 	return nil
 }
 
@@ -675,9 +675,9 @@ func preparePeersForRestart(namespace, podName string) {
 	// Refresh skip entries on peers so the next sandbox's CNI ADD
 	// knows which side is the creator for each link.
 	if prepErr := injectPeerSkipEntries(namespace, podName); prepErr != nil {
-		log.Printf("⚠️ RestartPod: could not inject peer skip entries for %s: %v (continuing)", podName, prepErr)
+		applog.Warnf("RestartPod: could not inject peer skip entries for %s: %v (continuing)", podName, prepErr)
 	} else {
-		log.Printf("ℹ️ RestartPod: injected peer skip entries for %s", podName)
+		applog.Debugf("RestartPod: injected peer skip entries for %s", podName)
 	}
 
 	// Pre-emptively delete the peer-side interfaces for every link
@@ -742,7 +742,7 @@ func GetTopologyInterfaceSetForPod(namespace, podName string) (map[string]bool, 
 func deletePeerVethsForPod(namespace, podName string) {
 	obj, err := kubeclient.DynamicClient.Resource(TopologyGVR).Namespace(namespace).Get(context.TODO(), podName, metav1.GetOptions{})
 	if err != nil {
-		log.Printf("⚠️ deletePeerVeths: could not read Topology for %s: %v", podName, err)
+		applog.Warnf("deletePeerVeths: could not read Topology for %s: %v", podName, err)
 		return
 	}
 
@@ -769,12 +769,12 @@ func deletePeerVethsForPod(namespace, podName string) {
 		_, stderr, execErr := ExecNetns(namespace, peer, []string{"ip", "link", "del", peerIntf})
 		if execErr != nil {
 			if strings.Contains(stderr, "Cannot find device") || strings.Contains(stderr, "does not exist") {
-				log.Printf("ℹ️ deletePeerVeths: %s/%s already absent (peer of %s)", peer, peerIntf, podName)
+				applog.Debugf("deletePeerVeths: %s/%s already absent (peer of %s)", peer, peerIntf, podName)
 			} else {
-				log.Printf("⚠️ deletePeerVeths: could not delete %s/%s (peer of %s): %v", peer, peerIntf, podName, execErr)
+				applog.Warnf("deletePeerVeths: could not delete %s/%s (peer of %s): %v", peer, peerIntf, podName, execErr)
 			}
 		} else {
-			log.Printf("ℹ️ deletePeerVeths: deleted %s/%s (was connected to %s)", peer, peerIntf, podName)
+			applog.Debugf("deletePeerVeths: deleted %s/%s (was connected to %s)", peer, peerIntf, podName)
 		}
 	}
 }
@@ -856,12 +856,12 @@ func injectPeerSkipEntries(namespace, podName string) error {
 		if _, nonCreator := nonCreatorLinks[linkUID]; nonCreator {
 			// Peer is the creator of this link; leave their skipped
 			// list untouched, otherwise both sides skip.
-			log.Printf("ℹ️ injectPeerSkipEntries: %s is non-creator for link %d (peer %s); leaving peer's skipped untouched", podName, linkUID, peer)
+			applog.Debugf("injectPeerSkipEntries: %s is non-creator for link %d (peer %s); leaving peer's skipped untouched", podName, linkUID, peer)
 			continue
 		}
 
 		if addErr := addTopologySkipEntry(namespace, peer, linkUID, podName); addErr != nil {
-			log.Printf("⚠️ injectPeerSkipEntries: could not update peer %s: %v", peer, addErr)
+			applog.Warnf("injectPeerSkipEntries: could not update peer %s: %v", peer, addErr)
 		}
 	}
 	return nil
@@ -912,7 +912,7 @@ func addTopologySkipEntry(namespace, podName string, linkUID int64, forPod strin
 	if _, err := kubeclient.DynamicClient.Resource(TopologyGVR).Namespace(namespace).UpdateStatus(context.TODO(), obj, metav1.UpdateOptions{}); err != nil {
 		return fmt.Errorf("error updating skipped entries for Topology %s: %w", podName, err)
 	}
-	log.Printf("ℹ️ addTopologySkipEntry: added {link_id:%d, pod_name:%s} to %s.status.skipped", linkUID, forPod, podName)
+	applog.Debugf("addTopologySkipEntry: added {link_id:%d, pod_name:%s} to %s.status.skipped", linkUID, forPod, podName)
 	return nil
 }
 

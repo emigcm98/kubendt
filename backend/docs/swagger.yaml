@@ -1,5 +1,47 @@
 basePath: /
 definitions:
+  applog.Entry:
+    properties:
+      level:
+        enum:
+        - debug
+        - info
+        - warn
+        - error
+        type: string
+      message:
+        type: string
+      seq:
+        type: integer
+      time:
+        type: string
+    type: object
+  applog.Snapshot:
+    properties:
+      capacity:
+        type: integer
+      entries:
+        items:
+          $ref: '#/definitions/applog.Entry'
+        type: array
+      first:
+        description: First and Last are the oldest and newest lines held, 0 when none.
+        type: integer
+      instance:
+        description: Instance changes when the backend restarts, Started says when.
+        type: string
+      last:
+        type: integer
+      level:
+        enum:
+        - debug
+        - info
+        - warn
+        - error
+        type: string
+      started:
+        type: string
+    type: object
   types.APIToken:
     properties:
       created_at:
@@ -3890,6 +3932,40 @@ paths:
       summary: Revoke an API token
       tags:
       - auth
+  /backend/logs:
+    get:
+      description: The backend's log as it keeps it in memory since it started, the
+        newest 5000 lines, each with its level. With `after`, only what came after
+        that line, which is how a reader follows it. `instance` changes when the backend
+        restarts, and `first` above the reader's last line plus one means lines were
+        dropped in between. Nothing below `KUBENDT_LOG_LEVEL` is logged. Admins only.
+      parameters:
+      - description: Number of the last line already read
+        in: query
+        name: after
+        type: integer
+      - description: At most this many lines, the newest
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/applog.Snapshot'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+      summary: Read the backend's log
+      tags:
+      - cluster
   /capture/clear/{namespace}/{podName}/{container}:
     post:
       description: Empties a stopped capture's pcap so a later export starts fresh.

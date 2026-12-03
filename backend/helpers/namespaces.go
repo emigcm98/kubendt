@@ -5,9 +5,9 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
+	"kubendt/applog"
 	drivers_meta "kubendt/drivers/meta"
 	"kubendt/kubeclient"
-	"log"
 	"regexp"
 	"strings"
 	"sync"
@@ -93,20 +93,20 @@ func CreateNamespace(namespace, owner string) error {
 	// A brand new namespace cannot have applied operations. Anything on
 	// record under this name is left over from a predecessor.
 	if err := DeleteNamespaceDriverOperationHistory(namespace); err != nil {
-		log.Printf("⚠️ Could not clear leftover operation history for new namespace %s: %v", namespace, err)
+		applog.Warnf("Could not clear leftover operation history for new namespace %s: %v", namespace, err)
 	}
 	if err := DeleteNamespaceLinkAttributes(namespace); err != nil {
-		log.Printf("⚠️ Could not clear leftover link attributes for new namespace %s: %v", namespace, err)
+		applog.Warnf("Could not clear leftover link attributes for new namespace %s: %v", namespace, err)
 	}
 	// The environment's limits for every container of the lab, when set.
 	if err := EnsureLimitRange(namespace); err != nil {
-		log.Printf("⚠️ %v", err)
+		applog.Warnf("%v", err)
 	}
 	// A namesake deleted keeping its layout left it in the attic.
 	if restored, err := RestoreLayoutFromAttic(namespace); err != nil {
-		log.Printf("⚠️ Could not restore the layout of namespace %s from the attic: %v", namespace, err)
+		applog.Warnf("Could not restore the layout of namespace %s from the attic: %v", namespace, err)
 	} else if restored {
-		log.Printf("ℹ️ Namespace %s took its layout back from the attic", namespace)
+		applog.Infof("Namespace %s took its layout back from the attic", namespace)
 	}
 
 	return nil
@@ -130,10 +130,10 @@ func DeleteNamespace(namespace string, deletePositions, deleteFiles bool) error 
 	// waits in the attic for a namespace of the same name.
 	if deletePositions {
 		if err := DropLayoutAttic(namespace); err != nil {
-			log.Printf("⚠️ Could not drop the attic layout of %s: %v", namespace, err)
+			applog.Warnf("Could not drop the attic layout of %s: %v", namespace, err)
 		}
 	} else if err := StoreLayoutInAttic(namespace); err != nil {
-		log.Printf("⚠️ Could not keep the layout of %s in the attic: %v", namespace, err)
+		applog.Warnf("Could not keep the layout of %s in the attic: %v", namespace, err)
 	}
 
 	// Delete the namespace
@@ -144,26 +144,26 @@ func DeleteNamespace(namespace string, deletePositions, deleteFiles bool) error 
 
 	if deletePositions {
 		if err := DeletePositionsByNamespace(namespace); err != nil {
-			log.Printf("⚠️ Could not cleanup positions for %s: %v", namespace, err)
+			applog.Warnf("Could not cleanup positions for %s: %v", namespace, err)
 		}
 	}
 
 	if deleteFiles {
 		if err := DeleteNamespaceFilesAll(namespace); err != nil {
-			log.Printf("⚠️ Could not delete namespace files for %s: %v", namespace, err)
+			applog.Warnf("Could not delete namespace files for %s: %v", namespace, err)
 		}
 	} else {
 		// What an older backend left on disk goes once it is only the marker.
 		if err := DeleteNamespaceFileDir(namespace); err != nil {
-			log.Printf("⚠️ Could not cleanup namespace files folder %s: %v", namespace, err)
+			applog.Warnf("Could not cleanup namespace files folder %s: %v", namespace, err)
 		}
 	}
 
 	if err := DeleteNamespaceDriverOperationHistory(namespace); err != nil {
-		log.Printf("⚠️ Could not cleanup driver operation history for %s: %v", namespace, err)
+		applog.Warnf("Could not cleanup driver operation history for %s: %v", namespace, err)
 	}
 	if err := DeleteNamespaceLinkAttributes(namespace); err != nil {
-		log.Printf("⚠️ Could not cleanup link attributes for %s: %v", namespace, err)
+		applog.Warnf("Could not cleanup link attributes for %s: %v", namespace, err)
 	}
 
 	return nil
@@ -213,7 +213,7 @@ func GetInterfacesInNamespace(namespace string) (map[string]map[string]interface
 					if inspector, ok := drv.(drivers_meta.EffectiveInterfaceStateInspector); ok {
 						s, inspectErr := inspector.GetEffectiveInterfaceStates(namespace, podName)
 						if inspectErr != nil {
-							log.Printf("⚠️ EffectiveInterfaceStateInspector failed for %s/%s: %v, falling back to ip a", namespace, podName, inspectErr)
+							applog.Warnf("EffectiveInterfaceStateInspector failed for %s/%s: %v, falling back to ip a", namespace, podName, inspectErr)
 						} else {
 							intfCh <- intfResult{states: s}
 							return
@@ -247,7 +247,7 @@ func GetInterfacesInNamespace(namespace string) (map[string]map[string]interface
 			if len(intfStates) == 0 {
 				stdout, _, err := ExecNetns(namespace, podName, []string{"ip", "a"})
 				if err != nil {
-					log.Printf("❌ ip a failed for pod %s: %v", podName, err)
+					applog.Errorf("ip a failed for pod %s: %v", podName, err)
 					<-natCh
 					return
 				}

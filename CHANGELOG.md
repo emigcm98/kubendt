@@ -20,6 +20,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A link tool in the graph joins two nodes with a click on each, added by a modify.
 - `tcparams.slot` is netem's slots, which release packets in bursts as a radio or Wi-Fi MAC sends, in the API and in the traffic control panel.
 - A running node's icon is changed from its panel or with `PUT /network/node-icon/{namespace}/{node}`, for every replica and with no pod recreated.
+- `KUBENDT_LOG_LEVEL`, also a setting, is the level the backend logs from (`debug`, `info`, `warn`, `error`). A request that only reads is `debug`.
+- The cluster page has a Logs tab with the backend's log since it started, for admins (`GET /backend/logs`).
 
 ### Changed
 
@@ -31,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `add_qdisc` changes a netem or a tbf of the same kind in place, keeping what it has queued, and a configure runs a pod's shaping actions in one exec.
 - A netem with a `rate` and no `limit` gets a queue sized to that rate in place of netem's 1000 packets, and the panel leaves the limit to the platform unless one is typed.
 - On KubeNDT Meshnet a jitter distribution, a Gilbert-Elliott loss and a slot are declared in the Topology like the rest of a netem, where the installed CRD has them.
+- A line of the backend's log starts with its level in place of an emoji.
 
 ### Fixed
 

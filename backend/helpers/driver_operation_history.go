@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"kubendt/actions"
+	"kubendt/applog"
 	"kubendt/types"
-	"log"
 	"runtime"
 	"strings"
 	"sync"
@@ -255,12 +255,12 @@ func replayPodHistory(namespace, podName string, declared map[string]bool, keep 
 	prune := func(op PersistedDriverOperation, why string, cause error) {
 		if keep {
 			errs = append(errs, fmt.Sprintf("%s (id %d): %s: %v", op.ActionType, op.ID, why, cause))
-			log.Printf("⚠️ Persisted operation id=%d of %s/%s kept after %s: %v", op.ID, namespace, podName, why, cause)
+			applog.Warnf("Persisted operation id=%d of %s/%s kept after %s: %v", op.ID, namespace, podName, why, cause)
 			return
 		}
 		h.Delete(op.ID)
 		pruned++
-		log.Printf("🧹 Removed persisted operation id=%d for %s/%s after %s: %v", op.ID, namespace, podName, why, cause)
+		applog.Infof("Removed persisted operation id=%d for %s/%s after %s: %v", op.ID, namespace, podName, why, cause)
 	}
 
 	for _, op := range ops {
@@ -272,7 +272,7 @@ func replayPodHistory(namespace, podName string, declared map[string]bool, keep 
 			if !keep {
 				h.Delete(op.ID)
 				pruned++
-				log.Printf("🧹 Removed persisted non-persist operation id=%d for %s/%s", op.ID, namespace, podName)
+				applog.Infof("Removed persisted non-persist operation id=%d for %s/%s", op.ID, namespace, podName)
 			}
 			continue
 		}
@@ -291,7 +291,7 @@ func replayPodHistory(namespace, podName string, declared map[string]bool, keep 
 	// apply. A transient transport error aborts the replay and keeps the ops,
 	// a permanent error prunes the op (every op of a failed batch).
 	for i := range plans {
-		log.Printf("🔁 Replaying persisted operation id=%d type=%s for pod %s/%s", planOps[i].ID, plans[i].Action.Type, namespace, podName)
+		applog.Debugf("Replaying persisted operation id=%d type=%s for pod %s/%s", planOps[i].ID, plans[i].Action.Type, namespace, podName)
 	}
 	outcomes, abortErr := RunPlannedActions(namespace, podName, plans, RunOptions{Exec: execWithReplayRetry, Abort: isTransientExecError})
 	replayed := 0
@@ -305,7 +305,7 @@ func replayPodHistory(namespace, podName string, declared map[string]bool, keep 
 		}
 		replayed++
 		h.Touch(planOps[i].ID)
-		log.Printf("✅ Replayed persisted operation id=%d for pod %s/%s", planOps[i].ID, namespace, podName)
+		applog.Debugf("Replayed persisted operation id=%d for pod %s/%s", planOps[i].ID, namespace, podName)
 	}
 	// The history goes back in one write whatever the outcome: the pruned
 	// entries are gone and the replayed ones carry today's stamp.
@@ -313,7 +313,7 @@ func replayPodHistory(namespace, podName string, declared map[string]bool, keep 
 		errs = append(errs, fmt.Sprintf("could not write the history back: %v", err))
 	}
 	if abortErr != nil {
-		log.Printf("⏳ Transient executor error replaying %s/%s, aborting replay (ops preserved): %v", namespace, podName, abortErr)
+		applog.Infof("Transient executor error replaying %s/%s, aborting replay (ops preserved): %v", namespace, podName, abortErr)
 		return DriverReplayStats{Total: len(ops), Replayed: replayed, Pruned: pruned},
 			&TransientReplayError{Namespace: namespace, PodName: podName, Err: abortErr}
 	}
@@ -322,7 +322,7 @@ func replayPodHistory(namespace, podName string, declared map[string]bool, keep 
 		return DriverReplayStats{Total: len(ops), Replayed: replayed, Pruned: pruned}, fmt.Errorf("errors replaying operations for %s/%s: %s", namespace, podName, strings.Join(errs, " | "))
 	}
 
-	log.Printf("♻️ Persisted operations replay summary for pod %s/%s: total=%d replayed=%d pruned=%d", namespace, podName, len(ops), replayed, pruned)
+	applog.Infof("Persisted operations replay summary for pod %s/%s: total=%d replayed=%d pruned=%d", namespace, podName, len(ops), replayed, pruned)
 	return DriverReplayStats{Total: len(ops), Replayed: replayed, Pruned: pruned}, nil
 }
 

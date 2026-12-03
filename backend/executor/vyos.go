@@ -3,7 +3,7 @@ package executor
 import (
 	"encoding/json"
 	"fmt"
-	"log"
+	"kubendt/applog"
 	"strings"
 	"time"
 )
@@ -81,7 +81,7 @@ func vyosAPINotThere(output string, err error) bool {
 func retryVyOSAPI(executor, pod, namespace string, run func() (string, error)) (string, error) {
 	out, err := run()
 	for try := 1; try <= vyosAPIRetries && vyosAPINotThere(out, err); try++ {
-		log.Printf("⏳ %s on %s/%s: the guest's API is not answering yet, trying again (%d of %d)", executor, namespace, pod, try, vyosAPIRetries)
+		applog.Infof("%s on %s/%s: the guest's API is not answering yet, trying again (%d of %d)", executor, namespace, pod, try, vyosAPIRetries)
 		time.Sleep(vyosAPIRetryPause)
 		out, err = run()
 	}

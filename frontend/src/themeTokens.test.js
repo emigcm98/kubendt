@@ -10,6 +10,8 @@ const SAME_IN_BOTH = new Set([
   '--console-fg',
   '--console-muted',
   '--console-accent',
+  '--console-warn',
+  '--console-error',
   '--shadow-color',
   '--scrim-color',
   '--warning',

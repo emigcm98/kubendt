@@ -1,10 +1,10 @@
 package handlers
 
 import (
-	"log"
 	"net/http"
 	"strings"
 
+	"kubendt/applog"
 	"kubendt/helpers"
 
 	"github.com/gin-gonic/gin"
@@ -29,7 +29,7 @@ func GetLinks(c *gin.Context) {
 
 	links, err := helpers.BuildLinkStatus(namespace)
 	if err != nil {
-		log.Printf("❌ Could not build link status for %s: %v", namespace, err)
+		applog.Errorf("Could not build link status for %s: %v", namespace, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}

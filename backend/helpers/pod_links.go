@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 	"regexp"
 	"sort"
@@ -15,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -419,7 +419,7 @@ func (p *StampedPod) writeLinks(fresh bool, accept map[string]bool) bool {
 		"metadata": map[string]interface{}{"uid": string(p.UID), "annotations": map[string]interface{}{PodLinksAnnotation: value(record), PodRemakesAnnotation: value(counts)}},
 	})
 	if _, err := kubeclient.Clientset.CoreV1().Pods(p.Namespace).Patch(context.TODO(), p.Name, k8stypes.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
-		log.Printf("⚠️ Could not record the interfaces of %s/%s: %v", p.Namespace, p.Name, err)
+		applog.Warnf("Could not record the interfaces of %s/%s: %v", p.Namespace, p.Name, err)
 		return false
 	}
 	return true

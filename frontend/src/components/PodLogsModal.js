@@ -19,7 +19,7 @@ const TAIL_OPTIONS = [200, 500, 2000, 0];
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, 'g');
 
 // The line with what the filter matched marked, case aside as the filter.
-const markHits = (line, needle) => {
+export const markHits = (line, needle) => {
   const parts = [];
   const lower = line.toLowerCase();
   let from = 0;

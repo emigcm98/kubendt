@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"kubendt/applog"
 	"kubendt/helpers"
 	"kubendt/kubeclient"
 
@@ -131,7 +131,7 @@ func GetPodLogs(c *gin.Context) {
 	c.Header("Content-Type", "text/plain; charset=utf-8")
 	c.Status(http.StatusOK)
 	if _, err := io.Copy(c.Writer, stream); err != nil {
-		log.Printf("⚠️ Log read of %s/%s stopped: %v", namespace, meta.Pod, err)
+		applog.Warnf("Log read of %s/%s stopped: %v", namespace, meta.Pod, err)
 	}
 }
 
@@ -151,7 +151,7 @@ func PodLogsWebSocket(c *gin.Context) {
 
 	ws, err := upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
-		log.Println("❌ Error WebSocket upgrade:", err)
+		applog.Errorf("Error WebSocket upgrade: %v", err)
 		return
 	}
 	defer ws.Close()

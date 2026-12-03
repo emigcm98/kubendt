@@ -3,11 +3,11 @@ package helpers
 import (
 	"errors"
 	"fmt"
-	"log"
 	"strconv"
 	"strings"
 
 	"kubendt/actions"
+	"kubendt/applog"
 	drivers_meta "kubendt/drivers/meta"
 	"kubendt/executor"
 	"kubendt/types"
@@ -192,7 +192,7 @@ func RunPlannedActions(namespace, podName string, plans []PlannedAction, opts Ru
 				return err
 			})
 			if output != "" {
-				log.Printf("ℹ️ Batch exec output [%s] pod=%s:\n%s", p.Executor, podName, output)
+				applog.Debugf("Batch exec output [%s] pod=%s:\n%s", p.Executor, podName, output)
 			}
 			if execErr != nil && opts.Abort != nil && opts.Abort(execErr) {
 				outcomes[i].Err = execErr
@@ -201,7 +201,7 @@ func RunPlannedActions(namespace, podName string, plans []PlannedAction, opts Ru
 			for k := i; k < j; k++ {
 				outcomes[k] = ActionOutcome{Ran: true, Err: execErr}
 				if execErr != nil {
-					log.Printf("❌ %s on %s/%s: %v", plans[k].Action.Type, namespace, podName, execErr)
+					applog.Errorf("%s on %s/%s: %v", plans[k].Action.Type, namespace, podName, execErr)
 				}
 			}
 			i = j
@@ -230,7 +230,7 @@ func RunPlannedActions(namespace, podName string, plans []PlannedAction, opts Ru
 				outcomes[k] = ActionOutcome{Ran: true, Output: results[k-i].Output, Err: err}
 				if err != nil {
 					outcomes[k].Output = ""
-					log.Printf("❌ %s on %s/%s: %v", plans[k].Action.Type, namespace, podName, err)
+					applog.Errorf("%s on %s/%s: %v", plans[k].Action.Type, namespace, podName, err)
 				}
 			}
 			i = j
@@ -261,7 +261,7 @@ func RunPlannedActions(namespace, podName string, plans []PlannedAction, opts Ru
 				}
 				for k := i; k < j; k++ {
 					outcomes[k] = ActionOutcome{Ran: true, Err: execErr}
-					log.Printf("❌ %s on %s/%s: %v", plans[k].Action.Type, namespace, podName, execErr)
+					applog.Errorf("%s on %s/%s: %v", plans[k].Action.Type, namespace, podName, execErr)
 				}
 				i = j
 				continue
@@ -271,7 +271,7 @@ func RunPlannedActions(namespace, podName string, plans []PlannedAction, opts Ru
 				r := results[k-i]
 				outcomes[k] = ActionOutcome{Ran: true, Output: r.Output, Err: r.err()}
 				if r.err() != nil {
-					log.Printf("❌ %s on %s/%s: %v", plans[k].Action.Type, namespace, podName, r.err())
+					applog.Errorf("%s on %s/%s: %v", plans[k].Action.Type, namespace, podName, r.err())
 				}
 			}
 			i = j
@@ -297,7 +297,7 @@ func RunPlannedActions(namespace, podName string, plans []PlannedAction, opts Ru
 					outcomes[i].Err = execErr
 					return outcomes, execErr
 				}
-				log.Printf("❌ %s on %s/%s: %v", p.Action.Type, namespace, podName, execErr)
+				applog.Errorf("%s on %s/%s: %v", p.Action.Type, namespace, podName, execErr)
 				actionErr = execErr
 				break
 			}

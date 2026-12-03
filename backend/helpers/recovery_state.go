@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
+	"kubendt/applog"
 	"kubendt/kubeclient"
 
 	v1 "k8s.io/api/core/v1"
@@ -56,7 +56,7 @@ func EnsureRecoveryAdopted(namespace string) {
 		return
 	}
 	if err := MarkRecoveryAdopted(namespace); err != nil {
-		log.Printf("⚠️ Could not mark %s as adopted by the recovery: %v", namespace, err)
+		applog.Warnf("Could not mark %s as adopted by the recovery: %v", namespace, err)
 	}
 }
 
@@ -93,7 +93,7 @@ func (p *StampedPod) SetRecoveryError(reason string) {
 		"metadata": map[string]interface{}{"uid": string(p.UID), "annotations": map[string]interface{}{RecoveryErrorAnnotation: value}},
 	})
 	if _, err := kubeclient.Clientset.CoreV1().Pods(p.Namespace).Patch(context.TODO(), p.Name, k8stypes.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
-		log.Printf("⚠️ Could not note the recovery's outcome on %s/%s: %v", p.Namespace, p.Name, err)
+		applog.Warnf("Could not note the recovery's outcome on %s/%s: %v", p.Namespace, p.Name, err)
 	}
 }
 
@@ -117,6 +117,6 @@ func RecordPodEvent(pod *StampedPod, eventType, reason, message string) {
 		Count:          1,
 	}
 	if _, err := kubeclient.Clientset.CoreV1().Events(pod.Namespace).Create(context.TODO(), ev, metav1.CreateOptions{}); err != nil {
-		log.Printf("⚠️ Could not write the event %s on %s/%s: %v", reason, pod.Namespace, pod.Name, err)
+		applog.Warnf("Could not write the event %s on %s/%s: %v", reason, pod.Namespace, pod.Name, err)
 	}
 }

@@ -2,10 +2,10 @@ package helpers
 
 import (
 	"fmt"
+	"kubendt/applog"
 	drivers_meta "kubendt/drivers/meta"
 	drivers_registry "kubendt/drivers/registry"
 	"kubendt/types"
-	"log"
 	"strings"
 )
 
@@ -62,7 +62,7 @@ func ResolveDriversForNodes(requestNodes []types.NodeSpec) ([]types.Warning, err
 					n.Name, n.Driver, driverType, typ, validDrivers)
 			}
 			if canonical, deprecated := drivers_registry.Canonical(n.Driver); deprecated {
-				log.Printf("⚠️ Node %q names driver %q, a deprecated alias of %q that goes in the next version", n.Name, n.Driver, canonical)
+				applog.Warnf("Node %q names driver %q, a deprecated alias of %q that goes in the next version", n.Name, n.Driver, canonical)
 				warnings = append(warnings, types.Warning{Node: n.Name, Kind: "driver_deprecated",
 					Detail: fmt.Sprintf("driver %q is a deprecated alias of %q and goes in the next version; name %q or drop the field", n.Driver, canonical, canonical)})
 				requestNodes[i].Driver = canonical
@@ -95,7 +95,7 @@ func untestedImage(node, image, driver string, inst any) *types.Warning {
 	if len(known) == 0 || ImageKnown(known, image) {
 		return nil
 	}
-	log.Printf("⚠️ Node %q runs %q, not an image %s was tried with", node, image, driver)
+	applog.Warnf("Node %q runs %q, not an image %s was tried with", node, image, driver)
 	return &types.Warning{Node: node, Kind: "image_untested",
 		Detail: fmt.Sprintf("image %q is not one %s was tried with (%s); it may work, nothing was checked on it", image, driver, strings.Join(known, ", "))}
 }
