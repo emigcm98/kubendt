@@ -178,3 +178,26 @@ func TestSplitJSONDocuments(t *testing.T) {
 		t.Errorf("text must not split as JSON")
 	}
 }
+
+// A slot reads back as asked: tc gives a max equal to the min and zero
+// counts when none was given.
+func TestParseTCQdiscJSONSlot(t *testing.T) {
+	bare := `[{"kind":"netem","handle":"7040:","root":true,"refcnt":9,"options":{"limit":1000,"slot":{"min-delay":0.02,"max-delay":0.02,"packets":0,"bytes":0},"ecn":false,"gap":0}}]`
+	full := `[{"kind":"netem","handle":"7040:","root":true,"refcnt":9,"options":{"limit":1000,"delay":{"delay":0.005,"jitter":0,"correlation":0},"slot":{"min-delay":0.01,"max-delay":0.03,"packets":8,"bytes":12000},"ecn":false,"gap":0}}]`
+	slot := func(raw string) *types.SlotSpec {
+		states, err := ParseTCQdiscJSON(raw)
+		if err != nil || states[""] == nil {
+			t.Fatalf("parse: %v %v", states, err)
+		}
+		return states[""].Slot
+	}
+	if got := slot(bare); got == nil || *got != (types.SlotSpec{MinDelay: "20ms"}) {
+		t.Errorf("a slot alone: %+v", got)
+	}
+	if got := slot(full); got == nil || got.MinDelay != "10ms" || got.MaxDelay != "30ms" || got.Packets == nil || *got.Packets != 8 || got.Bytes == nil || *got.Bytes != 12000 {
+		t.Errorf("a slot with all of it: %+v", got)
+	}
+	if got := slot(tcJSONNetemRate); got != nil {
+		t.Errorf("a netem without a slot: %+v", got)
+	}
+}

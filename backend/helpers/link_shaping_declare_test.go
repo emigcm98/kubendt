@@ -94,6 +94,7 @@ func TestDeclaredShaping(t *testing.T) {
 	for name, in := range map[string]*types.TCParamEntry{
 		"a jitter distribution": {Delay: "10ms", Jitter: "1ms", Distribution: "normal"},
 		"Gilbert-Elliott":       {Gemodel: &types.GemodelSpec{P: "1%"}},
+		"a slot":                {Delay: "10ms", Slot: &types.SlotSpec{MinDelay: "5ms"}},
 		"htb":                   {Qdisc: "htb", Rate: "10mbit", Classes: []types.TCClassEntry{{Rate: "5mbit"}}},
 		"invalid":               {Jitter: "1ms"},
 		"none":                  nil,

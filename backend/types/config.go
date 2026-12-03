@@ -200,7 +200,10 @@ type TCParamEntry struct {
 	ReorderCorrelation string       `json:"reorder_correlation,omitempty" example:"50%"`
 	Limit              *int         `json:"limit,omitempty" example:"1000"` // queue length in packets, 1 to 1000000
 	// Rate caps the bandwidth: netem's link rate emulation, or tbf's rate (required there).
+	// A netem with a rate and no limit gets a queue sized to that rate, its delay and its slot.
 	Rate string `json:"rate,omitempty" example:"10mbit"`
+	// Slot releases what netem holds in bursts, as a radio or Wi-Fi MAC sends.
+	Slot *SlotSpec `json:"slot,omitempty"`
 	// tbf only
 	Burst   string `json:"burst,omitempty" example:"32kbit"` // defaults to 32kbit
 	Latency string `json:"latency,omitempty" example:"50ms"` // 1 to 5000 ms, defaults to 50ms
@@ -238,6 +241,17 @@ type TCMatch struct {
 	DstPort *int   `json:"dstPort,omitempty" example:"80"`
 	DSCP    *int   `json:"dscp,omitempty" example:"46"`
 	VLAN    *int   `json:"vlan,omitempty" example:"10"`
+}
+
+// SlotSpec is netem's slot: packets wait for the next slot, which opens
+// between min_delay and max_delay after the one before (max_delay defaults to
+// min_delay), and each slot lets out at most packets and bytes, any number
+// when left out.
+type SlotSpec struct {
+	MinDelay string `json:"min_delay" example:"5ms"`
+	MaxDelay string `json:"max_delay,omitempty" example:"10ms"`
+	Packets  *int   `json:"packets,omitempty" example:"64"`
+	Bytes    *int   `json:"bytes,omitempty" example:"100000"`
 }
 
 // GemodelSpec is netem's Gilbert-Elliott loss model: p is the probability of

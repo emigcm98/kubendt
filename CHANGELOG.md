@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The state browser marks what no lab uses any more as `orphan`, and `DELETE /state/{namespace}/{kind}/{name}` removes one, for the owner account alone.
 - A node may name the icon the graph draws it with (`icon`, one of `GET /network/node-icons`), or name only its driver, which gives its type.
 - A link tool in the graph joins two nodes with a click on each, added by a modify.
+- `tcparams.slot` is netem's slots, which release packets in bursts as a radio or Wi-Fi MAC sends, in the API and in the traffic control panel.
 
 ### Changed
 
@@ -27,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The external network is drawn as a cloud. The examples name each node's driver, give their hosts icons and use link kinds, so 5, 8 and 9 need KubeNDT Meshnet with them.
 - On KubeNDT Meshnet the recovery tells an interface made anew from the daemon's count of remakes, and asks the pod only when the count does not say.
 - `add_qdisc` changes a netem or a tbf of the same kind in place, keeping what it has queued, and a configure runs a pod's shaping actions in one exec.
+- A netem with a `rate` and no `limit` gets a queue sized to that rate in place of netem's 1000 packets, and the panel leaves the limit to the platform unless one is typed.
 
 ### Fixed
 

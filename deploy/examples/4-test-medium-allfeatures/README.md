@@ -348,7 +348,7 @@ Delay, loss and bandwidth can also go together in one `netem`, which is what the
 }
 ```
 
-`gemodel` replaces `loss` with a bursty Gilbert-Elliott model (`p`, `r`, `1-h`, `1-k`), and `reorder` and `corrupt` are available too. See the Swagger description of `tcparams` for the units and ranges.
+`gemodel` replaces `loss` with a bursty Gilbert-Elliott model (`p`, `r`, `1-h`, `1-k`), `slot` releases packets in bursts (`min_delay`, `max_delay`, `packets`, `bytes`), and `reorder` and `corrupt` are available too. See the Swagger description of `tcparams` for the units and ranges.
 
 With `htb`, the link rate is split into classes. Each class has a guaranteed `rate`, a `ceil` it may borrow up to, a `prio` (lower is served first), the `match` rules that send traffic to it and a leaf queue: `pfifo` with a `limit`, `fq_codel`, `sfq`, or `netem` with a `shaping`. Exactly one class is the `default` for the rest. This keeps pings responsive while a bulk transfer fills the link, the usual QoS exercise:
 

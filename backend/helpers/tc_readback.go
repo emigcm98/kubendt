@@ -287,11 +287,30 @@ func readNetemOptions(s *types.QdiscState, opts json.RawMessage) {
 		Corrupt   *struct{ Corrupt, Correlation float64 }       `json:"corrupt"`
 		Reorder   *struct{ Reorder, Correlation float64 }       `json:"reorder"`
 		Rate      *struct{ Rate float64 }                       `json:"rate"`
+		Slot      *struct {
+			MinDelay float64 `json:"min-delay"`
+			MaxDelay float64 `json:"max-delay"`
+			Packets  int     `json:"packets"`
+			Bytes    int     `json:"bytes"`
+		} `json:"slot"`
 	}
 	if err := json.Unmarshal(opts, &o); err != nil {
 		return
 	}
 	s.Limit = o.Limit
+	// tc gives a max equal to the min and zero counts when none was asked.
+	if o.Slot != nil && o.Slot.MinDelay > 0 {
+		s.Slot = &types.SlotSpec{MinDelay: fmtTCMs(o.Slot.MinDelay * 1000)}
+		if o.Slot.MaxDelay > o.Slot.MinDelay {
+			s.Slot.MaxDelay = fmtTCMs(o.Slot.MaxDelay * 1000)
+		}
+		if o.Slot.Packets > 0 {
+			s.Slot.Packets = &o.Slot.Packets
+		}
+		if o.Slot.Bytes > 0 {
+			s.Slot.Bytes = &o.Slot.Bytes
+		}
+	}
 	if o.Delay != nil && o.Delay.Delay > 0 {
 		s.Delay = fmtTCMs(o.Delay.Delay * 1000)
 		if o.Delay.Jitter > 0 {

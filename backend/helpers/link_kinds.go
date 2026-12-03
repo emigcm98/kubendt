@@ -210,10 +210,24 @@ const netemDefaultLimit = 1000
 func netemLimitUnder(lineRate string, shaping map[string]interface{}, mtu int) int {
 	bits := rateBits(lineRate)
 	if r, ok := shaping["rate"].(string); ok {
-		if b := rateBits(r); b > 0 && b < bits {
+		if b := rateBits(r); b > 0 && (bits <= 0 || b < bits) {
 			bits = b
 		}
 	}
+	heldMs := 0.0
+	for _, k := range []string{"delay", "jitter"} {
+		if s, ok := shaping[k].(string); ok {
+			if v, err := tcTime(k, s, 0, tcMaxDelayMs); err == nil {
+				heldMs += v.n
+			}
+		}
+	}
+	return netemQueueLimit(bits, heldMs, mtu)
+}
+
+// netemQueueLimit is the packets a netem of that rate keeps: a tenth of a
+// second of it or sixteen frames, a bucket, and what its delay holds.
+func netemQueueLimit(bits, heldMs float64, mtu int) int {
 	if bits <= 0 || mtu <= 0 {
 		return netemDefaultLimit
 	}
@@ -221,23 +235,19 @@ func netemLimitUnder(lineRate string, shaping map[string]interface{}, mtu int) i
 	frame := float64(mtu + 14)
 	bucket := math.Max(perSec/1000, float64(2*(mtu+18)))
 	queue := math.Max(perSec/10, 16*1514) + bucket
-	held := 0.0
-	for _, k := range []string{"delay", "jitter"} {
-		if s, ok := shaping[k].(string); ok {
-			if v, err := tcTime(k, s, 0, tcMaxDelayMs); err == nil {
-				held += perSec * v.n / 1000
-			}
-		}
-	}
-	return int(min(math.Ceil((queue+held)/frame), tcMaxLimit))
+	return int(min(math.Ceil((queue+perSec*heldMs/1000)/frame), tcMaxLimit))
 }
 
-// queueUnderLink gives a netem declared under a link's speed its limit.
+// queueUnderLink gives its limit to a netem declared under a link's speed
+// or with a rate of its own.
 func queueUnderLink(shaping map[string]interface{}, lineRate string, mtu int) map[string]interface{} {
-	if len(shaping) == 0 || lineRate == "" || shaping["qdisc"] != "netem" {
+	if len(shaping) == 0 || shaping["qdisc"] != "netem" {
 		return shaping
 	}
 	if _, has := shaping["limit"]; has {
+		return shaping
+	}
+	if r, _ := shaping["rate"].(string); lineRate == "" && rateBits(r) <= 0 {
 		return shaping
 	}
 	out := maps.Clone(shaping)
@@ -251,7 +261,7 @@ func asAsked(link, shaping map[string]interface{}) map[string]interface{} {
 	limit, ok := linkUID(shaping["limit"])
 	lineRate, _ := link[MeshnetLinkRateField].(string)
 	mtu, _ := linkUID(link["mtu"])
-	if !ok || lineRate == "" {
+	if !ok {
 		return shaping
 	}
 	bare := maps.Clone(shaping)

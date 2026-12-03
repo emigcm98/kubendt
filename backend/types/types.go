@@ -355,6 +355,9 @@ type QdiscState struct {
 	// its parameters (p, r, 1-h, 1-k) in Gemodel.
 	LossModel string            `json:"loss_model,omitempty" example:"gemodel"`
 	Gemodel   map[string]string `json:"gemodel,omitempty"`
+	// Slot is netem's slot, as asked: max_delay is left out when it is
+	// min_delay, a count when there is no cap.
+	Slot *SlotSpec `json:"slot,omitempty"`
 	// Rate is netem's rate or tbf's. Burst and Latency are tbf's.
 	Rate    string `json:"rate,omitempty" example:"500kbit"`
 	Burst   string `json:"burst,omitempty" example:"4096b"`
