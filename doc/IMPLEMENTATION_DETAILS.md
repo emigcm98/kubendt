@@ -113,6 +113,7 @@ Drivers can override methods (e.g., HostDriver overrides ReplaceIP with idempote
 **Driver Assignment** (ResolveDriversForNodes):
 
 - QEMU nodes: error if explicit driver specified
+- A node names its type, its driver or both; with the driver alone, the type is the driver's (`FillNodeType`)
 - Non-QEMU nodes:
   - No driver → use default for node type (host/switch/router)
   - Explicit driver → validate registration and type compatibility

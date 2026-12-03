@@ -112,3 +112,21 @@ test('a link draws as its kind does, with a legend for the strokes in use', () =
   expect(serial.height).toBeGreaterThan(plain.height);
   expect(serial.width).toBe(plain.width);
 });
+
+test('a drawing on several nodes has ids of its own on each', () => {
+  const drawing =
+    '<svg viewBox="0 0 10 10"><defs><linearGradient id="g"/></defs><rect fill="url(#g)"/></svg>';
+  const two = nodes
+    .slice(0, 2)
+    .map((n) => ({ ...n, data: { ...n.data, type: 'host', icon: undefined } }));
+  const out = paintGraph({
+    nodes: two,
+    edges: [],
+    margin: 0,
+    icons: { ...icons, server: drawing },
+  });
+  const ids = [...out.svg.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(ids.length).toBe(2);
+  for (const id of ids) expect(out.svg).toContain(`url(#${id})`);
+});

@@ -3,7 +3,8 @@
     {
       "name": "amf",
       "image": "ghcr.io/herlesupreeth/docker_open5gs:master",
-      "type": "host",
+      "driver": "HostDriver",
+      "icon": "server",
       "replicas": 1,
       "commands": [
         "sh",
@@ -38,7 +39,8 @@
     {
       "name": "smf",
       "image": "ghcr.io/herlesupreeth/docker_open5gs:master",
-      "type": "host",
+      "driver": "HostDriver",
+      "icon": "server",
       "replicas": 1,
       "commands": [
         "sh",
@@ -79,7 +81,8 @@
     {
       "name": "nrf",
       "image": "ghcr.io/herlesupreeth/docker_open5gs:master",
-      "type": "host",
+      "driver": "HostDriver",
+      "icon": "server",
       "replicas": 1,
       "commands": [
         "sh",
@@ -111,7 +114,8 @@
     {
       "name": "scp",
       "image": "ghcr.io/herlesupreeth/docker_open5gs:master",
-      "type": "host",
+      "driver": "HostDriver",
+      "icon": "server",
       "replicas": 1,
       "commands": [
         "sh",
@@ -142,7 +146,8 @@
     {
       "name": "ausf",
       "image": "ghcr.io/herlesupreeth/docker_open5gs:master",
-      "type": "host",
+      "driver": "HostDriver",
+      "icon": "server",
       "replicas": 1,
       "commands": [
         "sh",
@@ -174,7 +179,8 @@
     {
       "name": "udm",
       "image": "ghcr.io/herlesupreeth/docker_open5gs:master",
-      "type": "host",
+      "driver": "HostDriver",
+      "icon": "server",
       "replicas": 1,
       "commands": [
         "sh",
@@ -216,7 +222,8 @@
     {
       "name": "udr",
       "image": "ghcr.io/herlesupreeth/docker_open5gs:master",
-      "type": "host",
+      "driver": "HostDriver",
+      "icon": "server",
       "replicas": 1,
       "commands": [
         "sh",
@@ -249,7 +256,8 @@
     {
       "name": "pcf",
       "image": "ghcr.io/herlesupreeth/docker_open5gs:master",
-      "type": "host",
+      "driver": "HostDriver",
+      "icon": "server",
       "replicas": 1,
       "commands": [
         "sh",
@@ -282,7 +290,8 @@
     {
       "name": "udsf",
       "image": "mongo:8.0",
-      "type": "host",
+      "driver": "HostDriver",
+      "icon": "database",
       "replicas": 1,
       "commands": [
         "docker-entrypoint.sh",
@@ -302,7 +311,8 @@
     {
       "name": "upf",
       "image": "ghcr.io/herlesupreeth/docker_open5gs:master",
-      "type": "host",
+      "driver": "HostDriver",
+      "icon": "server",
       "replicas": 1,
       "commands": [
         "sh",
@@ -352,7 +362,8 @@
     {
       "name": "webui",
       "image": "ghcr.io/herlesupreeth/docker_open5gs:master",
-      "type": "host",
+      "driver": "HostDriver",
+      "icon": "server",
       "replicas": 1,
       "commands": [
         "sh",
@@ -378,7 +389,8 @@
     {
       "name": "gnb",
       "image": "gradiant/ueransim:3.3.0",
-      "type": "host",
+      "driver": "HostDriver",
+      "icon": "gnb",
       "replicas": 1,
       "commands": [
         "sh",
@@ -405,8 +417,9 @@
     {
       "name": "ue",
       "image": "gradiant/ueransim:3.3.0",
-      "type": "host",
-      "replicas": 1,
+      "driver": "HostDriver",
+      "icon": "ue",
+      "replicas": 3,
       "commands": [
         "sh",
         "-c",
@@ -438,16 +451,22 @@
       ]
     },
     {
+      "name": "air",
+      "image": "alpine:3.24.2",
+      "driver": "LinuxSwitchDriver",
+      "icon": "wireless-segment",
+      "replicas": 1
+    },
+    {
       "name": "switch",
       "image": "alpine:3.24.2",
-      "type": "switch",
+      "driver": "LinuxSwitchDriver",
       "replicas": 4
     },
     {
       "name": "router",
       "image": "quay.io/frrouting/frr:10.7.1",
       "driver": "FRRRouterDriver",
-      "type": "router",
       "replicas": 2
     }
   ],
@@ -616,10 +635,38 @@
     {
       "localIntf": "eth2",
       "node": "gnb",
-      "peerNode": "ue",
+      "peerNode": "air",
       "peerIntf": "eth1",
       "localIp": "10.6.0.1/24",
-      "peerIp": "10.6.0.2/24"
+      "peerIp": "",
+      "kind": "radio"
+    },
+    {
+      "localIntf": "eth1",
+      "node": "ue-0",
+      "peerNode": "air",
+      "peerIntf": "eth2",
+      "localIp": "10.6.0.2/24",
+      "peerIp": "",
+      "kind": "radio"
+    },
+    {
+      "localIntf": "eth1",
+      "node": "ue-1",
+      "peerNode": "air",
+      "peerIntf": "eth3",
+      "localIp": "10.6.0.3/24",
+      "peerIp": "",
+      "kind": "radio"
+    },
+    {
+      "localIntf": "eth1",
+      "node": "ue-2",
+      "peerNode": "air",
+      "peerIntf": "eth4",
+      "localIp": "10.6.0.4/24",
+      "peerIp": "",
+      "kind": "radio"
     }
   ],
   "layout": {
@@ -681,15 +728,15 @@
         "y": -116
       },
       "ue-0": {
-        "x": -53,
-        "y": 230
+        "x": -190,
+        "y": 140
       },
       "upf-0": {
         "x": 574,
         "y": 378
       },
       "gnb-0": {
-        "x": 67,
+        "x": 70,
         "y": 230
       },
       "switch-0": {
@@ -703,16 +750,28 @@
       "switch-3": {
         "x": 322,
         "y": 82
+      },
+      "air-0": {
+        "x": -55,
+        "y": 230
+      },
+      "ue-1": {
+        "x": -190,
+        "y": 230
+      },
+      "ue-2": {
+        "x": -190,
+        "y": 320
       }
     },
     "annotations": [
       {
         "id": "ran",
         "type": "rect",
-        "x": -81,
-        "y": 190,
-        "width": 240,
-        "height": 150,
+        "x": -225,
+        "y": 105,
+        "width": 385,
+        "height": 310,
         "text": "RAN",
         "border": "dashed",
         "text_anchor": "top-left"

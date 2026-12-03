@@ -2460,6 +2460,26 @@ const docTemplate = `{
                 }
             }
         },
+        "/network/node-icons": {
+            "get": {
+                "description": "The drawings a node may name in ` + "`" + `nodes[].icon` + "`" + ` of a topology, and the one each node type is drawn with when it names none. A deploy or a modify that names another answers 400.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "List node icons",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.NodeIconsResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/network/positions/{namespace}": {
             "get": {
                 "description": "Returns the saved visual positions for nodes in a namespace.",
@@ -2551,7 +2571,7 @@ const docTemplate = `{
         },
         "/pods/counters/{namespace}/{podName}": {
             "get": {
-                "description": "Returns the kernel counters (bytes, packets, errors, drops, per direction) of every data interface of a pod, read from /proc/net/dev with one exec. ` + "`" + `at` + "`" + ` is the read time in Unix milliseconds, so two reads give rates.",
+                "description": "Returns the kernel counters (bytes, packets, errors, drops, per direction) of every data interface of a pod, read from /proc/net/dev with one exec. ` + "`" + `uptime_ms` + "`" + ` is the node's clock read in that same exec and ` + "`" + `pod_uid` + "`" + ` the pod's, so two reads of one pod give exact rates whatever the exec took; ` + "`" + `at` + "`" + ` is when the read came back, in Unix milliseconds, to set pods side by side.",
                 "produces": [
                     "application/json"
                 ],
@@ -6847,6 +6867,42 @@ const docTemplate = `{
                 }
             }
         },
+        "types.NodeIconDoc": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string",
+                    "example": "Desktop PC"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "desktop"
+                }
+            }
+        },
+        "types.NodeIconsResponse": {
+            "type": "object",
+            "properties": {
+                "by_type": {
+                    "description": "The icon of a node that names none, by its type.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "example": {
+                        "host": "server",
+                        "router": "router",
+                        "switch": "switch"
+                    }
+                },
+                "icons": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.NodeIconDoc"
+                    }
+                }
+            }
+        },
         "types.NodeOSInfoDoc": {
             "type": "object",
             "properties": {
@@ -6927,6 +6983,11 @@ const docTemplate = `{
                     "additionalProperties": {
                         "type": "string"
                     }
+                },
+                "icon": {
+                    "description": "Icon is the drawing the graph shows the node with, by name from\nGET /network/node-icons. Without it the node's type decides.",
+                    "type": "string",
+                    "example": "desktop"
                 },
                 "image": {
                     "type": "string",
@@ -7089,6 +7150,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "at": {
+                    "description": "At is the backend's clock when the read came back, to set pods side by side.",
                     "type": "integer",
                     "example": 1760260000000
                 },
@@ -7101,6 +7163,15 @@ const docTemplate = `{
                 "pod": {
                     "type": "string",
                     "example": "router1-0"
+                },
+                "pod_uid": {
+                    "type": "string",
+                    "example": "3f2a6c1e-8d4b-4f0a-9c7e-2b1d5e6f7a80"
+                },
+                "uptime_ms": {
+                    "description": "UptimeMs is the node's clock read in the same exec as the counters, so\ntwo reads of one pod give exact rates whatever the exec took. Only\nbetween reads with the same PodUID: a pod made again starts its\ncounters over, and another node keeps another clock.",
+                    "type": "integer",
+                    "example": 864012340
                 }
             }
         },

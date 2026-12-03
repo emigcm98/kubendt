@@ -50,9 +50,8 @@ func ApplyAddToExistingTopology(namespace string, request types.DeployRequest, e
 		}
 		newNodeSet[node.Name] = struct{}{}
 
-		typ := node.Type
-		if typ != "host" && typ != "switch" && typ != "router" {
-			return nil, nil, nil, fmt.Errorf("VALIDATION:Node '%s' has invalid type '%s' (expected: host|switch|router)", node.Name, node.Type)
+		if err := FillNodeType(&request.Nodes[i]); err != nil {
+			return nil, nil, nil, fmt.Errorf("VALIDATION:%s", err.Error())
 		}
 
 		switch {
@@ -351,6 +350,7 @@ func GetExistingNodes(namespace string) ([]types.NodeSpec, error) {
 			Replicas:                      replicas,
 			Type:                          sts.Spec.Template.Labels["kubendt/type"],
 			Driver:                        sts.Spec.Template.Labels["kubendt/driver"],
+			Icon:                          sts.Annotations[NodeIconAnnotation],
 			Qemu:                          IsGuestVM(sts.Spec.Template.Labels),
 			TerminationGracePeriodSeconds: gracePeriod,
 			NodeSelector:                  sts.Spec.Template.Spec.NodeSelector,

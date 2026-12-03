@@ -14,9 +14,7 @@ import StateTab from './podpanel/StateTab';
 import ConfigTab from './podpanel/ConfigTab';
 import LinksTab from './podpanel/LinksTab';
 import VarsTab from './podpanel/VarsTab';
-import pcIcon from '../assets/images/nodes/host.svg';
-import routerIcon from '../assets/images/nodes/router.svg';
-import switchIcon from '../assets/images/nodes/switch.svg';
+import { iconName, iconOf } from './nodeIcons';
 import { ReactComponent as RefreshIcon } from '../assets/images/icons/refresh.svg';
 import { ReactComponent as TrashIcon } from '../assets/images/icons/trash.svg';
 import { ReactComponent as LogsIcon } from '../assets/images/icons/logs.svg';
@@ -593,12 +591,8 @@ const PodInfoPanel = ({
       >
         <div className="pod-panel-head">
           <h3 className="pod-panel-title" title={displayName}>
-            {pod.type === 'host' && <img src={pcIcon} alt="Host" className="pod-type-icon" />}
-            {pod.type === 'router' && (
-              <img src={routerIcon} alt="Router" className="pod-type-icon" />
-            )}
-            {pod.type === 'switch' && (
-              <img src={switchIcon} alt="Switch" className="pod-type-icon" />
+            {pod.type !== 'external' && (
+              <img src={iconOf(pod).src} alt={iconName(pod)} className="pod-type-icon" />
             )}
             <span className="pod-panel-name">{displayName}</span>
           </h3>

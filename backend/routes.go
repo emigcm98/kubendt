@@ -156,6 +156,7 @@ func SetupRoutes(router *gin.Engine) {
 		// Links as realized on the cluster (veth / vxlan / external)
 		netGroup.GET("/links/:namespace", handlers.GetLinks)
 		netGroup.GET("/link-kinds", handlers.GetLinkKinds)
+		netGroup.GET("/node-icons", handlers.GetNodeIcons)
 		// Save node positions
 		netGroup.POST("/positions/:namespace", handlers.SaveNodePositions)
 		// Get node positions

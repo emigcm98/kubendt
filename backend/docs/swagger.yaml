@@ -2339,6 +2339,31 @@ definitions:
         example: 1450
         type: integer
     type: object
+  types.NodeIconDoc:
+    properties:
+      label:
+        example: Desktop PC
+        type: string
+      name:
+        example: desktop
+        type: string
+    type: object
+  types.NodeIconsResponse:
+    properties:
+      by_type:
+        additionalProperties:
+          type: string
+        description: The icon of a node that names none, by its type.
+        example:
+          host: server
+          router: router
+          switch: switch
+        type: object
+      icons:
+        items:
+          $ref: '#/definitions/types.NodeIconDoc'
+        type: array
+    type: object
   types.NodeOSInfoDoc:
     properties:
       architecture:
@@ -2399,6 +2424,12 @@ definitions:
         additionalProperties:
           type: string
         type: object
+      icon:
+        description: |-
+          Icon is the drawing the graph shows the node with, by name from
+          GET /network/node-icons. Without it the node's type decides.
+        example: desktop
+        type: string
       image:
         example: quay.io/frrouting/frr:10.7.1
         type: string
@@ -2529,6 +2560,8 @@ definitions:
   types.PodCountersResponse:
     properties:
       at:
+        description: At is the backend's clock when the read came back, to set pods
+          side by side.
         example: 1760260000000
         type: integer
       interfaces:
@@ -2538,6 +2571,17 @@ definitions:
       pod:
         example: router1-0
         type: string
+      pod_uid:
+        example: 3f2a6c1e-8d4b-4f0a-9c7e-2b1d5e6f7a80
+        type: string
+      uptime_ms:
+        description: |-
+          UptimeMs is the node's clock read in the same exec as the counters, so
+          two reads of one pod give exact rates whatever the exec took. Only
+          between reads with the same PodUID: a pod made again starts its
+          counters over, and another node keeps another clock.
+        example: 864012340
+        type: integer
     type: object
   types.PodDriverHistoryResponseDoc:
     properties:
@@ -5362,6 +5406,21 @@ paths:
       summary: Modify network topology
       tags:
       - network
+  /network/node-icons:
+    get:
+      description: The drawings a node may name in `nodes[].icon` of a topology, and
+        the one each node type is drawn with when it names none. A deploy or a modify
+        that names another answers 400.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/types.NodeIconsResponse'
+      summary: List node icons
+      tags:
+      - network
   /network/positions/{namespace}:
     get:
       description: Returns the saved visual positions for nodes in a namespace.
@@ -5448,7 +5507,10 @@ paths:
     get:
       description: Returns the kernel counters (bytes, packets, errors, drops, per
         direction) of every data interface of a pod, read from /proc/net/dev with
-        one exec. `at` is the read time in Unix milliseconds, so two reads give rates.
+        one exec. `uptime_ms` is the node's clock read in that same exec and `pod_uid`
+        the pod's, so two reads of one pod give exact rates whatever the exec took;
+        `at` is when the read came back, in Unix milliseconds, to set pods side by
+        side.
       parameters:
       - description: Namespace name
         in: path

@@ -985,9 +985,8 @@ func DeployNetwork(c *gin.Context) {
 		}
 		seenNodeNames[node.Name] = struct{}{}
 
-		typ := node.Type
-		if typ != "host" && typ != "switch" && typ != "router" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Node '%s' has invalid type '%s' (expected: host|switch|router).", node.Name, node.Type)})
+		if err := helpers.FillNodeType(&request.Nodes[i]); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
 	}
@@ -1630,6 +1629,7 @@ func GetNetwork(c *gin.Context) {
 			Mounts:                        mounts,
 			Replicas:                      replicas,
 			Driver:                        driver,
+			Icon:                          sts.Annotations[helpers.NodeIconAnnotation],
 			TerminationGracePeriodSeconds: gracePeriod,
 			NodeSelector:                  sts.Spec.Template.Spec.NodeSelector,
 			NodeName:                      sts.Spec.Template.Spec.NodeName,

@@ -22,6 +22,9 @@ func ValidateNodeInputs(namespace string, nodes []types.NodeSpec) error {
 		if strings.TrimSpace(node.Image) == "" {
 			return fmt.Errorf("node '%s': image is required", node.Name)
 		}
+		if err := validateNodeIcon(node); err != nil {
+			return err
+		}
 
 		for key := range node.Env {
 			if !envVarNameRe.MatchString(key) {

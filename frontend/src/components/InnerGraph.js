@@ -11,6 +11,7 @@ import {
 } from 'reactflow';
 import { paintGraph, loadIcons, loadIconInsets, readTokens } from './graphPicture';
 import { dashOf, dashPeriod, legendEntries, linkPoints, pathOf, strokeOfKind } from './linkKinds';
+import { iconOf, labelRadii } from './nodeIcons';
 import LinkEdge from './LinkEdge';
 import AnnotationNode from './AnnotationNode';
 import AnnotationToolbar from './AnnotationToolbar';
@@ -118,15 +119,9 @@ const LinkNameLabel = ({ x, y, name, dimmed }) => {
   );
 };
 
-// How far a label sits from the node center, as a fraction of NODE_SIZE: base
-// radius for up/down links (V) and for left/right links (H). Switch and router
-// share these; the host is a bit taller and narrower, so it gets +HOST_DELTA on
-// V and -HOST_DELTA on H. SHIFT is a constant downward nudge (px) on top, scaled
-// per link by how vertical it is. Tune these four.
-const RADIUS_V = NODE_SIZE * 0.54; // up / down (switch, router)
-const RADIUS_H = NODE_SIZE * 0.72; // left / right (switch, router)
-const HOST_DELTA = NODE_SIZE * 0.12; // host: +on V, -on H
-const SHIFT = 5; // downward nudge (px)
+// How far an interface label sits from the node center comes from its icon
+// (labelRadii in nodeIcons.js): a radius for up/down links and one for
+// left/right, with a downward nudge scaled by how vertical the link is.
 const LABEL_STAGGER = NODE_SIZE * 0.45; // a bundle's alternate labels sit this much further along
 
 // --- Auto-fit tuning (single place for both the auto-fit and the fit button) ---
@@ -136,13 +131,6 @@ const LABEL_STAGGER = NODE_SIZE * 0.45; // a bundle's alternate labels sit this 
 const FIT_PADDING = 0.25;
 const FIT_DURATION = 800;
 const FIT_DEBOUNCE_MS = 400;
-
-// Returns { v, h, s } for a node type. External (and anything unknown) reuses
-// the switch/router values, since the external-network node draws as a switch.
-const labelRadii = (type) =>
-  type === 'host'
-    ? { v: RADIUS_V + HOST_DELTA, h: RADIUS_H - HOST_DELTA, s: SHIFT }
-    : { v: RADIUS_V, h: RADIUS_H, s: SHIFT };
 
 // How far the mouse may travel between press and release and still be a
 // click, the same as a node's drag threshold.
@@ -1009,8 +997,8 @@ const InnerGraph = ({
             // which matters on hubs like switch-0 with links at many angles.
             // The downward shift (name clearance) is faded by how vertical the
             // link is, so horizontal labels stay centered on the cable.
-            const sr = labelRadii(sourceNode.data?.type);
-            const tr = labelRadii(targetNode.data?.type);
+            const sr = labelRadii(iconOf(sourceNode.data), NODE_SIZE);
+            const tr = labelRadii(iconOf(targetNode.data), NODE_SIZE);
             const vfactor = Math.abs(uy);
             const srcR = 1 / Math.hypot(ux / sr.h, uy / sr.v);
             const tgtR = 1 / Math.hypot(ux / tr.h, uy / tr.v);

@@ -28,7 +28,7 @@ Nodes deployed:
 | `router` | `VyOSRouterDriver` | `localhost/vyos-router:dev` (QEMU VM) | 2 | `router-0`: edge router with the external uplink, SNAT, DNAT and a static route to the web LAN; `router-1`: internal router. Both run OSPF |
 | `web-server` | `HostDriver` | `nginx:1.31.6-alpine` | 1 | nginx serving the mounted `index.html` |
 
-Nodes without a `driver` in the topology JSON get the default of their type: `HostDriver` for hosts.
+Each node names its driver, which gives its type, and each host the icon the graph draws it with (`icon`, one of `GET /network/node-icons`).
 
 Network segments:
 
@@ -211,4 +211,4 @@ Go to the Namespace File Manager for that namespace.
 - If DNAT does not forward traffic, verify the rule appears in `show nat destination rules` on `router-0`, that the external IP on `eth4` is reachable from the physical network, and that `router-0` has a static route to `10.0.4.0/24` via `router-1` so it can reach `web-server` after translating.
 - If `wget` to `web-server` returns a default nginx page instead of your content, verify the `web-server/index.html` file was created in the namespace file manager before importing the topology.
 
-> Last reviewed: 26 Nov 2026
+> Last reviewed: 3 Dec 2026

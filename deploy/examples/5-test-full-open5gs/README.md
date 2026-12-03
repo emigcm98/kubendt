@@ -1,13 +1,13 @@
 # 5-test-full-open5gs
 
-Full Open5GS 5G Core deployment with a simulated RAN and UE using UERANSIM, validating end-to-end 5G connectivity with KubeNDT:
+Full Open5GS 5G Core deployment with a simulated RAN and three UEs using UERANSIM, validating end-to-end 5G connectivity with KubeNDT:
 
 - All 5GC control-plane network functions (AMF, SMF, NRF, SCP, AUSF, UDM, UDR, PCF)
 - User Plane Function (UPF) with TUN interfaces for UE traffic
 - MongoDB as the subscriber data store (UDSF node), with a `readiness` command that makes the node Ready only when `mongod` answers, so the subscriber import of step 11 never runs too early
 - Open5GS Web UI for subscriber management
 - UERANSIM gNB (`gnb-0`) connected to the host's external network (labeled "External Network" in the topology), N2/N3 traffic reaches AMF and UPF through the routed core network
-- UERANSIM UE (`ue-0`) connected to the gNB via a simulated radio link, establishes a 5G PDU session and routes all traffic through `uesimtun0`
+- Three UERANSIM UEs (`ue-0` to `ue-2`), each a subscriber of its own, sharing the air with the gNB through a wireless segment (`air-0`, a bridge drawn as the air, its four links of kind `radio`); each establishes a 5G PDU session and routes all traffic through `uesimtun0`
 - Multi-segment routed network with internet access via SNAT
 
 ## Table of Contents
@@ -38,12 +38,15 @@ Nodes deployed:
 | `udsf` | `HostDriver` | `mongo:8.0` | 1 | MongoDB (subscriber data store) |
 | `upf` | `HostDriver` | `ghcr.io/herlesupreeth/docker_open5gs:master` | 1 | User Plane Function |
 | `webui` | `HostDriver` | `ghcr.io/herlesupreeth/docker_open5gs:master` | 1 | Open5GS Web UI |
-| `gnb` | `HostDriver` | `gradiant/ueransim:3.3.0` | 1 | UERANSIM gNB, N2/N3 on the host external network, radio link to `ue-0` |
-| `ue` | `HostDriver` | `gradiant/ueransim:3.3.0` | 1 | UERANSIM UE, connects to the gNB, establishes a PDU session |
+| `gnb` | `HostDriver` | `gradiant/ueransim:3.3.0` | 1 | UERANSIM gNB, N2/N3 on the host external network, its radio side on `air-0` |
+| `ue` | `HostDriver` | `gradiant/ueransim:3.3.0` | 3 | UERANSIM UEs, each registers with its own IMSI (the pod's ordinal added to `MSISDN`) and establishes a PDU session |
+| `air` | `LinuxSwitchDriver` | `alpine:3.24.2` | 1 | The wireless segment: one bridge joining the gNB's radio side and the three UEs |
 | `switch` | `LinuxSwitchDriver` | `alpine:3.24.2` | 4 | Linux bridges: `switch-0` control plane, `switch-1` N4 (SMF–UPF), `switch-2` UPF uplink, `switch-3` WebUI |
 | `router` | `FRRRouterDriver` | `quay.io/frrouting/frr:10.7.1` | 2 | `router-0`: edge router with the external uplink and the WebUI DNAT; `router-1`: internet gateway (SNAT) |
 
-Nodes without a `driver` in the topology JSON get the default of their type: `HostDriver` for hosts and `LinuxSwitchDriver` for switches.
+Each node names its driver, which gives its type, and each host the icon the graph draws it with (`icon`, one of `GET /network/node-icons`).
+
+The links to `air` are of kind `radio`, which draws them as radio and gives them no speed of their own. It needs KubeNDT Meshnet with link kinds (`supported` in `GET /network/link-kinds`); on another Meshnet drop the `kind` fields of the topology file.
 
 Network segments:
 
@@ -55,7 +58,7 @@ Network segments:
 | WebUI | `10.5.3.0/24` | `webui-0` (`.10`), gateway `router-0 eth4` (`.1`) |
 | Router interconnect | `10.5.254.0/30` | `router-0 eth5` (`.1`) ↔ `router-1 eth2` (`.2`) |
 | External uplink | `10.208.x.x/16` | `router-0 eth1` and `gnb-0 eth1`, **host external network** (the physical underlay the K8s nodes are connected to; labeled "External Network" in the topology, subnet and gateway are environment-specific) |
-| Radio (N/A) | `10.6.0.0/24` | `gnb-0 eth2` (`.1`) ↔ `ue-0 eth1` (`.2`), simulated radio link |
+| Radio | `10.6.0.0/24` | `gnb-0 eth2` (`.1`) and `ue-0` to `ue-2` (`.2` to `.4`) on `air-0`, UERANSIM's simulated radio |
 | UE internet pool | `192.168.10.0/24` | Allocated by UPF via `ogstun` TUN interface |
 
 ## IP Addressing Summary
@@ -77,6 +80,8 @@ Network segments:
 | `gnb-0` | `eth1` (host external network / N2-N3) | `10.208.11.103/16` (lab-specific) |
 | `gnb-0` | `eth2` (radio) | `10.6.0.1/24` |
 | `ue-0` | `eth1` (radio) | `10.6.0.2/24` |
+| `ue-1` | `eth1` (radio) | `10.6.0.3/24` |
+| `ue-2` | `eth1` (radio) | `10.6.0.4/24` |
 | `router-0` | `eth1` (external) | lab-specific (`10.208.x.x/16`) |
 | `router-0` | `eth2` | `10.5.0.1/24` |
 | `router-0` | `eth3` | `10.5.1.1/24` |
@@ -89,7 +94,7 @@ Network segments:
 
 - `topology-network-test-big.json`: network inventory and links
 - `network_conf.json`: post-deploy actions (IP assignment, default routes, SNAT, DNAT, static routes)
-- `subscriber_conf.json`: registers the UE subscriber (IMSI, key, OPC, slice/APN) in MongoDB via a `custom` action against `udsf-0`. Applied after `network_conf.json` and before the UE attaches; persisted in the operation history so it is replayed automatically if MongoDB restarts (see [Register a subscriber](#11-register-a-subscriber-in-the-webui)).
+- `subscriber_conf.json`: registers the three UE subscribers (IMSI, key, OPC, slice/APN) in MongoDB via a `custom` action against `udsf-0`. Applied after `network_conf.json` and before the UE attaches; persisted in the operation history so it is replayed automatically if MongoDB restarts (see [Register a subscriber](#11-register-a-subscriber-in-the-webui)).
 - `open5gs_files.zip`: archive with all configuration and init scripts that must be uploaded to the Namespace File Manager before importing the topology
 
 ### Contents of `open5gs_files.zip`
@@ -279,7 +284,7 @@ Expected: replies routed via `router-0 → router-1 (SNAT) → internet`.
 
 ### 11. Register a subscriber in the WebUI
 
-Before attaching the UE, the IMSI must be registered in MongoDB. There are two ways to do this:
+Before the UEs attach, their IMSIs must be registered in MongoDB. There are two ways to do this:
 
 #### Option A, Automatic via KubeNDT (recommended)
 
@@ -287,15 +292,15 @@ Click **Load network conf** and select `subscriber_conf.json` from this folder.
 
 This uses the `custom` action type to run a `mongosh` command directly in the `udsf-0` (MongoDB) pod. The operation is persisted in history so it is re-applied automatically if the pod restarts.
 
-If you changed `MCC`, `MNC` or `MSISDN` in the topology file, update the IMSI in `subscriber_conf.json` accordingly: `IMSI = MCC + MNC + MSISDN`.
+Each UE adds its ordinal to `MSISDN`, so the three are `999300000000001`, `999300000000002` and `999300000000003`. If you changed `MCC`, `MNC` or `MSISDN` in the topology file, or the UEs' replicas, update the IMSIs in `subscriber_conf.json` accordingly: `IMSI = MCC + MNC + MSISDN + ordinal`.
 
-| Field               | Value                              |
-| ------------------- | ---------------------------------- |
-| IMSI                | `999300000000001`                  |
-| Subscriber Key (Ki) | `465B5CE8B199B49FAA5F0A2EE238A6BC` |
-| OPc                 | `E8ED289DEBA952E4283B54E88E6183CA` |
-| APN / DNN           | `internet`                         |
-| SST                 | `1` (no SD)                        |
+| Field               | Value                                                       |
+| ------------------- | ----------------------------------------------------------- |
+| IMSI                | `999300000000001`, `999300000000002` and `999300000000003`  |
+| Subscriber Key (Ki) | `465B5CE8B199B49FAA5F0A2EE238A6BC`                          |
+| OPc                 | `E8ED289DEBA952E4283B54E88E6183CA`                          |
+| APN / DNN           | `internet`                                                  |
+| SST                 | `1` (no SD)                                                 |
 
 #### Option B, Manual via Web UI
 
@@ -310,8 +315,8 @@ If you changed `MCC`, `MNC` or `MSISDN` in the topology file, update the IMSI ac
 After `network_conf.json` is applied:
 
 1. `gnb-0` waits for its external network IP to appear on `eth1` (set by the `replace_ip` action in `network_conf.json`), then starts `nr-gnb`. It establishes the NGAP connection to AMF (`10.5.0.10:38412`) and the GTP-U path to UPF.
-2. `ue-0` waits for `gnb-0` (`10.6.0.1`) to respond to ping, then starts `nr-ue`. It performs 5G NAS registration and establishes a PDU session for APN `internet`.
-3. Once the PDU session is up, `uesimtun0` appears on `ue-0` with an IP from `192.168.10.0/24`. The init script immediately replaces the default route to use the tunnel.
+2. Each UE waits for `gnb-0` (`10.6.0.1`) to respond to ping across `air-0`, then starts `nr-ue`. It performs 5G NAS registration and establishes a PDU session for APN `internet`.
+3. Once its PDU session is up, `uesimtun0` appears on the UE with an IP from `192.168.10.0/24`. The init script immediately replaces the default route to use the tunnel.
 
 If the UE cannot register (e.g. subscriber not yet in MongoDB, or gNB not yet connected to AMF), `nr-ue` is killed and restarted automatically every 30s.
 
@@ -391,4 +396,4 @@ ping -c 1 -I eth1 8.8.8.8        # direct path, will fail if default route is on
 - **`uesimtun0` never appears on `ue-0`**: the PDU session failed. Check `ue-0` logs for NAS errors. Common causes: SMF cannot reach UPF over N4 (`ping 10.5.1.10` from `smf-0`), or UPF TUN interfaces are not up (`ip link show ogstun` on `upf-0`).
 - **DNS resolution fails on `ue-0` after tunnel is up**: verify the default route is set to `uesimtun0` (`ip route` on `ue-0`). If the route is still via `eth1`, the init script may not have run yet, check the logs. You can also manually run `ip route replace default dev uesimtun0` from the pod shell.
 
-> Last reviewed: 19 Nov 2026
+> Last reviewed: 3 Dec 2026

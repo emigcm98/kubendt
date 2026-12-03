@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="80 63 460 460">
+  <defs>
+    <linearGradient id="ue-top" x1="0" y1="0" x2="0.25" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#3ED6FF"/>
+      <stop offset="1" stop-color="#37BBEF"/>
+    </linearGradient>
+    <linearGradient id="ue-front" x1="0" y1="0" x2="0.2" y2="1">
+      <stop stop-color="#0071BC"/>
+      <stop offset=".48" stop-color="#2481BA"/>
+      <stop offset="1" stop-color="#0071BC"/>
+    </linearGradient>
+    <linearGradient id="ue-side" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#0071BC"/>
+      <stop offset=".5" stop-color="#2481BA"/>
+      <stop offset="1" stop-color="#0071BC"/>
+    </linearGradient>
+    <linearGradient id="ue-glass" x1="0" y1="0" x2="0.25" y2="1">
+      <stop stop-color="#D4F7FF"/>
+      <stop offset="1" stop-color="#D4F7FF"/>
+    </linearGradient>
+    <linearGradient id="ue-glassTint" x1="0" y1="0" x2=".4" y2="1">
+      <stop stop-color="#37BBEF" stop-opacity=".10"/>
+      <stop offset="1" stop-color="#37BBEF" stop-opacity=".24"/>
+    </linearGradient>
+  </defs>
+  <!-- Symmetric extrusion: chamfered top and narrow side walls. -->
+  <path fill="url(#ue-side)" d="M218 92 H401 Q414 92 424 103 L434 115 Q440 123 440 136 V455 Q440 471 427 482 L421 487 Q413 494 399 494 H219 Q206 494 197 486 L188 478 Q179 469 179 455 V136 Q179 123 186 115 L197 103 Q207 92 218 92 Z"/>
+  <path fill="url(#ue-top)" d="M218 92 H401 Q414 92 424 103 L434 115 Q438 120 440 126 L429 140 Q424 120 402 120 H217 Q195 120 190 139 L179 126 Q181 120 186 115 L197 103 Q207 92 218 92 Z"/>
+  <!-- Thin shaded side facets stay visible behind the front bezel. -->
+  <path fill="#0071BC" d="M179 126 L190 139 V462 Q190 478 200 486 L188 478 Q179 469 179 455 Z"/>
+  <path fill="#0071BC" d="M440 126 L429 139 V462 Q429 478 419 486 L427 482 Q440 471 440 455 Z"/>
+  <path fill="url(#ue-front)" d="M217 120 H402 Q429 120 429 148 V463 Q429 494 399 494 H220 Q190 494 190 463 V148 Q190 120 217 120 Z"/>
+  <!-- Screen and subtle cyan glass shading. -->
+  <rect x="205" y="165" width="209" height="276" rx="9" fill="url(#ue-glass)"/>
+  <rect x="205" y="165" width="209" height="276" rx="9" fill="url(#ue-glassTint)"/>
+  <rect x="268" y="135" width="83" height="16" rx="8" fill="#D4F7FF"/>
+  <rect x="276" y="454" width="67" height="21" rx="10.5" fill="#D4F7FF"/>
+  <!-- Cellular coverage, intentionally secondary to the main Wi-Fi mark. -->
+  <g fill="#0071BC">
+    <rect x="365" y="190" width="7" height="9" rx="2"/>
+    <rect x="375" y="186" width="7" height="13" rx="2"/>
+    <rect x="385" y="181" width="7" height="18" rx="2"/>
+    <rect x="395" y="176" width="7" height="23" rx="2"/>
+  </g>
+  <!-- Original Wi-Fi geometry at 79% scale. -->
+  <g transform="translate(309.5 294) scale(.79) translate(-309.5 -294)" fill="none" stroke="#0071BC" stroke-width="20" stroke-linecap="round">
+    <path d="M239 272 Q309.5 219 380 272"/>
+    <path d="M267 303 Q309.5 273 352 303"/>
+    <circle cx="309.5" cy="337" r="16" fill="#0071BC" stroke="none"/>
+  </g>
+</svg>

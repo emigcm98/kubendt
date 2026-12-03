@@ -28,3 +28,21 @@ tunl0:       0       0    0    0    0     0          0         0        0       
 		t.Errorf("garbage should parse to nothing")
 	}
 }
+
+// The read is /proc/uptime then /proc/net/dev in one cat: the clock and the
+// counters of the same moment.
+func TestUptimeReadWithTheCounters(t *testing.T) {
+	text := "864012.34 3401234.56\nInter-|   Receive |  Transmit\n face |bytes packets|bytes packets\n  eth1:   32308     507    2    5    0     0          0         0      696      10    0    1    0     0       0          0\n"
+	if got := uptimeMs(text); got != 864012340 {
+		t.Errorf("uptime %d, want 864012340", got)
+	}
+	if got := parseProcNetDev(text); len(got) != 1 || got["eth1"].RxBytes != 32308 {
+		t.Errorf("the counters after the uptime: %+v", got)
+	}
+	// An exec that did not read the clock gives none.
+	for _, s := range []string{"Inter-|   Receive\n", "", "abc def\n", "1.5\n"} {
+		if got := uptimeMs(s); got != 0 {
+			t.Errorf("%q: uptime %d, want 0", s, got)
+		}
+	}
+}

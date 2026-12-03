@@ -9,6 +9,25 @@ import (
 	"strings"
 )
 
+// FillNodeType gives a node that names only its driver the driver's type, so
+// a file may name either or both, and checks the type is one of the three.
+func FillNodeType(n *types.NodeSpec) error {
+	if strings.TrimSpace(n.Type) == "" && strings.TrimSpace(n.Driver) != "" {
+		t, ok := drivers_registry.TypeOf(n.Driver)
+		if !ok {
+			return fmt.Errorf("node '%s': driver %q is not registered. Valid drivers: %v", n.Name, n.Driver, drivers_registry.ValidDrivers())
+		}
+		n.Type = t
+	}
+	switch n.Type {
+	case "host", "switch", "router":
+		return nil
+	case "":
+		return fmt.Errorf("node '%s' names neither a type nor a driver", n.Name)
+	}
+	return fmt.Errorf("node '%s' has invalid type '%s' (expected: host|switch|router)", n.Name, n.Type)
+}
+
 // ResolveDriversForNodes resolves each request node's Driver field (assigning
 // the type default when empty, validating registration and type consistency)
 // and derives the runtime (Qemu flag) from the resolved driver. The runtime
@@ -17,7 +36,11 @@ import (
 // deprecated alias is rewritten to its driver and reported as a warning.
 func ResolveDriversForNodes(requestNodes []types.NodeSpec) ([]types.Warning, error) {
 	var warnings []types.Warning
-	for i, n := range requestNodes {
+	for i := range requestNodes {
+		if err := FillNodeType(&requestNodes[i]); err != nil {
+			return nil, err
+		}
+		n := requestNodes[i]
 		typ := n.Type
 
 		// If no driver, assign the type default.

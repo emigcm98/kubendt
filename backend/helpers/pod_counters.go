@@ -1,28 +1,52 @@
 package helpers
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
+	"kubendt/kubeclient"
 	"kubendt/types"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // ReadInterfaceCounters returns the kernel counters of every data interface
 // of a pod, from /proc/net/dev: one cat, works on any image, BusyBox included
-// (its ip has neither -s nor -j). At is when the read was taken, so two reads
-// give rates.
+// (its ip has neither -s nor -j). The same cat reads the node's uptime, the
+// clock two reads of the pod give exact rates by.
 func ReadInterfaceCounters(namespace, podName string) (types.PodCountersResponse, error) {
-	stdout, stderr, err := ExecInPod(namespace, podName, []string{"cat", "/proc/net/dev"})
+	stdout, stderr, err := ExecInPod(namespace, podName, []string{"cat", "/proc/uptime", "/proc/net/dev"})
 	if err != nil {
 		return types.PodCountersResponse{}, fmt.Errorf("reading /proc/net/dev in %s/%s: %w (%s)", namespace, podName, err, strings.TrimSpace(stderr))
 	}
-	return types.PodCountersResponse{
+	out := types.PodCountersResponse{
 		Pod:        podName,
 		At:         time.Now().UnixMilli(),
+		UptimeMs:   uptimeMs(stdout),
 		Interfaces: parseProcNetDev(stdout),
-	}, nil
+	}
+	if pod, err := kubeclient.Clientset.CoreV1().Pods(namespace).Get(context.TODO(), podName, metav1.GetOptions{}); err == nil {
+		out.PodUID = string(pod.UID)
+	}
+	return out, nil
+}
+
+// uptimeMs is the first figure of /proc/uptime, the seconds since the node
+// booted, in milliseconds; 0 when the text does not start with it.
+func uptimeMs(text string) int64 {
+	first, _, _ := strings.Cut(text, "\n")
+	fields := strings.Fields(first)
+	if len(fields) != 2 {
+		return 0
+	}
+	s, err := strconv.ParseFloat(fields[0], 64)
+	if err != nil {
+		return 0
+	}
+	return int64(s*1000 + 0.5)
 }
 
 // parseProcNetDev reads the per-interface rows of /proc/net/dev: "name:

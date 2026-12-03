@@ -1264,6 +1264,19 @@ type LinkKindDoc struct {
 }
 
 // LinkKindsResponse is the answer of GET /network/link-kinds.
+// NodeIconDoc is one drawing of the catalogue.
+type NodeIconDoc struct {
+	Name  string `json:"name" example:"desktop"`
+	Label string `json:"label" example:"Desktop PC"`
+}
+
+// NodeIconsResponse is returned by GET /network/node-icons.
+type NodeIconsResponse struct {
+	Icons []NodeIconDoc `json:"icons"`
+	// The icon of a node that names none, by its type.
+	ByType map[string]string `json:"by_type" example:"host:server,router:router,switch:switch"`
+}
+
 type LinkKindsResponse struct {
 	Kinds []LinkKindDoc `json:"kinds"`
 	// Whether this cluster takes a kind on a link.

@@ -245,12 +245,7 @@ async function exportPicture(page, cdp, downloads, ns, target) {
       }
     });
   });
-  await clickByText(
-    page,
-    ".alert-modal-btn:not(.alert-modal-btn-cancel)",
-    "Export",
-    5000,
-  );
+  await clickByText(page, ".dlg-btn-primary", "Export", 5000);
   await done;
   await sleep(500);
   const file = fs.readdirSync(downloads).find((f) => f.endsWith(".png"));

@@ -101,6 +101,16 @@ func TypeOf(name string) (string, bool) {
 	return v, ok
 }
 
+// ValidDrivers lists every registered driver, sorted.
+func ValidDrivers() []string {
+	out := make([]string, 0, len(registryType))
+	for name := range registryType {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
 func ValidDriversForType(t string) []string {
 	out := []string{}
 	for name, typ := range registryType {

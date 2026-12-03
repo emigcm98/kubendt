@@ -50,6 +50,7 @@ import DeleteExtrasCheckboxes from './DeleteExtrasCheckboxes';
 import { podLogTailsText } from './podLogTails';
 import ErrorModal from './ErrorModal';
 import { API_BASE_URL } from '../config';
+import { specType } from './nodeIcons';
 
 Modal.setAppElement('#root');
 
@@ -73,6 +74,7 @@ const NODE_SPEC_FIELDS = new Set([
   'mounts',
   'devices',
   'driver',
+  'icon',
   'terminationGracePeriodSeconds',
   'nodeSelector',
   'nodeName',
@@ -130,10 +132,14 @@ const validateNodeSpecFields = (node, label) => {
   if (!isPlainObject(node)) throw new Error(`${label}: must be an object.`);
   ensureAllowedFields(node, NODE_SPEC_FIELDS, label);
 
-  for (const f of ['name', 'image', 'type']) {
+  for (const f of ['name', 'image']) {
     if (!isNonEmptyString(node[f])) throw new Error(`${label}: '${f}' must be a non-empty string.`);
   }
-  if (!['host', 'router', 'switch'].includes(node.type)) {
+  // A node names its type, its driver or both; the driver gives the type.
+  if (node.type === undefined && !isNonEmptyString(node.driver)) {
+    throw new Error(`${label}: name its 'type' or its 'driver'.`);
+  }
+  if (node.type !== undefined && !['host', 'router', 'switch'].includes(node.type)) {
     throw new Error(`${label}: invalid type '${node.type}'. Must be 'host', 'router' or 'switch'.`);
   }
   if (node.replicas !== undefined && node.replicas !== null) {
@@ -159,7 +165,7 @@ const validateNodeSpecFields = (node, label) => {
       );
     }
   }
-  for (const f of ['shellMode', 'driver', 'nodeName']) {
+  for (const f of ['shellMode', 'driver', 'icon', 'nodeName']) {
     if (node[f] !== undefined && node[f] !== null && typeof node[f] !== 'string') {
       throw new Error(`${label}: '${f}' must be a string.`);
     }
@@ -690,6 +696,7 @@ const generateNodes = ({
       data: {
         label: displayName,
         type: pod.type,
+        icon: pod.icon,
         interfaces,
         status: isExternal ? 'External' : podStatusMap[pod.name] || 'Unknown',
         internet,
@@ -823,6 +830,26 @@ const NetworkGraph = ({
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!gone && data) setLinkKinds({ kinds: data.kinds || [], supported: !!data.supported });
+      })
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, []);
+  // Each driver's type, read once: a node may name only its driver, and the
+  // placeholders drawn while it deploys need the type the backend will give it.
+  const driverTypesRef = useRef({});
+  useEffect(() => {
+    let gone = false;
+    fetch(`${API_BASE_URL}/drivers/`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (gone || !Array.isArray(data?.drivers)) return;
+        const types = {};
+        for (const d of data.drivers) {
+          for (const name of [d.name, ...(d.aliases || [])]) types[name] = d.type;
+        }
+        driverTypesRef.current = types;
       })
       .catch(() => {});
     return () => {
@@ -1014,8 +1041,11 @@ const NetworkGraph = ({
 
   // Build "creating" placeholder nodes from the submitted JSON so they appear
   // immediately. Positions pinned in positionRef so the post-op fetch doesn't shuffle them.
-  const buildPlaceholderNodes = (newNodeSpecs, addLinks = []) => {
-    if (!Array.isArray(newNodeSpecs) || newNodeSpecs.length === 0) return [];
+  const buildPlaceholderNodes = (requestSpecs, addLinks = []) => {
+    if (!Array.isArray(requestSpecs) || requestSpecs.length === 0) return [];
+    const newNodeSpecs = requestSpecs.map((spec) =>
+      spec.type ? spec : { ...spec, type: specType(spec, driverTypesRef.current) }
+    );
 
     const existing = (nodesRef.current || []).filter((n) => n.data?.type !== 'external');
     const existingIds = new Set(existing.map((n) => n.id));
@@ -1098,6 +1128,7 @@ const NetworkGraph = ({
         data: {
           label: displayName,
           type: spec.type,
+          icon: spec.icon,
           interfaces: [],
           status: 'Pending',
           internet: false,
@@ -1107,6 +1138,7 @@ const NetworkGraph = ({
             name: podName,
             baseName: spec.name,
             type: spec.type,
+            icon: spec.icon,
             image: spec.image,
             status: 'Pending',
             replicaCount: replicas,
@@ -2035,6 +2067,7 @@ const NetworkGraph = ({
         const spec = nodeSpecByName[pod.baseName] || nodeSpecByName[pod.name];
         podDetailsMap[pod.name] = {
           ...pod,
+          icon: spec?.icon,
           env: spec?.env || {},
           mounts: spec?.mounts || [],
         };

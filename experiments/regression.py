@@ -479,11 +479,13 @@ def ex5():
         ok, det, w = retry(contains(ex.ns, "upf-0", "ip link show ogstun", "UP"), 90); ex.check("upf-0 ogstun UP", ok, det, w)
         ok, det, w = retry(contains(ex.ns, "nrf-0", "curl -s --http2-prior-knowledge http://10.5.0.12:7777/nnrf-nfm/v1/nf-instances", "nf-instances/"), 120); ex.check("NRF lists registered NF instances", ok, det, w)
         configure(ex, f"{d}/subscriber_conf.json", "subscriber_conf (README step 11)")
-        ok, det, w = retry(contains(ex.ns, "ue-0", "ip addr show uesimtun0 2>&1", "inet "), 300); ex.check("ue-0 uesimtun0 has an IP (5G registration + PDU session)", ok, det, w)
-        if ok:
-            ok, det, w = retry(contains(ex.ns, "ue-0", "ip route", "uesimtun0"), 30); ex.check("ue-0 default route via uesimtun0", ok, det, w)
-        else:
-            evidence(ex, ["ue-0", "gnb-0", "amf-0", "smf-0", "upf-0"])
+        # Three UEs, each a subscriber of its own, share the air behind the gNB.
+        for ue in ("ue-0", "ue-1", "ue-2"):
+            ok, det, w = retry(contains(ex.ns, ue, "ip addr show uesimtun0 2>&1", "inet "), 300); ex.check(f"{ue} uesimtun0 has an IP (5G registration + PDU session)", ok, det, w)
+            if ok:
+                ok, det, w = retry(contains(ex.ns, ue, "ip route", "uesimtun0"), 30); ex.check(f"{ue} default route via uesimtun0", ok, det, w)
+            else:
+                evidence(ex, [ue, "gnb-0", "air-0", "amf-0", "smf-0", "upf-0"])
         # Restart a node without 5G session state. Restarting amf-0 drops the NGAP
         # association and strands the UE with a tunnel the gNB no longer knows.
         if restart(ex, "webui-0"):

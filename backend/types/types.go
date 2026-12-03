@@ -207,6 +207,9 @@ type NodeSpec struct {
 	Mounts    []MountSpec       `json:"mounts,omitempty"`
 	Devices   []DeviceSpec      `json:"devices,omitempty"`
 	Driver    string            `json:"driver,omitempty" example:"frr-router"`
+	// Icon is the drawing the graph shows the node with, by name from
+	// GET /network/node-icons. Without it the node's type decides.
+	Icon string `json:"icon,omitempty" example:"desktop"`
 	// Seconds Kubernetes waits for the pod to exit on SIGTERM before it is
 	// killed. Bounds restart, delete and scale-down latency. Defaults to
 	// DefaultTerminationGracePeriodSeconds, must be >= 1 when set.
@@ -319,8 +322,15 @@ type InterfaceCounters struct {
 // PodCountersResponse is returned by GET /pods/counters/{namespace}/{podName}.
 // At is the read time in Unix milliseconds, so two reads give rates.
 type PodCountersResponse struct {
-	Pod        string                       `json:"pod" example:"router1-0"`
-	At         int64                        `json:"at" example:"1760260000000"`
+	Pod string `json:"pod" example:"router1-0"`
+	// At is the backend's clock when the read came back, to set pods side by side.
+	At int64 `json:"at" example:"1760260000000"`
+	// UptimeMs is the node's clock read in the same exec as the counters, so
+	// two reads of one pod give exact rates whatever the exec took. Only
+	// between reads with the same PodUID: a pod made again starts its
+	// counters over, and another node keeps another clock.
+	UptimeMs   int64                        `json:"uptime_ms,omitempty" example:"864012340"`
+	PodUID     string                       `json:"pod_uid,omitempty" example:"3f2a6c1e-8d4b-4f0a-9c7e-2b1d5e6f7a80"`
 	Interfaces map[string]InterfaceCounters `json:"interfaces"`
 }
 

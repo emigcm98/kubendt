@@ -36,6 +36,7 @@ var routePermissions = []routeRule{
 	{"DELETE", "/auth/tokens/:id", auth.PermAny},
 	{"GET", "/drivers/", auth.PermAny},
 	{"GET", "/network/link-kinds", auth.PermAny},
+	{"GET", "/network/node-icons", auth.PermAny},
 	{"GET", "/drivers/:driver", auth.PermAny},
 	{"GET", "/namespaces/", auth.PermAny},
 	{"GET", "/namespaces", auth.PermAny},
