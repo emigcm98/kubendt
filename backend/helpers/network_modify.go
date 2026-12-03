@@ -2,6 +2,7 @@ package helpers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -914,6 +915,9 @@ func upsertAppendLinksInTopologies(namespace string, links []types.LinkSpec, all
 
 	podLinks := make(map[string][]map[string]interface{})
 	peerLabelByPod := make(map[string]string)
+	// A link's name goes where a deploy keeps it, the kubendt/linknames
+	// annotation of each end's Topology, by uid.
+	namesByPod := make(map[string]map[string]string)
 
 	for _, link := range links {
 		resolvedNode := ResolvePodNameFromLink(link.Node, allNodes)
@@ -924,6 +928,17 @@ func upsertAppendLinksInTopologies(namespace string, links []types.LinkSpec, all
 			uid = *link.UID
 		} else {
 			uid = rand.Intn(9_000_000) + 1_000_000
+		}
+		if link.Name != "" {
+			for _, pod := range []string{resolvedNode, resolvedPeer} {
+				if pod == "external" {
+					continue
+				}
+				if namesByPod[pod] == nil {
+					namesByPod[pod] = map[string]string{}
+				}
+				namesByPod[pod][strconv.Itoa(uid)] = link.Name
+			}
 		}
 
 		if resolvedNode != "external" {
@@ -996,6 +1011,9 @@ func upsertAppendLinksInTopologies(namespace string, links []types.LinkSpec, all
 			if !added {
 				return false, nil
 			}
+			if err := addLinkNames(obj, namesByPod[podName]); err != nil {
+				return false, err
+			}
 
 			if err := unstructured.SetNestedSlice(obj.Object, existingLinks, "spec", "links"); err != nil {
 				return false, fmt.Errorf("error updating links in %s: %w", podName, err)
@@ -1044,6 +1062,35 @@ func upsertAppendLinksInTopologies(namespace string, links []types.LinkSpec, all
 	}
 
 	return touched, nil
+}
+
+// addLinkNames merges names, by uid, into the Topology's kubendt/linknames.
+// An annotation that does not parse is started over, as its readers skip it.
+func addLinkNames(obj *unstructured.Unstructured, names map[string]string) error {
+	if len(names) == 0 {
+		return nil
+	}
+	annotations := obj.GetAnnotations()
+	if annotations == nil {
+		annotations = map[string]string{}
+	}
+	all := map[string]string{}
+	if raw := annotations["kubendt/linknames"]; raw != "" {
+		if err := json.Unmarshal([]byte(raw), &all); err != nil {
+			log.Printf("⚠️ modify: could not parse kubendt/linknames on %s, writing it anew: %v", obj.GetName(), err)
+			all = map[string]string{}
+		}
+	}
+	for uid, name := range names {
+		all[uid] = name
+	}
+	raw, err := json.Marshal(all)
+	if err != nil {
+		return err
+	}
+	annotations["kubendt/linknames"] = string(raw)
+	obj.SetAnnotations(annotations)
+	return nil
 }
 
 func topologyLinkKey(link map[string]interface{}) string {

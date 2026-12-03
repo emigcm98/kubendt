@@ -4,6 +4,7 @@ import { ReactComponent as TrashIcon } from '../assets/images/icons/trash.svg';
 import { ReactComponent as NoteIcon } from '../assets/images/icons/note.svg';
 import { ReactComponent as SquareIcon } from '../assets/images/icons/square.svg';
 import { ReactComponent as CircleIcon } from '../assets/images/icons/circle.svg';
+import { ReactComponent as LinkIcon } from '../assets/images/icons/link.svg';
 
 // The tools, a strip of their own beside the graph's controls. Select is
 // the resting state. A drawing tool stays lit while it is picked, and
@@ -17,9 +18,12 @@ const TOOLS = [
   ['ellipse', CircleIcon, 'Ellipse: drag on the graph to draw one'],
 ];
 
-const AnnotationToolbar = ({ tool, setTool, disabled = false }) => (
+// The link tool joins two pods of the lab, where the account may change it.
+const LINK_TOOL = ['link', LinkIcon, 'Link: click two nodes to join them'];
+
+const AnnotationToolbar = ({ tool, setTool, disabled = false, canLink = false }) => (
   <div className="graph-controls graph-tools">
-    {TOOLS.map(([id, Icon, title]) => (
+    {(canLink ? [TOOLS[0], LINK_TOOL, ...TOOLS.slice(1)] : TOOLS).map(([id, Icon, title]) => (
       <button
         key={id}
         type="button"

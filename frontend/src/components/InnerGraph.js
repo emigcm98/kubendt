@@ -10,7 +10,7 @@ import {
   useStoreApi,
 } from 'reactflow';
 import { paintGraph, loadIcons, loadIconInsets, readTokens } from './graphPicture';
-import { dashOf, dashPeriod, legendEntries, linkPoints, pathOf, strokeOfKind } from './linkKinds';
+import { dashOf, dashPeriod, kindText, legendEntries, strokeOfKind } from './linkKinds';
 import { iconOf, labelRadii } from './nodeIcons';
 import LinkEdge from './LinkEdge';
 import AnnotationNode from './AnnotationNode';
@@ -151,6 +151,7 @@ const InnerGraph = ({
   onNodeDropRelax,
   onAddAnnotation,
   onDeleteAnnotations,
+  onAddLink,
   exportImageRef,
   hoveredInfo,
   setHoveredInfo,
@@ -251,6 +252,25 @@ const InnerGraph = ({
   const [selecting, setSelecting] = useState(false);
   // The drawing tool: select, or the kind of annotation the next drag draws.
   const [tool, setTool] = useState('select');
+  // The link tool's first pick, until the second one opens the dialog.
+  const [linkFrom, setLinkFrom] = useState(null);
+  useEffect(() => {
+    if (tool !== 'link') setLinkFrom(null);
+  }, [tool]);
+  // A link's kind, said while the pointer is on the link.
+  const [hoveredKind, setHoveredKind] = useState(null);
+  const showKind = (event, edge) => {
+    const bounds = containerRef.current?.getBoundingClientRect();
+    if (!edge.data?.kind || !bounds) {
+      setHoveredKind(null);
+      return;
+    }
+    setHoveredKind({
+      text: kindText(linkKinds?.kinds, edge.data.kind),
+      x: event.clientX - bounds.left + 12,
+      y: event.clientY - bounds.top + 12,
+    });
+  };
   useEffect(() => {
     if (locked || isBusy) setTool('select');
   }, [locked, isBusy]);
@@ -536,7 +556,6 @@ const InnerGraph = ({
   };
 
   const selectedNodeId = selectedNodeInfo?.name || selectedNodeInfo?.id;
-  const legend = legendEntries(linkKinds?.kinds, edges);
 
   const displayedEdges = edges.map((e) => {
     let styled = e;
@@ -634,7 +653,7 @@ const InnerGraph = ({
   const displayedNodes = nodes.map((n) => {
     let next = inert ? { ...n, draggable: false, className: 'nopan' } : n;
     if (n.type === 'annotation') return next;
-    if (n.id === selectedNodeId) {
+    if (n.id === selectedNodeId || n.id === linkFrom) {
       next = { ...next, data: { ...next.data, selected: true } };
     }
     if (matchedNodeIds && !matchedNodeIds.has(n.id)) {
@@ -733,6 +752,18 @@ const InnerGraph = ({
         onPaneContextMenu={(e) => e.preventDefault()}
         onNodeClick={(event, node) => {
           if (isBusy) return;
+          // The link tool: a first pod, then the one at the other end; a
+          // second click on the first lets it go.
+          if (tool === 'link') {
+            if (node.type === 'annotation' || node.data?.type === 'external') return;
+            if (!linkFrom || linkFrom === node.id) {
+              setLinkFrom(linkFrom ? null : node.id);
+              return;
+            }
+            onAddLink?.(linkFrom, node.id);
+            setTool('select');
+            return;
+          }
           // The delete tool takes the shape it clicks, a locked one stays.
           if (tool === 'delete') {
             if (node.type === 'annotation' && !node.data?.locked) onDeleteAnnotations?.([node.id]);
@@ -776,6 +807,9 @@ const InnerGraph = ({
           const mode = pickPreferredShellMode(info);
           onOpenInteractiveShell(info, mode);
         }}
+        onEdgeMouseEnter={showKind}
+        onEdgeMouseMove={showKind}
+        onEdgeMouseLeave={() => setHoveredKind(null)}
         onEdgeClick={(_, edge) => {
           if (isBusy || tool !== 'select') return;
           if (setSelectedLink) setSelectedLink(edge);
@@ -867,7 +901,7 @@ const InnerGraph = ({
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
       >
-        {tool !== 'select' && tool !== 'delete' && onAddAnnotation && (
+        {tool !== 'select' && tool !== 'delete' && tool !== 'link' && onAddAnnotation && (
           <AnnotationDrawLayer
             kind={tool}
             onDraw={(kind, rect) => {
@@ -927,23 +961,26 @@ const InnerGraph = ({
               <MagnetIcon className="app-icon" aria-hidden="true" />
             </button>
           </div>
-          <AnnotationToolbar tool={tool} setTool={pickTool} disabled={isBusy || locked} />
-          {legend.length > 0 && (
-            <div className="graph-legend">
-              {legend.map((entry) => (
-                <div className="graph-legend-row" key={entry.stroke}>
-                  <svg width="34" height="14" aria-hidden="true">
-                    <path
-                      d={pathOf(linkPoints({ x: 2, y: 7 }, { x: 32, y: 7 }, entry.stroke))}
-                      style={dashOf(entry.stroke)}
-                    />
-                  </svg>
-                  {entry.label}
-                </div>
-              ))}
-            </div>
-          )}
+          <AnnotationToolbar
+            tool={tool}
+            setTool={pickTool}
+            disabled={isBusy || locked}
+            canLink={!!onAddLink}
+          />
         </Panel>
+        {tool === 'link' && (
+          <Panel position="top-center" className="graph-selection-chip">
+            <span>
+              {linkFrom
+                ? `From ${linkFrom}: now the node at the other end`
+                : 'Click the first node'}
+              <span className="graph-selection-hint"> · Esc cancels</span>
+            </span>
+            <button type="button" title="Cancel" onClick={() => setTool('select')}>
+              <CloseIcon className="app-icon" aria-hidden="true" />
+            </button>
+          </Panel>
+        )}
         {selectedIds.length > 1 && (
           <Panel position="top-center" className="graph-selection-chip">
             <span>
@@ -1299,6 +1336,14 @@ const InnerGraph = ({
         </EdgeLabelRenderer>
       </ReactFlow>
 
+      {hoveredKind && !hoveredInfo && (
+        <div
+          className="tooltip"
+          style={{ left: hoveredKind.x, top: hoveredKind.y, fontSize: `${NODE_SIZE / 5}px` }}
+        >
+          <div className="tooltip-title">{hoveredKind.text}</div>
+        </div>
+      )}
       {hoveredInfo && (
         <div
           className="tooltip"
