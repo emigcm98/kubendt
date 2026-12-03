@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A node may name the icon the graph draws it with (`icon`, one of `GET /network/node-icons`), or name only its driver, which gives its type.
 - A link tool in the graph joins two nodes with a click on each, added by a modify.
 - `tcparams.slot` is netem's slots, which release packets in bursts as a radio or Wi-Fi MAC sends, in the API and in the traffic control panel.
+- A running node's icon is changed from its panel or with `PUT /network/node-icon/{namespace}/{node}`, for every replica and with no pod recreated.
 
 ### Changed
 
@@ -38,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On KubeNDT Meshnet a `del_qdisc` always clears the pod's qdisc too, and a qdisc action with `persist_history: false` runs in the pod. It warns `shaping_still_declared` when the link keeps a declared shaping under it.
 - The link panel's traffic rates no longer swing when a read of the counters is slow: `GET /pods/counters` returns the node's clock read with them (`uptime_ms`) and the pod's UID.
 - A link added by a modify keeps its `name`.
+- The graph draws a lab's annotations together with its nodes when it loads, and keeps them on the way back from the File Manager.
 
 ## [1.15.0] - 2026-12-01
 

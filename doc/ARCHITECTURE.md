@@ -85,7 +85,7 @@ A node whose driver reckons with the speed of its links is told it (`LinkBandwid
 
 In the UI the graph draws a serial link with a bolt, a radio one dashed and a Wi-Fi one dotted, as the registry's `stroke` says, and names a link's kind under the pointer. The picture export draws them too, with a legend while one of them shows, since it has no pointer. The graph's link tool joins two nodes: a click on each, then a dialog with each end's interface (the next free one) and addresses, the kind, a name and, folded away, the link's shaping and MTU, applied as a modify that adds the link. The link panel says the kind and, where the cluster takes kinds, changes it; the traffic control panel says the speed the link carries and warns when a rate is set above it.
 
-A node is drawn with the icon it names (`nodes[].icon`, one of `GET /network/node-icons`, kept as an annotation on its StatefulSet so changing it recreates no pod), or its type's otherwise; the external network is a cloud. A node may also name only its driver, whose type it takes.
+A node is drawn with the icon it names (`nodes[].icon`, one of `GET /network/node-icons`, kept as an annotation on its StatefulSet so changing it recreates no pod), or its type's otherwise; the external network is a cloud. `PUT /network/node-icon/{namespace}/{node}` changes it on a running lab, for every replica of the node, as the node panel's Icon row does. A node may also name only its driver, whose type it takes.
 
 ## Persistence
 

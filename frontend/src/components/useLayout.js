@@ -166,10 +166,11 @@ export const useLayout = () => {
   }, []);
 
   // The annotations a topology file brings, shown with the placeholders while
-  // the deploy runs; the backend writes them, so nothing is dirty.
-  const showAnnotations = useCallback((annotations) => {
+  // the deploy runs and already written by the backend, or the ones the
+  // session kept on the way to the File Manager, unsaved changes included.
+  const showAnnotations = useCallback((annotations, dirty = false) => {
     setAnnotationNodes((annotations || []).map((a) => annotationToNode(a, handlers)));
-    setAnnotationsDirty(false);
+    setAnnotationsDirty(dirty);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

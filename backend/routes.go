@@ -157,6 +157,8 @@ func SetupRoutes(router *gin.Engine) {
 		netGroup.GET("/links/:namespace", handlers.GetLinks)
 		netGroup.GET("/link-kinds", handlers.GetLinkKinds)
 		netGroup.GET("/node-icons", handlers.GetNodeIcons)
+		// The icon of a node of a running lab
+		netGroup.PUT("/node-icon/:namespace/:node", handlers.PutNodeIcon)
 		// Save node positions
 		netGroup.POST("/positions/:namespace", handlers.SaveNodePositions)
 		// Get node positions

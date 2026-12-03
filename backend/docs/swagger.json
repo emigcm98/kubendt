@@ -2453,6 +2453,66 @@
                 }
             }
         },
+        "/network/node-icon/{namespace}/{node}": {
+            "put": {
+                "description": "Gives a node of a running lab another icon, one of `GET /network/node-icons`, or its type's again with an empty one. Every replica of the node takes it and no pod is recreated.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "Change a node's icon",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Namespace name",
+                        "name": "namespace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Node name, as in the topology",
+                        "name": "node",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The icon",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.NodeIconRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/network/node-icons": {
             "get": {
                 "description": "The drawings a node may name in `nodes[].icon` of a topology, and the one each node type is drawn with when it names none. A deploy or a modify that names another answers 400.",
@@ -6870,6 +6930,15 @@
                 "name": {
                     "type": "string",
                     "example": "desktop"
+                }
+            }
+        },
+        "types.NodeIconRequest": {
+            "type": "object",
+            "properties": {
+                "icon": {
+                    "type": "string",
+                    "example": "firewall"
                 }
             }
         },

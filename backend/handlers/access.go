@@ -102,6 +102,7 @@ var routePermissions = []routeRule{
 	{"POST", "/network/modify-network/:namespace", auth.PermEdit},
 	{"POST", "/network/positions/:namespace", auth.PermEdit},
 	{"PUT", "/network/layout/:namespace", auth.PermEdit},
+	{"PUT", "/network/node-icon/:namespace/:node", auth.PermEdit},
 	{"POST", "/network/configure/:namespace", auth.PermEdit},
 	{"POST", "/file-ops/:namespace/folder", auth.PermEdit},
 	{"POST", "/file-ops/:namespace/import", auth.PermEdit},

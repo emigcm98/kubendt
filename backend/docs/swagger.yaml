@@ -2348,6 +2348,12 @@ definitions:
         example: desktop
         type: string
     type: object
+  types.NodeIconRequest:
+    properties:
+      icon:
+        example: firewall
+        type: string
+    type: object
   types.NodeIconsResponse:
     properties:
       by_type:
@@ -5431,6 +5437,48 @@ paths:
           schema:
             $ref: '#/definitions/types.ErrorResponse'
       summary: Modify network topology
+      tags:
+      - network
+  /network/node-icon/{namespace}/{node}:
+    put:
+      consumes:
+      - application/json
+      description: Gives a node of a running lab another icon, one of `GET /network/node-icons`,
+        or its type's again with an empty one. Every replica of the node takes it
+        and no pod is recreated.
+      parameters:
+      - description: Namespace name
+        in: path
+        name: namespace
+        required: true
+        type: string
+      - description: Node name, as in the topology
+        in: path
+        name: node
+        required: true
+        type: string
+      - description: The icon
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/types.NodeIconRequest'
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+      summary: Change a node's icon
       tags:
       - network
   /network/node-icons:

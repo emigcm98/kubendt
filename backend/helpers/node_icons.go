@@ -1,11 +1,18 @@
 package helpers
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"kubendt/types"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	k8stypes "k8s.io/apimachinery/pkg/types"
 )
 
 // The drawings a node may be shown with, by name. The frontend holds the
@@ -66,4 +73,33 @@ func validateNodeIcon(node types.NodeSpec) error {
 		names = append(names, i.Name)
 	}
 	return fmt.Errorf("node '%s': icon %q is not one of %s", node.Name, node.Icon, strings.Join(names, ", "))
+}
+
+// ErrNoSuchNode is a node the namespace does not have.
+var ErrNoSuchNode = errors.New("no such node")
+
+// ErrUnknownIcon is an icon the catalogue does not have.
+var ErrUnknownIcon = errors.New("unknown icon")
+
+// SetNodeIcon gives a node of a running lab another icon, or its type's
+// again with "". It is the StatefulSet's own annotation, so no pod is
+// touched and every replica of the node is drawn with it.
+func SetNodeIcon(namespace, node, icon string) error {
+	if err := validateNodeIcon(types.NodeSpec{Name: node, Icon: icon}); err != nil {
+		return fmt.Errorf("%w: %s", ErrUnknownIcon, err.Error())
+	}
+	sts, err := statefulSets(namespace).Get(context.TODO(), node, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) || (err == nil && sts.Spec.Template.Labels["kubendt/driver"] == "") {
+		return fmt.Errorf("%w: '%s' in %s", ErrNoSuchNode, node, namespace)
+	}
+	if err != nil {
+		return err
+	}
+	var value interface{}
+	if icon != "" {
+		value = icon
+	}
+	patch, _ := json.Marshal(map[string]interface{}{"metadata": map[string]interface{}{"annotations": map[string]interface{}{NodeIconAnnotation: value}}})
+	_, err = statefulSets(namespace).Patch(context.TODO(), node, k8stypes.MergePatchType, patch, metav1.PatchOptions{})
+	return err
 }

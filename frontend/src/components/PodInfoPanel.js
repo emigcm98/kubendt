@@ -44,6 +44,7 @@ const PodInfoPanel = ({
   onClosePanel,
   onRestartPod,
   onDeletePod,
+  onSetIcon,
   closeSignal,
   loadingInterfaces,
   setLoadingInterfaces,
@@ -660,6 +661,8 @@ const PodInfoPanel = ({
               podMetrics={podMetrics}
               onCopyImage={handleCopyImage}
               copyFloater={copyFloater}
+              onSetIcon={onSetIcon}
+              isBusy={isBusy}
             />
           )}
           {activeTab === 'state' && (
