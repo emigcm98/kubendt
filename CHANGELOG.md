@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-04
+
 ### Added
 
 - A link may name a `kind`, one of `GET /network/link-kinds`, kept with it. A deploy or a modify that names one answers `LINK_KIND_UNSUPPORTED` where the cluster does not take it.
@@ -34,6 +36,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A netem with a `rate` and no `limit` gets a queue sized to that rate in place of netem's 1000 packets, and the panel leaves the limit to the platform unless one is typed.
 - On KubeNDT Meshnet a jitter distribution, a Gilbert-Elliott loss and a slot are declared in the Topology like the rest of a netem, where the installed CRD has them.
 - A line of the backend's log starts with its level in place of an emoji.
+- `deploy/meshnet` and `deploy/meshnet-k3s` install KubeNDT Meshnet v1.1.0, which link kinds need. A cluster on v1.0.0 applies it again.
+- The cluster guide says how to reach the UI of a KubeNDT in a minikube and how to bring that minikube back after a reboot.
 
 ### Fixed
 
@@ -532,7 +536,8 @@ Initial public release. KubeNDT deploys and operates virtual network topologies 
 - Health, readiness and version endpoints, and Swagger docs at `/swagger`.
 - Container images published to GHCR and a Docker Compose deployment.
 
-[Unreleased]: https://github.com/emigcm98/kubendt/compare/v1.15.0...HEAD
+[Unreleased]: https://github.com/emigcm98/kubendt/compare/v1.16.0...HEAD
+[1.16.0]: https://github.com/emigcm98/kubendt/compare/v1.15.0...v1.16.0
 [1.15.0]: https://github.com/emigcm98/kubendt/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/emigcm98/kubendt/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/emigcm98/kubendt/compare/v1.12.0...v1.13.0

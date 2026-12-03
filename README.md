@@ -8,7 +8,7 @@
    <a href="https://doi.org/10.5281/zenodo.21276320"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.21276320.svg" alt="DOI" /></a>
 </p>
 
-> Last reviewed: 3 Dec 2026
+> Last reviewed: 4 Dec 2026
 
 **KubeNDT** is a platform for deploying and operating virtual network topologies on Kubernetes.
 
@@ -86,7 +86,7 @@ KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRI
 ### Requirements
 
 - **Kubernetes 1.25+** (the toolbox is an ephemeral container, GA since 1.25; everything else the backend asks of the API, StatefulSets, CRDs, Leases for the operation lock, pod affinity and sysctls, is older, see [doc/DEPLOYMENT.md](doc/DEPLOYMENT.md)). **1.30 or newer is recommended**: pod execs go over WebSocket there, as kubectl does, and an older API server falls back to SPDY, about a third slower per exec. The kubelet of every worker must allow the `net.ipv4.ip_forward` and `net.ipv6.conf.all.forwarding` sysctls, which router and switch pods set. You can follow the [Kubernetes Installation Guide](doc/How-to-deploy-a-K8s-cluster.md) for more information.
-- **Meshnet CNI** in the cluster: KubeNDT Meshnet 1.x, recommended and one command from the [cluster guide](doc/How-to-deploy-a-K8s-cluster.md), or the stock `networkop/meshnet-cni`, which every KubeNDT 1.x keeps working with, with less (a link between running pods is wired by recreating one of them).
+- **Meshnet CNI** in the cluster: KubeNDT Meshnet 1.x, recommended and one command from the [cluster guide](doc/How-to-deploy-a-K8s-cluster.md) (1.1 or newer for link kinds), or the stock `networkop/meshnet-cni`, which every KubeNDT 1.x keeps working with, with less (a link between running pods is wired by recreating one of them).
 - To run KubeNDT outside the cluster, a kubeconfig with a context on it, and Docker with Docker Compose
 - Optional: QEMU support for VM-based node types (requires `/dev/kvm`)
 
@@ -111,9 +111,9 @@ Accounts, labs and settings live in the cluster either way, so a context on anot
 ### Run in the cluster
 
 ```bash
-kubectl create namespace kubendt-system
+kubectl create namespace kubendt-system --save-config
 kubectl -n kubendt-system create secret generic kubendt-backend-env --from-literal=KUBENDT_ADMIN_PASSWORD='change-me'
-kubectl apply -k "https://github.com/emigcm98/kubendt/deploy/k8s?ref=v1.15.0"
+kubectl apply -k "https://github.com/emigcm98/kubendt/deploy/k8s?ref=v1.16.0"
 kubectl -n kubendt-system port-forward svc/kubendt-frontend 8080:80
 ```
 
@@ -128,7 +128,7 @@ curl -O https://raw.githubusercontent.com/emigcm98/kubendt/main/deploy/compose/c
 docker compose up -d
 ```
 
-Then open http://localhost in your browser. Pin a release with `KUBENDT_TAG=1.15.0` (defaults to `latest`); image tags are plain semver without the leading `v`. The backend's container has to reach your cluster's API server at the address the kubeconfig names, which the [cluster guide](doc/How-to-deploy-a-K8s-cluster.md) sets up for kind, minikube and k3s.
+Then open http://localhost in your browser. Pin a release with `KUBENDT_TAG=1.16.0` (defaults to `latest`); image tags are plain semver without the leading `v`. The backend's container has to reach your cluster's API server at the address the kubeconfig names, which the [cluster guide](doc/How-to-deploy-a-K8s-cluster.md) sets up for kind, minikube and k3s.
 
 **Authentication:** the dashboard and API require login. The compose file ships a default password **`admin123`**, which the owner gets at the first start on a cluster. Change `KUBENDT_ADMIN_PASSWORD` before that for any real use, or the password on the profile page after. If you unset it entirely, a random password is generated and printed once in the backend logs. For programmatic access, create an API token in the dashboard and send it as `Authorization: Bearer <token>`. That password is the `admin` account's, which creates the others: see [doc/USERS.md](doc/USERS.md) for accounts, sharing and quotas, and [doc/DEPLOYMENT.md](doc/DEPLOYMENT.md#authentication) for all auth variables.
 
