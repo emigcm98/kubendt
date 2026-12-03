@@ -3,8 +3,8 @@
     {
       "name": "user",
       "image": "alpine:3.24.2",
-      "type": "host",
       "driver": "HostDriver",
+      "icon": "laptop",
       "replicas": 4,
       "env": {
         "HOST_VAR": "soy una variable de entorno compartida entre todas las replicas"
@@ -13,7 +13,8 @@
     {
       "name": "web-public",
       "image": "nginx:1.31.6-alpine",
-      "type": "host",
+      "driver": "HostDriver",
+      "icon": "server",
       "mounts": [
         {
           "file": "web_public/index_public.html",
@@ -24,7 +25,8 @@
     {
       "name": "web-internal",
       "image": "nginx:1.31.6-alpine",
-      "type": "host",
+      "driver": "HostDriver",
+      "icon": "server",
       "mounts": [
         {
           "file": "web_internal/index_internal.html",
@@ -35,7 +37,8 @@
     {
       "name": "dns-server",
       "image": "internetsystemsconsortium/bind9:9.20",
-      "type": "host",
+      "driver": "HostDriver",
+      "icon": "server",
       "commands": [
         "sh",
         "-c",
@@ -63,7 +66,8 @@
     {
       "name": "iperf-server",
       "image": "networkstatic/iperf3:latest",
-      "type": "host",
+      "driver": "HostDriver",
+      "icon": "server",
       "replicas": 2,
       "commands": [
         "iperf3",
@@ -75,48 +79,43 @@
     {
       "name": "edge-router",
       "image": "quay.io/frrouting/frr:10.7.1",
-      "type": "router",
       "driver": "FRRRouterDriver"
     },
     {
       "name": "room-router",
       "image": "quay.io/frrouting/frr:10.7.1",
-      "type": "router",
       "driver": "FRRRouterDriver"
     },
     {
       "name": "svc-router",
       "image": "quay.io/frrouting/frr:10.7.1",
-      "type": "router",
       "driver": "FRRRouterDriver"
     },
     {
       "name": "core-sw",
       "image": "ghcr.io/emigcm98/kubendt-ovs:3.7.1",
-      "type": "switch",
       "driver": "OpenVSwitchDriver"
     },
     {
       "name": "dist-sw",
       "image": "ghcr.io/emigcm98/kubendt-ovs:3.7.1",
-      "type": "switch",
       "driver": "OpenVSwitchDriver"
     },
     {
       "name": "dmz-sw",
       "image": "alpine:3.24.2",
-      "type": "switch"
+      "driver": "LinuxSwitchDriver"
     },
     {
       "name": "svc-sw",
       "image": "alpine:3.24.2",
-      "type": "switch"
+      "driver": "LinuxSwitchDriver"
     },
     {
       "name": "room-sw",
       "replicas": 2,
       "image": "alpine:3.24.2",
-      "type": "switch"
+      "driver": "LinuxSwitchDriver"
     }
   ],
   "links": [

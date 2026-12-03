@@ -454,6 +454,12 @@ func refuseLinkKinds(c *gin.Context, asked []string) {
 
 // GetLinkKinds lists the kinds a link may have and whether this cluster
 // takes them.
+// GET /network/node-icons -> the drawings a node may name, and the one each
+// node type is drawn with when it names none.
+func GetNodeIcons(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"icons": helpers.NodeIcons(), "by_type": helpers.IconsOfTypes()})
+}
+
 func GetLinkKinds(c *gin.Context) {
 	m, _ := fullMeshnetStatus(c.Request.Context())
 	c.JSON(http.StatusOK, gin.H{"kinds": helpers.LinkKinds(), "supported": m.LinkKinds})

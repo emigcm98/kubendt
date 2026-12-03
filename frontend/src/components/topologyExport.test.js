@@ -26,3 +26,16 @@ test('the uids stay when asked', () => {
 test('a response without links is returned as it is', () => {
   expect(topologyFile({ nodes: [] })).toEqual({ nodes: [] });
 });
+
+test("a node's icon, type and driver go into the file as get-network gives them", () => {
+  const file = topologyFile({
+    nodes: [{ name: 'pc', type: 'host', driver: 'HostDriver', icon: 'desktop' }],
+    links: [],
+  });
+  expect(file.nodes[0]).toEqual({
+    name: 'pc',
+    type: 'host',
+    driver: 'HostDriver',
+    icon: 'desktop',
+  });
+});

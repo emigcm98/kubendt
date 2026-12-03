@@ -6,10 +6,15 @@
 import { NODE_SIZE } from './CustomNode';
 import { anchorAxes, defaultAnchor } from './useLayout';
 import { dashOf, linkPoints, pathOf } from './linkKinds';
-import hostIcon from '../assets/images/nodes/host.svg';
-import routerIcon from '../assets/images/nodes/router.svg';
-import switchIcon from '../assets/images/nodes/switch.svg';
-import externalIcon from '../assets/images/nodes/switch_gray.svg';
+import {
+  EXTERNAL_ICON,
+  NODE_ICONS,
+  dotPlace,
+  iconName,
+  iconOf,
+  labelDrop,
+  labelRadii,
+} from './nodeIcons';
 import internetIcon from '../assets/images/nodes/internet.svg';
 
 // One family the three outputs share, so a pill measured here fits its text
@@ -17,21 +22,13 @@ import internetIcon from '../assets/images/nodes/internet.svg';
 export const FONT_FAMILY = 'Helvetica, Arial, sans-serif';
 
 // The same tuning as the interface labels on screen (InnerGraph).
-const RADIUS_V = NODE_SIZE * 0.54;
-const RADIUS_H = NODE_SIZE * 0.72;
-const HOST_DELTA = NODE_SIZE * 0.12;
-const SHIFT = 5;
 const LABEL_STAGGER = NODE_SIZE * 0.45;
-const labelRadii = (type) =>
-  type === 'host'
-    ? { v: RADIUS_V + HOST_DELTA, h: RADIUS_H - HOST_DELTA, s: SHIFT }
-    : { v: RADIUS_V, h: RADIUS_H, s: SHIFT };
 
+// Every drawing a node may have, by the name nodeIcons gives it, and the
+// globe of a node that reaches the internet.
 const ICON_URLS = {
-  host: hostIcon,
-  router: routerIcon,
-  switch: switchIcon,
-  external: externalIcon,
+  ...Object.fromEntries(Object.entries(NODE_ICONS).map(([name, icon]) => [name, icon.src])),
+  external: EXTERNAL_ICON.src,
   internet: internetIcon,
 };
 const TOKEN_NAMES = [
@@ -230,13 +227,23 @@ const wrap = (text, size, weight, maxWidth) => {
 };
 
 // The inner content of an icon file as a nested svg of the given box.
-const iconSvg = (text, x, y, size) => {
+// The same drawing on several nodes is inlined once per node, so its ids take
+// the node's number: an id defined twice is not valid in one document.
+const ownIds = (inner, n) =>
+  n === undefined
+    ? inner
+    : inner
+        .replace(/\bid="([^"]+)"/g, `id="$1-${n}"`)
+        .replace(/url\(#([^)]+)\)/g, `url(#$1-${n})`)
+        .replace(/href="#([^"]+)"/g, `href="#$1-${n}"`);
+
+const iconSvg = (text, x, y, size, n) => {
   if (!text) return '';
   const open = /<svg\b[^>]*>/i.exec(text);
   const close = text.lastIndexOf('</svg>');
   if (!open || close < 0) return '';
   const vb = /viewBox="([^"]+)"/i.exec(open[0]);
-  const inner = text.slice(open.index + open[0].length, close);
+  const inner = ownIds(text.slice(open.index + open[0].length, close), n);
   return `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="${vb ? vb[1] : '0 0 1024 1024'}">${inner}</svg>`;
 };
 
@@ -345,20 +352,14 @@ const annotationSvg = (n, tokens) => {
   return { svg: shape + text, box };
 };
 
-const nodeSvg = (n, tokens, icons, iconInsets) => {
+const nodeSvg = (n, tokens, icons, iconInsets, index) => {
   const d = n.data || {};
   const { x, y } = n.position;
   const cx = x + NODE_SIZE / 2;
   const cy = y + NODE_SIZE / 2;
-  const kind =
-    d.type === 'router'
-      ? 'router'
-      : d.type === 'switch'
-        ? 'switch'
-        : d.type === 'external'
-          ? 'external'
-          : 'host';
-  let svg = iconSvg(icons[kind], x, y, NODE_SIZE);
+  const kind = iconName(d);
+  const icon = iconOf(d);
+  let svg = iconSvg(icons[kind], x, y, NODE_SIZE, index);
   const ins = iconInsets[kind] || { l: 0, t: 0, r: 0, b: 0 };
   const boxes = [
     {
@@ -370,12 +371,11 @@ const nodeSvg = (n, tokens, icons, iconInsets) => {
   ];
   if (d.internet) {
     const s = NODE_SIZE / 3;
-    svg += iconSvg(icons.internet, x + NODE_SIZE - s, y, s);
+    svg += iconSvg(icons.internet, x + NODE_SIZE - s, y, s, `${index}-internet`);
   }
   if (d.type !== 'external') {
     const s = NODE_SIZE / 6;
-    const bottom = d.type === 'switch' ? NODE_SIZE / 5 : NODE_SIZE / 7;
-    const right = d.type === 'switch' ? NODE_SIZE / 8 : NODE_SIZE / 10;
+    const { bottom, right } = dotPlace(icon, NODE_SIZE);
     const color =
       d.status === 'Running'
         ? tokens['success-accent']
@@ -396,7 +396,7 @@ const nodeSvg = (n, tokens, icons, iconInsets) => {
   const h = size * 1.25 + padY * 2;
   const label = pill({
     x: cx,
-    y: cy + h * (d.type === 'host' ? 1.5 : 1) + h / 2,
+    y: cy + h * labelDrop(icon) + h / 2,
     text: d.label || n.id,
     size,
     weight: 700,
@@ -488,8 +488,8 @@ export const paintGraph = ({
       !!e.data?.linkName,
       tokens['graph-edge']
     );
-    const sr = labelRadii(s.data?.type);
-    const tr = labelRadii(t.data?.type);
+    const sr = labelRadii(iconOf(s.data), NODE_SIZE);
+    const tr = labelRadii(iconOf(t.data), NODE_SIZE);
     const vfactor = Math.abs(uy);
     const srcR = 1 / Math.hypot(ux / sr.h, uy / sr.v);
     const tgtR = 1 / Math.hypot(ux / tr.h, uy / tr.v);
@@ -564,8 +564,8 @@ export const paintGraph = ({
     }
   });
   let nodeLayer = '';
-  pods.forEach((n) => {
-    const p = nodeSvg(n, tokens, icons, iconInsets);
+  pods.forEach((n, i) => {
+    const p = nodeSvg(n, tokens, icons, iconInsets, i);
     nodeLayer += p.svg;
     boxes.push(...p.boxes);
   });

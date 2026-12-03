@@ -1,10 +1,7 @@
 import React from 'react';
 import { Handle } from 'reactflow';
-import pcIcon from '../assets/images/nodes/host.svg';
-import routerIcon from '../assets/images/nodes/router.svg';
-import switchIcon from '../assets/images/nodes/switch.svg';
-import externalIcon from '../assets/images/nodes/switch_gray.svg';
 import internetIcon from '../assets/images/nodes/internet.svg';
+import { dotPlace, iconName, iconOf, labelDrop } from './nodeIcons';
 import './CustomNode.css';
 
 export const NODE_SIZE = 64;
@@ -18,14 +15,8 @@ export const recoveryNote = (pod) =>
       : '';
 
 const CustomNode = ({ data }) => {
-  const imageSrc =
-    data.type === 'router'
-      ? routerIcon
-      : data.type === 'switch'
-        ? switchIcon
-        : data.type === 'external'
-          ? externalIcon
-          : pcIcon;
+  const icon = iconOf(data);
+  const dot = dotPlace(icon, NODE_SIZE);
 
   // A pod that runs without all its configuration is not fine: the dot says so.
   const recovery = data.fullInfo?.recovery;
@@ -39,13 +30,13 @@ const CustomNode = ({ data }) => {
         style={{
           fontSize: NODE_SIZE * 0.13,
           padding: `${NODE_SIZE * 0.03}px ${NODE_SIZE * 0.06}px`,
-          transform: `translate(-50%, ${data.type === 'host' ? '150%' : '100%'})`,
+          transform: `translate(-50%, ${labelDrop(icon) * 100}%)`,
         }}
       >
         {data.label}
       </div>
 
-      <img src={imageSrc} alt={data.type} className="node-icon" />
+      <img src={icon.src} alt={iconName(data)} className="node-icon" />
       {data.type !== 'external' && (
         <div
           className={`status-dot ${
@@ -65,8 +56,8 @@ const CustomNode = ({ data }) => {
           style={{
             width: `${NODE_SIZE / 6}px`,
             height: `${NODE_SIZE / 6}px`,
-            bottom: `${data.type === 'switch' ? NODE_SIZE / 5 : NODE_SIZE / 7}px`,
-            right: `${data.type === 'switch' ? NODE_SIZE / 8 : NODE_SIZE / 10}px`,
+            bottom: `${dot.bottom}px`,
+            right: `${dot.right}px`,
           }}
         />
       )}

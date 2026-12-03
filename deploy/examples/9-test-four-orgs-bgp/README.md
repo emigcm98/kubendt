@@ -49,7 +49,7 @@ Organization D, `fd00:4::/32`, AS 65004, IS-IS over IPv6, NETs `49.0004.0000.000
 
 D owns one IPv4 block, `172.19.0.0/24`, which nothing in D carries: it is the NAT64 pool of `rd-0`, the addresses its hosts borrow when they talk to the other organizations, and what `rd-0` announces to the ring. The translation prefix is the well known `64:ff9b::/96`, so from D the host `ha-0` is `64:ff9b::172.16.1.10`.
 
-The ring, `172.31.0.0/28`, one /30 per border link:
+The ring, `172.31.0.0/28`, one /30 per border link, each a serial line between two organizations (`kind: serial`, 1.544 Mbit/s each way). It needs KubeNDT Meshnet with link kinds (`supported` in `GET /network/link-kinds`); on another Meshnet drop the `kind` fields of the topology file.
 
 | Link | Subnet | Ends |
 | --- | --- | --- |
@@ -220,4 +220,4 @@ Create a namespace (e.g. `four-orgs` or any name you prefer).
 - If `hd-0` cannot reach `64:ff9b::172.16.1.10`, check in this order: `ip -6 route` on `rd-2` holds `64:ff9b::/96` by IS-IS (the `kernel` redistribution on `rd-0`), `show ip bgp 172.19.0.0/24` on `ra-0` has the pool, and `tayga` is running on `rd-0` (`pgrep tayga` in its toolbox). The platform starts tayga with `wkpf-strict no`, so private IPv4 addresses behind the well known prefix are translated, which a stock tayga refuses.
 - The hosts of D resolve nothing: no DNS64 here. Use addresses, `64:ff9b::` followed by the IPv4 one.
 
-> Last reviewed: 28 Nov 2026
+> Last reviewed: 3 Dec 2026

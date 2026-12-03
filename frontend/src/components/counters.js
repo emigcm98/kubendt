@@ -44,12 +44,19 @@ export function useCounters(namespace, podName, active) {
   return samples;
 }
 
-// countersRates turns two reads into per-second rates for one interface.
+// countersRates turns two reads into per-second rates for one interface. The
+// node's clock read with the counters makes the interval exact whatever the
+// read took; the backend's own is the fallback of a backend that sends none.
+// Two reads of different pods, or a counter that went back, give no rate: the
+// pod was made again and its counters started over.
 export const countersRates = (prev, last, iface) => {
   const a = prev?.interfaces?.[iface];
   const b = last?.interfaces?.[iface];
   if (!a || !b) return null;
-  const dt = (last.at - prev.at) / 1000;
+  if (prev.pod_uid && last.pod_uid && prev.pod_uid !== last.pod_uid) return null;
+  if (b.rx_bytes < a.rx_bytes || b.tx_bytes < a.tx_bytes) return null;
+  const clock = prev.uptime_ms > 0 && last.uptime_ms > 0 && prev.pod_uid === last.pod_uid;
+  const dt = (clock ? last.uptime_ms - prev.uptime_ms : last.at - prev.at) / 1000;
   if (!(dt > 0)) return null;
   const per = (x, y) => Math.max(0, (y - x) / dt);
   return {

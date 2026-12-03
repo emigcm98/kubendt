@@ -85,6 +85,8 @@ A node whose driver reckons with the speed of its links is told it (`LinkBandwid
 
 In the UI the graph draws a serial link with a bolt, a radio one dashed and a Wi-Fi one dotted, as the registry's `stroke` says, in the picture export too, with a legend while one of them shows. The link panel says the kind and, where the cluster takes kinds, changes it; the traffic control panel says the speed the link carries and warns when a rate is set above it.
 
+A node is drawn with the icon it names (`nodes[].icon`, one of `GET /network/node-icons`, kept as an annotation on its StatefulSet so changing it recreates no pod), or its type's otherwise; the external network is a cloud. A node may also name only its driver, whose type it takes.
+
 ## Persistence
 
 KubeNDT keeps its state in the cluster: the files of a namespace are ConfigMaps and Secrets in it (see `doc/FILE_MANAGER.md`), the rest is described below. SQLite (`KUBENDT_DB_PATH`) is optional and read to move what an older backend kept in it; `FILES_BASE_PATH` likewise only names the disk the files were on.

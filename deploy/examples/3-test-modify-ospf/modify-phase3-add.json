@@ -4,8 +4,8 @@
       {
         "name": "debian-host",
         "image": "debian:13-slim",
-        "type": "host",
         "driver": "HostDriver",
+        "icon": "desktop",
         "commands": [
           "sh",
           "-c",

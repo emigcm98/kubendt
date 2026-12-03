@@ -32,11 +32,6 @@
                     "area_type": "stub"
                 },
                 {
-                    "type": "ospf_set_cost",
-                    "iface": "eth4",
-                    "cost": 100
-                },
-                {
                     "type": "ospf_set_authentication",
                     "iface": "eth1",
                     "auth_type": "md5",
@@ -47,6 +42,11 @@
                     "iface": "eth2",
                     "auth_type": "md5",
                     "auth_key": "area0key"
+                },
+                {
+                    "type": "ospf_set_cost",
+                    "iface": "eth5",
+                    "cost": 100
                 }
             ]
         },
@@ -63,7 +63,7 @@
                 },
                 {
                     "type": "ospf_set_cost",
-                    "iface": "eth2",
+                    "iface": "eth3",
                     "cost": 100
                 }
             ]
@@ -78,6 +78,16 @@
                     "type": "ospf_set_area_type",
                     "ospf_area": "3",
                     "area_type": "stub"
+                },
+                {
+                    "type": "ospf_set_cost",
+                    "iface": "eth2",
+                    "cost": 100
+                },
+                {
+                    "type": "ospf_set_cost",
+                    "iface": "eth3",
+                    "cost": 100
                 }
             ]
         },

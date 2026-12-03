@@ -22,7 +22,7 @@ Nodes deployed:
 | `router` | `FRRRouterDriver` | `quay.io/frrouting/frr:10.7.1` | 3 | One node, three roles given by the configuration: `router-0` is the OSPF router (two LANs), `router-1` the border router (OSPF on one side, RIP on the other, redistribution both ways, SNAT on `eth0` for internet access), `router-2` the RIP router (two LANs) |
 | `switch` | `LinuxSwitchDriver` | `alpine:3.24.2` | 4 | Linux bridge switches, one per LAN |
 
-Nodes without a `driver` in the topology JSON get the default of their type: `HostDriver` for hosts and `LinuxSwitchDriver` for switches.
+Each node names its driver, which gives its type, and each host the icon the graph draws it with (`icon`, one of `GET /network/node-icons`).
 
 Network segments:
 
@@ -163,4 +163,4 @@ Create a namespace (e.g. `frr-ospf-rip` or any name you prefer).
 - If same-subnet ping fails, verify `br0` exists on the corresponding `switch-*` node and includes all expected interfaces.
 - If outbound internet access is required from downstream networks, verify `router-1` has `SNAT` enabled on `eth0` and that the other two routers keep their default route towards it.
 
-> Last reviewed: 2 Dec 2026
+> Last reviewed: 3 Dec 2026

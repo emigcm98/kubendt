@@ -315,6 +315,16 @@ func swaggerGetLinks() {}
 //	@Router       /network/link-kinds [get]
 func swaggerGetLinkKinds() {}
 
+// swaggerGetNodeIcons godoc
+//
+//	@Summary      List node icons
+//	@Description  The drawings a node may name in `nodes[].icon` of a topology, and the one each node type is drawn with when it names none. A deploy or a modify that names another answers 400.
+//	@Tags         network
+//	@Produce      json
+//	@Success      200  {object}  types.NodeIconsResponse
+//	@Router       /network/node-icons [get]
+func swaggerGetNodeIcons() {}
+
 // swaggerGetNetwork godoc
 //
 //	@Summary      Get network topology
@@ -1212,7 +1222,7 @@ func swaggerInspectPod() {}
 // swaggerGetPodInterfaceCounters godoc
 //
 //	@Summary      Interface counters of a pod
-//	@Description  Returns the kernel counters (bytes, packets, errors, drops, per direction) of every data interface of a pod, read from /proc/net/dev with one exec. `at` is the read time in Unix milliseconds, so two reads give rates.
+//	@Description  Returns the kernel counters (bytes, packets, errors, drops, per direction) of every data interface of a pod, read from /proc/net/dev with one exec. `uptime_ms` is the node's clock read in that same exec and `pod_uid` the pod's, so two reads of one pod give exact rates whatever the exec took; `at` is when the read came back, in Unix milliseconds, to set pods side by side.
 //	@Tags         pods
 //	@Produce      json
 //	@Param        namespace  path      string  true  "Namespace name"

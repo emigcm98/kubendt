@@ -16,18 +16,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A switch in the graph's bar shows or hides the annotations, remembered per browser and namespace.
 - The cluster views show each node's pods against its limit (`pods`, `pods_allowed` in `GET /cluster/status`), and a node's panel how much of its pod range is taken (`pod_ranges` in `GET /cluster/nodes/{name}`).
 - The state browser marks what no lab uses any more as `orphan`, and `DELETE /state/{namespace}/{kind}/{name}` removes one, for the owner account alone.
+- A node may name the icon the graph draws it with (`icon`, one of `GET /network/node-icons`), or name only its driver, which gives its type.
 
 ### Changed
 
 - The cluster guide says how to upgrade Kubernetes on a kubeadm cluster, how to join a worker later and how to turn a machine that ran Docker into one.
 - The link panel has two tabs, Summary and Interfaces, and reads the interface counters only while Interfaces shows.
 - The cluster guide says how to give each node a larger pod range and a higher pod limit.
+- The external network is drawn as a cloud. The examples name each node's driver, give their hosts icons and use link kinds, so 5, 8 and 9 need KubeNDT Meshnet with them.
 
 ### Fixed
 
 - The import, modify and network conf dialogs take a link's `mtu`, which they refused as an unknown field.
 - A link removed from a running VyOS router takes that interface's OSPF, OSPFv3 and IS-IS settings out of the guest. Left there, they made every later commit of the protocol fail.
 - On KubeNDT Meshnet a `del_qdisc` always clears the pod's qdisc too, and a qdisc action with `persist_history: false` runs in the pod. It warns `shaping_still_declared` when the link keeps a declared shaping under it.
+- The link panel's traffic rates no longer swing when a read of the counters is slow: `GET /pods/counters` returns the node's clock read with them (`uptime_ms`) and the pod's UID.
 
 ## [1.15.0] - 2026-12-01
 

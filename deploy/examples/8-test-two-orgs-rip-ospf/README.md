@@ -5,6 +5,7 @@ Two organizations, each with its own interior routing, joined by a border router
 - The whole RIP and OSPF surface of KubeNDT on FRR: networks, passive interfaces, point-to-point links, priority, cost, area types, area ranges, authentication, redistribution
 - A 27 pod, 32 link topology deployed and configured from four files
 - Routing tables, neighbours and traceroutes read from the routers' consoles, link failures and captures from the UI
+- Every link between two routers is a serial line (`kind: serial`, 1.544 Mbit/s each way) and the rest FastEthernet (`kind: fastethernet`). FRR is told each speed, so OSPF's costs in B follow the cables: 50000 for a serial, 1000 for a LAN. It needs KubeNDT Meshnet with link kinds (`supported` in `GET /network/link-kinds`); on another Meshnet drop the `kind` fields of the topology file.
 
 ## Topology Overview
 
@@ -72,10 +73,10 @@ Apply them in that order. After the first two each organization routes within it
 ## Notable Characteristics
 
 - RIP keeps quiet on the LANs with `rip_passive_interface`; OSPF declares every interface passive by default (`ospf_passive_default`) and opens the ones with a neighbour (`ospf_no_passive`), so neither protocol talks towards the hosts.
-- Every /30 in B is `point-to-point` (`ospf_set_network_type`), as serial lines would be: no DR election on them, and the adjacencies show as `Full/-`.
+- Every /30 in B is `point-to-point` (`ospf_set_network_type`), as the serial lines they are: no DR election on them, and the adjacencies show as `Full/-`.
 - LAN B3 is the only LAN with two routers. RB4 is made DR and RB3 BDR: `ospf_set_priority` 255 on `rb-3 eth1`, `rb-2` keeps the default 1.
 - Area 3 is stub and area 2 totally stubby (`ospf_set_area_type`): the ABR `rb-2` injects a default into both, keeps external routes out of both and inter-area routes out of area 2. `rb-3` and the area 3 routers set the area type too, as OSPF requires on every router of the area, and drop the pod's own default route first (`remove_default_route`): a KubeNDT pod starts with a default through its cluster interface `eth0`, which the kernel prefers to the one OSPF learns, so without that step the stub routers would send everything they do not know to the cluster instead of to their ABR.
-- The path from RB4 to LAN B5 is moved onto RB6 with cost alone: `ospf_set_cost` 100 on both ends of the RB3-RB5 link.
+- The path from RB4 to LAN B5 is moved onto RB6 with cost alone: `ospf_set_cost` 100 on both ends of the RB3-RB6 and RB6-RB5 links, 200 together against the 50000 of the serial RB3-RB5.
 - Each ABR summarizes its areas with `ospf_add_area_range`, which is what the addressing was designed for; `rb-1` (RB2) sees two inter-area prefixes for areas 2 and 3 instead of six. The ranges sit in the base OSPF file, before the network statements, on purpose: FRR's ospfd crashes when a range summary arrives at an ABR that already announced the subnets it covers (see Troubleshooting), so on FRR the ranges go in with the networks, never on a converged network.
 - The backbone links carry MD5 authentication (`ospf_set_authentication`, key `area0key`).
 - `rb-0` (RB1) is the ASBR: it speaks RIP on the A-B link and redistributes each protocol into the other. A's prefixes reach B as `E2` routes, B's aggregates reach A as RIP routes.
@@ -164,7 +165,7 @@ Create a namespace (e.g. `two-orgs` or any name you prefer).
   Expected: its own LANs, the default `0.0.0.0/0` through `rb-2` and, as the one exception, area 3's aggregate `172.22.16.128/25`: FRR floods the aggregates of an ABR's other areas into a totally stubby area as well (its aggregate pass does not check `no-summary`), while the plain inter-area routes and, after the next step, the external ones stay out.
 
 - Stub area 3, on `rb-4` (RB5): the inter-area routes stay (areas 1 and 2 as summaries) and a default appears; external routes will not, which shows after the redistribution.
-- The path from RB4 to LAN B5 now goes through RB6, since the direct RB3-RB5 link costs 100:
+- The path from RB4 to LAN B5 now goes through RB6, since RB3-RB6 and RB6-RB5 cost 100 each against the 50000 of the direct serial RB3-RB5:
 
   ```bash
   traceroute -n 172.22.16.138          # on rb-3: 172.22.16.65, 172.22.16.198, 172.22.16.201, then the host
@@ -217,4 +218,4 @@ Capture on the RB1-RB3 link (`rb-0 eth3`) from the link's menu and filter `ospf`
 - The range summaries carry the last address of their block as Link State ID in `show ip ospf database summary` (`172.22.16.127` for `172.22.16.64/26`): the driver sets them that way on purpose, see the troubleshooting guide. Do not add a range to this network once it has converged: the other ABR already announced the covered subnets and FRR's ospfd crashes when it re-summarizes them (FRR 9.1 to 10.7.1). Ranges go with the network statements, as here.
 - If RIP on `ra-3` never shows B's prefixes, check `rb-0` has `rip_add_network 172.22.50.196/30` and `rip_redistribute ospf` applied (`show running-config` under `router rip`) and wait one update.
 
-> Last reviewed: 4 Nov 2026
+> Last reviewed: 3 Dec 2026

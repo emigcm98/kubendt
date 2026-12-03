@@ -3,80 +3,76 @@
         {
             "name": "ha",
             "image": "alpine:3.24.2",
-            "type": "host",
+            "driver": "HostDriver",
+            "icon": "desktop",
             "replicas": 2
         },
         {
             "name": "sa",
             "image": "ghcr.io/emigcm98/kubendt-ovs:3.7.1",
-            "type": "switch",
             "driver": "OpenVSwitchDriver",
             "replicas": 2
         },
         {
             "name": "ra",
             "image": "quay.io/frrouting/frr:10.7.1",
-            "type": "router",
             "driver": "FRRRouterDriver",
             "replicas": 4
         },
         {
             "name": "hb",
             "image": "alpine:3.24.2",
-            "type": "host",
+            "driver": "HostDriver",
+            "icon": "desktop",
             "replicas": 2
         },
         {
             "name": "sb",
             "image": "ghcr.io/emigcm98/kubendt-ovs:3.7.1",
-            "type": "switch",
             "driver": "OpenVSwitchDriver",
             "replicas": 2
         },
         {
             "name": "rb",
             "image": "quay.io/frrouting/frr:10.7.1",
-            "type": "router",
             "driver": "FRRRouterDriver",
             "replicas": 4
         },
         {
             "name": "hc",
             "image": "alpine:3.24.2",
-            "type": "host",
+            "driver": "HostDriver",
+            "icon": "desktop",
             "replicas": 2
         },
         {
             "name": "sc",
             "image": "ghcr.io/emigcm98/kubendt-ovs:3.7.1",
-            "type": "switch",
             "driver": "OpenVSwitchDriver",
             "replicas": 2
         },
         {
             "name": "rc",
             "image": "quay.io/frrouting/frr:10.7.1",
-            "type": "router",
             "driver": "FRRRouterDriver",
             "replicas": 4
         },
         {
             "name": "hd",
             "image": "alpine:3.24.2",
-            "type": "host",
+            "driver": "HostDriver",
+            "icon": "desktop",
             "replicas": 2
         },
         {
             "name": "sd",
             "image": "ghcr.io/emigcm98/kubendt-ovs:3.7.1",
-            "type": "switch",
             "driver": "OpenVSwitchDriver",
             "replicas": 2
         },
         {
             "name": "rd",
             "image": "quay.io/frrouting/frr:10.7.1",
-            "type": "router",
             "driver": "FRRRouterDriver",
             "replicas": 4
         }
@@ -377,7 +373,8 @@
             "peerNode": "rb-0",
             "peerIntf": "eth1",
             "peerIp": "172.31.0.2/30",
-            "name": "P2P A-B"
+            "name": "P2P A-B",
+            "kind": "serial"
         },
         {
             "node": "rb-0",
@@ -386,7 +383,8 @@
             "peerNode": "rc-0",
             "peerIntf": "eth1",
             "peerIp": "172.31.0.6/30",
-            "name": "P2P B-C"
+            "name": "P2P B-C",
+            "kind": "serial"
         },
         {
             "node": "rc-0",
@@ -395,7 +393,8 @@
             "peerNode": "rd-0",
             "peerIntf": "eth1",
             "peerIp": "172.31.0.10/30",
-            "name": "P2P C-D"
+            "name": "P2P C-D",
+            "kind": "serial"
         },
         {
             "node": "rd-0",
@@ -404,7 +403,8 @@
             "peerNode": "ra-0",
             "peerIntf": "eth1",
             "peerIp": "172.31.0.14/30",
-            "name": "P2P D-A"
+            "name": "P2P D-A",
+            "kind": "serial"
         }
     ],
     "layout": {

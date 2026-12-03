@@ -302,9 +302,12 @@ def shaping_drops(ns):
         pods = [p["metadata"]["name"] for p in kubectl_json(["-n", mns, "get", "pods"]).get("items", []) if p["metadata"]["name"].startswith("meshnet")]
     except (RuntimeError, OSError, KeyError, IndexError):
         return None
+    # The port the DaemonSet names for its metrics: 21112 since the fork's #23, 51112 before it.
+    ports = [p for c in dss[0]["spec"]["template"]["spec"]["containers"] for p in c.get("ports") or [] if p.get("name") == "metrics"]
+    port = ports[0]["containerPort"] if ports else 51112
     total, read = 0.0, 0
     for pod in pods:
-        rc, out, _ = kubectl(["get", "--raw", f"/api/v1/namespaces/{mns}/pods/{pod}:51112/proxy/metrics"], 30)
+        rc, out, _ = kubectl(["get", "--raw", f"/api/v1/namespaces/{mns}/pods/{pod}:{port}/proxy/metrics"], 30)
         if rc != 0:
             continue
         read += 1

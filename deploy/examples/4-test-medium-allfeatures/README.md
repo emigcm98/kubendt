@@ -41,7 +41,7 @@ Nodes deployed:
 | `dns-server` | `HostDriver` | `internetsystemsconsortium/bind9:9.20` | 1 | BIND9 authoritative DNS for `kubendt.local` |
 | `user` | `HostDriver` | `alpine:3.24.2` | 4 | End-user hosts, two per room |
 
-Nodes without a `driver` in the topology JSON get the default of their type: `HostDriver` for hosts and `LinuxSwitchDriver` for switches.
+Each node names its driver, which gives its type, and each host the icon the graph draws it with (`icon`, one of `GET /network/node-icons`).
 
 Network segments:
 
@@ -414,4 +414,4 @@ To shape a whole link, name one end in a `links` section and the backend finds t
 - **`web-internal` returns default nginx page**: the file `web_internal/index_internal.html` may have been created after the node was started. Restart `web-internal-0` to re-mount the file.
 - **Internet access not working**: verify the SNAT rule on `edge-router-0 eth0` is active (`iptables -t nat -L POSTROUTING`) and that pods in the cluster can reach the internet at all; the external IP on `eth1` only matters for the DNAT tests.
 
-> Last reviewed: 2 Dec 2026
+> Last reviewed: 3 Dec 2026

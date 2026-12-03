@@ -4,13 +4,12 @@ import AppHeader from '../components/AppHeader';
 import { API_BASE_URL } from '../config';
 import '../components/NamespaceNavbar.css';
 import './DriversPage.css';
-import hostIcon from '../assets/images/nodes/host.svg';
-import routerIcon from '../assets/images/nodes/router.svg';
-import switchIcon from '../assets/images/nodes/switch.svg';
+import { iconOf } from '../components/nodeIcons';
 import { ReactComponent as BoxIcon } from '../assets/images/icons/box.svg';
 
 const TYPE_ORDER = ['router', 'switch', 'host', 'controller'];
-const TYPE_ICONS = { router: routerIcon, switch: switchIcon, host: hostIcon, controller: hostIcon };
+// A driver is drawn as its nodes are by default, by its type.
+const typeIcon = (type) => iconOf({ type: type === 'controller' ? 'host' : type }).src;
 const TOOL_LABELS = { trace: 'Traceroute', iperf: 'Throughput test' };
 
 const typeLabel = (type) =>
@@ -93,7 +92,7 @@ const DriversPage = () => {
                   className={`drivers-item${selected?.name === d.name ? ' active' : ''}`}
                   onClick={() => navigate(`/drivers/${d.name}`)}
                 >
-                  <img src={TYPE_ICONS[d.type] || hostIcon} alt="" className="drivers-item-icon" />
+                  <img src={typeIcon(d.type)} alt="" className="drivers-item-icon" />
                   <span className="drivers-item-name">{d.name}</span>
                   {d.isDefault && <span className="drivers-tag">default</span>}
                 </button>
@@ -121,7 +120,7 @@ const DriverDetail = ({ driver }) => {
   return (
     <>
       <header className="drivers-head">
-        <img src={TYPE_ICONS[driver.type] || hostIcon} alt="" className="drivers-head-icon" />
+        <img src={typeIcon(driver.type)} alt="" className="drivers-head-icon" />
         <div>
           <h1 className="drivers-head-name">{driver.name}</h1>
           <div className="drivers-head-sub">

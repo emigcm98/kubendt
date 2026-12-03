@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="cloud-depth" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8FD9F3"/>
+      <stop offset="1" stop-color="#37BBEF"/>
+    </linearGradient>
+    <linearGradient id="cloud-face" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.55" stop-color="#F2FCFF"/>
+      <stop offset="1" stop-color="#CFF3FD"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path d="M113 352 C64 352 32 319 32 277 C32 237 62 205 103 201 C110 143 158 103 217 103 C270 103 310 131 329 171 C340 166 351 164 364 164 C412 164 448 202 448 248 C469 255 480 274 480 297 C480 328 455 352 423 352 Z" transform="translate(0 17)" fill="url(#cloud-depth)" stroke="#2481BA" stroke-width="3.5"/>
+    <path d="M113 352 C64 352 32 319 32 277 C32 237 62 205 103 201 C110 143 158 103 217 103 C270 103 310 131 329 171 C340 166 351 164 364 164 C412 164 448 202 448 248 C469 255 480 274 480 297 C480 328 455 352 423 352 Z" fill="url(#cloud-face)" stroke="#37BBEF" stroke-width="3.5"/>
+  </g>
+</svg>

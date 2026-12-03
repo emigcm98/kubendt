@@ -3,58 +3,57 @@
         {
             "name": "h1",
             "image": "alpine:3.24.2",
-            "type": "host"
+            "driver": "HostDriver",
+            "icon": "desktop"
         },
         {
             "name": "h2",
             "image": "alpine:3.24.2",
-            "type": "host"
+            "driver": "HostDriver",
+            "icon": "desktop"
         },
         {
             "name": "h3",
             "image": "alpine:3.24.2",
-            "type": "host"
+            "driver": "HostDriver",
+            "icon": "desktop"
         },
         {
             "name": "h4",
             "image": "alpine:3.24.2",
-            "type": "host"
+            "driver": "HostDriver",
+            "icon": "desktop"
         },
         {
             "name": "sw1",
             "image": "ghcr.io/emigcm98/kubendt-ovs:3.7.1",
-            "type": "switch",
             "driver": "OpenVSwitchDriver"
         },
         {
             "name": "sw2",
             "image": "ghcr.io/emigcm98/kubendt-ovs:3.7.1",
-            "type": "switch",
             "driver": "OpenVSwitchDriver"
         },
         {
             "name": "sw3",
             "image": "ubuntu:26.04",
-            "type": "switch",
             "driver": "LinuxSwitchDriver"
         },
         {
             "name": "r1",
             "image": "quay.io/frrouting/frr:10.7.1",
-            "type": "router",
             "driver": "FRRRouterDriver"
         },
         {
             "name": "mgmt",
             "image": "ubuntu:26.04",
-            "type": "switch",
             "driver": "LinuxSwitchDriver"
         },
         {
             "name": "ctrl",
             "image": "faucet/faucet:1.10.12",
-            "type": "host",
-            "driver": "FaucetControllerDriver"
+            "driver": "FaucetControllerDriver",
+            "icon": "server"
         }
     ],
     "links": [

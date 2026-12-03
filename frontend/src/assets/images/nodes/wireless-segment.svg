@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="36 112 440 440" fill="none">
+  <defs>
+    <linearGradient id="wireless-segment-top" x1="0" y1="0" x2=".65" y2="1">
+      <stop stop-color="#3ED6FF"/><stop offset="1" stop-color="#37BBEF"/>
+    </linearGradient>
+    <linearGradient id="wireless-segment-left" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#2481BA"/><stop offset="1" stop-color="#0071BC"/>
+    </linearGradient>
+    <linearGradient id="wireless-segment-right" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#37BBEF"/><stop offset="1" stop-color="#2481BA"/>
+    </linearGradient>
+  </defs>
+
+  <!-- thin slab body -->
+  <g transform="translate(0 15)">
+    <path d="M70 310 Q70 303 82 297 L244 216 Q256 210 268 216 L430 297 Q442 303 442 310 V325 Q442 332 430 338 L268 419 Q256 425 244 419 L82 338 Q70 332 70 325 Z" fill="url(#wireless-segment-right)"/>
+    <path d="M70 310 Q70 317 82 323 L244 404 Q250 407 256 407 V422 Q250 422 244 419 L82 338 Q70 332 70 325 Z" fill="url(#wireless-segment-left)"/>
+    <path d="M82 297 L244 216 Q256 210 268 216 L430 297 Q442 303 442 310 Q442 317 430 323 L268 404 Q256 410 244 404 L82 323 Q70 317 70 310 Q70 303 82 297 Z" fill="url(#wireless-segment-top)"/>
+  </g>
+
+  <!-- The full glyph, not just its dot, is centred on the slab. -->
+  <g transform="translate(256 358) scale(1.35 .9)">
+    <g fill="none" stroke-linecap="round" stroke-width="10">
+      <path d="M -50.9117 -50.9117 A 72 72 0 0 1 50.9117 -50.9117 M -34.6482 -34.6482 A 49 49 0 0 1 34.6482 -34.6482 M -18.3848 -18.3848 A 26 26 0 0 1 18.3848 -18.3848" stroke="#0071BC" transform="translate(0 2.5)"/>
+      <path d="M -50.9117 -50.9117 A 72 72 0 0 1 50.9117 -50.9117 M -34.6482 -34.6482 A 49 49 0 0 1 34.6482 -34.6482 M -18.3848 -18.3848 A 26 26 0 0 1 18.3848 -18.3848" stroke="#2481BA"/>
+    </g>
+    <circle cx="0" cy="2.5" r="6.5" fill="#0071BC"/>
+    <circle cx="0" cy="0" r="6.5" fill="#2481BA"/>
+  </g>
+</svg>

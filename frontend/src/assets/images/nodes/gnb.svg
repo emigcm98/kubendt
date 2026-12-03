@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="32 48 560 560" width="512" height="512">
+  <!-- Radio waves -->
+  <g fill="none" stroke="#3ED6FF" stroke-width="18" stroke-linecap="round">
+    <path d="M176 74 C112 120 91 199 150 256"/>
+    <path d="M193 104 C147 137 133 187 165 225"/>
+    <path d="M446 74 C510 120 531 199 472 256"/>
+    <path d="M429 104 C475 137 489 187 457 225"/>
+  </g>
+  <!-- Rear diagonal truss faces -->
+  <g fill="#2481BA">
+    <path d="M295 331 L311 340 251 379 257 361Z"/>
+    <path d="M327 331 L311 340 371 379 365 361Z"/>
+    <path d="M300 411 L312 423 222 474 228 455Z"/>
+    <path d="M322 411 L310 423 400 474 394 455Z"/>
+    <path d="M300 497 L312 509 204 552 213 530Z"/>
+    <path d="M322 497 L310 509 418 552 409 530Z"/>
+  </g>
+  <!-- Forward chevron truss faces; all meet the central post -->
+  <g>
+    <path fill="#3ED6FF" d="M257 362 L311 402 365 362 374 379 311 430 249 383Z"/>
+    <path fill="#37BBEF" d="M249 383 L311 430 374 379 370 389 311 440 246 391Z"/>
+    <path fill="#3ED6FF" d="M230 459 L311 505 392 459 402 482 311 535 220 482Z"/>
+    <path fill="#37BBEF" d="M220 482 L311 535 402 482 398 491 311 544 216 490Z"/>
+  </g>
+  <!-- Left and right splayed legs, with interior depth faces -->
+  <path fill="#2481BA" d="M296 270 L307 280 218 541 204 552 185 542Z"/>
+  <path fill="#37BBEF" d="M279 271 L296 278 204 552 185 542Z"/>
+  <path fill="#2481BA" d="M326 270 L315 280 404 541 418 552 436 542Z"/>
+  <path fill="#37BBEF" d="M343 271 L326 278 418 552 436 542Z"/>
+  <!-- Front leg extends below the rear feet -->
+  <path fill="#37BBEF" d="M297 279 L311 287 311 599 297 590Z"/>
+  <path fill="#2481BA" d="M311 287 L325 279 325 590 311 599Z"/>
+  <!-- Left sector antenna -->
+  <path fill="#3ED6FF" d="M183 143 L210 127 262 155 235 171Z"/>
+  <path fill="#D4F7FF" d="M183 143 L235 171 235 308 183 279Z"/>
+  <path fill="#2481BA" d="M235 171 L262 155 262 291 235 308Z"/>
+  <!-- Right sector antenna -->
+  <path fill="#3ED6FF" d="M439 143 L412 127 360 155 387 171Z"/>
+  <path fill="#2481BA" d="M360 155 L387 171 387 308 360 291Z"/>
+  <path fill="#D4F7FF" d="M387 171 L439 143 439 279 387 308Z"/>
+  <!-- Shared antenna mounting platform overlaps both side panels -->
+  <path fill="#3ED6FF" d="M254 241 L311 210 368 241 311 274Z"/>
+  <path fill="#37BBEF" d="M254 241 L311 274 311 295 254 262Z"/>
+  <path fill="#2481BA" d="M311 274 L368 241 368 262 311 295Z"/>
+  <!-- Front-facing central panel with narrow visible sides -->
+  <path fill="#3ED6FF" d="M272 88 L311 66 350 88 339 96 283 96Z"/>
+  <path fill="#2481BA" d="M272 88 L283 96 283 246 272 237Z"/>
+  <path fill="#0071BC" d="M339 96 L350 88 350 237 339 246Z"/>
+  <path fill="#D4F7FF" d="M283 96 H339 V246 H283Z"/>
+</svg>

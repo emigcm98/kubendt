@@ -4,34 +4,34 @@
         {
             "name": "h1",
             "image": "alpine:3.24.2",
-            "type": "host"
+            "driver": "HostDriver",
+            "icon": "desktop"
         },
         {
             "name": "h2",
             "image": "alpine:3.24.2",
-            "type": "host"
+            "driver": "HostDriver",
+            "icon": "desktop"
         },
         {
             "name": "h3",
             "image": "alpine:3.24.2",
-            "type": "host"
+            "driver": "HostDriver",
+            "icon": "desktop"
         },
         {
             "name": "s1",
             "image": "ghcr.io/emigcm98/kubendt-p4:1.15.8",
-            "type": "switch",
             "driver": "P4SwitchDriver"
         },
         {
             "name": "s2",
             "image": "ghcr.io/emigcm98/kubendt-p4:1.15.8",
-            "type": "switch",
             "driver": "P4SwitchDriver"
         },
         {
             "name": "s3",
             "image": "ghcr.io/emigcm98/kubendt-p4:1.15.8",
-            "type": "switch",
             "driver": "P4SwitchDriver"
         }
     ],

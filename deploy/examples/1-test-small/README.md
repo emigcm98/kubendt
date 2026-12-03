@@ -23,7 +23,7 @@ Nodes deployed:
 | `ovs` | `OpenVSwitchDriver` | `ghcr.io/emigcm98/kubendt-ovs:3.7.1` | 1 | Open vSwitch in front of `server` |
 | `r1` | `FRRRouterDriver` | `quay.io/frrouting/frr:10.7.1` | 1 | FRR router joining the three segments, SNAT on `eth0` |
 
-Nodes without a `driver` in the topology JSON get the default of their type: `HostDriver` for hosts and `LinuxSwitchDriver` for switches.
+Each node names its driver, which gives its type, and each host the icon the graph draws it with (`icon`, one of `GET /network/node-icons`).
 
 Network segments:
 
@@ -214,4 +214,4 @@ Open the info panel of any `pc-*` and go to the last tab, `Files/Vars`. It summa
 - If a target name in `network_conf.json` is ambiguous (multi-replica), use the explicit `-N` pod name.
 - If `cat /etc/kubendt/secret.env` on `server-0` is missing, the topology was imported before the file existed. Create it, mark sensitive, then redeploy or restart `server-0`.
 
-> Last reviewed: 19 Nov 2026
+> Last reviewed: 3 Dec 2026

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="56 12 400 400">
+  <defs>
+    <linearGradient id="access-point-top" x1="0" y1="0" x2=".3" y2="1"><stop stop-color="#3ED6FF"/><stop offset="1" stop-color="#37BBEF"/></linearGradient>
+    <linearGradient id="access-point-front" x1="0" y1="0" x2=".2" y2="1"><stop stop-color="#2481BA"/><stop offset="1" stop-color="#0071BC"/></linearGradient>
+    <linearGradient id="access-point-side" x1="0" y1="0" x2=".6" y2="1"><stop stop-color="#37BBEF"/><stop offset="1" stop-color="#2481BA"/></linearGradient>
+    <linearGradient id="access-point-antenna" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#0071BC"/><stop offset=".45" stop-color="#2481BA"/><stop offset="1" stop-color="#37BBEF"/></linearGradient>
+  </defs>
+  <!-- Symmetric radio waves -->
+  <g fill="none" stroke-linecap="round" stroke-width="13">
+    <path d="M211 66C185 88 185 128 211 150M301 66C327 88 327 128 301 150" stroke="#3ED6FF"/>
+    <path d="M183 40C139 75 139 141 183 176M329 40C373 75 373 141 329 176" stroke="#37BBEF"/>
+  </g>
+  <!-- Continuous rounded enclosure, extruded vertically 54 units. -->
+  <path d="M82 256Q82 249 94 243L244 174Q256 168 268 174L418 243Q430 249 430 256V310Q430 317 418 323L268 392Q256 398 244 392L94 323Q82 317 82 310Z" fill="url(#access-point-side)"/>
+  <path d="M82 256Q82 263 94 269L244 338Q250 341 256 341V395Q250 395 244 392L94 323Q82 317 82 310Z" fill="url(#access-point-front)"/>
+  <path d="M244 174Q256 168 268 174L418 243Q430 249 430 256Q430 263 418 269L268 338Q256 344 244 338L94 269Q82 263 82 256Q82 249 94 243Z" fill="url(#access-point-top)"/>
+  <!-- Thin molded upper rim, exactly on the front and right edge. -->
+  <path d="M89 263Q91 267 97 270L244 338Q256 344 268 338L415 270Q421 267 423 263" fill="none" stroke="#D4F7FF" stroke-opacity=".25" stroke-width="2"/>
+  <!-- LEDs and recessed strip in the front plane (not on the ground). -->
+  <g transform="matrix(1 .46 0 1 101 282)">
+    <rect x="9" y="4" width="117" height="22" rx="8" fill="#0071BC"/>
+    <g fill="#D4F7FF">
+      <circle cx="23" cy="15" r="5"/>
+      <circle cx="43" cy="15" r="5"/>
+      <circle cx="63" cy="15" r="5"/>
+      <rect x="84" y="11" width="30" height="8" rx="3"/>
+    </g>
+  </g>
+  <!-- Vent slots on the right face, following its own projection. -->
+  <g transform="matrix(1 -.46 0 1 283 349)" fill="#0071BC" opacity=".55">
+    <rect x="10" y="2" width="92" height="5" rx="2.5"/>
+    <rect x="10" y="14" width="92" height="5" rx="2.5"/>
+  </g>
+  <!-- Antenna socket sits on the upper surface. -->
+  <ellipse cx="256" cy="223" rx="27" ry="13" fill="#2481BA" opacity=".32"/>
+  <path d="M235 215A21 10 0 0 1 277 215V222A21 10 0 0 1 235 222Z" fill="#2481BA"/>
+  <ellipse cx="256" cy="215" rx="21" ry="10" fill="#D4F7FF"/>
+  <path d="M246 83A10 10 0 0 1 266 83V215A10 5 0 0 1 246 215Z" fill="url(#access-point-antenna)"/>
+  <path d="M251 84V209" stroke="#D4F7FF" stroke-opacity=".25" stroke-width="2" stroke-linecap="round"/>
+</svg>

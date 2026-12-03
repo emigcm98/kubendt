@@ -1,19 +1,9 @@
 import { speedText } from '../linkKinds';
-import pcIcon from '../../assets/images/nodes/host.svg';
-import routerIcon from '../../assets/images/nodes/router.svg';
-import switchIcon from '../../assets/images/nodes/switch.svg';
-import externalIcon from '../../assets/images/nodes/switch_gray.svg';
+import { iconOf } from '../nodeIcons';
 
 // What the two tabs of the link panel share about an end of the link.
 
-const ICONS = {
-  host: pcIcon,
-  router: routerIcon,
-  switch: switchIcon,
-  external: externalIcon,
-};
-
-export const endIcon = (nodeData) => ICONS[nodeData?.type || 'host'] || pcIcon;
+export const endIcon = (nodeData) => iconOf(nodeData).src;
 
 export const endLabel = (nodeData) => nodeData?.label || nodeData?.name || '—';
 
