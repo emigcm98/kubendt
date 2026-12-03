@@ -27,12 +27,12 @@ KubeNDT can run inside the cluster it manages, on a ServiceAccount, with no kube
 
 ```bash
 # The owner's first password. Without this Secret one is generated and printed once in the backend container's log.
-kubectl create namespace kubendt-system
+kubectl create namespace kubendt-system --save-config   # so the apply below finds it as its own, without a warning
 kubectl -n kubendt-system create secret generic kubendt-backend-env --from-literal=KUBENDT_ADMIN_PASSWORD='change-me'
 # Or from a file written without a newline: --from-file keeps it, and the password typed at the login would not match.
 # printf '%s' "$PASSWORD" > pw && kubectl -n kubendt-system create secret generic kubendt-backend-env --from-file=KUBENDT_ADMIN_PASSWORD=pw
 
-kubectl apply -k "https://github.com/emigcm98/kubendt/deploy/k8s?ref=v1.15.0"   # a release: its kustomization pins its images
+kubectl apply -k "https://github.com/emigcm98/kubendt/deploy/k8s?ref=v1.16.0"   # a release: its kustomization pins its images
 kubectl apply -k deploy/k8s                      # a checkout: the images of the release it was cut at
 
 kubectl -n kubendt-system port-forward svc/kubendt-frontend 8080:80   # then http://localhost:8080
@@ -54,7 +54,7 @@ Meshnet (`deploy/meshnet`, one command in the cluster guide) and, for VM nodes, 
 
 A compose install of 1.11 or older moving to this version keeps its `backend-db` and `kubendt-files` volumes for one more start: the backend moves what they hold (the admin password, the API tokens, and every lab's layout, history, link attributes and files) into the cluster as it starts and says so in its log, after which the volumes can go. To carry such an install into its cluster, start it once on this version where it is, then install the manifests and point the proxy at them; users keep their URL, their password and their tokens.
 
-For a reverse proxy outside the cluster, `deploy/k8s/optional/nodeport.yaml` puts the UI on port 30080 of every node, so the proxy's upstream can be the workers; behind HTTPS set `KUBENDT_COOKIE_SECURE=true` in the ConfigMap. The proxy must pass WebSockets (`proxy_http_version 1.1`, the `Upgrade` and `Connection` headers) with long read and send timeouts, as the shells and captures are open connections.
+For a reverse proxy outside the cluster, `deploy/k8s/optional/nodeport.yaml` puts the UI on port 30080 of every node, so the proxy's upstream can be the workers; behind HTTPS set `KUBENDT_COOKIE_SECURE=true` in the ConfigMap. The proxy must pass WebSockets (`proxy_http_version 1.1`, the `Upgrade` and `Connection` headers) with long read and send timeouts, as the shells and captures are open connections, and the `Host` header as it came, which the backend compares a request's Origin with.
 
 ## Deployment with Docker Compose
 
@@ -63,7 +63,7 @@ The compose runs KubeNDT outside the cluster, on your kubeconfig: `deploy/compos
 ```bash
 curl -O https://raw.githubusercontent.com/emigcm98/kubendt/main/deploy/compose/compose.yaml
 docker compose up -d                       # then http://localhost
-KUBENDT_TAG=1.15.0 docker compose up -d    # a release instead of latest
+KUBENDT_TAG=1.16.0 docker compose up -d    # a release instead of latest
 ```
 
 The project is named `kubendt` in the file, so its containers and volumes keep their names whatever directory it sits in. An install started with the `docker-compose.prod.yml` of 1.13 or older moves by stopping that one first (`docker compose -f docker-compose.prod.yml down`) and then starting this one. One of 1.11 or older first starts once on 1.13 with its old file, so what its volumes hold is moved into the cluster before they are left behind. Started while the old one still holds port 80, the new UI container is left without its network, so `docker compose down` it before the next `up`.

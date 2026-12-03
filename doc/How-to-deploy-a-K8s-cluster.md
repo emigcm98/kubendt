@@ -10,11 +10,11 @@ This document provides a practical and formal procedure to prepare a Kubernetes 
 The same Meshnet installation method is used in all scenarios. Each option below tells you when to install it, always after the cluster is created (see §4.2, §5.3, §6.5 and §7.2). The method is always one command, either of these:
 
 ```bash
-kubectl apply -k "https://github.com/emigcm98/kubendt/deploy/meshnet?ref=v1.15.0"   # a release of KubeNDT: the Meshnet it pins
+kubectl apply -k "https://github.com/emigcm98/kubendt/deploy/meshnet?ref=v1.16.0"   # a release of KubeNDT: the Meshnet it pins
 kubectl apply -k deploy/meshnet                                                     # the same from a checkout of KubeNDT
 ```
 
-On k3s the folder is `deploy/meshnet-k3s` in both (§7.2). That installs KubeNDT Meshnet, our fork of `networkop/meshnet-cni` at [emigcm98/meshnet-cni](https://github.com/emigcm98/meshnet-cni): its CRD, RBAC and DaemonSet at the release `deploy/meshnet/kustomization.yaml` pins, the one that KubeNDT is made for, so the two always match. KubeNDT 1.x also runs on the stock Meshnet (`networkop/meshnet-cni`, `kubectl apply -k manifests/base` from its repository), with less: a link between running pods is wired by recreating one of them, and a lab is not healed when a pod comes back on another worker. §13 has the upgrade and the move from the stock Meshnet.
+On k3s the folder is `deploy/meshnet-k3s` in both (§7.2). That installs KubeNDT Meshnet, our fork of `networkop/meshnet-cni` at [emigcm98/meshnet-cni](https://github.com/emigcm98/meshnet-cni) (DOI [10.5281/zenodo.24797879](https://doi.org/10.5281/zenodo.24797879)): its CRD, RBAC and DaemonSet at the release `deploy/meshnet/kustomization.yaml` pins, the one that KubeNDT is made for, so the two always match. KubeNDT 1.x also runs on the stock Meshnet (`networkop/meshnet-cni`, `kubectl apply -k manifests/base` from its repository), with less: a link between running pods is wired by recreating one of them, and a lab is not healed when a pod comes back on another worker. §13 has the upgrade and the move from the stock Meshnet.
 
 ## 1. Scope and Assumptions
 
@@ -44,7 +44,7 @@ Run these checks after cluster creation and after Meshnet installation:
 kubectl get nodes -o wide
 kubectl get pods -A
 kubectl get ds -A | grep -i meshnet
-kubectl get crd | grep -E 'topologies.networkop.co.uk|network-attachment-definitions.k8s.cni.cncf.io'
+kubectl get crd | grep topologies.networkop.co.uk
 kubectl api-resources | grep -i topology
 kubectl -n meshnet get cm meshnet-vxlan-mtu -o jsonpath='{.data}'
 ```
@@ -65,6 +65,7 @@ Use this option for quick functional validation of KubeNDT.
 ```bash
 minikube start --driver=docker --cpus=4 --memory=8192 --disk-size=30g \
   --extra-config=kubelet.allowed-unsafe-sysctls="net.ipv4.ip_forward,net.ipv6.conf.all.forwarding"
+minikube addons enable metrics-server   # optional: CPU and RAM in the UI, off otherwise (§11.2)
 kubectl config current-context
 kubectl get nodes -o wide
 ```
@@ -101,6 +102,10 @@ kubectl config set-cluster minikube --server=https://<host IP>:$(docker port min
 ```
 
 `--embed-certs` puts the credentials in the kubeconfig the compose mounts, which otherwise names files under `~/.minikube`.
+
+For KubeNDT in the cluster, the docker driver puts the NodePort of `deploy/k8s/optional/nodeport.yaml` at `$(minikube ip):30080`, which only the host reaches. For a browser elsewhere, forward a port over ssh to that address or put a reverse proxy on the host, set up as [DEPLOYMENT.md](DEPLOYMENT.md#deployment-in-the-cluster) says for a proxy outside the cluster.
+
+A minikube meant to stay up does not come back by itself when the host reboots, and starting its container with Docker is not enough. Run `minikube start` again, by hand or from a systemd unit that runs it as your user once Docker is up. KubeNDT then recovers the labs.
 
 > Optional: to see per-pod CPU and RAM in the UI, install metrics-server (see §11).
 
@@ -355,7 +360,7 @@ Validate:
 kubectl get nodes -o wide
 kubectl get pods -A
 kubectl get ds -A | grep -i meshnet
-kubectl get crd | grep -E 'topologies.networkop.co.uk|network-attachment-definitions.k8s.cni.cncf.io'
+kubectl get crd | grep -E 'topologies.networkop.co.uk|network-attachment-definitions.k8s.cni.cncf.io'   # the second only if applied above
 ```
 
 ### 6.6 Ready state
@@ -613,7 +618,7 @@ kubectl uncordon <node>   # from the control plane
 
 Drained nodes lose their lab pods for a while, and KubeNDT recovers them where they come back. flannel is upgraded apart, by applying its release manifest again (§6.4). On minikube, kind and k3s the cluster is made again or upgraded by that tool.
 
-**Meshnet, a newer KubeNDT Meshnet.** Apply the kustomization of the newer KubeNDT again, the same command as the install with its release in `?ref=` or from its checkout (`deploy/meshnet`, or `deploy/meshnet-k3s` on k3s, where the plain one would put the DaemonSet's paths back). The CRD is updated, the daemons roll one node at a time and the labs keep running: the links of running pods stay as they are and each daemon picks them up when it starts.
+**Meshnet, a newer KubeNDT Meshnet.** Apply the kustomization of the newer KubeNDT again, the same command as the install with its release in `?ref=` or from its checkout (`deploy/meshnet`, or `deploy/meshnet-k3s` on k3s, where the plain one would put the DaemonSet's paths back). The CRD is updated, the daemons roll one node at a time and the labs keep running: the links of running pods stay as they are and each daemon picks them up when it starts. KubeNDT 1.16 pins KubeNDT Meshnet 1.1.0, which link kinds need.
 
 ```bash
 kubectl apply -k deploy/meshnet
