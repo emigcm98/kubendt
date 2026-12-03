@@ -215,12 +215,19 @@ func netemLimitUnder(lineRate string, shaping map[string]interface{}, mtu int) i
 		}
 	}
 	heldMs := 0.0
-	for _, k := range []string{"delay", "jitter"} {
-		if s, ok := shaping[k].(string); ok {
-			if v, err := tcTime(k, s, 0, tcMaxDelayMs); err == nil {
-				heldMs += v.n
-			}
+	held := func(k string, from map[string]interface{}) bool {
+		s, ok := from[k].(string)
+		if v, err := tcTime(k, s, 0, tcMaxDelayMs); ok && err == nil && v.set {
+			heldMs += v.n
+			return true
 		}
+		return false
+	}
+	held("delay", shaping)
+	held("jitter", shaping)
+	// What waits for a slot to open, its longest wait.
+	if slot, _ := shaping["slot"].(map[string]interface{}); slot != nil && !held("max_delay", slot) {
+		held("min_delay", slot)
 	}
 	return netemQueueLimit(bits, heldMs, mtu)
 }

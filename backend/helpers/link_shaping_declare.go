@@ -18,8 +18,9 @@ import (
 // On KubeNDT Meshnet a link end's shaping is declared in its Topology, like
 // its MTU, and the daemon applies it on the peer's node end. The history
 // stays the record: an end declares the add_qdisc its pod's history holds for
-// it when the fork can express it (netem without a jitter distribution or a
-// Gilbert-Elliott loss, or tbf). Anything else stays in the pod.
+// it when the fork can express it: a netem or a tbf, with a jitter
+// distribution, a Gilbert-Elliott loss or a slot where the installed CRD has
+// them. Anything else stays in the pod.
 
 // declaredShapingOutput is what a qdisc action reports when the declaration
 // does its work and nothing runs in the pod.
@@ -30,10 +31,15 @@ const declaredShapingOutput = "declared in the Topology, KubeNDT Meshnet applies
 // spelling the request used. ok is false for a request the fork cannot
 // express or that does not validate.
 func declaredShaping(p *types.TCParamEntry) (map[string]interface{}, bool) {
-	if p == nil || len(p.Classes) > 0 || p.Gemodel != nil || p.Slot != nil {
+	if p == nil || len(p.Classes) > 0 {
 		return nil, false
 	}
-	if d := strings.ToLower(strings.TrimSpace(p.Distribution)); d != "" && d != "uniform" {
+	takes := shapingExtrasNow()
+	distribution := strings.ToLower(strings.TrimSpace(p.Distribution))
+	if distribution == "uniform" {
+		distribution = ""
+	}
+	if (p.Gemodel != nil && !takes.Gemodel) || (p.Slot != nil && !takes.Slot) || (distribution != "" && !takes.Distribution) {
 		return nil, false
 	}
 	qdisc, _, err := buildTCParams(p)
@@ -68,7 +74,36 @@ func declaredShaping(p *types.TCParamEntry) (map[string]interface{}, bool) {
 			if c, _ := tcPercent("delay_correlation", p.DelayCorrelation); c.n > 0 {
 				out["delay_correlation"] = fmtTCPercent(c.n / 100)
 			}
+			if distribution != "" {
+				out["distribution"] = distribution
+			}
 		}
+	}
+	if g := p.Gemodel; g != nil {
+		// The model as given, each value in the CRD's spelling: tc reads
+		// them by position and gives the ones left out its defaults.
+		model := map[string]interface{}{}
+		for _, f := range []struct{ key, val string }{{"p", g.P}, {"r", g.R}, {"1-h", g.H}, {"1-k", g.K}} {
+			if f.val != "" {
+				v, _ := tcPercent(f.key, f.val)
+				model[f.key] = fmtTCPercent(v.n / 100)
+			}
+		}
+		out["gemodel"] = model
+	}
+	if s := p.Slot; s != nil {
+		lo, _ := tcTime("slot.min_delay", s.MinDelay, 0, tcMaxDelayMs)
+		slot := map[string]interface{}{"min_delay": fmtTCMs(lo.n)}
+		if hi, _ := tcTime("slot.max_delay", s.MaxDelay, 0, tcMaxDelayMs); hi.set && hi.n > lo.n {
+			slot["max_delay"] = fmtTCMs(hi.n)
+		}
+		if s.Packets != nil {
+			slot["packets"] = int64(*s.Packets)
+		}
+		if s.Bytes != nil {
+			slot["bytes"] = int64(*s.Bytes)
+		}
+		out["slot"] = slot
 	}
 	percent := func(key, s string) float64 {
 		v, _ := tcPercent(key, s)
@@ -215,6 +250,10 @@ func DeclaredEndsOnPath(namespace string, forkPath bool) map[string]map[string]b
 		return nil
 	}
 	ends, err := DeclaredEnds(namespace)
+	if err == nil {
+		// What the gate declares has to be what DeclareLinks will.
+		err = refreshShapingExtras()
+	}
 	if err != nil {
 		log.Printf("⚠️ %v, the shaping runs in the pods", err)
 		return nil
@@ -436,6 +475,26 @@ func qdiscStateOfDeclaration(d map[string]interface{}) *types.QdiscState {
 	if n, ok := linkUID(d["limit"]); ok {
 		limit := int(n)
 		s.Limit = &limit
+	}
+	if g, _ := d["gemodel"].(map[string]interface{}); len(g) > 0 {
+		// With tc's defaults for what the declaration leaves out, as tc
+		// itself reads a model back.
+		p, _ := tcPercent("p", fmt.Sprint(g["p"]))
+		s.LossModel, s.Gemodel = "gemodel", map[string]string{"r": fmtTCPercent((100 - p.n) / 100), "1-h": "100%", "1-k": "0%"}
+		for k, v := range g {
+			s.Gemodel[k] = fmt.Sprint(v)
+		}
+	}
+	if slot, _ := d["slot"].(map[string]interface{}); len(slot) > 0 {
+		lo, _ := slot["min_delay"].(string)
+		hi, _ := slot["max_delay"].(string)
+		s.Slot = &types.SlotSpec{MinDelay: lo, MaxDelay: hi}
+		for k, to := range map[string]**int{"packets": &s.Slot.Packets, "bytes": &s.Slot.Bytes} {
+			if n, ok := linkUID(slot[k]); ok && n > 0 {
+				count := int(n)
+				*to = &count
+			}
+		}
 	}
 	return s
 }

@@ -63,6 +63,9 @@ func declareLinks(namespace string, only map[string]bool, guests map[string]bool
 	if err != nil {
 		return nil, err
 	}
+	if err := refreshShapingExtras(); err != nil {
+		return nil, err
+	}
 	if err := migrateLinkAttributes(namespace); err != nil {
 		return nil, err
 	}
@@ -293,18 +296,28 @@ func sameShaping(have interface{}, want map[string]interface{}) bool {
 		return false
 	}
 	for k, w := range want {
-		switch w := w.(type) {
-		case int64:
-			if n, ok := linkUID(h[k]); !ok || n != w {
-				return false
-			}
-		default:
-			if h[k] != w {
-				return false
-			}
+		if !reflect.DeepEqual(plainShapingValue(h[k]), plainShapingValue(w)) {
+			return false
 		}
 	}
 	return true
+}
+
+// plainShapingValue is a shaping's value with its numbers as int64, as deep
+// as it goes, so one the API returned compares with one built here: a
+// Gilbert-Elliott model and a slot are maps.
+func plainShapingValue(v interface{}) interface{} {
+	if m, ok := v.(map[string]interface{}); ok {
+		out := make(map[string]interface{}, len(m))
+		for k, x := range m {
+			out[k] = plainShapingValue(x)
+		}
+		return out
+	}
+	if n, ok := linkUID(v); ok {
+		return n
+	}
+	return v
 }
 
 // stringsOf reads a list of strings from an unstructured field, nil for none.
