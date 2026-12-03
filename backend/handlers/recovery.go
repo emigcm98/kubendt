@@ -294,7 +294,7 @@ func (w *recoveryWatcher) sweep(ctx context.Context) {
 				// One stamped before the record of its interfaces existed, or
 				// with an end the daemon had not made yet, gets what is missing
 				// now, a few pods a sweep.
-				if !w.recording && now.After(w.settled[pod.UID]) && helpers.RecordIncomplete(pod.Annotations[helpers.PodLinksAnnotation], topologies[pod.Namespace+"/"+pod.Name]) && podIsReady(pod) && pod.DeletionTimestamp == nil && len(unrecorded) < recoveryRecordsPerSweep {
+				if !w.recording && now.After(w.settled[pod.UID]) && helpers.RecordIncomplete(pod.Annotations[helpers.PodLinksAnnotation], pod.Annotations[helpers.PodRemakesAnnotation], topologies[pod.Namespace+"/"+pod.Name]) && podIsReady(pod) && pod.DeletionTimestamp == nil && len(unrecorded) < recoveryRecordsPerSweep {
 					unrecorded = append(unrecorded, pod)
 				}
 			}
@@ -551,9 +551,10 @@ func (w *recoveryWatcher) settle(uid k8stypes.UID, d time.Duration) {
 }
 
 // rewired acts on a pod whose daemon reports another interface than the one
-// it was stamped on. The pod's own kernel decides: a Topology outlives its
-// pod, so its rows may still speak of the pod before, and an interface that
-// is new because KubeNDT changed its link is the one to keep. One made anew
+// it was stamped on. The daemon's count of remakes decides where it rose
+// since the stamp, and the pod's own kernel otherwise: a Topology outlives
+// its pod, so its rows may still speak of the pod before, and an interface
+// that is new because KubeNDT changed its link is the one to keep. One made anew
 // carries nothing of what the node had on it, from its history or from its
 // own start, and as for a container that lost its state the pod is
 // recreated, never replayed on.
@@ -563,7 +564,7 @@ func (w *recoveryWatcher) rewired(namespace string, pod *v1.Pod, id *helpers.Sta
 		w.settle(pod.UID, recoveryReportRest)
 		return
 	}
-	remade, err := helpers.RemadeInPod(namespace, id.Name, pod.Annotations[helpers.PodLinksAnnotation])
+	remade, err := helpers.RemadeInPod(namespace, id.Name, pod.Annotations[helpers.PodLinksAnnotation], pod.Annotations[helpers.PodRemakesAnnotation])
 	if err != nil || len(remade) == 0 {
 		// The pod did not answer, or the rows spoke of another pod or of a
 		// link changed since: the record is brought up to date.
