@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- `doc/DEPLOYMENT.md` says how to upgrade an install in the cluster, and that `optional/nodeport.yaml` is applied again after it.
+
 ## [1.16.0] - 2026-12-04
 
 ### Added

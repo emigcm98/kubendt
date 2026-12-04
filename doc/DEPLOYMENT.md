@@ -56,6 +56,8 @@ A compose install of 1.11 or older moving to this version keeps its `backend-db`
 
 For a reverse proxy outside the cluster, `deploy/k8s/optional/nodeport.yaml` puts the UI on port 30080 of every node, so the proxy's upstream can be the workers; behind HTTPS set `KUBENDT_COOKIE_SECURE=true` in the ConfigMap. The proxy must pass WebSockets (`proxy_http_version 1.1`, the `Upgrade` and `Connection` headers) with long read and send timeouts, as the shells and captures are open connections, and the `Host` header as it came, which the backend compares a request's Origin with.
 
+To upgrade, apply the kustomization of the newer release the same way: the backend and the UI roll to its images, and the accounts, the labs and the settings stay, since they live in the cluster. If you applied `optional/nodeport.yaml`, apply it again right after. It is the UI's own Service under another type, and the kustomization puts it back as a ClusterIP, which closes port 30080. When the release pins a newer KubeNDT Meshnet, apply `deploy/meshnet` as well ([cluster guide](How-to-deploy-a-K8s-cluster.md), §13).
+
 ## Deployment with Docker Compose
 
 The compose runs KubeNDT outside the cluster, on your kubeconfig: `deploy/compose/compose.yaml` starts the published backend and the UI, nginx serving the frontend and proxying `/api` to the backend. Nothing is built.

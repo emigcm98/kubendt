@@ -1,7 +1,8 @@
 # The UI on a fixed port of every node, for a reverse proxy outside the
 # cluster: kubectl apply -f this after the kustomization, and point the proxy
 # at <any worker>:30080 (an nginx upstream with two workers survives one
-# going down). Replaces the ClusterIP Service of the same name.
+# going down). Replaces the ClusterIP Service of the same name, which every
+# apply of the kustomization puts back: apply this again after an upgrade.
 apiVersion: v1
 kind: Service
 metadata:
