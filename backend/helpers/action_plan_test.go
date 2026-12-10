@@ -257,7 +257,8 @@ func TestCustomExecutor(t *testing.T) {
 }
 
 // TestPlanProtectsEth0 pins the one rule that runs before any capability:
-// eth0 is the pod's cluster interface and only the SNAT toggles may touch it.
+// eth0 is the pod's cluster interface and only the SNAT toggles and a
+// firewall rule may name it.
 func TestPlanProtectsEth0(t *testing.T) {
 	driver := loadDriver(t, "FRRRouterDriver")
 	cases := []struct {
@@ -266,6 +267,7 @@ func TestPlanProtectsEth0(t *testing.T) {
 	}{
 		{types.ActionEntry{Type: "enable_snat", Iface: "eth0"}, true},
 		{types.ActionEntry{Type: "disable_snat", Iface: "eth0"}, true},
+		{types.ActionEntry{Type: "firewall_add_rule", Chain: "forward", Rule: 10, Action: "drop", InIface: "eth0"}, true},
 		{types.ActionEntry{Type: "set_ip", Iface: "eth0", CIDR: "10.0.0.1/24"}, false},
 		{types.ActionEntry{Type: "link_down", Iface: "eth0"}, false},
 		{types.ActionEntry{Type: "add_static_route", DstCIDR: "10.1.0.0/16", Gateway: "10.0.0.254", Device: "eth0"}, false},

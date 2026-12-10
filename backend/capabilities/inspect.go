@@ -29,6 +29,10 @@ type NATRuleInspector interface {
 	NATRules(namespace, pod string) (Rows, error)
 }
 
+type FirewallRuleInspector interface {
+	FirewallRules(namespace, pod string) (Rows, error)
+}
+
 type FDBInspector interface {
 	BridgeFDB(namespace, pod string) (Rows, error)
 }
@@ -102,6 +106,13 @@ func init() {
 	actions.RegisterInspections[NATRuleInspector]("NATCapable",
 		actions.Inspection[NATRuleInspector]{ID: "nat_rules", Label: "NAT rules", Columns: cols("family", "Family", "chain", "Chain", "rule", "Rule"),
 			Run: func(c NATRuleInspector, ns, pod string) (Rows, error) { return c.NATRules(ns, pod) }})
+	actions.RegisterInspections[FirewallRuleInspector]("FirewallCapable",
+		actions.Inspection[FirewallRuleInspector]{ID: "firewall_rules", Label: "Firewall rules",
+			Columns: append(cols("family", "Family", "chain", "Chain"),
+				actions.Column{Name: "rule", Label: "Rule", Description: "The rule's number, policy for the chain's own, empty for a rule KubeNDT did not write"},
+				actions.Column{Name: "match", Label: "Match"}, actions.Column{Name: "action", Label: "Action"},
+				actions.Column{Name: "packets", Label: "Packets", Description: "Matched since the rule was written"}, actions.Column{Name: "bytes", Label: "Bytes"}),
+			Run: func(c FirewallRuleInspector, ns, pod string) (Rows, error) { return c.FirewallRules(ns, pod) }})
 	actions.RegisterInspections[FDBInspector]("SwitchCapable",
 		actions.Inspection[FDBInspector]{ID: "bridge_fdb", Label: "MAC table", Columns: cols("bridge", "Bridge", "mac", "MAC", "interface", "Interface", "vlan", "VLAN", "flags", "Flags"),
 			Run: func(c FDBInspector, ns, pod string) (Rows, error) { return c.BridgeFDB(ns, pod) }})

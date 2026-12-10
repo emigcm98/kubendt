@@ -7,7 +7,7 @@ options {
   allow-query { any; };
 
   recursion yes;
-  allow-recursion { 192.168.0.0/24; 192.168.1.0/24; 192.168.10.0/24; 10.0.255.0/24; };
+  allow-recursion { 192.168.0.0/24; 192.168.1.0/24; 192.168.10.0/24; 10.0.255.0/24; 10.0.254.0/24; };
 
   dnssec-validation no;
 

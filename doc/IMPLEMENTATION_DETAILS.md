@@ -48,6 +48,7 @@ Registry Pattern:
 - `L2Capable`: LinkUp(iface), LinkDown(iface)
 - `L3Capable`: SetIP, ReplaceIP, RemoveIP, SetDefaultRoute, RemoveDefaultRoute, Add/RemoveStaticRoute, Add/RemoveDNSNameserver, Add/RemoveDNSSearch
 - `NATCapable`: EnableSNAT, DisableSNAT, EnableDNAT, DisableDNAT
+- `FirewallCapable`: AddFirewallRule, RemoveFirewallRule, SetFirewallPolicy
 - `SwitchCapable`: SetupBridge, TeardownBridge, Add/RemoveInterfaceToBridge
 - `VLANCapable`: VLANSetAccess, VLANSetTrunk, VLANClearPort
 - `SubinterfaceCapable`: AddVLANSubinterface, RemoveVLANSubinterface
@@ -61,6 +62,7 @@ Registry Pattern:
 - `L3Base`: IP addr, route, DNS operations with idempotent shell commands
 - `SwitchBase`: Linux bridge commands (brctl)
 - `NATBase`: iptables SNAT/DNAT rules
+- `FirewallBase`: iptables filter rules placed by the number in their comment, run from the toolbox when the image has no iptables
 
 Traffic control has no capability base. Its `tc` command builder is universal and lives in `helpers`, and shaping runs on any pod through the pod's own `tc` or a toolbox fallback.
 

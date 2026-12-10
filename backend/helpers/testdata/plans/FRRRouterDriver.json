@@ -138,6 +138,24 @@
       ["sh","-c","iptables -t nat -C POSTROUTING -o eth0 -j MASQUERADE || iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE"]
     ]
   },
+  "firewall_add_rule": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","for f in iptables ip6tables; do p=/proc/sys/net/bridge/bridge-nf-call-$f; if [ -w $p ]; then echo 0 \u003e $p || :; fi; done; set -- -i 'eth1' -o 'eth0' -s 192.168.1.0/24 -p tcp --dport 443 -m conntrack --ctstate NEW -m comment --comment kubendt-10 -j ACCEPT; i=$(iptables -S FORWARD | awk '/^-A /{i++; for(f=1;f\u003cNF;f++) if($f==\"--comment\"\u0026\u0026$(f+1)==\"kubendt-10\"){print i; exit}}'); if [ -n \"$i\" ]; then iptables -R FORWARD \"$i\" \"$@\"; else p=$(iptables -S FORWARD | awk '/^-A /{i++; for(f=1;f\u003cNF;f++) if($f==\"--comment\"\u0026\u0026$(f+1)~/^kubendt-[0-9]+$/\u0026\u0026substr($(f+1),9)+0\u003e10){print i; exit}}'); if [ -n \"$p\" ]; then iptables -I FORWARD \"$p\" \"$@\"; else iptables -A FORWARD \"$@\"; fi; fi"]
+    ]
+  },
+  "firewall_remove_rule": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","while i=$(iptables -S FORWARD | awk '/^-A /{i++; for(f=1;f\u003cNF;f++) if($f==\"--comment\"\u0026\u0026$(f+1)==\"kubendt-10\"){print i; exit}}'); [ -n \"$i\" ]; do iptables -D FORWARD \"$i\" || exit 1; done"]
+    ]
+  },
+  "firewall_set_policy": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","for f in iptables ip6tables; do p=/proc/sys/net/bridge/bridge-nf-call-$f; if [ -w $p ]; then echo 0 \u003e $p || :; fi; done; iptables -P FORWARD DROP"]
+    ]
+  },
   "isis_add_interface": {
     "executor": "kubectl",
     "commands": [

@@ -33,6 +33,7 @@ const (
 	KindNumberList Kind = "number_list" // non-negative integers, the action checks their range
 	KindFile       Kind = "file"        // a file of the namespace's file manager, its content reaches the action in FileContent
 	KindMAC        Kind = "mac"         // a 48-bit MAC address
+	KindWordList   Kind = "word_list"   // words from a set the action checks, a connection state for one
 )
 
 // Param is one field of ActionEntry an action reads, by its JSON name.
@@ -111,6 +112,14 @@ var (
 	P4Action      = Param{Name: "action", Kind: KindText, Required: true}
 	Match         = Param{Name: "match", Kind: KindText, Required: true}
 	ActionParams  = Param{Name: "params", Kind: KindText, Required: false}
+	Chain         = Param{Name: "chain", Kind: KindText, Required: true}
+	RuleNumber    = Param{Name: "rule", Kind: KindNumber, Required: true}
+	Verdict       = Param{Name: "action", Kind: KindText, Required: true}
+	InIface       = Param{Name: "in_iface", Kind: KindIface, Required: false}
+	OutIface      = Param{Name: "out_iface", Kind: KindIface, Required: false}
+	SrcCIDR       = Param{Name: "src_cidr", Kind: KindCIDR, Required: false}
+	DstPort       = Param{Name: "dst_port", Kind: KindPort, Required: false}
+	ConnState     = Param{Name: "state", Kind: KindWordList, Required: false}
 )
 
 // ProtectedInterface is the pod's cluster interface. An action on it would
@@ -183,6 +192,8 @@ func (d *Descriptor) Validate(a types.ActionEntry) error {
 	return nil
 }
 
+var wordRe = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
+
 var domainRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$`)
 
 func checkKind(k Kind, v reflect.Value) error {
@@ -214,6 +225,12 @@ func checkKind(k Kind, v reflect.Value) error {
 		for i := 0; i < v.Len(); i++ {
 			if !domainRe.MatchString(v.Index(i).String()) {
 				return fmt.Errorf("must be DNS names, got %q", v.Index(i).String())
+			}
+		}
+	case KindWordList:
+		for i := 0; i < v.Len(); i++ {
+			if !wordRe.MatchString(v.Index(i).String()) {
+				return fmt.Errorf("must be words of letters, digits and hyphens, got %q", v.Index(i).String())
 			}
 		}
 	case KindPort:

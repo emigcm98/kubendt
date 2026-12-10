@@ -37,7 +37,7 @@ type Action[C any] struct {
 	// asked for the command to run, not for a state.
 	Repeatable bool
 	// AllowProtectedIface lets the action name eth0, the pod's cluster
-	// interface. Only the SNAT toggles do.
+	// interface. The SNAT toggles and a firewall rule do.
 	AllowProtectedIface bool
 	// State names what the action sets or clears on the node (an address,
 	// the default route, the link state of an interface), so the history

@@ -8,6 +8,7 @@ Medium-scale scenario that exercises the most common KubeNDT features together i
 - DNS configuration injected into user nodes
 - Two nginx web servers (public DMZ and internal service network)
 - Mounted config files on DNS server and web server nodes
+- A stateful firewall on the edge router, with the DMZ on a leg of its own, and another in front of the services
 
 ## Table of Contents
 
@@ -17,6 +18,7 @@ Medium-scale scenario that exercises the most common KubeNDT features together i
 - [Notable Characteristics](#notable-characteristics)
 - [Step-By-Step (UI)](#step-by-step-ui)
 - [Apply Traffic Shaping (TC)](#apply-traffic-shaping-tc-and-observe-bandwidth-drop)
+- [Firewall](#14-firewall)
 - [Troubleshooting](#troubleshooting)
 
 ## Topology Overview
@@ -27,8 +29,8 @@ Nodes deployed:
 
 | Node | Driver | Image | Replicas | Role |
 | --- | --- | --- | --- | --- |
-| `edge-router` | `FRRRouterDriver` | `quay.io/frrouting/frr:10.7.1` | 1 | Edge router: OSPF (originates the default route), SNAT on `eth0`, external uplink with DNAT on `eth1` |
-| `svc-router` | `FRRRouterDriver` | `quay.io/frrouting/frr:10.7.1` | 1 | Services router, OSPF |
+| `edge-router` | `FRRRouterDriver` | `quay.io/frrouting/frr:10.7.1` | 1 | Edge router: OSPF (originates the default route), SNAT on `eth0`, external uplink with DNAT on `eth1`, the DMZ on `eth3`, the firewall between them |
+| `svc-router` | `FRRRouterDriver` | `quay.io/frrouting/frr:10.7.1` | 1 | Services router, OSPF, a firewall in front of the services |
 | `room-router` | `FRRRouterDriver` | `quay.io/frrouting/frr:10.7.1` | 1 | User rooms router, OSPF |
 | `core-sw` | `OpenVSwitchDriver` | `ghcr.io/emigcm98/kubendt-ovs:3.7.1` | 1 | Core switch, Open vSwitch |
 | `dist-sw` | `OpenVSwitchDriver` | `ghcr.io/emigcm98/kubendt-ovs:3.7.1` | 1 | Distribution switch, Open vSwitch |
@@ -47,7 +49,8 @@ Network segments:
 
 | Segment | Subnet | Purpose |
 | --- | --- | --- |
-| OSPF backbone / DMZ | `10.0.255.0/24` | `edge-router-0 eth2` `.254`, `svc-router-0 eth1` `.253`, `room-router-0 eth1` `.252`, `web-public-0 eth1` `.20`, `iperf-server-0 eth1` `.10` |
+| OSPF backbone | `10.0.255.0/24` | `edge-router-0 eth2` `.254`, `svc-router-0 eth1` `.253`, `room-router-0 eth1` `.252` |
+| DMZ | `10.0.254.0/24` | `edge-router-0 eth3` `.254`, `web-public-0 eth1` `.20`, `iperf-server-0 eth1` `.10` |
 | Services network | `192.168.10.0/24` | `svc-router-0 eth2` `.1`, `iperf-server-1 eth1` `.10`, `dns-server-0 eth1` `.15`, `web-internal-0 eth1` `.20` |
 | Room A | `192.168.0.0/24` | `room-router-0 eth2` `.1`, `user-0` `.10`, `user-1` `.11` |
 | Room B | `192.168.1.0/24` | `room-router-0 eth3` `.1`, `user-2` `.10`, `user-3` `.11` |
@@ -63,8 +66,8 @@ Network segments:
 | `dns-server.kubendt.local`   | `192.168.10.15` |
 | `web-internal.kubendt.local` | `192.168.10.20` |
 | `iperf-svc-1.kubendt.local`  | `192.168.10.10` |
-| `web-public.kubendt.local`   | `10.0.255.20`   |
-| `iperf-dmz-0.kubendt.local`  | `10.0.255.10`   |
+| `web-public.kubendt.local`   | `10.0.254.20`   |
+| `iperf-dmz-0.kubendt.local`  | `10.0.254.10`   |
 | `svc-router.kubendt.local`   | `192.168.10.1`  |
 | `room-router0.kubendt.local` | `192.168.0.1`   |
 | `room-router1.kubendt.local` | `192.168.1.1`   |
@@ -75,6 +78,7 @@ All `user-*` nodes get the lab resolver with `set_dns` (nameserver `192.168.10.1
 
 - `topology-network-test-allfeatures.json`: network inventory and links
 - `network_conf.json`: post-deploy actions (IP assignment, default routes, SNAT, DNAT, OSPF, DNS config for user nodes)
+- `network_conf_firewall.json`: the firewall rules of `edge-router-0` and `svc-router-0`, then their policies (step 14)
 - `files/`: ready-to-use content for all files that must exist in the Namespace File Manager before importing the topology
 
 The `files/` directory has this structure:
@@ -110,8 +114,9 @@ These files are mounted into the corresponding nodes at deploy time:
 - Three FRR routers (`edge-router-0`, `svc-router-0`, `room-router-0`) form a full OSPF area 0 mesh over the `10.0.255.0/24` backbone. `edge-router-0` originates a default route (`ospf_originate_default`) so all nodes reach the internet via it.
 - `edge-router-0 eth1` is the **external uplink**, labeled **"External Network"** in the topology. This interface connects the pod directly to the **host's external network**, the physical underlay that the Kubernetes worker nodes are connected to. The reference lab uses the `10.208.0.0/16` range; the IP assigned to it in `network_conf.json` must be adapted to your environment.
 - `edge-router-0` has SNAT on `eth0`, the pod's Kubernetes interface, so every node reaches the internet through the cluster network, and two DNAT rules on the external uplink `eth1`:
-  - TCP/UDP `5201` → `iperf-server-0` (`10.0.255.10:5201`) for external iperf3 tests.
-  - TCP `80` → `web-public-0` (`10.0.255.20:80`) for external web access.
+  - TCP/UDP `5201` → `iperf-server-0` (`10.0.254.10:5201`) for external iperf3 tests.
+  - TCP `80` → `web-public-0` (`10.0.254.20:80`) for external web access.
+- The DMZ hangs from `edge-router-0` alone, on `eth3` and a subnet of its own, so everything between the DMZ and the rest of the lab crosses the edge, where the firewall of step 14 decides. The edge announces the DMZ by OSPF with the interface passive, so no hello reaches the servers.
 - The room, DMZ and services switches are Linux bridges from the default `LinuxSwitchDriver` (set up by `setup_bridge`), since the topology declares no `driver` for them. `core-sw-0` and `dist-sw-0` run the Open vSwitch image, whose entrypoint starts its daemons, and declare `OpenVSwitchDriver`, so the same `setup_bridge` goes through `ovs-vsctl` there.
 - `iperf-server-*` nodes auto-start `iperf3 -s -p 5201` on boot. No manual server startup needed.
 - DNS is fully functional after applying `network_conf.json`: `user-*` nodes can resolve `web-internal` and `web-public` by short name.
@@ -227,7 +232,7 @@ Expected: successful bandwidth test output. Using DNS keeps the command readable
 
 ### 10. Validate iperf3, external DNAT test
 
-`edge-router-0` forwards external TCP/UDP port `5201` to `iperf-server-0` (`10.0.255.10:5201`).
+`edge-router-0` forwards external TCP/UDP port `5201` to `iperf-server-0` (`10.0.254.10:5201`).
 
 From a machine on the **physical network** (outside the cluster):
 
@@ -237,11 +242,7 @@ iperf3 -c <edge-router-0-external-ip> -p 5201 -t 5
 
 Expected: successful test, traffic forwarded through the DNAT rule on `edge-router-0 eth1`.
 
-To verify the DNAT rules are active, open a shell on `edge-router-0` and check the iptables NAT table:
-
-```bash
-iptables -t nat -L PREROUTING -n -v
-```
+To verify the DNAT rules are active, open the panel of `edge-router-0`, tab **State**, section **NAT rules**: the three port forwards on `eth1` and the masquerade on `eth0`. The router's shell opens FRR's container, which has no `iptables`; the rules live in the pod's network namespace and KubeNDT writes them from its toolbox.
 
 ### 11. Validate external web access via DNAT (optional)
 
@@ -251,7 +252,9 @@ From a machine on the physical network:
 curl http://<edge-router-0-external-ip>
 ```
 
-Expected: the HTML content from `web_public/index_public.html`, forwarded by the DNAT rule TCP 80 → `10.0.255.20:80`.
+Expected: the HTML content from `web_public/index_public.html`, forwarded by the DNAT rule TCP 80 → `10.0.254.20:80`.
+
+The worker that runs `edge-router-0` gets no answer: the uplink is a macvlan on that worker's interface, and a macvlan does not talk to its own parent. Any other machine that reaches the address does.
 
 ### 12. Validate internet access (requires internet access from the cluster network)
 
@@ -404,14 +407,67 @@ To shape a whole link, name one end in a `links` section and the backend finds t
 }
 ```
 
+### 14. Firewall
+
+Until now every node reaches every other. This step closes the lab as a real site would: the edge lets the inside out and into the DMZ, lets the outside reach only what it publishes, and lets the DMZ start nothing; the services router lets the users reach only the services they use.
+
+Before loading it, note what is open: from `web-public-0`, `wget -qO- -T 5 http://192.168.10.20/` gets the internal page and `ping -c 2 192.168.0.10` reaches `user-0`; from `user-0`, `nc -z -w 3 192.168.10.20 22` fails at once, refused by `web-internal-0`, which has nothing on that port.
+
+- Load `network_conf_firewall.json`. It sends each router's rules first and its policies last, so nothing the lab needs is cut in between.
+- Panel of `edge-router-0`, tab **State**, **Firewall rules**: each chain's policy, `drop` for `forward` and `input`, then its rules by number with what each matches and its packet and byte counters.
+
+  | Chain | Rule | Lets through |
+  | --- | --- | --- |
+  | `forward` | 10 | The replies of what a rule let through (established, related) |
+  | `forward` | 20 | The inside (`eth2`) to the internet (`eth0`) |
+  | `forward` | 30 | The inside to the DMZ (`eth3`) |
+  | `forward` | 40 | The outside (`eth1`) to `10.0.254.20`, TCP 80, the published web |
+  | `forward` | 50, 60 | The outside to `10.0.254.10`, TCP and UDP 5201, the published iperf |
+  | `input` | 10 | Loopback |
+  | `input` | 20 | The replies of the router's own connections |
+  | `input` | 30 | Everything from the inside, OSPF and management |
+  | `input` | 40 | ICMP from anywhere |
+
+- `svc-router-0`, **Firewall rules**, `forward` with a policy of `drop`:
+
+  | Rule | Lets through |
+  | --- | --- |
+  | 10 | Replies (established, related) |
+  | 20 | Whatever the services start (`eth2`) |
+  | 30, 40 | The rooms (`192.168.0.0/23`) to `dns-server-0`, UDP and TCP 53 |
+  | 50 | The rooms to `web-internal-0`, TCP 80 |
+  | 60 | The rooms to `iperf-server-1`, TCP 5201 |
+  | 70 | ICMP |
+
+- What still works, from `user-0`: `nslookup web-internal`, `wget -qO- http://web-internal`, `wget -qO- http://web-public`, the iperf3 test of step 9, `ping 8.8.8.8` when the cluster has a way out, and from outside the published web and iperf of steps 10 and 11.
+- What no longer does:
+  - From `web-public-0`, the internal page and `ping -c 2 192.168.0.10`: the DMZ starts nothing toward the inside.
+  - From `user-0`, `nc -z -w 3 192.168.10.20 22` now waits three seconds and fails: a port of the services that no rule names is dropped.
+  - From `web-public-0`, `nc -z -w 3 10.0.254.254 22` waits too, the edge does not answer the DMZ, while from `user-0` to `10.0.255.254` it is refused at once (input 30).
+- **Firewall rules** again: rule 30 of the edge's `forward` counted the users' visits to the DMZ, rule 50 of `svc-router-0` theirs to the internal web.
+- Restart `edge-router-0` from its menu: its pod is recreated and KubeNDT puts the rules back in their order with the policies, and its two OSPF neighbours come back to `Full`, their hellos let in by input 30.
+- To try, each undone with `firewall_remove_rule` or by sending the rule again:
+  - Remove input 30 on `edge-router-0`: within the dead interval, 40 s, its adjacencies go down and the users lose the DMZ. Sent again, they are `Full` in seconds.
+  - Add rule 65 to `svc-router-0`'s `forward`, `drop`, source `192.168.1.0/24`, protocol `icmp`: room B stops pinging the services while room A goes on, since 65 comes before the 70 that accepts them, and both rooms still get the internal web.
+  - Add rule 80 to the same chain, `reject` with protocol `tcp`: from `user-0`, `nc -z -w 3 192.168.10.20 22` fails at once, refused by the router, where the policy let it wait three seconds.
+
+Notes on the rules:
+
+- A rule is `firewall_add_rule` with a chain (`forward`, `input` or `output`), a number and an action (`accept`, `drop` or `reject`), and what it matches: interfaces in and out, source and destination, protocol (`tcp`, `udp` or `icmp`), destination port and connection state. The chain is checked from the lowest number up and the first match decides; nothing matching, the policy does (`firewall_set_policy`). A rule sent again with the same number replaces it in place, and `firewall_remove_rule` takes it by number.
+- The number lives in the rule's iptables comment (`kubendt-30`), so a rule numbered 25 sent later lands between 20 and 30. A rule written by hand is left where it is and shows with no number.
+- A port forward changes the destination before the forward chain sees the packet, so rules 40 to 60 name the servers' own addresses, not the uplink's.
+- OSPF is protocol 89, not one a rule takes, so input 30 lets it in by its interface. Without that rule the edge's adjacencies go down once the dead interval passes without hellos.
+- An iptables `LOG` rule in a pod writes nothing on a usual worker, whose kernel logs netfilter for the host's namespace alone, so the counters are what tells which rule hit.
+
 ## Troubleshooting
 
 - **Node stuck in `Init` / crash loop**: the most common cause is a missing mounted file. Verify all six files from the [Files In This Folder](#files-in-this-folder) table exist in the Namespace File Manager.
 - **OSPF neighbors not forming**: verify the `10.0.255.0/24` links are up on all three routers. Both ends of every link get the same MTU from the platform, so an adjacency stuck in ExStart points at the configuration, not at an MTU mismatch.
 - **DNS not resolving**: check that `dns-server-0` is in `Running` state and that its zone files were loaded correctly, open a shell on it and run `named-checkzone kubendt.local /etc/bind/db.kubendt.local`. Also confirm `user-*` nodes have `192.168.10.15` in `/etc/resolv.conf` after applying the conf.
 - **iperf3 internal test fails**: verify `user-*` nodes can reach `192.168.10.0/24` via ping first. If not, check OSPF routes on `room-router-0` and `svc-router-0`.
-- **iperf3 external DNAT fails**: check that the DNAT rule appears in `iptables -t nat -L PREROUTING` on `edge-router-0`. Also confirm `iperf-server-0` has a default route via `10.0.255.254`.
+- **iperf3 external DNAT fails**: check that the port forward appears in **NAT rules** on `edge-router-0`, and that `iperf-server-0` has a default route via `10.0.254.254`. After step 14, **Firewall rules** shows whether rule 50 of `forward` counts the connection.
 - **`web-internal` returns default nginx page**: the file `web_internal/index_internal.html` may have been created after the node was started. Restart `web-internal-0` to re-mount the file.
-- **Internet access not working**: verify the SNAT rule on `edge-router-0 eth0` is active (`iptables -t nat -L POSTROUTING`) and that pods in the cluster can reach the internet at all; the external IP on `eth1` only matters for the DNAT tests.
+- **Internet access not working**: verify the masquerade on `edge-router-0 eth0` in **NAT rules** and that pods in the cluster can reach the internet at all; the external IP on `eth1` only matters for the DNAT tests.
+- **A path stops after step 14**: **Firewall rules** on `edge-router-0` and `svc-router-0` shows each rule with its counter; a rule that should match and stays at zero has its interfaces swapped (`in_iface` is where the packet came in) or names the address the packet had before the DNAT. Setting the policies back to `accept` opens a router while looking.
 
-> Last reviewed: 3 Dec 2026
+> Last reviewed: 10 Dec 2026

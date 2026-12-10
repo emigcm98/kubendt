@@ -143,6 +143,9 @@
       ["set nat source rule 190 translation address masquerade"]
     ]
   },
+  "firewall_add_rule": { "unsupported": true },
+  "firewall_remove_rule": { "unsupported": true },
+  "firewall_set_policy": { "unsupported": true },
   "isis_add_interface": {
     "executor": "vyos_api_apply",
     "commands": [
