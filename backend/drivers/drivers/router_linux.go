@@ -15,6 +15,7 @@ type LinuxRouterDriver struct {
 	capabilities.STPBase
 	capabilities.NATBase
 	capabilities.NAT64Base
+	capabilities.FirewallBase
 }
 
 func NewLinuxRouterDriver() *LinuxRouterDriver {
@@ -32,6 +33,7 @@ var _ capabilities.VLANCapable = (*LinuxRouterDriver)(nil)
 var _ capabilities.STPCapable = (*LinuxRouterDriver)(nil)
 var _ capabilities.NATCapable = (*LinuxRouterDriver)(nil)
 var _ capabilities.NAT64Capable = (*LinuxRouterDriver)(nil)
+var _ capabilities.FirewallCapable = (*LinuxRouterDriver)(nil)
 
 var _ drivers_meta.KnownImagesProvider = (*LinuxRouterDriver)(nil)
 

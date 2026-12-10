@@ -79,6 +79,7 @@ type ActionEntry struct {
 	Flow       string   `json:"flow,omitempty" example:"priority=100,in_port=1,actions=drop"`
 	// P4: a table, one of its actions, the match fields and the action's
 	// parameters as simple_switch_CLI takes them, values separated by spaces.
+	// Action is also a firewall rule's verdict or a chain's policy.
 	Table  string `json:"table,omitempty" example:"MyIngress.ipv4_lpm"`
 	Action string `json:"action,omitempty" example:"MyIngress.ipv4_forward"`
 	Match  string `json:"match,omitempty" example:"10.0.2.2/32"`
@@ -148,6 +149,17 @@ type ActionEntry struct {
 	// the IPv6 hosts onto.
 	Prefix string `json:"prefix,omitempty" example:"64:ff9b::/96"`
 	Pool   string `json:"pool,omitempty" example:"172.22.19.0/24"`
+
+	// Firewall: a chain (forward, input or output), a rule by its number,
+	// which is also its place in the chain, and what it matches. DstCIDR,
+	// Protocol and Family are shared with the routes and NAT.
+	Chain     string   `json:"chain,omitempty" example:"forward"`
+	Rule      int      `json:"rule,omitempty" example:"10"`
+	InIface   string   `json:"in_iface,omitempty" example:"eth1"`
+	OutIface  string   `json:"out_iface,omitempty" example:"eth0"`
+	SrcCIDR   string   `json:"src_cidr,omitempty" example:"192.168.1.0/24"`
+	DstPort   int      `json:"dst_port,omitempty" example:"22"`
+	ConnState []string `json:"state,omitempty"`
 
 	// Custom, accepts a string ("sh -c" wrapper) or an array of args.
 	// Only used when type == "custom". No driver label required on the pod.

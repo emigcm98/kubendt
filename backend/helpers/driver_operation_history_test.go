@@ -65,6 +65,8 @@ func TestStatePairs(t *testing.T) {
 		{types.ActionEntry{Type: "isis_set_network_type", Iface: "eth1", NetworkType: "point-to-point"}, types.ActionEntry{Type: "isis_remove_network_type", Iface: "eth1"}, "isis_network_type", false},
 		{types.ActionEntry{Type: "isis_redistribute", Redistribute: "connected", Level: "level-1"}, types.ActionEntry{Type: "isis_remove_redistribute", Redistribute: "connected", Level: "level-1"}, "isis_redistribute", false},
 		{types.ActionEntry{Type: "nat64_enable", Pool: "172.22.19.0/24"}, types.ActionEntry{Type: "nat64_disable"}, "nat64", false},
+		{types.ActionEntry{Type: "firewall_add_rule", Chain: "forward", Rule: 10, Action: "drop", Protocol: "tcp", DstPort: 22}, types.ActionEntry{Type: "firewall_remove_rule", Chain: "forward", Rule: 10}, "firewall_rule", false},
+		{types.ActionEntry{Type: "firewall_add_rule", Chain: "input", Rule: 5, Action: "accept", SrcCIDR: "fd00::/64"}, types.ActionEntry{Type: "firewall_remove_rule", Chain: "input", Rule: 5, Family: "6"}, "firewall_rule", false},
 	}
 	for _, p := range pairs {
 		s1, k1, c1, u1 := stateOf(p.set)

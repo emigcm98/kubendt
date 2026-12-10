@@ -22,6 +22,7 @@ type FRRRouterDriver struct {
 	capabilities.STPBase
 	capabilities.NATBase
 	capabilities.NAT64Base
+	capabilities.FirewallBase
 }
 
 func NewFRRRouterDriver() *FRRRouterDriver {
@@ -39,6 +40,7 @@ var _ capabilities.STPCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.DefaultRoute6Remover = (*FRRRouterDriver)(nil)
 var _ capabilities.NATCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.NAT64Capable = (*FRRRouterDriver)(nil)
+var _ capabilities.FirewallCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.OSPFCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.RIPCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.OSPF6Capable = (*FRRRouterDriver)(nil)

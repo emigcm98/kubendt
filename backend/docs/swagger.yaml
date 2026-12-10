@@ -113,6 +113,13 @@ definitions:
       bridge:
         example: br0
         type: string
+      chain:
+        description: |-
+          Firewall: a chain (forward, input or output), a rule by its number,
+          which is also its place in the chain, and what it matches. DstCIDR,
+          Protocol and Family are shared with the routes and NAT.
+        example: forward
+        type: string
       cidr:
         example: 192.168.1.1/24
         type: string
@@ -158,6 +165,9 @@ definitions:
       dst_cidr:
         example: 10.0.0.0/8
         type: string
+      dst_port:
+        example: 22
+        type: integer
       executor:
         description: |-
           Executor names where a custom command runs, kubectl (the pod's
@@ -202,6 +212,9 @@ definitions:
         items:
           type: string
         type: array
+      in_iface:
+        example: eth1
+        type: string
       internalIP:
         example: 10.0.0.5
         type: string
@@ -248,6 +261,9 @@ definitions:
         description: OSPF
         example: "0"
         type: string
+      out_iface:
+        example: eth0
+        type: string
       params:
         example: 08:00:00:00:02:22 2
         type: string
@@ -284,10 +300,21 @@ definitions:
       router_id:
         example: 10.0.255.1
         type: string
+      rule:
+        example: 10
+        type: integer
+      src_cidr:
+        example: 192.168.1.0/24
+        type: string
+      state:
+        items:
+          type: string
+        type: array
       table:
         description: |-
           P4: a table, one of its actions, the match fields and the action's
           parameters as simple_switch_CLI takes them, values separated by spaces.
+          Action is also a firewall rule's verdict or a chain's policy.
         example: MyIngress.ipv4_lpm
         type: string
       tcparams:
@@ -5694,10 +5721,11 @@ paths:
   /pods/inspect/{namespace}/{podName}:
     get:
       description: Runs one live read of the pod's driver, named by `what` (routes,
-        neighbors, nat_rules, bridge_fdb, ospf_neighbors, ospf_interfaces, ospf6_neighbors,
-        rip_routes, bgp_summary, isis_neighbors, as GET /drivers lists them per capability),
-        and returns its rows with their columns. Without `what` it lists the inspections
-        the pod's driver offers. Nothing of it goes to the history.
+        neighbors, nat_rules, firewall_rules, bridge_fdb, ospf_neighbors, ospf_interfaces,
+        ospf6_neighbors, rip_routes, bgp_summary, isis_neighbors, as GET /drivers
+        lists them per capability), and returns its rows with their columns. Without
+        `what` it lists the inspections the pod's driver offers. Nothing of it goes
+        to the history.
       parameters:
       - description: Namespace name
         in: path

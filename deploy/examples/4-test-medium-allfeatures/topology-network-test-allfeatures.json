@@ -145,9 +145,9 @@
       "peerIp": ""
     },
     {
-      "node": "core-sw",
+      "node": "edge-router",
       "localIntf": "eth3",
-      "localIp": "",
+      "localIp": "10.0.254.254/24",
       "peerNode": "dmz-sw",
       "peerIntf": "eth1",
       "peerIp": ""
@@ -158,7 +158,7 @@
       "localIp": "",
       "peerNode": "web-public",
       "peerIntf": "eth1",
-      "peerIp": "10.0.255.20/24"
+      "peerIp": "10.0.254.20/24"
     },
     {
       "node": "dmz-sw",
@@ -166,7 +166,7 @@
       "localIp": "",
       "peerNode": "iperf-server-0",
       "peerIntf": "eth1",
-      "peerIp": "10.0.255.10/24"
+      "peerIp": "10.0.254.10/24"
     },
     {
       "node": "dist-sw",
@@ -302,7 +302,7 @@
         "y": 187
       },
       "dmz-sw-0": {
-        "x": 308,
+        "x": 144,
         "y": 58
       },
       "dns-server-0": {
@@ -326,7 +326,7 @@
         "y": 320
       },
       "web-public-0": {
-        "x": 306,
+        "x": 144,
         "y": -76
       },
       "core-sw-0": {
@@ -338,7 +338,7 @@
         "y": 182
       },
       "iperf-server-0": {
-        "x": 147,
+        "x": 308,
         "y": 58
       },
       "user-1": {

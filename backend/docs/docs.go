@@ -2725,7 +2725,7 @@ const docTemplate = `{
         },
         "/pods/inspect/{namespace}/{podName}": {
             "get": {
-                "description": "Runs one live read of the pod's driver, named by ` + "`" + `what` + "`" + ` (routes, neighbors, nat_rules, bridge_fdb, ospf_neighbors, ospf_interfaces, ospf6_neighbors, rip_routes, bgp_summary, isis_neighbors, as GET /drivers lists them per capability), and returns its rows with their columns. Without ` + "`" + `what` + "`" + ` it lists the inspections the pod's driver offers. Nothing of it goes to the history.",
+                "description": "Runs one live read of the pod's driver, named by ` + "`" + `what` + "`" + ` (routes, neighbors, nat_rules, firewall_rules, bridge_fdb, ospf_neighbors, ospf_interfaces, ospf6_neighbors, rip_routes, bgp_summary, isis_neighbors, as GET /drivers lists them per capability), and returns its rows with their columns. Without ` + "`" + `what` + "`" + ` it lists the inspections the pod's driver offers. Nothing of it goes to the history.",
                 "produces": [
                     "application/json"
                 ],
@@ -4024,6 +4024,11 @@ const docTemplate = `{
                     "type": "string",
                     "example": "br0"
                 },
+                "chain": {
+                    "description": "Firewall: a chain (forward, input or output), a rule by its number,\nwhich is also its place in the chain, and what it matches. DstCIDR,\nProtocol and Family are shared with the routes and NAT.",
+                    "type": "string",
+                    "example": "forward"
+                },
                 "cidr": {
                     "type": "string",
                     "example": "192.168.1.1/24"
@@ -4079,6 +4084,10 @@ const docTemplate = `{
                     "type": "string",
                     "example": "10.0.0.0/8"
                 },
+                "dst_port": {
+                    "type": "integer",
+                    "example": 22
+                },
                 "executor": {
                     "description": "Executor names where a custom command runs, kubectl (the pod's\ncontainer) by default. ssh_qemu is a shell in a VyOS guest, vyos_ssh_cli\nan op-mode command there.",
                     "type": "string",
@@ -4125,6 +4134,10 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "in_iface": {
+                    "type": "string",
+                    "example": "eth1"
                 },
                 "internalIP": {
                     "type": "string",
@@ -4180,6 +4193,10 @@ const docTemplate = `{
                     "type": "string",
                     "example": "0"
                 },
+                "out_iface": {
+                    "type": "string",
+                    "example": "eth0"
+                },
                 "params": {
                     "type": "string",
                     "example": "08:00:00:00:02:22 2"
@@ -4224,8 +4241,22 @@ const docTemplate = `{
                     "type": "string",
                     "example": "10.0.255.1"
                 },
+                "rule": {
+                    "type": "integer",
+                    "example": 10
+                },
+                "src_cidr": {
+                    "type": "string",
+                    "example": "192.168.1.0/24"
+                },
+                "state": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "table": {
-                    "description": "P4: a table, one of its actions, the match fields and the action's\nparameters as simple_switch_CLI takes them, values separated by spaces.",
+                    "description": "P4: a table, one of its actions, the match fields and the action's\nparameters as simple_switch_CLI takes them, values separated by spaces.\nAction is also a firewall rule's verdict or a chain's policy.",
                     "type": "string",
                     "example": "MyIngress.ipv4_lpm"
                 },

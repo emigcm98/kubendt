@@ -16,7 +16,7 @@
           "type": "enable_dnat",
           "iface": "eth1",
           "externalPort": 5201,
-          "internalIP": "10.0.255.10",
+          "internalIP": "10.0.254.10",
           "internalPort": 5201,
           "protocol": "tcp"
         },
@@ -24,7 +24,7 @@
           "type": "enable_dnat",
           "iface": "eth1",
           "externalPort": 5201,
-          "internalIP": "10.0.255.10",
+          "internalIP": "10.0.254.10",
           "internalPort": 5201,
           "protocol": "udp"
         },
@@ -32,7 +32,7 @@
           "type": "enable_dnat",
           "iface": "eth1",
           "externalPort": 80,
-          "internalIP": "10.0.255.20",
+          "internalIP": "10.0.254.20",
           "internalPort": 80,
           "protocol": "tcp"
         },
@@ -40,6 +40,7 @@
         { "type": "ospf_passive_default" },
         { "type": "ospf_no_passive", "iface": "eth2" },
         { "type": "ospf_add_network", "cidr": "10.0.255.0/24", "ospf_area": "0" },
+        { "type": "ospf_add_network", "cidr": "10.0.254.0/24", "ospf_area": "0" },
         { "type": "ospf_originate_default" }
       ]
     },
@@ -78,8 +79,7 @@
           "bridge": "br0",
           "ifaces": [
             "eth1",
-            "eth2",
-            "eth3"
+            "eth2"
           ]
         }
       ]
@@ -160,7 +160,7 @@
       "actions": [
         {
           "type": "set_default_route",
-          "gateway": "10.0.255.254"
+          "gateway": "10.0.254.254"
         }
       ]
     },
@@ -169,7 +169,7 @@
       "actions": [
         {
           "type": "set_default_route",
-          "gateway": "10.0.255.254"
+          "gateway": "10.0.254.254"
         }
       ]
     },

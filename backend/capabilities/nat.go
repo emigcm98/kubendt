@@ -16,7 +16,7 @@ type NATCapable interface {
 	DisableDNAT(iface string, externalPort int, internalIP string, internalPort int, protocol string, v6 bool) [][]string
 }
 
-// The SNAT toggles are the one thing allowed on eth0: masquerading the
+// The SNAT toggles may name eth0, as a firewall rule may: masquerading the
 // cluster interface is how a topology gets internet access.
 func init() {
 	snat := actions.P(actions.Iface, actions.Family)
