@@ -4,7 +4,8 @@ Four organizations, each with its own interior routing, joined in a ring by eBGP
 
 - BGP, IS-IS and NAT64 on FRR, next to the RIP and OSPF of the earlier examples: four IGPs redistributed into one eBGP ring
 - An IPv6-only organization whose hosts talk to IPv4 ones through the well known prefix `64:ff9b::/96`
-- A 32 pod, 36 link topology deployed and configured from seven files, read back from the State tab of the node panel (BGP and IS-IS neighbours, routes) and the routers' consoles
+- Loopbacks in organization B: its router IDs become addresses on `lo` that the other organizations reach
+- A 32 pod, 36 link topology deployed and configured from eight files, read back from the State tab of the node panel (BGP and IS-IS neighbours, routes) and the routers' consoles
 
 ## Topology Overview
 
@@ -67,8 +68,9 @@ The ring, `172.31.0.0/28`, one /30 per border link, each a serial line between t
 - `network_conf_d_isis.json`: organization D: hosts with an IPv6 default route, switches and IS-IS level 2 over IPv6
 - `network_conf_d_nat64.json`: NAT64 on `rd-0` and the translation prefix handed to D's IS-IS
 - `network_conf_bgp.json`: eBGP on the four border routers, each trading its IGP for what the ring sends
+- `network_conf_b_loopbacks.json`: step 9, the loopbacks of organization B
 
-Apply them in that order. After the first four each organization routes within itself and knows nothing of the others; the fifth gives D a way out; the sixth joins the four.
+Apply them in that order. After the first four each organization routes within itself and knows nothing of the others; the fifth gives D a way out; the sixth joins the four; the seventh is step 9.
 
 ## Notable Characteristics
 
@@ -207,6 +209,24 @@ Create a namespace (e.g. `four-orgs` or any name you prefer).
 - Capture on `rd-0 eth2` (the D-A link) from the node's or the link's menu while `hd-0` pings: the packets on the wire are IPv4, from a `172.19.0.x` address of the pool to `172.16.1.10`, and the replies come back to the pool. Capture on `rd-0 eth3` for the IPv6 side of the same exchange.
 - Trace from `hd-0` to `64:ff9b::172.16.1.10` from the **Tools** menu, or `traceroute6 -n 64:ff9b::172.16.1.10` from its shell: `rd-1` and `rd-0` over IPv6, the translator itself (`fd64:ac13::1`, tayga's own address), `rd-0` again on its IPv4 side, then `ra-0` as `64:ff9b::172.31.0.14`, `ra-1` as `64:ff9b::172.16.255.2` and the host. Every IPv4 hop answers as an address under the prefix: the ICMP errors are translated too. The IPv4 hop of `rd-0` shows the pod's own `eth0` address, the only IPv4 one the kernel can pick for a packet leaving through the tun device.
 
+### 9. Loopbacks in organization B
+
+B's router IDs, `172.17.0.1` to `172.17.0.4`, were numbers until now. This step puts each on its router's `lo` and into OSPF, so a router has an address that is no cable's, and gives `rb-2` a loopback of its own with a network, `172.17.100.0/24`, that no host is on.
+
+- Load `network_conf_b_loopbacks.json`.
+- Panel of `rb-0`, **State**, **Routes**: `172.17.0.2/32` to `172.17.0.4/32` and `172.17.100.0/24` by OSPF. **Interfaces** on `rb-2` lists `lo` with `172.17.0.3/32` and `dum0` with `172.17.100.1/24`.
+- From `hb-0`, inside B, and from `ha-0`, in A, where they arrive as any other prefix `rb-0` redistributes:
+
+  ```bash
+  ping -c 3 172.17.0.3      # rb-2's lo
+  ping -c 3 172.17.100.1    # the loopback added on rb-2
+  ```
+
+- Disable `rb-2 eth1` (its link to `rb-1`) from the interface menu: `172.17.0.3` keeps answering `hb-0`, now round the square through `rb-0` and `rb-3`. Enable the interface again.
+- `172.17.0.1`, on the border itself, stays inside B: `rb-0` redistributes what it learns by OSPF, not its own addresses.
+
+`lo` takes addresses with `set_ip`; `add_loopback` creates another loopback, named `dum<N>`, with an address if given, and `remove_loopback` deletes it. Example 6 does the same on VyOS.
+
 ## Experiments
 
 - **Break the ring.** Disable `ra-0 eth2` (the A-B link) from the interface menu: `ra-0` loses its session with `rb-0` and B's prefixes come back through D and C with an AS path of three. A trace from `ha-0` to `hb-1` goes around the ring. Enable the interface again and the direct path returns.
@@ -220,4 +240,4 @@ Create a namespace (e.g. `four-orgs` or any name you prefer).
 - If `hd-0` cannot reach `64:ff9b::172.16.1.10`, check in this order: `ip -6 route` on `rd-2` holds `64:ff9b::/96` by IS-IS (the `kernel` redistribution on `rd-0`), `show ip bgp 172.19.0.0/24` on `ra-0` has the pool, and `tayga` is running on `rd-0` (`pgrep tayga` in its toolbox). The platform starts tayga with `wkpf-strict no`, so private IPv4 addresses behind the well known prefix are translated, which a stock tayga refuses.
 - The hosts of D resolve nothing: no DNS64 here. Use addresses, `64:ff9b::` followed by the IPv4 one.
 
-> Last reviewed: 3 Dec 2026
+> Last reviewed: 11 Dec 2026

@@ -112,6 +112,7 @@ func TestBuildTraceCommand(t *testing.T) {
 func TestParsePodAddresses(t *testing.T) {
 	out := `1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
 1: lo    inet6 ::1/128 scope host proto kernel_lo \       valid_lft forever preferred_lft forever
+1: lo    inet 10.255.0.1/32 scope global lo\       valid_lft forever preferred_lft forever
 2: eth0    inet 10.244.1.201/24 brd 10.244.1.255 scope global eth0\       valid_lft forever preferred_lft forever
 2: eth0    inet6 fe80::80f9:14ff:fe55:e9b6/64 scope link proto kernel_ll \       valid_lft forever preferred_lft forever
 17: eth1@if18    inet 10.0.12.1/30 scope global eth1\       valid_lft forever preferred_lft forever
@@ -119,7 +120,7 @@ func TestParsePodAddresses(t *testing.T) {
 19: uesimtun0    inet 10.45.0.2/32 scope global uesimtun0\       valid_lft forever preferred_lft forever
 `
 	got := parsePodAddresses(out)
-	want := map[string]string{"10.244.1.201": "eth0", "10.0.12.1": "eth1", "fd00:12::1": "eth1", "10.45.0.2": "uesimtun0"}
+	want := map[string]string{"10.255.0.1": "lo", "10.244.1.201": "eth0", "10.0.12.1": "eth1", "fd00:12::1": "eth1", "10.45.0.2": "uesimtun0"}
 	if len(got) != len(want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}

@@ -26,6 +26,13 @@ func TestL3BaseCommands(t *testing.T) {
 			},
 		},
 		{
+			"ReplaceIP on lo keeps 127.0.0.1",
+			l3.ReplaceIP("lo", "10.255.0.1/32"),
+			[][]string{
+				{"sh", "-c", `ip -o addr show dev lo | grep -q ' 10.255.0.1/32 ' || { ip addr flush dev lo scope global; ip addr add 10.255.0.1/32 dev lo; }`},
+			},
+		},
+		{
 			"RemoveIP",
 			l3.RemoveIP("eth0", "10.0.0.1/24"),
 			[][]string{{"sh", "-c", "! ip -o addr show dev eth0 | grep -qF ' 10.0.0.1/24 ' || ip addr del 10.0.0.1/24 dev eth0"}},

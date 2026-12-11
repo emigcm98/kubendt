@@ -731,9 +731,16 @@ def ex6():
         else:
             ex.note("router-0 does not take links live here (stock Meshnet, or an image without the helper): the live link step is skipped")
         ex6_firewall(ex, d)
+        # An address on lo of each router and a loopback added on router-1, all three in OSPF.
+        configure(ex, f"{d}/network_conf_loopbacks.json", label="configure (loopbacks on both routers)")
+        ok, det, w = retry(inspect_has(ex.ns, "router-0", "routes", "destination", "10.255.0.2/32"), 90); ex.check("router-0 learns router-1's loopback by OSPF", ok, det, w)
+        for pod, ip, what in (("host-0", "10.255.0.2", "router-1's lo"), ("host-0", "10.0.50.1", "the loopback added on router-1"), ("host-2", "10.255.0.1", "router-0's lo")):
+            ok, det, w = retry(ping(ex.ns, pod, ip), 90); ex.check(f"{pod} ping {ip} ({what})", ok, det, w)
         if restart(ex, "router-1"):
             ok, det, w = retry(ping(ex.ns, "host-0", "10.0.2.10"), 300); ex.check("host-0 ping 10.0.2.10 after router-1 restart (VyOS replay)", ok, det, w)
             ok, det, w = retry(inspect_has(ex.ns, "router-0", "ospf_neighbors", "state", "Full"), 120); ex.check("router-0 OSPF Full again after router-1 restart", ok, det, w)
+            for ip, what in (("10.255.0.2", "its lo"), ("10.0.50.1", "its added loopback")):
+                ok, det, w = retry(ping(ex.ns, "host-0", ip), 120); ex.check(f"host-0 ping {ip} after router-1 restart ({what}, replayed)", ok, det, w)
     teardown(ex); return ex
 
 
@@ -844,6 +851,18 @@ def ex9():
         ok, det, w = retry(ping(ex.ns, "hd-0", "64:ff9b::172.16.1.10"), 120); ex.check("hd-0 (IPv6 only) ping ha-0 through NAT64", ok, det, w)
         ok, det, w = retry(ping(ex.ns, "hd-1", "64:ff9b::172.18.2.10"), 90); ex.check("hd-1 ping hc-1 through NAT64", ok, det, w)
         iperf_check(ex, "ha-0 iperf3 to hc-1 across the ring (managed server)", f"/iperf/run/{ex.ns}/ha-0?dest=172.18.2.10&duration=3", server_pod="hc-1")
+        # B's router IDs become addresses on lo, and rb-2 gets a loopback with a network of its own.
+        configure(ex, f"{d}/network_conf_b_loopbacks.json", label="configure (loopbacks in organization B)")
+        ok, det, w = retry(inspect_has(ex.ns, "rb-0", "routes", "destination", "172.17.0.3/32"), 90); ex.check("rb-0 learns rb-2's loopback by OSPF", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "hb-0", "172.17.0.3"), 60); ex.check("hb-0 ping rb-2's loopback", ok, det, w)
+        for ip, what in (("172.17.0.3", "rb-2's loopback"), ("172.17.100.1", "the loopback added on rb-2")):
+            ok, det, w = retry(ping(ex.ns, "ha-0", ip), 120); ex.check(f"ha-0 ping {ip} ({what}, carried by the ring)", ok, det, w)
+        configure(ex, label="configure (rb-2 eth1 down)", body={"targets": [{"pod": "rb-2", "actions": [{"type": "link_down", "iface": "eth1"}]}]})
+        ok, det, w = retry(ping(ex.ns, "hb-0", "172.17.0.3"), 90); ex.check("hb-0 still pings rb-2's loopback with one of its links down", ok, det, w)
+        configure(ex, label="configure (rb-2 eth1 up)", body={"targets": [{"pod": "rb-2", "actions": [{"type": "link_up", "iface": "eth1"}]}]})
+        if restart(ex, "rb-2"):
+            for ip, what in (("172.17.0.3", "its lo"), ("172.17.100.1", "its added loopback")):
+                ok, det, w = retry(ping(ex.ns, "ha-0", ip), 180); ex.check(f"ha-0 ping {ip} after rb-2 restart ({what}, replayed)", ok, det, w)
         if restart(ex, "rd-0"):
             ok, det, w = retry(inspect_count(ex.ns, "rd-0", "bgp_summary", "state", "Established", 2), 180); ex.check("rd-0 Established again after the restart (replay)", ok, det, w)
             ok, det, w = retry(ping(ex.ns, "hd-0", "64:ff9b::172.16.1.10"), 150); ex.check("hd-0 ping ha-0 through NAT64 after the restart", ok, det, w)

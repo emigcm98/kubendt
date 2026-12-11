@@ -204,6 +204,11 @@ func TestClearsStateOf(t *testing.T) {
 		{"a set clears nothing", entry, entry, false},
 		{"clear_dns takes the nameservers", types.ActionEntry{Type: "clear_dns"}, types.ActionEntry{Type: "add_dns_nameserver", DNSServer: "8.8.8.8"}, true},
 		{"an action without state", types.ActionEntry{Type: "load_program", File: "ecmp.json"}, types.ActionEntry{Type: "custom"}, false},
+		{"a loopback removed takes its addresses", types.ActionEntry{Type: "remove_loopback", Iface: "dum0"}, types.ActionEntry{Type: "set_ip", Iface: "dum0", CIDR: "10.0.50.1/24"}, true},
+		{"and what a protocol was told about it", types.ActionEntry{Type: "remove_loopback", Iface: "dum0"}, types.ActionEntry{Type: "ospf_set_cost", Iface: "dum0", Cost: 5}, true},
+		{"and its place in a list", types.ActionEntry{Type: "remove_loopback", Iface: "dum0"}, types.ActionEntry{Type: "setup_bridge", Bridge: "br0", Ifaces: []string{"dum0", "eth1"}}, true},
+		{"not another interface's", types.ActionEntry{Type: "remove_loopback", Iface: "dum0"}, types.ActionEntry{Type: "set_ip", Iface: "dum1", CIDR: "10.0.51.1/24"}, false},
+		{"nor what only mentions it", types.ActionEntry{Type: "remove_loopback", Iface: "dum0"}, types.ActionEntry{Type: "bgp_add_neighbor", Neighbor: "10.0.0.2", RemoteAS: 65002, UpdateSource: "dum0"}, false},
 	}
 	for _, c := range cases {
 		if got := ClearsStateOf(c.prior, c.action); got != c.want {

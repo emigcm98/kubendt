@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,6 +121,35 @@ func TestHistoryKeepsTheLastWordOnAState(t *testing.T) {
 	_ = h.Commit()
 	if _, err := cs.CoreV1().ConfigMaps("lab").Get(context.TODO(), "kubendt-internal-history-r1-0", metav1.GetOptions{}); !apierrors.IsNotFound(err) {
 		t.Errorf("an empty history has no object, got %v", err)
+	}
+}
+
+// A loopback removed takes the rows on it, as a removed link does: replaying
+// one would fail on a node that no longer has the interface. What only
+// mentions it, a neighbour's update source, stays.
+func TestHistoryForgetsARemovedLoopback(t *testing.T) {
+	fakeHistoryStore(t)
+	h, _ := OpenPodHistory("lab", "r1-0")
+	h.Save("frr", types.ActionEntry{Type: "add_loopback", Iface: "dum0", CIDR: "10.0.50.1/24"})
+	h.Save("frr", types.ActionEntry{Type: "set_ip", Iface: "dum0", CIDR: "fd00:50::1/64"})
+	h.Save("frr", types.ActionEntry{Type: "ospf_set_cost", Iface: "dum0", Cost: 5})
+	h.Save("frr", types.ActionEntry{Type: "rip_passive_interface", Iface: "dum0"})
+	h.Save("frr", types.ActionEntry{Type: "setup_bridge", Bridge: "br0", Ifaces: []string{"dum0", "eth2"}})
+	h.Save("frr", types.ActionEntry{Type: "bgp_add_neighbor", Neighbor: "10.0.0.2", RemoteAS: 65002, UpdateSource: "dum0"})
+	h.Save("frr", types.ActionEntry{Type: "add_loopback", Iface: "dum1"})
+	h.Save("frr", setIP("10.0.0.1/24"))
+	h.Save("frr", types.ActionEntry{Type: "remove_loopback", Iface: "dum0"})
+	if err := h.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	ops, _ := ListDriverOperationsForPod("lab", "r1-0")
+	var got []string
+	for _, op := range ops {
+		got = append(got, op.ActionType+" "+op.Action.Iface+strings.Join(op.Action.Ifaces, ","))
+	}
+	want := []string{"setup_bridge eth2", "bgp_add_neighbor ", "add_loopback dum1", "set_ip eth1"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }
 

@@ -93,6 +93,15 @@ func rowsOnStates(ops []PersistedDriverOperation, states []string, key string, k
 	return out
 }
 
+// removedBy is the interface an action deletes, nil when it deletes none.
+// The history forgets it as it does one a removed link took.
+func removedBy(action types.ActionEntry) *RemovedEnds {
+	if d, ok := actions.Lookup(action.Type); ok && d.RemovesIface {
+		return &RemovedEnds{Ifaces: map[string]bool{d.StateKey(action): true}}
+	}
+	return nil
+}
+
 // ClearsStateOf says whether running prior takes down the state action
 // writes, as saving prior to the history does: its own state and key when it
 // clears, and the states it clears besides, on its key when it is keyed.
@@ -106,6 +115,11 @@ func ClearsStateOf(prior, action types.ActionEntry) bool {
 	pState, pKey, pClears, _ := stateOf(prior)
 	if pClears && pState == state && pKey == key {
 		return true
+	}
+	if gone := removedBy(prior); gone != nil {
+		if drop, cut := forgets(action, gone, nil); drop || len(cut) > 0 {
+			return true
+		}
 	}
 	states, keyed := clearedWith(prior)
 	if keyed && pKey != key {

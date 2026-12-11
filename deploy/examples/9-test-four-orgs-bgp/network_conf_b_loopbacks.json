@@ -1,0 +1,74 @@
+{
+  "targets": [
+    {
+      "pod": "rb-0",
+      "actions": [
+        {
+          "type": "set_ip",
+          "iface": "lo",
+          "cidr": "172.17.0.1/32"
+        },
+        {
+          "type": "ospf_add_network",
+          "cidr": "172.17.0.1/32",
+          "ospf_area": "0"
+        }
+      ]
+    },
+    {
+      "pod": "rb-1",
+      "actions": [
+        {
+          "type": "set_ip",
+          "iface": "lo",
+          "cidr": "172.17.0.2/32"
+        },
+        {
+          "type": "ospf_add_network",
+          "cidr": "172.17.0.2/32",
+          "ospf_area": "0"
+        }
+      ]
+    },
+    {
+      "pod": "rb-2",
+      "actions": [
+        {
+          "type": "set_ip",
+          "iface": "lo",
+          "cidr": "172.17.0.3/32"
+        },
+        {
+          "type": "ospf_add_network",
+          "cidr": "172.17.0.3/32",
+          "ospf_area": "0"
+        },
+        {
+          "type": "add_loopback",
+          "iface": "dum0",
+          "cidr": "172.17.100.1/24"
+        },
+        {
+          "type": "ospf_add_network",
+          "cidr": "172.17.100.0/24",
+          "ospf_area": "0"
+        }
+      ]
+    },
+    {
+      "pod": "rb-3",
+      "actions": [
+        {
+          "type": "set_ip",
+          "iface": "lo",
+          "cidr": "172.17.0.4/32"
+        },
+        {
+          "type": "ospf_add_network",
+          "cidr": "172.17.0.4/32",
+          "ospf_area": "0"
+        }
+      ]
+    }
+  ]
+}

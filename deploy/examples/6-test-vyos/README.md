@@ -10,6 +10,7 @@ VyOS + OSPF end-to-end scenario to validate QEMU-based router workflows in KubeN
 - Mounted files on nodes (custom web page)
 - L3 connectivity across multiple routed subnets
 - A firewall on the edge router: a guest LAN kept to the internet, only the web published
+- Loopbacks: an address on `lo` of each router and an added loopback with a network of its own, announced by OSPF
 
 ## Prerequisites
 
@@ -50,6 +51,7 @@ Network segments:
 - `topology-network-test-vyos.json`: network inventory and links
 - `network_conf.json`: post-deploy actions (default routes of both families and DNS on the hosts, external IP and DNAT on `router-0 eth4`, SNAT on `router-0 eth0`, static routes including the IPv6 one on `router-1`, OSPF configuration)
 - `network_conf_firewall.json`: step 11, the firewall on `router-0`
+- `network_conf_loopbacks.json`: step 12, the loopbacks of both routers
 - `files/`: ready-to-use content for the file that must exist in the Namespace File Manager before importing the topology
 
 The `files/` directory has this structure:
@@ -247,6 +249,27 @@ Notes on the rules:
 - A port forward changes the destination before the forward chain sees the packet, so rule 60 names the web's own address, not the uplink's.
 - OSPF is protocol 89, not one a rule takes, so input 20 lets in all of `eth1`.
 - VyOS writes its chains anew at each commit of the firewall, so the counters start again from it.
+
+### 12. Loopbacks
+
+Every address so far belongs to a cable, and goes with it. This step gives each router an address on `lo`, which answers while any path to the router is up, and `router-1` a loopback of its own with a whole network on it, all three announced by OSPF.
+
+- Load `network_conf_loopbacks.json`.
+- Panel of `router-0`, tab **State**, **Routes**: `10.255.0.2/32` and `10.0.50.0/24` learned by OSPF through `eth1`. **Interfaces** on `router-1` lists `lo` with `10.255.0.2/32` and `dum0` with `10.0.50.1/24`.
+- From `host-0`:
+
+  ```bash
+  ping -c 3 10.255.0.2    # router-1's lo
+  ping -c 3 10.0.50.1     # the loopback added on router-1
+  ```
+
+- From `host-2`, `ping -c 3 10.255.0.1` reaches `router-0`'s `lo`, let in by input 20 of step 11.
+
+Notes on the loopbacks:
+
+- `lo` takes addresses like any interface, with `set_ip`, `replace_ip` and `remove_ip`; `127.0.0.1` stays whatever is sent.
+- `add_loopback` creates another one, named `dum<N>` (`dum0`, `dum1`), with an address if given, and `remove_loopback` deletes it with what was configured on it. VyOS has them under `interfaces dummy`, the FRR and Linux routers as dummy links (example 9 uses them on FRR). No link end can be named `dum<N>`.
+- A router ID is a number, not an address: `ospf_set_router_id` with the address on `lo` is the usual pairing, left as it was here so the adjacency of step 7 is not restarted.
 
 ## Troubleshooting
 

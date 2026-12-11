@@ -18,6 +18,14 @@
       ["ip","link","set","eth1","master","br0"]
     ]
   },
+  "add_loopback": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","ip link show dum0 \u003e/dev/null 2\u003e\u00261 || ip link add dum0 type dummy"],
+      ["ip","link","set","dum0","up"],
+      ["ip","addr","replace","10.255.0.1/32","dev","dum0"]
+    ]
+  },
   "add_multicast_group": { "unsupported": true },
   "add_qdisc": {
     "executor": "tc_universal",
@@ -220,6 +228,12 @@
     "executor": "kubectl",
     "commands": [
       ["sh","-c","! ip -o addr show dev eth1 | grep -qF ' 10.0.0.1/24 ' || ip addr del 10.0.0.1/24 dev eth1"]
+    ]
+  },
+  "remove_loopback": {
+    "executor": "kubectl",
+    "commands": [
+      ["ip","link","del","dum0"]
     ]
   },
   "remove_multicast_group": { "unsupported": true },

@@ -17,6 +17,7 @@ type FRRRouterDriver struct {
 	capabilities.L2Base
 	capabilities.L3Base
 	capabilities.SubinterfaceBase
+	capabilities.LoopbackBase
 	capabilities.SwitchBase
 	capabilities.VLANBase
 	capabilities.STPBase
@@ -34,6 +35,7 @@ func NewFRRRouterDriver() *FRRRouterDriver {
 var _ capabilities.L2Capable = (*FRRRouterDriver)(nil)
 var _ capabilities.L3Capable = (*FRRRouterDriver)(nil)
 var _ capabilities.SubinterfaceCapable = (*FRRRouterDriver)(nil)
+var _ capabilities.LoopbackCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.SwitchCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.VLANCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.STPCapable = (*FRRRouterDriver)(nil)

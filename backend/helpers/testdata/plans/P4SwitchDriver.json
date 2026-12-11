@@ -10,6 +10,7 @@
       ["sh","-c","p=eth1; [ -e /sys/class/net/eth1-p4 ] \u0026\u0026 p=eth1-p4; out=$(printf 'port_add %s 1\\n' \"$p\" | simple_switch_CLI --thrift-port 9090 2\u003e\u00261); printf '%s\\n' \"$out\" | grep -v 'Obtaining JSON\\|^Done$\\|Control utility'; ! printf '%s\\n' \"$out\" | grep -q 'Invalid \\|Error\\|Could not connect'"]
     ]
   },
+  "add_loopback": { "unsupported": true },
   "add_multicast_group": {
     "executor": "kubectl",
     "commands": [
@@ -139,6 +140,7 @@
     ]
   },
   "remove_ip": { "unsupported": true },
+  "remove_loopback": { "unsupported": true },
   "remove_multicast_group": {
     "executor": "kubectl",
     "commands": [

@@ -314,10 +314,13 @@ const expandNodesIntoPods = (nodes) => {
 // interface on every pod and lo is loopback. Neither can be a topology link
 // interface (the backend rejects them too; this gives instant feedback).
 // The external end names a worker's NIC instead, often eth0 itself, so
-// there only lo is refused.
+// there only lo is refused. dum<N> is the name of the loopbacks a router adds.
 const RESERVED_IFACE_NAMES = new Set(['eth0', 'lo']);
+const LOOPBACK_IFACE_RE = /^dum\d+$/;
 const reservedOn = (endpoint, name) =>
-  endpoint === 'external' ? name === 'lo' : RESERVED_IFACE_NAMES.has(name);
+  endpoint === 'external'
+    ? name === 'lo'
+    : RESERVED_IFACE_NAMES.has(name) || LOOPBACK_IFACE_RE.test(name);
 
 const resolvePodName = (name, nodes) => {
   const matchingNode = nodes.find((n) => n.name === name);

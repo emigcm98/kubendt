@@ -1,0 +1,44 @@
+{
+    "targets": [
+        {
+            "pod": "router-0",
+            "actions": [
+                {
+                    "type": "set_ip",
+                    "iface": "lo",
+                    "cidr": "10.255.0.1/32"
+                },
+                {
+                    "type": "ospf_add_network",
+                    "cidr": "10.255.0.1/32",
+                    "ospf_area": "0"
+                }
+            ]
+        },
+        {
+            "pod": "router-1",
+            "actions": [
+                {
+                    "type": "set_ip",
+                    "iface": "lo",
+                    "cidr": "10.255.0.2/32"
+                },
+                {
+                    "type": "ospf_add_network",
+                    "cidr": "10.255.0.2/32",
+                    "ospf_area": "0"
+                },
+                {
+                    "type": "add_loopback",
+                    "iface": "dum0",
+                    "cidr": "10.0.50.1/24"
+                },
+                {
+                    "type": "ospf_add_network",
+                    "cidr": "10.0.50.0/24",
+                    "ospf_area": "0"
+                }
+            ]
+        }
+    ]
+}

@@ -60,7 +60,11 @@ type Action[C any] struct {
 	// passive flag and metric), on every key when it has none (stopping a
 	// routing process removes its neighbours and what it announced).
 	ClearsAlso []string
-	Run        func(c C, a types.ActionEntry) ([][]string, error)
+	// RemovesIface marks an action that deletes the interface its key names.
+	// The history forgets the interface as it does one a removed link took:
+	// replaying an action on it would fail on a node that no longer has it.
+	RemovesIface bool
+	Run          func(c C, a types.ActionEntry) ([][]string, error)
 }
 
 // Descriptor is a registered action, usable without knowing C.
@@ -78,6 +82,7 @@ type Descriptor struct {
 	Clears              bool
 	UndoPersists        bool
 	ClearsAlso          []string
+	RemovesIface        bool
 	// Universal actions are declared against any driver: they match every
 	// driver and a pod without one.
 	Universal bool
@@ -140,6 +145,9 @@ func Register[C any](capability Capability, acts ...Action[C]) {
 		if (act.Clears || act.UndoPersists) && act.State == "" {
 			panic(fmt.Sprintf("actions: %s clears a state it does not name", act.Type))
 		}
+		if act.RemovesIface && act.Key == nil {
+			panic(fmt.Sprintf("actions: %s removes an interface its key does not name", act.Type))
+		}
 		if act.UndoPersists && !act.Clears {
 			panic(fmt.Sprintf("actions: %s is not an undo, UndoPersists means nothing on it", act.Type))
 		}
@@ -158,6 +166,7 @@ func Register[C any](capability Capability, acts ...Action[C]) {
 			Clears:              act.Clears,
 			UndoPersists:        act.UndoPersists,
 			ClearsAlso:          act.ClearsAlso,
+			RemovesIface:        act.RemovesIface,
 			Universal:           universal,
 			supports:            supports,
 			run: func(driver any, a types.ActionEntry) ([][]string, error) {

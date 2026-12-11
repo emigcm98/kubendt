@@ -260,6 +260,45 @@ func TestVyOSMACAndStaticNeighbor(t *testing.T) {
 	}
 }
 
+// lo and the added loopbacks sit under their own nodes, not under ethernet.
+func TestVyOSLoopbacks(t *testing.T) {
+	var d VyOSRouterDriver
+	cases := []struct {
+		name string
+		got  [][]string
+		want [][]string
+	}{
+		{"address on lo", d.SetIP("lo", "10.255.0.1/32"), [][]string{{"set interfaces loopback lo address 10.255.0.1/32"}}},
+		{"replace on lo", d.ReplaceIP("lo", "10.255.0.2/32"), [][]string{
+			{"delete interfaces loopback lo address"},
+			{"set interfaces loopback lo address 10.255.0.2/32"},
+		}},
+		{"remove from lo", d.RemoveIP("lo", "10.255.0.1/32"), [][]string{{"delete interfaces loopback lo address 10.255.0.1/32"}}},
+		{"add", d.AddLoopback("dum0", ""), [][]string{{"set interfaces dummy dum0"}}},
+		{"add with an address", d.AddLoopback("dum1", "10.0.50.1/24"), [][]string{
+			{"set interfaces dummy dum1"},
+			{"set interfaces dummy dum1 address 10.0.50.1/24"},
+		}},
+		{"address on an added one", d.SetIP("dum0", "fd00:50::1/64"), [][]string{{"set interfaces dummy dum0 address fd00:50::1/64"}}},
+		{"down", d.LinkDown("dum0"), [][]string{{"set interfaces dummy dum0 disable"}}},
+		{"remove, out of the protocols first", d.RemoveLoopback("dum0"), [][]string{
+			{"delete protocols ospf interface dum0"},
+			{"delete protocols ospfv3 interface dum0"},
+			{"delete protocols isis interface dum0"},
+			{"delete protocols static arp interface dum0"},
+			{"delete protocols rip passive-interface dum0"},
+			{"delete protocols ripng passive-interface dum0"},
+			{"delete interfaces dummy dum0"},
+		}},
+		{"an interface of a link", d.SetIP("eth1", "10.0.1.2/30"), [][]string{{"set interfaces ethernet eth1 address 10.0.1.2/30"}}},
+	}
+	for _, c := range cases {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s:\n got  %v\n want %v", c.name, c.got, c.want)
+		}
+	}
+}
+
 // What the guest's config holds of a removed interface outside the
 // interface's own node, and only that.
 func TestVyOSForgetInterfaceLines(t *testing.T) {

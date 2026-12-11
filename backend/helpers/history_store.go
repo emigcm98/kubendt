@@ -325,7 +325,8 @@ func nextOperationID(ops []PersistedDriverOperation, now time.Time) int64 {
 }
 
 // saveOperation is the history rule: the entries on the state the action
-// writes or clears go, an undo nothing would reverse is not kept, and the
+// writes or clears go, with the entries on an interface the action deletes,
+// an undo nothing would reverse is not kept, and the
 // same payload applied again moves to the end with a fresh stamp instead of
 // stacking a duplicate, so replay runs it once, at its latest position.
 func saveOperation(ops []PersistedDriverOperation, namespace, pod, driverType string, action types.ActionEntry, now time.Time) []PersistedDriverOperation {
@@ -339,6 +340,9 @@ func saveOperation(ops []PersistedDriverOperation, namespace, pod, driverType st
 			drop[op.ID] = true
 		}
 		ops = withoutIDs(ops, drop)
+		if gone := removedBy(action); gone != nil {
+			ops = withoutForgotten(ops, gone, nil)
+		}
 		if clears && !undoPersists {
 			return ops
 		}

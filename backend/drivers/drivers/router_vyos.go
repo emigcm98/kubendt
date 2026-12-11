@@ -62,10 +62,17 @@ func (VyOSRouterDriver) Runtime() string {
 	return drivers_meta.RuntimeQEMU
 }
 
-// vyosIfacePath is the config path of a pod interface: `ethernet eth1`, or
-// `ethernet eth1 vif 10` for the subinterface eth1.10, which VyOS names
-// that way everywhere else (protocols, operational commands).
+// vyosIfacePath is the config path of an interface: `ethernet eth1`,
+// `ethernet eth1 vif 10` for the subinterface eth1.10, `loopback lo` and
+// `dummy dum0`. Everywhere else (protocols, operational commands) VyOS
+// names them as the kernel does.
 func vyosIfacePath(iface string) string {
+	if iface == "lo" {
+		return "loopback lo"
+	}
+	if capabilities.IsLoopbackName(iface) {
+		return "dummy " + iface
+	}
 	if parent, vif, ok := strings.Cut(iface, "."); ok {
 		return "ethernet " + parent + " vif " + vif
 	}
@@ -85,6 +92,31 @@ func (VyOSRouterDriver) AddVLANSubinterface(parent string, vlan int, cidr string
 
 func (VyOSRouterDriver) RemoveVLANSubinterface(parent string, vlan int) [][]string {
 	return [][]string{{"delete interfaces ethernet " + parent + " vif " + strconv.Itoa(vlan)}}
+}
+
+var _ capabilities.LoopbackCapable = (*VyOSRouterDriver)(nil)
+
+func (VyOSRouterDriver) AddLoopback(iface, cidr string) [][]string {
+	path := "interfaces dummy " + iface
+	cmds := [][]string{{"set " + path}}
+	if cidr != "" {
+		cmds = append(cmds, []string{"set " + path + " address " + cidr})
+	}
+	return cmds
+}
+
+// RemoveLoopback takes the loopback out of the routing protocols in the same
+// commit: VyOS refuses to delete an interface one of them still names, and
+// their undo actions leave the interface's node behind, empty.
+func (VyOSRouterDriver) RemoveLoopback(iface string) [][]string {
+	var cmds [][]string
+	for _, path := range vyosInterfaceNodes {
+		cmds = append(cmds, []string{"delete " + strings.Join(path, " ") + " " + iface})
+	}
+	for _, v6 := range []bool{false, true} {
+		cmds = append(cmds, []string{"delete " + vyosRIP(v6) + "passive-interface " + iface})
+	}
+	return append(cmds, []string{"delete interfaces dummy " + iface})
 }
 
 // vyosIfaceNameRe enforces VyOS' ethernet config schema: only ethN names.

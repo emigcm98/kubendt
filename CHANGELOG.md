@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Firewall on the FRR, Linux and VyOS routers: numbered filter rules and a policy per chain, and a `firewall_rules` inspection with what each rule matched.
 - A shell in the node's toolbox, among the tools of every node that is not a VM, with the network tools its image may lack. The toolbox now ships `nftables`.
+- Loopbacks on the FRR, Linux and VyOS routers: `lo` takes addresses on VyOS too, and `add_loopback` and `remove_loopback` manage others, named `dum<N>`.
 
 ### Changed
 
@@ -18,6 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Example 6 ends with a firewall on its edge router.
 - The VyOS image is built on rolling 2026.12.10 and reaches its guest through a virtio-serial port, outside the guest's network, so no firewall, route or ssh setting of the router cuts KubeNDT off.
 - A VyOS guest has no management NIC of the platform's: `eth999` is a free name, and its firewall rules go to VyOS's own chains with nothing kept open for KubeNDT.
+- A link end cannot be named `dum<N>`, the name of an added loopback.
+- Examples 6 and 9 end with loopbacks announced by OSPF.
 
 ### Removed
 
@@ -27,6 +30,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A `custom` whose command wraps its script in `sh -c '...'` runs in the toolbox when the node's image lacks the tool.
 - Closing a terminal with a command still running, or inside `vtysh`'s configure mode, no longer leaves it in the node and its session open in the backend.
+- `replace_ip` on `lo` of a Linux node keeps `127.0.0.1`.
+- A trace to a loopback address, or to one a VyOS router got from an action, ends on that router.
 
 ## [1.16.0] - 2026-12-04
 
