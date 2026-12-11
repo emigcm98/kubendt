@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -150,6 +151,102 @@ func TestHistoryForgetsARemovedLoopback(t *testing.T) {
 	want := []string{"setup_bridge eth2", "bgp_add_neighbor ", "add_loopback dum1", "set_ip eth1"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// A subinterface removed takes the rows on it and leaves its parent's and
+// the other subinterfaces', VLAN 1 not taking VLAN 10 with it.
+func TestHistoryForgetsARemovedSubinterface(t *testing.T) {
+	fakeHistoryStore(t)
+	sub := func(vlan int) types.ActionEntry {
+		return types.ActionEntry{Type: "add_vlan_subinterface", Iface: "eth1", VLAN: vlan}
+	}
+	h, _ := OpenPodHistory("lab", "r1-0")
+	h.Save("vyos", sub(1))
+	h.Save("vyos", sub(10))
+	h.Save("vyos", types.ActionEntry{Type: "set_ip", Iface: "eth1.1", CIDR: "10.0.1.1/24"})
+	h.Save("vyos", types.ActionEntry{Type: "ospf_set_cost", Iface: "eth1.1", Cost: 5})
+	h.Save("vyos", types.ActionEntry{Type: "set_ip", Iface: "eth1.10", CIDR: "10.0.10.1/24"})
+	h.Save("vyos", setIP("10.0.0.1/24"))
+	h.Save("vyos", types.ActionEntry{Type: "remove_vlan_subinterface", Iface: "eth1", VLAN: 1})
+	list := func() []string {
+		var got []string
+		for _, op := range h.Operations() {
+			got = append(got, op.ActionType+" "+keySubinterfaceOrIface(op.Action))
+		}
+		return got
+	}
+	if got, want := list(), []string{"add_vlan_subinterface eth1.10", "set_ip eth1.10", "set_ip eth1"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("after VLAN 1 went: got %q, want %q", got, want)
+	}
+	h.Save("vyos", types.ActionEntry{Type: "remove_vlan_subinterface", Iface: "eth1", VLAN: 10})
+	if got, want := list(), []string{"set_ip eth1"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("after VLAN 10 went: got %q, want %q", got, want)
+	}
+}
+
+func keySubinterfaceOrIface(a types.ActionEntry) string {
+	if a.VLAN != 0 {
+		return a.Iface + "." + strconv.Itoa(a.VLAN)
+	}
+	return a.Iface
+}
+
+// What creates an interface keeps its place when it is sent again, with the
+// same address or another: the node adds the address to what is there, and
+// a replay must still find the interface before the rows on it.
+func TestHistoryKeepsWhatCreatesAnInterfaceInPlace(t *testing.T) {
+	fakeHistoryStore(t)
+	add := func(cidr string) types.ActionEntry {
+		return types.ActionEntry{Type: "add_loopback", Iface: "dum0", CIDR: cidr}
+	}
+	h, _ := OpenPodHistory("lab", "r1-0")
+	h.Save("linux", add("10.0.0.1/24"))
+	h.Save("linux", types.ActionEntry{Type: "set_ip", Iface: "dum0", CIDR: "10.0.1.1/24"})
+	h.Save("linux", types.ActionEntry{Type: "replace_ip", Iface: "dum0", CIDR: "10.0.2.1/24"})
+	h.Save("linux", add("10.0.3.1/24"))
+	list := func() []string {
+		var got []string
+		for _, op := range h.Operations() {
+			got = append(got, op.ActionType+" "+op.Action.CIDR)
+		}
+		return got
+	}
+	want := []string{"add_loopback 10.0.0.1/24", "set_ip 10.0.1.1/24", "replace_ip 10.0.2.1/24", "add_loopback 10.0.3.1/24"}
+	if got := list(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("another address: got %q, want %q", got, want)
+	}
+	first := h.Operations()[0]
+	time.Sleep(2 * time.Millisecond)
+	h.Save("linux", add("10.0.0.1/24"))
+	if got := list(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the same one again: got %q, want %q", got, want)
+	}
+	if again := h.Operations()[0]; again.ID != first.ID || again.ExecutedAt == first.ExecutedAt {
+		t.Errorf("want the first row restamped in place, got %+v after %+v", again, first)
+	}
+	for _, cidr := range []string{"10.0.0.1/24", "10.0.3.1/24"} {
+		if !h.AppliedSince("linux", add(cidr), time.Now().Add(-time.Minute)) {
+			t.Errorf("add_loopback with %s stands next to the other", cidr)
+		}
+	}
+	h.Save("linux", types.ActionEntry{Type: "remove_loopback", Iface: "dum0"})
+	if got := list(); len(got) != 0 {
+		t.Errorf("the removal takes every row of the loopback, left %q", got)
+	}
+
+	sub := func(cidr string) types.ActionEntry {
+		return types.ActionEntry{Type: "add_vlan_subinterface", Iface: "eth1", VLAN: 10, CIDR: cidr}
+	}
+	h.Save("linux", sub("10.0.10.1/24"))
+	h.Save("linux", types.ActionEntry{Type: "set_ip", Iface: "eth1.10", CIDR: "10.0.11.1/24"})
+	h.Save("linux", sub("10.0.12.1/24"))
+	if got, want := list(), []string{"add_vlan_subinterface 10.0.10.1/24", "set_ip 10.0.11.1/24", "add_vlan_subinterface 10.0.12.1/24"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("a subinterface: got %q, want %q", got, want)
+	}
+	h.Save("linux", types.ActionEntry{Type: "remove_vlan_subinterface", Iface: "eth1", VLAN: 10})
+	if got := list(); len(got) != 0 {
+		t.Errorf("the removal takes every row of the subinterface, left %q", got)
 	}
 }
 

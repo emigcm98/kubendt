@@ -281,15 +281,7 @@ func TestVyOSLoopbacks(t *testing.T) {
 		}},
 		{"address on an added one", d.SetIP("dum0", "fd00:50::1/64"), [][]string{{"set interfaces dummy dum0 address fd00:50::1/64"}}},
 		{"down", d.LinkDown("dum0"), [][]string{{"set interfaces dummy dum0 disable"}}},
-		{"remove, out of the protocols first", d.RemoveLoopback("dum0"), [][]string{
-			{"delete protocols ospf interface dum0"},
-			{"delete protocols ospfv3 interface dum0"},
-			{"delete protocols isis interface dum0"},
-			{"delete protocols static arp interface dum0"},
-			{"delete protocols rip passive-interface dum0"},
-			{"delete protocols ripng passive-interface dum0"},
-			{"delete interfaces dummy dum0"},
-		}},
+		{"remove", d.RemoveLoopback("dum0"), [][]string{{"delete interfaces dummy dum0"}}},
 		{"an interface of a link", d.SetIP("eth1", "10.0.1.2/30"), [][]string{{"set interfaces ethernet eth1 address 10.0.1.2/30"}}},
 	}
 	for _, c := range cases {
@@ -343,6 +335,16 @@ func TestVyOSForgetInterfaceLines(t *testing.T) {
 	cfg["protocols"].(map[string]interface{})["isis"].(map[string]interface{})["interface"].(map[string]interface{})["eth1"] = map[string]interface{}{}
 	if got := lines("eth3"); !reflect.DeepEqual(got, []string{"delete protocols isis interface eth3", "delete protocols ripng passive-interface eth3"}) || len(kept) != 0 {
 		t.Errorf("eth3 with eth1 in IS-IS: %v, kept %v", got, kept)
+	}
+	// A subinterface or a loopback an action deletes: its own settings, an
+	// undo's empty node included, and not its parent's.
+	ospf := cfg["protocols"].(map[string]interface{})["ospf"].(map[string]interface{})["interface"].(map[string]interface{})
+	ospf["dum0"] = map[string]interface{}{}
+	if got := lines("eth2.10"); !reflect.DeepEqual(got, []string{"delete protocols ospf interface eth2.10"}) {
+		t.Errorf("eth2.10: %v", got)
+	}
+	if got := lines("dum0"); !reflect.DeepEqual(got, []string{"delete protocols ospf interface dum0"}) {
+		t.Errorf("dum0: %v", got)
 	}
 	// Nothing held, nothing to delete: no commit is made for it.
 	if got := lines("eth4"); len(got) != 0 {

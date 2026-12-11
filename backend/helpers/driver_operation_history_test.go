@@ -209,6 +209,11 @@ func TestClearsStateOf(t *testing.T) {
 		{"and its place in a list", types.ActionEntry{Type: "remove_loopback", Iface: "dum0"}, types.ActionEntry{Type: "setup_bridge", Bridge: "br0", Ifaces: []string{"dum0", "eth1"}}, true},
 		{"not another interface's", types.ActionEntry{Type: "remove_loopback", Iface: "dum0"}, types.ActionEntry{Type: "set_ip", Iface: "dum1", CIDR: "10.0.51.1/24"}, false},
 		{"nor what only mentions it", types.ActionEntry{Type: "remove_loopback", Iface: "dum0"}, types.ActionEntry{Type: "bgp_add_neighbor", Neighbor: "10.0.0.2", RemoteAS: 65002, UpdateSource: "dum0"}, false},
+		{"nor dum10 with dum1", types.ActionEntry{Type: "remove_loopback", Iface: "dum1"}, types.ActionEntry{Type: "set_ip", Iface: "dum10", CIDR: "10.0.51.1/24"}, false},
+		{"a subinterface removed takes its addresses", types.ActionEntry{Type: "remove_vlan_subinterface", Iface: "eth1", VLAN: 10}, types.ActionEntry{Type: "set_ip", Iface: "eth1.10", CIDR: "10.0.10.1/24"}, true},
+		{"and the row that added it", types.ActionEntry{Type: "remove_vlan_subinterface", Iface: "eth1", VLAN: 10}, types.ActionEntry{Type: "add_vlan_subinterface", Iface: "eth1", VLAN: 10}, true},
+		{"not its parent's", types.ActionEntry{Type: "remove_vlan_subinterface", Iface: "eth1", VLAN: 10}, types.ActionEntry{Type: "set_ip", Iface: "eth1", CIDR: "10.0.1.1/24"}, false},
+		{"nor another VLAN of it", types.ActionEntry{Type: "remove_vlan_subinterface", Iface: "eth1", VLAN: 10}, types.ActionEntry{Type: "add_vlan_subinterface", Iface: "eth1", VLAN: 20}, false},
 	}
 	for _, c := range cases {
 		if got := ClearsStateOf(c.prior, c.action); got != c.want {

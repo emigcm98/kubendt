@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"kubendt/drivers/drivers"
 	"kubendt/executor"
 	"kubendt/helpers"
 	"kubendt/types"
@@ -104,6 +105,47 @@ func TestPlanActions(t *testing.T) {
 	}
 	if noDriver[1].Err != nil {
 		t.Errorf("universal action without driver: %v", noDriver[1].Err)
+	}
+}
+
+// forgettingRouter is a Linux router whose node names its interfaces in a
+// config of its own, as a VyOS guest does.
+type forgettingRouter struct {
+	*drivers.LinuxRouterDriver
+	stays error
+}
+
+func (f forgettingRouter) ForgetInterfaceCommands(namespace, pod string, ifaces []string) ([][]string, error) {
+	return [][]string{{"forget", strings.Join(ifaces, ","), "of", namespace + "/" + pod}}, f.stays
+}
+
+// An action that deletes an interface runs first what takes it out of the
+// node's config, and is refused when the driver says something cannot go.
+func TestPlanActionsLeavesTheConfigFirst(t *testing.T) {
+	router := forgettingRouter{LinuxRouterDriver: drivers.NewLinuxRouterDriver()}
+	acts := []types.ActionEntry{
+		{Type: "remove_vlan_subinterface", Iface: "eth1", VLAN: 10},
+		{Type: "remove_loopback", Iface: "dum0"},
+		{Type: "add_loopback", Iface: "dum1"},
+	}
+	plans := helpers.PlanActions("ns", "pod", router, nil, acts)
+	for i, want := range []string{"forget eth1.10 of ns/pod;ip link del eth1.10", "forget dum0 of ns/pod;ip link del dum0"} {
+		if got := strings.Join(plans[i].CommandStrings(), ";"); plans[i].Err != nil || got != want {
+			t.Errorf("%s: got %q (%v), want %q", acts[i].Type, got, plans[i].Err, want)
+		}
+	}
+	if got := strings.Join(plans[2].CommandStrings(), ";"); strings.Contains(got, "forget") {
+		t.Errorf("an action that deletes nothing asked the forgetter: %q", got)
+	}
+	router.stays = fmt.Errorf("eth1.10 is the only IS-IS interface")
+	plans = helpers.PlanActions("ns", "pod", router, nil, acts[:1])
+	if plans[0].Err == nil || plans[0].Commands != nil || !strings.Contains(plans[0].Err.Error(), "eth1.10 cannot be removed: eth1.10 is the only IS-IS interface") {
+		t.Errorf("want the action refused with the driver's reason, got %+v", plans[0])
+	}
+	// A driver with no config of its own plans the plain delete.
+	plain := helpers.PlanActions("ns", "pod", loadDriver(t, "LinuxRouterDriver"), nil, acts[:1])
+	if got := strings.Join(plain[0].CommandStrings(), ";"); got != "ip link del eth1.10" {
+		t.Errorf("plain router: %q", got)
 	}
 }
 

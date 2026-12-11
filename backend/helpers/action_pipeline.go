@@ -79,6 +79,9 @@ func PlanActions(namespace, podName string, driver any, driverErr error, acts []
 			continue
 		}
 		execName, commands, err := ResolveDriverExecutionPlanForPod(namespace, podName, driver, a)
+		if err == nil && p.Desc != nil && p.Desc.RemovesIface {
+			commands, err = leavingConfig(namespace, podName, driver, p.Desc.StateKey(a), commands)
+		}
 		if err == nil && commands == nil {
 			err = fmt.Errorf("action %q produced no commands", a.Type)
 		}
@@ -102,6 +105,21 @@ func PlanActions(namespace, podName string, driver any, driverErr error, acts []
 		out = append(out, p)
 	}
 	return out
+}
+
+// leavingConfig puts ahead of an action that deletes an interface what takes
+// it out of the rest of the node's config, read from the node. What cannot go
+// refuses the action: a VyOS commit that fails past the delete is not undone.
+func leavingConfig(namespace, pod string, driver any, iface string, commands [][]string) ([][]string, error) {
+	forgetter, ok := driver.(drivers_meta.InterfaceForgetter)
+	if !ok {
+		return commands, nil
+	}
+	forget, err := forgetter.ForgetInterfaceCommands(namespace, pod, []string{iface})
+	if err != nil {
+		return nil, fmt.Errorf("%s cannot be removed: %w", iface, err)
+	}
+	return append(forget, commands...), nil
 }
 
 // ActionOutcome is what running one planned action produced. Ran is false
