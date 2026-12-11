@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"kubendt/capabilities"
 )
 
 func TestVyOSRouteFamilies(t *testing.T) {
@@ -306,5 +308,127 @@ func TestVyOSForgetInterfaceLines(t *testing.T) {
 	}
 	if got, kept := vyosForgetInterfaceLines(map[string]interface{}{}, []string{"eth2"}); len(got) != 0 || len(kept) != 0 {
 		t.Errorf("an empty config: %v %v", got, kept)
+	}
+}
+
+func TestVyOSFirewall(t *testing.T) {
+	var d VyOSRouterDriver
+	guard := func(fam, chain, iface string) [][]string {
+		base := "set firewall " + fam + " " + chain + " filter "
+		name := "KUBENDT-" + strings.ToUpper(chain)
+		return [][]string{
+			{base + "rule 1 action accept"},
+			{base + "rule 1 " + iface + " name eth999"},
+			{base + "rule 2 action jump"},
+			{base + "rule 2 jump-target " + name},
+			{"set firewall " + fam + " name " + name + " default-action return"},
+		}
+	}
+	fwd := "firewall ipv4 forward filter rule 20"
+	cases := []struct {
+		name string
+		got  [][]string
+		want [][]string
+	}{
+		{"forward, every match", d.AddFirewallRule(capabilities.FirewallRule{Chain: "forward", Number: 20, Action: "reject", InIface: "eth1", OutIface: "eth2", Source: "10.1.0.0/24", Destination: "10.2.0.10/32", Protocol: "tcp", DstPort: 80, States: []string{"new"}}),
+			[][]string{{"delete " + fwd}, {"set " + fwd + " action reject"}, {"set " + fwd + " inbound-interface name eth1"}, {"set " + fwd + " outbound-interface name eth2"},
+				{"set " + fwd + " source address 10.1.0.0/24"}, {"set " + fwd + " destination address 10.2.0.10/32"}, {"set " + fwd + " protocol tcp"}, {"set " + fwd + " destination port 80"}, {"set " + fwd + " state new"}}},
+		{"input goes to its own chain behind the guard", d.AddFirewallRule(capabilities.FirewallRule{Chain: "input", Number: 10, Action: "accept", States: []string{"established", "related"}}),
+			append(guard("ipv4", "input", "inbound-interface"), []string{"delete firewall ipv4 name KUBENDT-INPUT rule 10"}, []string{"set firewall ipv4 name KUBENDT-INPUT rule 10 action accept"},
+				[]string{"set firewall ipv4 name KUBENDT-INPUT rule 10 state established"}, []string{"set firewall ipv4 name KUBENDT-INPUT rule 10 state related"})},
+		{"ICMP on IPv6 is ipv6-icmp", d.AddFirewallRule(capabilities.FirewallRule{V6: true, Chain: "output", Number: 5, Action: "drop", Protocol: "icmp"}),
+			append(guard("ipv6", "output", "outbound-interface"), []string{"delete firewall ipv6 name KUBENDT-OUTPUT rule 5"}, []string{"set firewall ipv6 name KUBENDT-OUTPUT rule 5 action drop"},
+				[]string{"set firewall ipv6 name KUBENDT-OUTPUT rule 5 protocol ipv6-icmp"})},
+		{"remove forward", d.RemoveFirewallRule(false, "forward", 20), [][]string{{"delete " + fwd}}},
+		{"remove input", d.RemoveFirewallRule(true, "input", 10), [][]string{{"delete firewall ipv6 name KUBENDT-INPUT rule 10"}}},
+		{"forward policy", d.SetFirewallPolicy(false, "forward", "drop"), [][]string{{"set firewall ipv4 forward filter default-action drop"}}},
+		{"input policy keeps the guard", d.SetFirewallPolicy(false, "input", "drop"),
+			append(guard("ipv4", "input", "inbound-interface"), []string{"set firewall ipv4 input filter default-action drop"})},
+	}
+	for _, c := range cases {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s:\n got  %v\n want %v", c.name, c.got, c.want)
+		}
+	}
+}
+
+func TestVyOSFirewallRules(t *testing.T) {
+	ruleset := `table ip vyos_nat {
+	chain POSTROUTING {
+		type nat hook postrouting priority srcnat; policy accept;
+		oifname "eth0" counter packets 3 bytes 180 masquerade comment "SRC-NAT-100"
+	}
+}
+table ip vyos_filter {
+	chain VYOS_FORWARD_filter {
+		type filter hook forward priority filter; policy accept;
+		ct state { established, related } counter packets 7 bytes 588 accept comment "ipv4-FWD-filter-10"
+		ip daddr 10.2.0.10 tcp dport 80 ip saddr 10.1.0.0/24 iifname "eth1" oifname "eth2" counter packets 1 bytes 60 reject comment "ipv4-FWD-filter-20"
+		counter packets 4 bytes 336 drop comment "FWD-filter default-action drop"
+	}
+
+	chain VYOS_INPUT_filter {
+		type filter hook input priority filter; policy accept;
+		iifname "eth999" counter packets 120 bytes 14957 accept comment "ipv4-INP-filter-1"
+		counter packets 9 bytes 756 jump NAME_KUBENDT-INPUT comment "ipv4-INP-filter-2"
+		meta l4proto udp counter packets 0 bytes 0 drop comment "ipv4-INP-filter-5"
+		counter packets 2 bytes 168 drop comment "INP-filter default-action drop"
+	}
+
+	chain VYOS_PREROUTING_raw {
+		type filter hook prerouting priority raw; policy accept;
+		counter packets 123 bytes 15185 accept comment "PRE-raw default-action accept"
+	}
+
+	chain VYOS_FRAG_MARK {
+		type filter hook prerouting priority -450; policy accept;
+		ip frag-off & 0x3fff != 0x0 meta mark set 0x000ffff1 return
+	}
+
+	chain NAME_KUBENDT-INPUT {
+		meta l4proto icmp counter packets 1 bytes 84 accept comment "ipv4-NAM-KUBENDT-INPUT-10"
+		counter packets 8 bytes 672 return comment "NAM-KUBENDT-INPUT default-action return"
+	}
+
+	set N_SERVERS {
+		type ipv4_addr
+		flags interval
+		counter
+		elements = { 10.0.4.10 counter packets 5 bytes 300 }
+	}
+
+	chain NAME_OTHER {
+		counter packets 0 bytes 0 drop comment "NAM-OTHER default-action drop"
+	}
+}
+table ip6 vyos_filter {
+	chain VYOS_IPV6_INPUT_filter {
+		type filter hook input priority filter; policy accept;
+		iifname "eth999" counter packets 0 bytes 0 accept comment "ipv6-INP-filter-1"
+		counter packets 0 bytes 0 jump NAME6_KUBENDT-INPUT comment "ipv6-INP-filter-2"
+		counter packets 0 bytes 0 accept comment "INP-filter default-action accept"
+	}
+
+	chain NAME6_KUBENDT-INPUT {
+		ct state established iifname "eth1" counter packets 3 bytes 240 accept comment "ipv6-NAM-KUBENDT-INPUT-10"
+		counter packets 0 bytes 0 return comment "NAM-KUBENDT-INPUT default-action return"
+	}
+}
+`
+	row := func(family, chain, rule, match, action, packets, bytes string) map[string]string {
+		return map[string]string{"family": family, "chain": chain, "rule": rule, "match": match, "action": action, "packets": packets, "bytes": bytes}
+	}
+	want := capabilities.Rows{
+		row("4", "forward", "policy", "", "drop", "4", "336"),
+		row("4", "forward", "10", "ct state { established, related }", "accept", "7", "588"),
+		row("4", "forward", "20", "ip daddr 10.2.0.10 tcp dport 80 ip saddr 10.1.0.0/24 iifname eth1 oifname eth2", "reject", "1", "60"),
+		row("4", "input", "policy", "", "drop", "2", "168"),
+		row("4", "input", "10", "meta l4proto icmp", "accept", "1", "84"),
+		row("4", "input", "", "meta l4proto udp", "drop", "0", "0"),
+		row("6", "input", "policy", "", "accept", "0", "0"),
+		row("6", "input", "10", "ct state established iifname eth1", "accept", "3", "240"),
+	}
+	if got := parseVyOSFirewall(ruleset); !reflect.DeepEqual(got, want) {
+		t.Errorf("parseVyOSFirewall:\n got  %v\n want %v", got, want)
 	}
 }

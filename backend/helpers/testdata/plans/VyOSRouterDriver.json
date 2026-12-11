@@ -143,9 +143,31 @@
       ["set nat source rule 190 translation address masquerade"]
     ]
   },
-  "firewall_add_rule": { "unsupported": true },
-  "firewall_remove_rule": { "unsupported": true },
-  "firewall_set_policy": { "unsupported": true },
+  "firewall_add_rule": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete firewall ipv4 forward filter rule 10"],
+      ["set firewall ipv4 forward filter rule 10 action accept"],
+      ["set firewall ipv4 forward filter rule 10 inbound-interface name eth1"],
+      ["set firewall ipv4 forward filter rule 10 outbound-interface name eth0"],
+      ["set firewall ipv4 forward filter rule 10 source address 192.168.1.0/24"],
+      ["set firewall ipv4 forward filter rule 10 protocol tcp"],
+      ["set firewall ipv4 forward filter rule 10 destination port 443"],
+      ["set firewall ipv4 forward filter rule 10 state new"]
+    ]
+  },
+  "firewall_remove_rule": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete firewall ipv4 forward filter rule 10"]
+    ]
+  },
+  "firewall_set_policy": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["set firewall ipv4 forward filter default-action drop"]
+    ]
+  },
   "isis_add_interface": {
     "executor": "vyos_api_apply",
     "commands": [

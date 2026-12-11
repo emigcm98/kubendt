@@ -9,6 +9,7 @@ VyOS + OSPF end-to-end scenario to validate QEMU-based router workflows in KubeN
 - Static route and SNAT for upstream internet access
 - Mounted files on nodes (custom web page)
 - L3 connectivity across multiple routed subnets
+- A firewall on the edge router: a guest LAN kept to the internet, only the web published
 
 ## Prerequisites
 
@@ -48,6 +49,7 @@ Network segments:
 
 - `topology-network-test-vyos.json`: network inventory and links
 - `network_conf.json`: post-deploy actions (default routes of both families and DNS on the hosts, external IP and DNAT on `router-0 eth4`, SNAT on `router-0 eth0`, static routes including the IPv6 one on `router-1`, OSPF configuration)
+- `network_conf_firewall.json`: step 11, the firewall on `router-0`
 - `files/`: ready-to-use content for the file that must exist in the Namespace File Manager before importing the topology
 
 The `files/` directory has this structure:
@@ -76,6 +78,7 @@ It is mounted into the node at deploy time:
 - OSPF is configured declaratively via `ospf_*` driver actions in `network_conf.json`.
 - `router-0` also configures a DNAT rule on `eth4` that forwards external TCP port 80 to `web-server` (`10.0.4.10:80`), allowing the web server to be reached directly from the physical network.
 - `web-server` mounts a custom `index.html` file from the namespace file manager.
+- `router-0` ends with a firewall (step 11). On VyOS the input and output rules sit behind a rule that keeps `eth999`, the VM's internal NIC that KubeNDT reaches it through, so no rule or policy locks the platform out.
 - The external IP assigned to `eth4` and the DNS server and search domain in `network_conf.json` are environment-specific and should be adapted to your lab before applying.
 
 ## Step-By-Step (UI)
@@ -129,7 +132,7 @@ Go to the Namespace File Manager for that namespace.
   show ip route
   ```
 
-  Expected OSPF-learned routes for `10.0.2.0/24`, `10.0.3.0/24`, and `10.0.4.0/24`.
+  Expected OSPF-learned routes for `10.0.2.0/24` and `10.0.3.0/24`, and `10.0.4.0/24` as the static route via `router-1`, which does not announce the web LAN.
 
 - On `router-1`, check learned routes:
 
@@ -201,14 +204,59 @@ Go to the Namespace File Manager for that namespace.
   show nat destination rules
   ```
 
+### 11. Firewall
+
+Until now every LAN reaches every other, and the uplink answers on any port. This step makes `router-0` an edge: LAN 1 becomes a guest network that gets the internet and nothing else, the outside reaches only the published web, and the router itself takes connections from LAN 0 and `router-1` alone.
+
+Before loading it, note what is open: from `host-1`, `ping -c 2 10.0.0.10` reaches `host-0` and `wget -qO- http://10.0.4.10` gets the page; `nc -z -w 3 10.0.1.1 22` fails at once, refused by `router-0`, which has nothing on that port.
+
+- Load `network_conf_firewall.json`. It sends the rules first and the policies last, so nothing the lab needs is cut in between.
+- Panel of `router-0`, tab **State**, **Firewall rules**: per family and chain the policy, `drop` here, then the rules by number with what each matches, as VyOS renders it in nftables, and their packet and byte counters.
+
+  | Family | Chain | Rule | Lets through |
+  | --- | --- | --- | --- |
+  | IPv4 | `forward` | 10 | The replies of what a rule let through (established, related) |
+  | IPv4 | `forward` | 20 | LAN 0 (`eth2`) to anywhere |
+  | IPv4 | `forward` | 30 | `router-1`'s LANs (`eth1`) to the internet (`eth0`) |
+  | IPv4 | `forward` | 40 | `router-1`'s LANs to LAN 0 |
+  | IPv4 | `forward` | 50 | LAN 1 (`eth3`) to the internet, and nowhere else |
+  | IPv4 | `forward` | 60 | The uplink (`eth4`) to `10.0.4.10`, TCP 80, the published web |
+  | IPv4 | `input` | 10 | The replies of the router's own connections |
+  | IPv4 | `input` | 20 | Everything from `router-1`, OSPF included |
+  | IPv4 | `input` | 30 | Everything from LAN 0, the router's management |
+  | IPv4 | `input` | 40 | ICMP from anywhere |
+  | IPv6 | `forward` | 10 | Replies |
+  | IPv6 | `forward` | 20 | LAN 0 to anywhere |
+
+- What still works: step 8 from `host-0`, `ping -c 3 10.0.0.10` from `host-2`, from `host-1` its gateway and `ping 8.8.8.8` when the cluster has a way out, and from outside the published web of step 10.
+- What no longer does:
+  - From `host-1`, `ping -c 2 10.0.0.10` and `wget -qO- -T 5 http://10.0.4.10`: the guests reach the internet only.
+  - From `host-1`, `nc -z -w 3 10.0.1.1 22` now waits three seconds, while from `host-0` `nc -z -w 3 10.0.0.1 22` is still refused at once (input 30).
+  - From a serial shell on `router-1`, `ping -c 2 fd00:a::10`: IPv6 goes into LAN 0 as replies only.
+  - From outside, a connection to another port of the uplink's address waits instead of being refused.
+- **Firewall rules** again: rule 50 counted `host-1`'s way out and rule 20 LAN 0's traffic.
+- Restart `router-0` from its menu: the VM boots again, KubeNDT puts the rules back with the policies, and the adjacency with `router-1` comes back to `Full`, its hellos let in by input 20.
+- To try, each undone with `firewall_remove_rule` or by sending the rule again:
+  - Remove input 20: within the dead interval, 40 s, the adjacency with `router-1` goes down and `host-0` loses LANs 2 and 3, while the web, behind `router-0`'s static route, still answers. Sent again, it is `Full` in seconds.
+  - Add rule 55 to `forward`, `accept`, in `eth3`, destination `10.0.4.10/32`, protocol `tcp`, port 80: the guests get the web page too, and still nothing else of the inside.
+
+Notes on the rules:
+
+- A rule is `firewall_add_rule` with a chain (`forward`, `input` or `output`), a number and an action (`accept`, `drop` or `reject`), and what it matches: interfaces in and out, source and destination, protocol (`tcp`, `udp` or `icmp`), destination port and connection state. The chain is checked from the lowest number up and the first match decides; nothing matching, the policy does (`firewall_set_policy`). A rule sent again with the same number replaces it whole, and `firewall_remove_rule` takes it by number. It is the same on the FRR and Linux routers of example 4.
+- The forward rules are VyOS's `firewall ipv4 forward filter` rules under their own numbers, as `show firewall` in a serial shell lists them. The input and output rules go to the chains `KUBENDT-INPUT` and `KUBENDT-OUTPUT`: their base chain first accepts `eth999` and then jumps there, and the inspection leaves those two rules out.
+- A port forward changes the destination before the forward chain sees the packet, so rule 60 names the web's own address, not the uplink's.
+- OSPF is protocol 89, not one a rule takes, so input 20 lets in all of `eth1`.
+- VyOS writes its chains anew at each commit of the firewall, so the counters start again from it.
+
 ## Troubleshooting
 
 - QEMU-based pods boot slower than regular pods. If `router-0` or `router-1` appear `Running` but are not yet Ready or reachable via serial shell, wait a few more seconds for the VyOS VM to finish booting.
 - If `show ip ospf neighbor` is empty, verify that the `10.0.10.0/30` link is up on both routers and that `ospf_no_passive` was applied on `eth1` on each router.
 - If inter-subnet ping fails, verify both routers have OSPF-learned routes with `show ip route`.
-- If `web-server` is unreachable, verify `router-1` advertises `10.0.4.0/24` via OSPF and that `web-server` has a default route via `10.0.4.1`.
+- If `web-server` is unreachable, verify `router-0` has its static route to `10.0.4.0/24` via `10.0.10.2` and that `web-server` has a default route via `10.0.4.1`.
 - If internet access does not work, verify `router-0` has `SNAT` enabled on `eth0` and that pods in the cluster can reach the internet at all (the routers leave through the cluster network, not through the external uplink).
 - If DNAT does not forward traffic, verify the rule appears in `show nat destination rules` on `router-0`, that the external IP on `eth4` is reachable from the physical network, and that `router-0` has a static route to `10.0.4.0/24` via `router-1` so it can reach `web-server` after translating.
 - If `wget` to `web-server` returns a default nginx page instead of your content, verify the `web-server/index.html` file was created in the namespace file manager before importing the topology.
+- If a path stops after step 11, **Firewall rules** on `router-0` shows each rule with its counter; a rule that should match and stays at zero has its interfaces swapped (`in_iface` is where the packet came in) or names the address the packet had before the DNAT. Setting the policies back to `accept` opens the router while looking.
 
-> Last reviewed: 3 Dec 2026
+> Last reviewed: 10 Dec 2026

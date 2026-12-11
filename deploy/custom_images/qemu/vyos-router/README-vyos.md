@@ -458,7 +458,7 @@ The pod's primary CNI interface (`eth0`, flannel) is passed through to the guest
 What this buys
 
 - The router is **reachable at the pod's cluster IP** from other pods. MACs are identical on both sides, so ARP and conntrack behave as if the guest were the pod, and a Kubernetes `Service` in front works too.
-- `enable_snat eth0` works like on the native-container routers, so a VyOS node can be the twin's internet gateway. The backend guard allows exactly `enable_snat`/`disable_snat` on `eth0` and rejects everything else.
+- `enable_snat eth0` works like on the native-container routers, so a VyOS node can be the twin's internet gateway. The backend guard allows `enable_snat`/`disable_snat` and a firewall rule on `eth0` and rejects everything else.
 - Guest DNS/NTP use a real kernel path out of `eth0` instead of slirp's userspace NAT.
 
 PCI slot layout matters here. The guest kernel names NICs in slot order, so the passthrough NIC sits at `0x05` (kernel `eth0`, rename no-op), data NICs keep `0x06+`, and the slirp NIC moves to `0x1e` so its rename to `eth999` never collides. Without the passthrough (no `eth0` or no IPv4 in the pod), slirp takes `0x05` as before and the guest has no `eth0`.
@@ -655,6 +655,8 @@ When the `network_conf.json` for a pod triggers multiple configure-mode actions 
 | `disable_snat` | Remove MASQUERADE rule |
 | `enable_dnat` | Configure static DNAT port-forward |
 | `disable_dnat` | Remove DNAT port-forward |
+| `firewall_add_rule` / `firewall_remove_rule` | Numbered filter rules on `forward`, `input` or `output` |
+| `firewall_set_policy` | A chain's default action |
 
 Example `network_conf.json` snippet for a router with internet access on `eth3`:
 
@@ -686,6 +688,10 @@ The VyOS driver implements the `NATCapable` interface. This means:
 - The backend's namespace IP poller reads the `nat source` rules from the cached `/retrieve` config JSON to detect whether a pod has internet access, and populates the `internet` field shown in the UI.
 
 Rule numbers are derived deterministically from the interface name to avoid collisions and stay idempotent across re-runs.
+
+### Firewall capability
+
+The firewall actions write VyOS's own firewall. Forward rules go to `firewall ipv4|ipv6 forward filter` under their numbers. Input and output rules go to the chains `KUBENDT-INPUT` and `KUBENDT-OUTPUT`, which the base chain jumps to after its rule 1 accepts `eth999`: every call of the backend into the guest rides that NIC, so a `drop` policy or a rule matching anything cannot cut it. A rule is deleted before it is set again, since a `set` on VyOS adds to what a rule matches. The `firewall_rules` inspection reads the counters from the guest's nftables (`nft list ruleset`), which start again at each commit of the firewall.
 
 ### Interface state in the UI
 

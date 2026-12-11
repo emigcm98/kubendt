@@ -1,0 +1,117 @@
+{
+    "targets": [
+        {
+            "pod": "router-0",
+            "actions": [
+                {
+                    "type": "firewall_add_rule",
+                    "chain": "forward",
+                    "rule": 10,
+                    "action": "accept",
+                    "state": ["established", "related"]
+                },
+                {
+                    "type": "firewall_add_rule",
+                    "chain": "forward",
+                    "rule": 20,
+                    "action": "accept",
+                    "in_iface": "eth2"
+                },
+                {
+                    "type": "firewall_add_rule",
+                    "chain": "forward",
+                    "rule": 30,
+                    "action": "accept",
+                    "in_iface": "eth1",
+                    "out_iface": "eth0"
+                },
+                {
+                    "type": "firewall_add_rule",
+                    "chain": "forward",
+                    "rule": 40,
+                    "action": "accept",
+                    "in_iface": "eth1",
+                    "out_iface": "eth2"
+                },
+                {
+                    "type": "firewall_add_rule",
+                    "chain": "forward",
+                    "rule": 50,
+                    "action": "accept",
+                    "in_iface": "eth3",
+                    "out_iface": "eth0"
+                },
+                {
+                    "type": "firewall_add_rule",
+                    "chain": "forward",
+                    "rule": 60,
+                    "action": "accept",
+                    "in_iface": "eth4",
+                    "dst_cidr": "10.0.4.10/32",
+                    "protocol": "tcp",
+                    "dst_port": 80
+                },
+                {
+                    "type": "firewall_set_policy",
+                    "chain": "forward",
+                    "action": "drop"
+                },
+                {
+                    "type": "firewall_add_rule",
+                    "chain": "input",
+                    "rule": 10,
+                    "action": "accept",
+                    "state": ["established", "related"]
+                },
+                {
+                    "type": "firewall_add_rule",
+                    "chain": "input",
+                    "rule": 20,
+                    "action": "accept",
+                    "in_iface": "eth1"
+                },
+                {
+                    "type": "firewall_add_rule",
+                    "chain": "input",
+                    "rule": 30,
+                    "action": "accept",
+                    "in_iface": "eth2"
+                },
+                {
+                    "type": "firewall_add_rule",
+                    "chain": "input",
+                    "rule": 40,
+                    "action": "accept",
+                    "protocol": "icmp"
+                },
+                {
+                    "type": "firewall_set_policy",
+                    "chain": "input",
+                    "action": "drop"
+                },
+                {
+                    "type": "firewall_add_rule",
+                    "chain": "forward",
+                    "rule": 10,
+                    "action": "accept",
+                    "state": ["established", "related"],
+                    "family": "6"
+                },
+                {
+                    "type": "firewall_add_rule",
+                    "chain": "forward",
+                    "rule": 20,
+                    "action": "accept",
+                    "in_iface": "eth2",
+                    "family": "6"
+                },
+                {
+                    "type": "firewall_set_policy",
+                    "chain": "forward",
+                    "action": "drop",
+                    "family": "6"
+                }
+            ]
+        }
+    ]
+}
