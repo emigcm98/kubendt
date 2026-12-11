@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"kubendt/applog"
+	"kubendt/capabilities"
 	drivers_meta "kubendt/drivers/meta"
 	drivers_registry "kubendt/drivers/registry"
 	"kubendt/kubeclient"
@@ -307,6 +308,10 @@ func ValidateInterfaceNameForDriver(name, driverName string) error {
 	// CNI/management interface present on every pod, and lo is loopback.
 	if name == "eth0" || name == "lo" {
 		return fmt.Errorf("name %q is reserved (primary CNI/management or loopback interface)", name)
+	}
+	// dum<N> is what add_loopback creates and remove_loopback deletes.
+	if capabilities.IsLoopbackName(name) {
+		return fmt.Errorf("name %q is reserved for loopbacks (add_loopback)", name)
 	}
 	c, ok := driverInterfaceConstraintsFor(driverName)
 	if !ok {

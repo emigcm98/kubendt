@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"kubendt/actions"
+	drivers_meta "kubendt/drivers/meta"
 	drvreg "kubendt/drivers/registry"
 	"kubendt/kubeclient"
 
@@ -60,17 +61,31 @@ var (
 // families. It keeps the MAC-less TUN devices (ogstun, uesimtun0) that the
 // standard interface listing drops, which is what lets a tunnel endpoint like
 // 192.168.10.1 resolve to the UPF even though it is a runtime interface not in
-// the declared topology. One cheap exec per pod.
-func podAddresses(namespace, podName string) map[string]string {
-	stdout, _, err := ExecNetns(namespace, podName, []string{"ip", "-o", "addr", "show"})
+// the declared topology. A guest VM is asked in the guest, its pod's netns
+// holds none of its addresses. One cheap exec per pod.
+func podAddresses(pod *v1.Pod) map[string]string {
+	argv := []string{"ip", "-o", "addr", "show"}
+	var stdout string
+	var err error
+	if IsGuestVM(pod.Labels) {
+		drv, derr := GetDriverForListedPod(pod)
+		gp, ok := drv.(drivers_meta.GuestToolProvider)
+		if derr != nil || !ok {
+			return map[string]string{}
+		}
+		stdout, _, err = ExecInPod(pod.Namespace, pod.Name, append(gp.GuestWrapper(), argv...))
+	} else {
+		stdout, _, err = ExecNetns(pod.Namespace, pod.Name, argv)
+	}
 	if err != nil {
 		return map[string]string{}
 	}
 	return parsePodAddresses(stdout)
 }
 
-// parsePodAddresses reads "ip -o addr show" lines, leaving out the loopback
-// and the link-local addresses, which no trace ever reports.
+// parsePodAddresses reads "ip -o addr show" lines, leaving out the host's own
+// loopback addresses and the link-local ones, which no trace ever reports.
+// An address a router carries on lo stays, a trace to it ends on that router.
 func parsePodAddresses(stdout string) map[string]string {
 	out := map[string]string{}
 	sc := bufio.NewScanner(strings.NewReader(stdout))
@@ -84,7 +99,7 @@ func parsePodAddresses(stdout string) map[string]string {
 			iface = iface[:i]
 		}
 		ip := strings.ToLower(m[2])
-		if iface == "lo" || strings.HasPrefix(ip, "127.") || ip == "::1" || strings.HasPrefix(ip, "fe80:") {
+		if strings.HasPrefix(ip, "127.") || ip == "::1" || strings.HasPrefix(ip, "fe80:") {
 			continue
 		}
 		out[ip] = iface
@@ -512,18 +527,18 @@ func BuildTraceIPIndex(namespace string) (map[string]TraceIPNode, error) {
 			continue
 		}
 		wg.Add(1)
-		go func(podName string) {
+		go func(pod *v1.Pod) {
 			defer wg.Done()
-			addrs := podAddresses(namespace, podName)
+			addrs := podAddresses(pod)
 			if len(addrs) == 0 {
 				return
 			}
 			mu.Lock()
 			for ip, iface := range addrs {
-				idx[ip] = TraceIPNode{Pod: podName, Iface: iface}
+				idx[ip] = TraceIPNode{Pod: pod.Name, Iface: iface}
 			}
 			mu.Unlock()
-		}(pod.Name)
+		}(&pod)
 	}
 	wg.Wait()
 	return idx, nil

@@ -4,6 +4,8 @@
 
 // eth0 is the pod's own network and lo its loopback; a link takes neither.
 const RESERVED = new Set(['eth0', 'lo']);
+// dum<N> is the name of the loopbacks a router adds.
+const LOOPBACK_RE = /^dum\d+$/;
 // What a Linux interface name may be, as the backend checks it.
 const IFACE_RE = /^[A-Za-z0-9_.-]{1,15}$/;
 
@@ -67,6 +69,7 @@ export const sameSubnet = (a, b) => {
 export const ifaceProblem = (iface, used) => {
   if (!iface) return 'Name its interface.';
   if (RESERVED.has(iface)) return `${iface} is the pod's own, a link cannot take it.`;
+  if (LOOPBACK_RE.test(iface)) return `${iface} is a loopback's name, a link cannot take it.`;
   if (!IFACE_RE.test(iface)) return 'Up to 15 letters, digits, dots, dashes or underscores.';
   if (used.has(iface)) return `${iface} is already in use on this node.`;
   return '';

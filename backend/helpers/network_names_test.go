@@ -7,8 +7,9 @@ import (
 	"kubendt/types"
 )
 
-// eth0 and lo stay a pod's own, on either end of a link; on the external end
-// the name is a worker's NIC, where only lo is refused.
+// eth0 and lo stay a pod's own, on either end of a link, and dum<N> is a
+// loopback's; on the external end the name is a worker's NIC, where only lo
+// is refused.
 func TestLinkInterfaceNamesByEndpoint(t *testing.T) {
 	nodes := []types.NodeSpec{{Name: "r1", Driver: ""}, {Name: "sw", Driver: ""}}
 	cases := []struct {
@@ -22,6 +23,10 @@ func TestLinkInterfaceNamesByEndpoint(t *testing.T) {
 		{types.LinkSpec{Node: "r1-0", LocalIntf: "eth0", PeerNode: "external", PeerIntf: "ens18"}, "reserved"},
 		{types.LinkSpec{Node: "r1-0", LocalIntf: "eth1", PeerNode: "sw-0", PeerIntf: "eth0"}, "reserved"},
 		{types.LinkSpec{Node: "r1-0", LocalIntf: "eth1", PeerNode: "external", PeerIntf: "a/b"}, "invalid"},
+		{types.LinkSpec{Node: "r1-0", LocalIntf: "dum0", PeerNode: "sw-0", PeerIntf: "eth1"}, "loopbacks"},
+		{types.LinkSpec{Node: "r1-0", LocalIntf: "eth1", PeerNode: "sw-0", PeerIntf: "dum12"}, "loopbacks"},
+		{types.LinkSpec{Node: "r1-0", LocalIntf: "dummy0", PeerNode: "sw-0", PeerIntf: "eth1"}, ""},
+		{types.LinkSpec{Node: "r1-0", LocalIntf: "eth4", PeerNode: "external", PeerIntf: "dum0"}, ""},
 	}
 	for _, c := range cases {
 		err := ValidateLinkInterfaceNamesForDrivers([]types.LinkSpec{c.link}, nodes)

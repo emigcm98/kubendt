@@ -28,6 +28,8 @@ test('each end is checked as the backend would', () => {
   expect(ifaceProblem('eth2', used)).toBe('');
   expect(ifaceProblem('', used)).toMatch(/interface/);
   expect(ifaceProblem('eth0', used)).toMatch(/pod's own/);
+  expect(ifaceProblem('dum0', used)).toMatch(/loopback/);
+  expect(ifaceProblem('dummy0', used)).toBe('');
   expect(ifaceProblem('eth1', used)).toMatch(/in use/);
   expect(ifaceProblem('a-very-long-interface', used)).toMatch(/15/);
   expect(addressProblem('')).toBe('');

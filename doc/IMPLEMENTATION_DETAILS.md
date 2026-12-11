@@ -52,6 +52,7 @@ Registry Pattern:
 - `SwitchCapable`: SetupBridge, TeardownBridge, Add/RemoveInterfaceToBridge
 - `VLANCapable`: VLANSetAccess, VLANSetTrunk, VLANClearPort
 - `SubinterfaceCapable`: AddVLANSubinterface, RemoveVLANSubinterface
+- `LoopbackCapable`: AddLoopback, RemoveLoopback
 - `STPCapable`: STPEnable, STPDisable, STPSetBridgePriority, STPSetPort
 - `OpenFlowCapable`: SetController, RemoveController, SetFailMode, AddFlow, DeleteFlow (Open vSwitch only)
 - `OSPFCapable`: OSPFAddNetwork, OSPFRemoveNetwork, OSPFSetRouterID, OSPFRemoveRouterID, OSPFPassiveDefault, OSPFRemovePassiveDefault, OSPFNoPassive, OSPFRemoveNoPassive, OSPFOriginateDefault, OSPFRemoveOriginateDefault, OSPFMTUIgnore, OSPFRemoveMTUIgnore
@@ -784,7 +785,7 @@ The probe does not run in the node image. On a container node it runs in the pod
 
 ### 12.2 Resolving hops to topology nodes
 
-Every hop IP is mapped back to a node. `helpers.BuildTraceIPIndex` builds the index up front from the live IPv4 addresses of every pod (`ip -o -4 addr show`, which keeps the MAC-less TUN devices like `ogstun` and `uesimtun0` that the normal interface listing drops, so tunnel endpoints resolve) plus the IPs declared on the topology links. `helpers.AnnotateTraceHop` tags each hop.
+Every hop IP is mapped back to a node. `helpers.BuildTraceIPIndex` builds the index up front from the live IPv4 addresses of every pod (`ip -o -4 addr show`, which keeps the MAC-less TUN devices like `ogstun` and `uesimtun0` that the normal interface listing drops, so tunnel endpoints resolve) plus the IPs declared on the topology links. A guest VM is asked inside the guest, through its driver's wrapper, and an address on `lo` counts like any other, so a trace to a router's loopback ends on that router. `helpers.AnnotateTraceHop` tags each hop.
 
 - `l3`, resolved to a node. The path from the previous hop is rebuilt with a BFS over the pod adjacency (`BuildPodAdjacency`, `BFSPath`), so the packet animates through the switches on that segment.
 - `tunnel`, resolved but with no topology path from the previous hop, like a GTP-U tunnel from UE to UPF. Drawn as a dashed overlay edge. The frontend refines this. When both ends sit on the same external-network node they share a physical L2 segment, so it reroutes through the grey node instead.

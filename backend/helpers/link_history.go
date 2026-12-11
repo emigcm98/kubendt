@@ -213,28 +213,34 @@ func (h *PodHistory) ForgetRemoved(gone *RemovedEnds, remaining []netip.Prefix) 
 		return nil
 	}
 	h.change(func(ops []PersistedDriverOperation) []PersistedDriverOperation {
-		out := make([]PersistedDriverOperation, 0, len(ops))
-		for _, op := range ops {
-			action := opAction(op)
-			drop, cut := forgets(action, gone, remaining)
-			if drop {
-				continue
-			}
-			if len(cut) > 0 {
-				left := make([]string, 0, len(action.Ifaces)-len(cut))
-				for _, i := range action.Ifaces {
-					if !gone.Ifaces[i] {
-						left = append(left, i)
-					}
-				}
-				op.Action.Type = action.Type
-				op.Action.Ifaces = left
-			}
-			out = append(out, op)
-		}
-		return out
+		return withoutForgotten(ops, gone, remaining)
 	})
 	return forgotten
+}
+
+// withoutForgotten is the operations as forgets leaves them: the dropped
+// ones out, the lists cut to what is left.
+func withoutForgotten(ops []PersistedDriverOperation, gone *RemovedEnds, remaining []netip.Prefix) []PersistedDriverOperation {
+	out := make([]PersistedDriverOperation, 0, len(ops))
+	for _, op := range ops {
+		action := opAction(op)
+		drop, cut := forgets(action, gone, remaining)
+		if drop {
+			continue
+		}
+		if len(cut) > 0 {
+			left := make([]string, 0, len(action.Ifaces)-len(cut))
+			for _, i := range action.Ifaces {
+				if !gone.Ifaces[i] {
+					left = append(left, i)
+				}
+			}
+			op.Action.Type = action.Type
+			op.Action.Ifaces = left
+		}
+		out = append(out, op)
+	}
+	return out
 }
 
 // ForgetRemovedInterfaces applies ForgetRemoved to each pod that lost links,
