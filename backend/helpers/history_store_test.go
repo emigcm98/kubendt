@@ -405,3 +405,65 @@ func TestHistoryMigratesTheRowsOfAnOlderBackend(t *testing.T) {
 		t.Errorf("rows left: %d", left)
 	}
 }
+
+// A BGP process and a neighbour are what the rows after them hang from: sent
+// again with other values they stay where they were, so a replay makes them
+// before their neighbours and their policy. A neighbour removed takes its
+// policies, in both directions.
+func TestHistoryKeepsAProcessAndANeighbourInPlace(t *testing.T) {
+	fakeHistoryStore(t)
+	h, _ := OpenPodHistory("lab", "r1-0")
+	router := func(id string) types.ActionEntry {
+		return types.ActionEntry{Type: "bgp_set_router", AS: 65001, RouterID: id}
+	}
+	neighbor := func(addr string, nextHopSelf bool) types.ActionEntry {
+		return types.ActionEntry{Type: "bgp_add_neighbor", Neighbor: addr, RemoteAS: 65001, NextHopSelf: nextHopSelf}
+	}
+	policy := func(kind, addr string, pref int) types.ActionEntry {
+		return types.ActionEntry{Type: "bgp_set_" + kind + "_policy", Neighbor: addr, LocalPreference: &pref}
+	}
+	list := func() []string {
+		var got []string
+		for _, op := range h.Operations() {
+			got = append(got, strings.TrimSpace(op.ActionType+" "+op.Action.Neighbor+op.Action.RouterID))
+		}
+		return got
+	}
+	h.Save("frr", router("10.0.0.1"))
+	h.Save("frr", neighbor("10.0.0.2", false))
+	h.Save("frr", policy("import", "10.0.0.2", 200))
+	h.Save("frr", policy("export", "10.0.0.2", 50))
+	h.Save("frr", neighbor("10.0.0.3", false))
+	h.Save("frr", policy("import", "10.0.0.3", 300))
+	first := h.Operations()[1]
+
+	h.Save("frr", neighbor("10.0.0.2", true))
+	h.Save("frr", router("10.0.0.9"))
+	want := []string{"bgp_set_router 10.0.0.9", "bgp_add_neighbor 10.0.0.2", "bgp_set_import_policy 10.0.0.2", "bgp_set_export_policy 10.0.0.2", "bgp_add_neighbor 10.0.0.3", "bgp_set_import_policy 10.0.0.3"}
+	if got := list(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("sent again: got %q, want %q", got, want)
+	}
+	if again := h.Operations()[1]; again.ID != first.ID || !again.Action.NextHopSelf {
+		t.Errorf("want the neighbour's row replaced where it stood, got %+v after %+v", again, first)
+	}
+	if h.AppliedSince("frr", neighbor("10.0.0.2", false), time.Now().Add(-time.Minute)) {
+		t.Error("the neighbour without the option no longer stands")
+	}
+
+	// A policy sent again is an attribute: the last word, at the end.
+	h.Save("frr", policy("import", "10.0.0.2", 250))
+	if got := list(); got[len(got)-1] != "bgp_set_import_policy 10.0.0.2" || len(got) != len(want) {
+		t.Errorf("a policy sent again: %q", got)
+	}
+
+	h.Save("frr", types.ActionEntry{Type: "bgp_remove_neighbor", Neighbor: "10.0.0.2"})
+	want = []string{"bgp_set_router 10.0.0.9", "bgp_add_neighbor 10.0.0.3", "bgp_set_import_policy 10.0.0.3"}
+	if got := list(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("a neighbour removed: got %q, want %q", got, want)
+	}
+	h.Save("frr", types.ActionEntry{Type: "bgp_set_timers", Keepalive: 3, Holdtime: 9})
+	h.Save("frr", types.ActionEntry{Type: "bgp_remove_router"})
+	if got := list(); len(got) != 0 {
+		t.Errorf("stopping BGP takes its neighbours, policies and timers, left %q", got)
+	}
+}

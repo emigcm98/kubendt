@@ -49,10 +49,14 @@
   "bgp_add_neighbor": {
     "executor": "vyos_api_apply",
     "commands": [
-      ["set protocols bgp neighbor 10.0.0.2 remote-as 65002"],
-      ["set protocols bgp neighbor 10.0.0.2 update-source eth1"],
-      ["set protocols bgp neighbor 10.0.0.2 ebgp-multihop 2"],
-      ["set protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast"]
+      ["set protocols bgp neighbor 10.0.0.2 remote-as 65001"],
+      ["set protocols bgp neighbor 10.0.0.2 update-source dum0"],
+      ["delete protocols bgp neighbor 10.0.0.2 ebgp-multihop"],
+      ["set protocols bgp neighbor 10.0.0.2 password s3cret"],
+      ["set protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast"],
+      ["set protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast nexthop-self"],
+      ["set protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast route-reflector-client"],
+      ["delete protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast default-originate"]
     ]
   },
   "bgp_add_network": {
@@ -67,10 +71,26 @@
       ["set protocols bgp address-family ipv6-unicast redistribute ospfv3"]
     ]
   },
+  "bgp_remove_export_policy": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols bgp neighbor fd00::2 address-family ipv6-unicast route-map export"],
+      ["delete policy route-map kubendt-fd00--2-out"]
+    ]
+  },
+  "bgp_remove_import_policy": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast route-map import"],
+      ["delete policy route-map kubendt-10-0-0-2-in"]
+    ]
+  },
   "bgp_remove_neighbor": {
     "executor": "vyos_api_apply",
     "commands": [
-      ["delete protocols bgp neighbor fd00::2"]
+      ["delete protocols bgp neighbor fd00::2"],
+      ["delete policy route-map kubendt-fd00--2-in"],
+      ["delete policy route-map kubendt-fd00--2-out"]
     ]
   },
   "bgp_remove_network": {
@@ -91,11 +111,43 @@
       ["delete protocols bgp"]
     ]
   },
+  "bgp_remove_timers": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols bgp timers"]
+    ]
+  },
+  "bgp_set_export_policy": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete policy route-map kubendt-fd00--2-out"],
+      ["set policy route-map kubendt-fd00--2-out rule 10 action permit"],
+      ["set policy route-map kubendt-fd00--2-out rule 10 set as-path prepend \"65001 65001\""],
+      ["set policy route-map kubendt-fd00--2-out rule 10 set metric 50"],
+      ["set protocols bgp neighbor fd00::2 address-family ipv6-unicast route-map export kubendt-fd00--2-out"]
+    ]
+  },
+  "bgp_set_import_policy": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete policy route-map kubendt-10-0-0-2-in"],
+      ["set policy route-map kubendt-10-0-0-2-in rule 10 action permit"],
+      ["set policy route-map kubendt-10-0-0-2-in rule 10 set local-preference 200"],
+      ["set protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast route-map import kubendt-10-0-0-2-in"]
+    ]
+  },
   "bgp_set_router": {
     "executor": "vyos_api_apply",
     "commands": [
       ["set protocols bgp system-as 65001"],
       ["set protocols bgp parameters router-id 10.255.0.1"]
+    ]
+  },
+  "bgp_set_timers": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["set protocols bgp timers keepalive 3"],
+      ["set protocols bgp timers holdtime 9"]
     ]
   },
   "clear_dns": {

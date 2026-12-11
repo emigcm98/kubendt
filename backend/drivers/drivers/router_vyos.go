@@ -630,6 +630,10 @@ func (d VyOSRouterDriver) BGPSummary(namespace, pod string) (capabilities.Rows, 
 	return capabilities.FRRBGPSummary(d, namespace, pod)
 }
 
+func (d VyOSRouterDriver) BGPRoutes(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRBGPRoutes(d, namespace, pod)
+}
+
 func (d VyOSRouterDriver) ISISNeighbors(namespace, pod string) (capabilities.Rows, error) {
 	return capabilities.FRRISISNeighbors(d, namespace, pod)
 }
@@ -849,38 +853,102 @@ func vyosBGPSource(source string, v6 bool) string {
 	return source
 }
 
-func (VyOSRouterDriver) BGPSetRouter(as int, routerID string) [][]string {
-	cmds := [][]string{{fmt.Sprintf("set protocols bgp system-as %d", as)}}
-	if routerID != "" {
-		cmds = append(cmds, []string{"set protocols bgp parameters router-id " + routerID})
+// vyosOption is the line that sets a node, or the one that deletes it when
+// it was not given. A delete of a node that is not there is no error.
+func vyosOption(given bool, path, value string) []string {
+	if !given {
+		return []string{"delete " + path}
 	}
-	return cmds
+	if value == "" {
+		return []string{"set " + path}
+	}
+	return []string{"set " + path + " " + value}
+}
+
+func (VyOSRouterDriver) BGPSetRouter(as int, routerID string) [][]string {
+	return [][]string{
+		{fmt.Sprintf("set protocols bgp system-as %d", as)},
+		vyosOption(routerID != "", "protocols bgp parameters router-id", routerID),
+	}
 }
 
 func (VyOSRouterDriver) BGPRemoveRouter() [][]string {
 	return [][]string{{"delete protocols bgp"}}
 }
 
-// Only set lines: a delete of an absent node fails the commit, so an option
-// dropped from a neighbour means removing and adding it again.
-func (VyOSRouterDriver) BGPAddNeighbor(neighbor string, remoteAS int, updateSource string, multihop int, v6 bool) [][]string {
-	n := "set protocols bgp neighbor " + neighbor + " "
-	cmds := [][]string{{fmt.Sprintf("%sremote-as %d", n, remoteAS)}}
-	if updateSource != "" {
-		cmds = append(cmds, []string{n + "update-source " + updateSource})
+func (VyOSRouterDriver) BGPSetTimers(keepalive, holdtime int) [][]string {
+	return [][]string{
+		{fmt.Sprintf("set protocols bgp timers keepalive %d", keepalive)},
+		{fmt.Sprintf("set protocols bgp timers holdtime %d", holdtime)},
 	}
-	if multihop > 0 {
-		cmds = append(cmds, []string{fmt.Sprintf("%sebgp-multihop %d", n, multihop)})
-	}
-	af := "address-family ipv4-unicast"
-	if v6 {
-		af = "address-family ipv6-unicast"
-	}
-	return append(cmds, []string{n + af})
 }
 
+func (VyOSRouterDriver) BGPRemoveTimers() [][]string {
+	return [][]string{{"delete protocols bgp timers"}}
+}
+
+func vyosNeighborFamily(neighbor string, v6 bool) string {
+	if v6 {
+		return "protocols bgp neighbor " + neighbor + " address-family ipv6-unicast"
+	}
+	return "protocols bgp neighbor " + neighbor + " address-family ipv4-unicast"
+}
+
+// The options not given are deleted, so a second add replaces the first.
+func (VyOSRouterDriver) BGPAddNeighbor(n capabilities.BGPNeighbor) [][]string {
+	x := "protocols bgp neighbor " + n.Address
+	af := vyosNeighborFamily(n.Address, n.V6)
+	return [][]string{
+		{fmt.Sprintf("set %s remote-as %d", x, n.RemoteAS)},
+		vyosOption(n.UpdateSource != "", x+" update-source", n.UpdateSource),
+		vyosOption(n.Multihop > 0, x+" ebgp-multihop", fmt.Sprint(n.Multihop)),
+		vyosOption(n.Password != "", x+" password", n.Password),
+		{"set " + af},
+		vyosOption(n.NextHopSelf, af+" nexthop-self", ""),
+		vyosOption(n.RouteReflectorClient, af+" route-reflector-client", ""),
+		vyosOption(n.DefaultOriginate, af+" default-originate", ""),
+	}
+}
+
+// The neighbour takes its policies with it, VyOS would leave the route-maps.
 func (VyOSRouterDriver) BGPRemoveNeighbor(neighbor string) [][]string {
-	return [][]string{{"delete protocols bgp neighbor " + neighbor}}
+	return [][]string{
+		{"delete protocols bgp neighbor " + neighbor},
+		{"delete policy route-map " + capabilities.BGPRouteMap(neighbor, false)},
+		{"delete policy route-map " + capabilities.BGPRouteMap(neighbor, true)},
+	}
+}
+
+func vyosDirection(export bool) string {
+	if export {
+		return "export"
+	}
+	return "import"
+}
+
+// The route-map is written anew, since a set merges into what a rule held:
+// deleted and set in one commit, the binding never sees it missing.
+func (VyOSRouterDriver) BGPSetPolicy(p capabilities.BGPPolicy) [][]string {
+	name := p.RouteMap()
+	rule := "set policy route-map " + name + " rule 10 "
+	cmds := [][]string{{"delete policy route-map " + name}, {rule + "action permit"}}
+	if p.LocalPreference != nil {
+		cmds = append(cmds, []string{fmt.Sprintf("%sset local-preference %d", rule, *p.LocalPreference)})
+	}
+	if len(p.Prepend) > 0 {
+		cmds = append(cmds, []string{fmt.Sprintf("%sset as-path prepend %q", rule, capabilities.ASPath(p.Prepend))})
+	}
+	if p.MED != nil {
+		cmds = append(cmds, []string{fmt.Sprintf("%sset metric %d", rule, *p.MED)})
+	}
+	return append(cmds, []string{fmt.Sprintf("set %s route-map %s %s", vyosNeighborFamily(p.Neighbor, p.V6), vyosDirection(p.Export), name)})
+}
+
+func (VyOSRouterDriver) BGPRemovePolicy(neighbor string, export, v6 bool) [][]string {
+	return [][]string{
+		{fmt.Sprintf("delete %s route-map %s", vyosNeighborFamily(neighbor, v6), vyosDirection(export))},
+		{"delete policy route-map " + capabilities.BGPRouteMap(neighbor, export)},
+	}
 }
 
 func (VyOSRouterDriver) BGPAddNetwork(network string, v6 bool) [][]string {
@@ -902,7 +970,7 @@ func (VyOSRouterDriver) BGPRemoveRedistribute(source string, v6 bool) [][]string
 // ─── IS-IS ───────────────────────────────────────────────────────────────────
 // One process under `protocols isis`. An interface joins for both families,
 // VyOS has no per-family switch, so `family` is accepted and ignored. Only
-// set lines, as with BGP: an option dropped means removing and adding again.
+// set lines: an option dropped means removing and adding again.
 // VyOS commits the process only with a NET and an interface together, so
 // isis_set_router and the first isis_add_interface go in one configure
 // (one batch), and the last interface leaves by stopping IS-IS.

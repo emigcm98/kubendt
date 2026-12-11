@@ -5,7 +5,8 @@ Four organizations, each with its own interior routing, joined in a ring by eBGP
 - BGP, IS-IS and NAT64 on FRR, next to the RIP and OSPF of the earlier examples: four IGPs redistributed into one eBGP ring
 - An IPv6-only organization whose hosts talk to IPv4 ones through the well known prefix `64:ff9b::/96`
 - Loopbacks in organization B: its router IDs become addresses on `lo` that the other organizations reach
-- A 32 pod, 36 link topology deployed and configured from eight files, read back from the State tab of the node panel (BGP and IS-IS neighbours, routes) and the routers' consoles
+- BGP policy on the ring: one organization prefers a transit with a local preference, another prepends its AS toward a neighbour
+- A 32 pod, 36 link topology deployed and configured from nine files, read back from the State tab of the node panel (BGP and IS-IS neighbours, BGP and kernel routes) and the routers' consoles
 
 ## Topology Overview
 
@@ -69,8 +70,9 @@ The ring, `172.31.0.0/28`, one /30 per border link, each a serial line between t
 - `network_conf_d_nat64.json`: NAT64 on `rd-0` and the translation prefix handed to D's IS-IS
 - `network_conf_bgp.json`: eBGP on the four border routers, each trading its IGP for what the ring sends
 - `network_conf_b_loopbacks.json`: step 9, the loopbacks of organization B
+- `network_conf_bgp_policy.json`: step 10, a local preference on `ra-0` and a prepend on `rd-0`
 
-Apply them in that order. After the first four each organization routes within itself and knows nothing of the others; the fifth gives D a way out; the sixth joins the four; the seventh is step 9.
+Apply them in that order. After the first four each organization routes within itself and knows nothing of the others; the fifth gives D a way out; the sixth joins the four; the seventh and the eighth are steps 9 and 10.
 
 ## Notable Characteristics
 
@@ -78,7 +80,7 @@ Apply them in that order. After the first four each organization routes within i
 - IS-IS runs level 2 only, one area per organization, and carries one address family per organization: `isis_add_interface` without `family` puts an interface in IS-IS for IPv4 (C), with `family: "6"` for IPv6 (D). The NET of each router ends in its replica number.
 - Only the border routers speak BGP. Each one redistributes its IGP into BGP (`bgp_redistribute`) and BGP back into its IGP (`rip_redistribute`, `ospf_redistribute`, `isis_redistribute` with `bgp`), so the interior routers of A learn C's LANs as RIP routes, B's as OSPF `E2` routes, C's as IS-IS routes, with no idea the ring exists. The border's own links are not redistributed (`connected` would carry the pods' management network along), so a border's /30s stay private to its organization, as in example 8. `rd-0` announces its pool with `bgp_add_network` instead, since D has no IPv4 IGP to redistribute.
 - NAT64 is tayga from the toolbox: `nat64_enable` with the pool creates the `nat64` tun device, starts the translator, which takes the first pool address as its own, and routes the pool and the prefix into the device once the translator holds it. The prefix reaches `rd-1` to `rd-3` by `isis_redistribute` of the `kernel` routes for IPv6, so the hosts of D route `64:ff9b::/96` to the border like any other prefix. A host of A answers to a pool address, which the ring carries back to `rd-0`.
-- The ring gives every pair of organizations two paths. BGP prefers the shorter AS path, so A reaches B and D directly and C through one of them; which one is the tie-break between two equal paths, visible in `show ip bgp` on `ra-0`.
+- The ring gives every pair of organizations two paths. BGP prefers the shorter AS path, so A reaches B and D directly and C through one of them; which one is the tie-break between two equal paths, visible in `show ip bgp` on `ra-0`, until step 10 settles it with a policy.
 - Nothing in D but `rd-0` has an IPv4 address on the topology (the pods keep their IPv4 `eth0` for Kubernetes). The hosts ping, trace and fetch over IPv6 only.
 
 ## Step-By-Step (UI)
@@ -227,9 +229,20 @@ B's router IDs, `172.17.0.1` to `172.17.0.4`, were numbers until now. This step 
 
 `lo` takes addresses with `set_ip`; `add_loopback` creates another loopback, named `dum<N>`, with an address if given, and `remove_loopback` deletes it. Example 6 does the same on VyOS.
 
+### 10. Policy on the ring
+
+So far the ring ran on BGP's defaults, and between two paths of the same length the tie-break chose. Here two organizations say what they want. A takes D as its transit: `ra-0` gives every route `rd-0` announces a local preference of 200, which BGP looks at before the AS path. D wants what comes to its pool to arrive through C: `rd-0` prepends its AS twice on what it announces to `ra-0`, so from A's side everything D offers looks two ASes further.
+
+- Load `network_conf_bgp_policy.json`.
+- Panel of `ra-0`, **State**, **BGP routes**: C's LANs, `172.18.1.0/24` and `172.18.2.0/24`, have two paths each and the best is the one through `172.31.0.13` (`rd-0`), LocPrf 200, AS path `65004 65004 65004 65003`, four ASes against the two through B: the preference comes first, and the prepend rides on everything D announces to A, its own pool (`65004 65004 65004`) and what it passes on. B's LANs may show there through D too, or straight as before: D offers A a path to B only when its own runs through C.
+- Panel of `rb-0`, **BGP routes**: `172.19.0.0/24` through A is `65001 65004 65004 65004`, through C `65003 65004`, the best. B now reaches D's pool through C, where before it was a tie.
+- Trace from `ha-0` to `172.18.2.10` from the **Tools** menu: `ra-1`, `ra-0`, then `172.31.0.13`, D's border, and into C from there.
+
+`bgp_set_import_policy` and `bgp_set_export_policy` take a neighbour and what to set on its routes (`local_preference`, `med`, `prepend` with the AS numbers to put ahead), and write the whole policy each time; the `remove` of each takes it away. Sessions that are up pick the change by themselves. `bgp_add_neighbor` also takes `next_hop_self`, `route_reflector_client`, `default_originate` and `password`, and `bgp_set_timers` the keepalive and holdtime of the sessions made after it.
+
 ## Experiments
 
-- **Break the ring.** Disable `ra-0 eth2` (the A-B link) from the interface menu: `ra-0` loses its session with `rb-0` and B's prefixes come back through D and C with an AS path of three. A trace from `ha-0` to `hb-1` goes around the ring. Enable the interface again and the direct path returns.
+- **Break the ring.** Disable `ra-0 eth1` (the D-A link) from the interface menu: `ra-0` loses its session with `rd-0` and the routes it preferred with it, so C's LANs come back through B and D's pool is three ASes away. Enable the interface again and the preferred paths return.
 - **Restart the NAT64.** Restart `rd-0` from its menu: IS-IS, BGP and the translator are replayed, the two sessions come back and `hd-0` reaches `ha-0` again within a minute.
 - **An IPv6 island.** Remove the NAT64 (`nat64_disable` on `rd-0` through **Load network conf**): D keeps routing inside and loses the other three, since nothing in D has an IPv4 address to send from.
 

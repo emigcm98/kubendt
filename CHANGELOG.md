@@ -11,6 +11,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Firewall on the FRR, Linux and VyOS routers: numbered filter rules and a policy per chain, and a `firewall_rules` inspection with what each rule matched.
 - A shell in the node's toolbox, among the tools of every node that is not a VM, with the network tools its image may lack. The toolbox now ships `nftables`.
 - Loopbacks on the FRR, Linux and VyOS routers: `lo` takes addresses on VyOS too, and `add_loopback` and `remove_loopback` manage others, named `dum<N>`.
+- BGP policy per neighbour on the FRR and VyOS routers: `bgp_set_import_policy` and `bgp_set_export_policy` set a local preference, a MED or an AS path prepend on its routes.
+- `bgp_set_timers`, and `next_hop_self`, `route_reflector_client`, `default_originate` and `password` on `bgp_add_neighbor`.
+- A `bgp_routes` inspection: the BGP table with the local preference, the MED and the AS path of every path.
 
 ### Changed
 
@@ -22,6 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A link end cannot be named `dum<N>`, the name of an added loopback.
 - Examples 6 and 9 end with loopbacks announced by OSPF.
 - The `kubendt-internal-iface-counts` ConfigMap only exists while the lab has a VM node.
+- On VyOS `bgp_set_router` and `bgp_add_neighbor` clear what the request does not set, as on FRR.
+- Example 9 ends with a BGP policy on its ring.
 
 ### Removed
 
@@ -36,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `remove_vlan_subinterface` on a VyOS router goes through while a routing protocol still names the subinterface.
 - What was configured on a removed subinterface, or on those of a removed link, leaves the history and no longer comes back or fails at the node's next restart.
 - `add_vlan_subinterface` sent again with another address keeps its place in the history, so a restart no longer loses what was set on the subinterface in between.
+- `bgp_set_router` and `bgp_add_neighbor` sent again keep their place in the history, so an FRR router no longer loses its neighbours at its next restart.
 
 ## [1.16.0] - 2026-12-04
 

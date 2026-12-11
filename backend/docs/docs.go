@@ -4055,6 +4055,9 @@ const docTemplate = `{
                     "type": "integer",
                     "example": 40
                 },
+                "default_originate": {
+                    "type": "boolean"
+                },
                 "device": {
                     "type": "string",
                     "example": "/dev/net/tun"
@@ -4125,6 +4128,10 @@ const docTemplate = `{
                     "type": "integer",
                     "example": 10
                 },
+                "holdtime": {
+                    "type": "integer",
+                    "example": 9
+                },
                 "iface": {
                     "type": "string",
                     "example": "eth1"
@@ -4147,9 +4154,19 @@ const docTemplate = `{
                     "type": "integer",
                     "example": 80
                 },
+                "keepalive": {
+                    "description": "The timers of the BGP process, in seconds.",
+                    "type": "integer",
+                    "example": 3
+                },
                 "level": {
                     "type": "string",
                     "example": "level-2"
+                },
+                "local_preference": {
+                    "description": "What a neighbour's import or export policy sets on its routes. 0 is a\nvalue for the preference and the MED, so pointers tell it from unset.\nPrepend is the AS numbers put ahead of the path, the same one repeated\nas a rule.",
+                    "type": "integer",
+                    "example": 200
                 },
                 "mac": {
                     "description": "MAC is the address set_mac gives an interface, or the one a static\nneighbor (add_static_neighbor, keyed by iface and neighbor) resolves to.",
@@ -4159,6 +4176,10 @@ const docTemplate = `{
                 "match": {
                     "type": "string",
                     "example": "10.0.2.2/32"
+                },
+                "med": {
+                    "type": "integer",
+                    "example": 50
                 },
                 "mode": {
                     "type": "string",
@@ -4185,6 +4206,10 @@ const docTemplate = `{
                     "type": "string",
                     "example": "point-to-point"
                 },
+                "next_hop_self": {
+                    "description": "A neighbour's iBGP options and the password of its session.",
+                    "type": "boolean"
+                },
                 "options": {
                     "$ref": "#/definitions/types.ActionOptions"
                 },
@@ -4201,6 +4226,10 @@ const docTemplate = `{
                     "type": "string",
                     "example": "08:00:00:00:02:22 2"
                 },
+                "password": {
+                    "type": "string",
+                    "example": "s3cret"
+                },
                 "pool": {
                     "type": "string",
                     "example": "172.22.19.0/24"
@@ -4215,6 +4244,12 @@ const docTemplate = `{
                     "description": "NAT64: the IPv6 prefix that stands for the IPv4 internet (the well\nknown 64:ff9b::/96 by default) and the IPv4 pool the translator maps\nthe IPv6 hosts onto.",
                     "type": "string",
                     "example": "64:ff9b::/96"
+                },
+                "prepend": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
                 },
                 "priority": {
                     "type": "integer",
@@ -4236,6 +4271,9 @@ const docTemplate = `{
                 "remote_as": {
                     "type": "integer",
                     "example": 65002
+                },
+                "route_reflector_client": {
+                    "type": "boolean"
                 },
                 "router_id": {
                     "type": "string",

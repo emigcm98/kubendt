@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"kubendt/capabilities"
+
+	"k8s.io/utils/ptr"
 )
 
 func TestVyOSRouteFamilies(t *testing.T) {
@@ -155,11 +157,28 @@ func TestVyOSBGP(t *testing.T) {
 		want [][]string
 	}{
 		{"router with id", d.BGPSetRouter(65001, "10.255.0.1"), [][]string{{"set protocols bgp system-as 65001"}, {"set protocols bgp parameters router-id 10.255.0.1"}}},
-		{"router without id", d.BGPSetRouter(65001, ""), [][]string{{"set protocols bgp system-as 65001"}}},
+		{"router without id", d.BGPSetRouter(65001, ""), [][]string{{"set protocols bgp system-as 65001"}, {"delete protocols bgp parameters router-id"}}},
 		{"no router", d.BGPRemoveRouter(), [][]string{{"delete protocols bgp"}}},
-		{"neighbor v4 plain", d.BGPAddNeighbor("10.0.0.2", 65002, "", 0, false), [][]string{{"set protocols bgp neighbor 10.0.0.2 remote-as 65002"}, {"set protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast"}}},
-		{"neighbor v6 with options", d.BGPAddNeighbor("fd00::2", 65003, "eth1", 2, true), [][]string{{"set protocols bgp neighbor fd00::2 remote-as 65003"}, {"set protocols bgp neighbor fd00::2 update-source eth1"}, {"set protocols bgp neighbor fd00::2 ebgp-multihop 2"}, {"set protocols bgp neighbor fd00::2 address-family ipv6-unicast"}}},
-		{"no neighbor", d.BGPRemoveNeighbor("10.0.0.2"), [][]string{{"delete protocols bgp neighbor 10.0.0.2"}}},
+		{"neighbor v4 plain", d.BGPAddNeighbor(capabilities.BGPNeighbor{Address: "10.0.0.2", RemoteAS: 65002}), [][]string{
+			{"set protocols bgp neighbor 10.0.0.2 remote-as 65002"}, {"delete protocols bgp neighbor 10.0.0.2 update-source"}, {"delete protocols bgp neighbor 10.0.0.2 ebgp-multihop"},
+			{"delete protocols bgp neighbor 10.0.0.2 password"}, {"set protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast"},
+			{"delete protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast nexthop-self"}, {"delete protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast route-reflector-client"},
+			{"delete protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast default-originate"}}},
+		{"neighbor v6 with options", d.BGPAddNeighbor(capabilities.BGPNeighbor{Address: "fd00::2", RemoteAS: 65001, UpdateSource: "eth1", Multihop: 2, Password: "s3cret", NextHopSelf: true, RouteReflectorClient: true, DefaultOriginate: true, V6: true}), [][]string{
+			{"set protocols bgp neighbor fd00::2 remote-as 65001"}, {"set protocols bgp neighbor fd00::2 update-source eth1"}, {"set protocols bgp neighbor fd00::2 ebgp-multihop 2"},
+			{"set protocols bgp neighbor fd00::2 password s3cret"}, {"set protocols bgp neighbor fd00::2 address-family ipv6-unicast"},
+			{"set protocols bgp neighbor fd00::2 address-family ipv6-unicast nexthop-self"}, {"set protocols bgp neighbor fd00::2 address-family ipv6-unicast route-reflector-client"},
+			{"set protocols bgp neighbor fd00::2 address-family ipv6-unicast default-originate"}}},
+		{"no neighbor", d.BGPRemoveNeighbor("10.0.0.2"), [][]string{{"delete protocols bgp neighbor 10.0.0.2"}, {"delete policy route-map kubendt-10-0-0-2-in"}, {"delete policy route-map kubendt-10-0-0-2-out"}}},
+		{"timers", d.BGPSetTimers(3, 9), [][]string{{"set protocols bgp timers keepalive 3"}, {"set protocols bgp timers holdtime 9"}}},
+		{"no timers", d.BGPRemoveTimers(), [][]string{{"delete protocols bgp timers"}}},
+		{"import policy, preference alone", d.BGPSetPolicy(capabilities.BGPPolicy{Neighbor: "10.0.0.2", LocalPreference: ptr.To(200)}), [][]string{
+			{"delete policy route-map kubendt-10-0-0-2-in"}, {"set policy route-map kubendt-10-0-0-2-in rule 10 action permit"}, {"set policy route-map kubendt-10-0-0-2-in rule 10 set local-preference 200"},
+			{"set protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast route-map import kubendt-10-0-0-2-in"}}},
+		{"export policy v6, prepend and a med of 0", d.BGPSetPolicy(capabilities.BGPPolicy{Neighbor: "fd00::2", Export: true, MED: ptr.To(0), Prepend: []int{65001, 65001}, V6: true}), [][]string{
+			{"delete policy route-map kubendt-fd00--2-out"}, {"set policy route-map kubendt-fd00--2-out rule 10 action permit"}, {`set policy route-map kubendt-fd00--2-out rule 10 set as-path prepend "65001 65001"`},
+			{"set policy route-map kubendt-fd00--2-out rule 10 set metric 0"}, {"set protocols bgp neighbor fd00::2 address-family ipv6-unicast route-map export kubendt-fd00--2-out"}}},
+		{"no export policy", d.BGPRemovePolicy("10.0.0.2", true, false), [][]string{{"delete protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast route-map export"}, {"delete policy route-map kubendt-10-0-0-2-out"}}},
 		{"network v4", d.BGPAddNetwork("10.1.0.0/24", false), [][]string{{"set protocols bgp address-family ipv4-unicast network 10.1.0.0/24"}}},
 		{"no network v6", d.BGPRemoveNetwork("fd00:1::/64", true), [][]string{{"delete protocols bgp address-family ipv6-unicast network fd00:1::/64"}}},
 		{"redistribute ospf v6", d.BGPRedistribute("ospf", true), [][]string{{"set protocols bgp address-family ipv6-unicast redistribute ospfv3"}}},

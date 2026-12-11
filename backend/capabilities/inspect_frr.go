@@ -219,6 +219,47 @@ func parseFRRBGPSummary(data []byte) (Rows, error) {
 	return rows, nil
 }
 
+// `show bgp <family> unicast json`: routes keyed by prefix, each a list of
+// paths. A path from an eBGP neighbour carries no locPrf unless a policy set
+// one. The best path of a prefix goes first in the rows.
+func parseFRRBGPRoutes(data []byte, family string) (Rows, error) {
+	var doc struct {
+		Routes map[string][]map[string]any `json:"routes"`
+	}
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return nil, nil
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil, err
+	}
+	prefixes := make([]string, 0, len(doc.Routes))
+	for p := range doc.Routes {
+		prefixes = append(prefixes, p)
+	}
+	sort.Strings(prefixes)
+	var rows Rows
+	for _, prefix := range prefixes {
+		paths := doc.Routes[prefix]
+		sort.SliceStable(paths, func(i, j int) bool { return paths[i]["bestpath"] == true && paths[j]["bestpath"] != true })
+		for _, p := range paths {
+			nextHop := ""
+			if hops, _ := p["nexthops"].([]any); len(hops) > 0 {
+				hop, _ := hops[0].(map[string]any)
+				nextHop = str(hop["ip"])
+			}
+			best := ""
+			if p["bestpath"] == true {
+				best = "yes"
+			}
+			rows = append(rows, map[string]string{
+				"family": family, "prefix": prefix, "next_hop": nextHop, "local_pref": str(p["locPrf"]), "med": str(p["metric"]),
+				"as_path": str(p["path"]), "best": best,
+			})
+		}
+	}
+	return rows, nil
+}
+
 // `show isis neighbor json`: areas, each with circuits; a circuit with an
 // adjacency carries it flat (adj, interface, level, state, expires-in),
 // older releases nested the interface as an object.
@@ -324,6 +365,22 @@ func FRRBGPSummary(r VtyshRunner, namespace, pod string) (Rows, error) {
 		return nil, err
 	}
 	return parseFRRBGPSummary(out)
+}
+
+func FRRBGPRoutes(r VtyshRunner, namespace, pod string) (Rows, error) {
+	var rows Rows
+	for _, q := range []struct{ cmd, family string }{{"show bgp ipv4 unicast json", "4"}, {"show bgp ipv6 unicast json", "6"}} {
+		out, err := r.Vtysh(namespace, pod, q.cmd)
+		if err != nil {
+			return nil, err
+		}
+		parsed, err := parseFRRBGPRoutes(out, q.family)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, parsed...)
+	}
+	return rows, nil
 }
 
 func FRRISISNeighbors(r VtyshRunner, namespace, pod string) (Rows, error) {

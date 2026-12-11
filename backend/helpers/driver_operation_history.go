@@ -109,6 +109,13 @@ func accumulates(action types.ActionEntry) bool {
 	return ok && d.Accumulates
 }
 
+// keepsPlace says whether the action's row stays where the one it replaces
+// was (actions.Action.KeepsPlace), since later rows are built on it.
+func keepsPlace(action types.ActionEntry) bool {
+	d, ok := actions.Lookup(action.Type)
+	return ok && d.KeepsPlace
+}
+
 // ClearsStateOf says whether running prior takes down the state action
 // writes, as saving prior to the history does: its own state and key when it
 // clears, and the states it clears besides, on its key when it is keyed.

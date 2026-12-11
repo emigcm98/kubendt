@@ -491,11 +491,7 @@ func frrBGP(lines ...string) [][]string {
 }
 
 func frrBGPFamily(v6 bool, lines ...string) [][]string {
-	af := "address-family ipv4 unicast"
-	if v6 {
-		af = "address-family ipv6 unicast"
-	}
-	return frrBGP(append([]string{af}, lines...)...)
+	return frrBGP(append([]string{frrFamily(v6)}, lines...)...)
 }
 
 // FRR names the v6 OSPF and RIP ospf6 and ripng on a redistribute line.
@@ -528,30 +524,99 @@ func (FRRRouterDriver) BGPRemoveRouter() [][]string {
 	return [][]string{{"vtysh", "-c", "configure terminal", "-c", "no router bgp"}}
 }
 
-// The neighbour is activated in the family of its address; the options not
-// given are cleared, so a second add replaces the first.
-func (FRRRouterDriver) BGPAddNeighbor(neighbor string, remoteAS int, updateSource string, multihop int, v6 bool) [][]string {
-	lines := []string{fmt.Sprintf("neighbor %s remote-as %d", neighbor, remoteAS)}
-	if updateSource != "" {
-		lines = append(lines, fmt.Sprintf("neighbor %s update-source %s", neighbor, updateSource))
-	} else {
-		lines = append(lines, "no neighbor "+neighbor+" update-source")
-	}
-	if multihop > 0 {
-		lines = append(lines, fmt.Sprintf("neighbor %s ebgp-multihop %d", neighbor, multihop))
-	} else {
-		lines = append(lines, "no neighbor "+neighbor+" ebgp-multihop")
-	}
-	af := "address-family ipv4 unicast"
-	if v6 {
-		af = "address-family ipv6 unicast"
-	}
-	lines = append(lines, af, "neighbor "+neighbor+" activate")
-	return frrBGP(lines...)
+func (FRRRouterDriver) BGPSetTimers(keepalive, holdtime int) [][]string {
+	return frrBGP(fmt.Sprintf("timers bgp %d %d", keepalive, holdtime))
 }
 
+func (FRRRouterDriver) BGPRemoveTimers() [][]string {
+	return frrBGP("no timers bgp")
+}
+
+func frrFamily(v6 bool) string {
+	if v6 {
+		return "address-family ipv6 unicast"
+	}
+	return "address-family ipv4 unicast"
+}
+
+// frrOption is the line that sets an option, or the one that clears it when
+// it was not given.
+func frrOption(given bool, base, value string) string {
+	if !given {
+		return "no " + base
+	}
+	if value == "" {
+		return base
+	}
+	return base + " " + value
+}
+
+// The options not given are cleared, so a second add replaces the first.
+// FRR refuses the reflector line on an eBGP neighbour, the no form too: it
+// goes ahead of the other options, and its clearing runs apart and may fail.
+func (FRRRouterDriver) BGPAddNeighbor(n capabilities.BGPNeighbor) [][]string {
+	x := "neighbor " + n.Address
+	lines := []string{fmt.Sprintf("%s remote-as %d", x, n.RemoteAS), frrFamily(n.V6), x + " activate"}
+	if n.RouteReflectorClient {
+		lines = append(lines, x+" route-reflector-client")
+	}
+	lines = append(lines,
+		frrOption(n.NextHopSelf, x+" next-hop-self", ""),
+		frrOption(n.DefaultOriginate, x+" default-originate", ""),
+		frrOption(n.UpdateSource != "", x+" update-source", n.UpdateSource),
+		frrOption(n.Multihop > 0, x+" ebgp-multihop", fmt.Sprint(n.Multihop)),
+		frrOption(n.Password != "", x+" password", n.Password),
+	)
+	if n.RouteReflectorClient {
+		return frrBGP(lines...)
+	}
+	clear := fmt.Sprintf("vtysh -c 'configure terminal' -c 'router bgp' -c '%s' -c 'no %s route-reflector-client' >/dev/null 2>&1 || true", frrFamily(n.V6), x)
+	return append(frrBGP(lines...), []string{"sh", "-c", clear})
+}
+
+// The neighbour takes its policies with it: FRR drops the bindings and
+// would leave the route-maps behind.
 func (FRRRouterDriver) BGPRemoveNeighbor(neighbor string) [][]string {
-	return frrBGP("no neighbor " + neighbor)
+	return frrBGP("no neighbor "+neighbor,
+		"no route-map "+capabilities.BGPRouteMap(neighbor, false),
+		"no route-map "+capabilities.BGPRouteMap(neighbor, true))
+}
+
+func frrDirection(export bool) string {
+	if export {
+		return "out"
+	}
+	return "in"
+}
+
+// One permit entry with the set clauses, the ones not given cleared, then
+// the binding in the neighbour's family. The route-map is never deleted on
+// the way: a neighbour bound to a missing one drops every route. The first
+// line changes nothing and fails on a neighbour that is not there.
+func (FRRRouterDriver) BGPSetPolicy(p capabilities.BGPPolicy) [][]string {
+	name := p.RouteMap()
+	argv := []string{"vtysh", "-c", "configure terminal", "-c", "router bgp", "-c", frrFamily(p.V6), "-c", "neighbor " + p.Neighbor + " activate",
+		"-c", "route-map " + name + " permit 10", "-c", "no set as-path prepend"}
+	if p.LocalPreference != nil {
+		argv = append(argv, "-c", fmt.Sprintf("set local-preference %d", *p.LocalPreference))
+	} else {
+		argv = append(argv, "-c", "no set local-preference")
+	}
+	if len(p.Prepend) > 0 {
+		argv = append(argv, "-c", "set as-path prepend "+capabilities.ASPath(p.Prepend))
+	}
+	if p.MED != nil {
+		argv = append(argv, "-c", fmt.Sprintf("set metric %d", *p.MED))
+	} else {
+		argv = append(argv, "-c", "no set metric")
+	}
+	argv = append(argv, "-c", "router bgp", "-c", frrFamily(p.V6), "-c", fmt.Sprintf("neighbor %s route-map %s %s", p.Neighbor, name, frrDirection(p.Export)))
+	return [][]string{argv}
+}
+
+func (FRRRouterDriver) BGPRemovePolicy(neighbor string, export, v6 bool) [][]string {
+	name := capabilities.BGPRouteMap(neighbor, export)
+	return frrBGP(frrFamily(v6), fmt.Sprintf("no neighbor %s route-map %s %s", neighbor, name, frrDirection(export)), "no route-map "+name)
 }
 
 func (FRRRouterDriver) BGPAddNetwork(network string, v6 bool) [][]string {
@@ -725,6 +790,10 @@ func (d FRRRouterDriver) RIPRoutes(namespace, pod string) (capabilities.Rows, er
 
 func (d FRRRouterDriver) BGPSummary(namespace, pod string) (capabilities.Rows, error) {
 	return capabilities.FRRBGPSummary(d, namespace, pod)
+}
+
+func (d FRRRouterDriver) BGPRoutes(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRBGPRoutes(d, namespace, pod)
 }
 
 func (d FRRRouterDriver) ISISNeighbors(namespace, pod string) (capabilities.Rows, error) {

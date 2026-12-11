@@ -69,7 +69,12 @@ type Action[C any] struct {
 	// already there gains the new address. The history keeps every row, the
 	// first in its place, ahead of what was configured on the interface since.
 	Accumulates bool
-	Run         func(c C, a types.ActionEntry) ([][]string, error)
+	// KeepsPlace marks an action other rows are built on: a routing process,
+	// a neighbour its policy hangs from. Sent again with other values, its row
+	// stays where the first was instead of going to the end, so a replay
+	// still makes it before what needs it.
+	KeepsPlace bool
+	Run        func(c C, a types.ActionEntry) ([][]string, error)
 }
 
 // Descriptor is a registered action, usable without knowing C.
@@ -89,6 +94,7 @@ type Descriptor struct {
 	ClearsAlso          []string
 	RemovesIface        bool
 	Accumulates         bool
+	KeepsPlace          bool
 	// Universal actions are declared against any driver: they match every
 	// driver and a pod without one.
 	Universal bool
@@ -157,6 +163,9 @@ func Register[C any](capability Capability, acts ...Action[C]) {
 		if act.Accumulates && (act.State == "" || act.Clears) {
 			panic(fmt.Sprintf("actions: %s accumulates on a state it does not write", act.Type))
 		}
+		if act.KeepsPlace && (act.State == "" || act.Clears || act.Accumulates) {
+			panic(fmt.Sprintf("actions: %s keeps the place of a state it does not replace", act.Type))
+		}
 		if act.UndoPersists && !act.Clears {
 			panic(fmt.Sprintf("actions: %s is not an undo, UndoPersists means nothing on it", act.Type))
 		}
@@ -177,6 +186,7 @@ func Register[C any](capability Capability, acts ...Action[C]) {
 			ClearsAlso:          act.ClearsAlso,
 			RemovesIface:        act.RemovesIface,
 			Accumulates:         act.Accumulates,
+			KeepsPlace:          act.KeepsPlace,
 			Universal:           universal,
 			supports:            supports,
 			run: func(driver any, a types.ActionEntry) ([][]string, error) {
