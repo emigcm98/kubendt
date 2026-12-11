@@ -230,9 +230,10 @@ func (VyOSRouterDriver) GuestMTUCommands(iface string, mtu int) [][]string {
 }
 
 // Shells: the VyOS CLI, an ssh session into the guest over the same channel
-// the executors use, which lands in the operational shell.
+// the executors use, which lands in the operational shell. Configure mode
+// refuses a plain exit while a change waits for its commit.
 func (VyOSRouterDriver) Shells() []drivers_meta.ShellSpec {
-	return []drivers_meta.ShellSpec{{Mode: "vyos", Label: "VyOS CLI (ssh)", Command: []string{"ssh_qemu"}}}
+	return []drivers_meta.ShellSpec{{Mode: "vyos", Label: "VyOS CLI (ssh)", Command: []string{"ssh_qemu"}, Leave: "exit discard\n"}}
 }
 
 type VyOSRouterDriver struct {

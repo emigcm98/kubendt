@@ -505,10 +505,12 @@ helpers.IsGuestVM(podObj.Labels) // kubendt/runtime, or kubendt/qemu on pods fro
 
 **Shell Mode Adaptation**:
 
-- The modes a node offers come from `helpers.PodShells`: `sh` for every container, `serial` for a guest VM or a node with `shellMode: serial`, plus what the driver declares through `drivers_meta.ShellProvider` (`vtysh` on FRR, `vyos` on VyOS). The pod listing publishes them as `shells` and the node menu builds its Shell group from that list.
+- The modes a node offers come from `helpers.PodShells`: `sh` for every container, `toolbox` for every node that is not a VM, `serial` for a guest VM or a node with `shellMode: serial`, plus what the driver declares through `drivers_meta.ShellProvider` (`vtysh` on FRR, `vyos` on VyOS). The pod listing publishes them as `shells` and the node menu builds its Shell group from that list, with the toolbox shell among its Tools; a double-click opens the driver's own console, else the serial console, else the pod shell.
 - `mode="serial"`: Uses k8s attach API (direct console, no pty allocation)
 - `mode="sh"`: Uses k8s exec API with bash when the image has it, sh otherwise
+- `mode="toolbox"`: exec of `sh` in the pod's toolbox (11.1), injected when the pod has none, which the terminal says while it waits. It is on the node's network with the tools its image lacks (`iptables`, `nft`, `tshark`, `mtr`), not in its filesystem or among its processes
 - A declared mode: exec of the driver's command with a TTY
+- Closing the window: Kubernetes does not kill what an exec started when its client goes, so the handler types Ctrl-C and then `exit` (a few times, for `vtysh` inside configure or a shell opened from the shell, after what the driver declares for its console), and cancels the stream two seconds later if the shell is still there. A socket that only drops (a proxy's idle timeout) gets Ctrl-U in place of Ctrl-C: what runs goes on and a half-typed line is cleared, not run. A serial console gets one `exit` and its stdin closed, which ends the attach
 - `mode="auto"` (default): the serial console when there is one, the pod shell otherwise
 
 ### 5.3 Configuration Differences
@@ -751,9 +753,9 @@ Live per-interface capture surfaced in the UI as a Wireshark-like panel (packet 
 
 There is no dedicated capture pod. `tshark` runs in the pod's **toolbox**, an ephemeral container injected into the target pod. Since all containers in a pod share the network namespace, it sees the pod's data-plane interfaces (`ethN` from Meshnet, `tapN` created by the QEMU entrypoint): one code path covers both `k8s-linux` and QEMU nodes, and capture is always pod-side (`ethN`/`tapN`), never inside a guest VM.
 
-Capture, traceroute and traffic control share one toolbox per pod. `helpers.EnsureToolbox` reuses the running one, whichever tool injected it, or injects a fresh `toolbox-*` container and waits for it, serialized per pod so concurrent tools converge on one. Kubernetes never removes an ephemeral container, so a self-terminating sleeper bounds its life and the pod's deletion collects it. Code: `backend/helpers/toolbox.go`.
+Capture, traceroute, traffic control and the toolbox shell of the node menu share one toolbox per pod. `helpers.EnsureToolbox` reuses the running one, whichever tool injected it, or injects a fresh `toolbox-*` container and waits for it, serialized per pod so concurrent tools converge on one. Kubernetes never removes an ephemeral container, so a self-terminating sleeper bounds its life and the pod's deletion collects it. Code: `backend/helpers/toolbox.go`.
 
-Image: `ghcr.io/emigcm98/kubendt-toolbox:<backend version>` by default, built from `deploy/custom_images/toolbox/` and published with every release (`latest` for a development backend), with every tool the backend execs; override with `KUBENDT_TOOLBOX_IMAGE` (`KUBENDT_CAPTURE_IMAGE` still works), `nicolaka/netshoot` carries the same tools. The container is granted `NET_RAW`+`NET_ADMIN`. Requires cluster support for ephemeral containers (GA since k8s 1.25).
+Image: `ghcr.io/emigcm98/kubendt-toolbox:<backend version>` by default, built from `deploy/custom_images/toolbox/` and published with every release (`latest` for a development backend), with every tool the backend execs and `nft` for whoever opens its shell; override with `KUBENDT_TOOLBOX_IMAGE` (`KUBENDT_CAPTURE_IMAGE` still works), `nicolaka/netshoot` carries the same tools. The container is granted `NET_RAW`+`NET_ADMIN`. Requires cluster support for ephemeral containers (GA since k8s 1.25).
 
 ### 11.2 One tshark, two outputs
 

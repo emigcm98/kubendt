@@ -10,6 +10,7 @@ import (
 	"kubendt/kubeclient"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -30,6 +31,15 @@ type TerminalSize struct {
 	Cols uint16 `json:"cols"`
 	Rows uint16 `json:"rows"`
 }
+
+// Once its browser has gone a shell gets shellCloseGrace to end by itself,
+// and what it was running shellInterruptPause to take the Ctrl-C before
+// exit is typed, shellExits times.
+const (
+	shellCloseGrace     = 2 * time.Second
+	shellInterruptPause = 300 * time.Millisecond
+	shellExits          = 4
+)
 
 type WSMessage struct {
 	Type string        `json:"type"` // "input" o "resize"
@@ -71,6 +81,9 @@ func InteractiveShellWebSocket(c *gin.Context) {
 	if len(podObj.Spec.Containers) > 0 {
 		containerName = podObj.Spec.Containers[0].Name
 	}
+	// Where the exec runs: the API's default container unless the shell is
+	// the toolbox's, named further down once it is known to run.
+	execContainer := ""
 
 	ws, err := upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
@@ -122,9 +135,17 @@ func InteractiveShellWebSocket(c *gin.Context) {
 
 	stdoutReader, stdoutWriter := io.Pipe()
 	stdinReader, stdinWriter := io.Pipe()
+	defer stdinWriter.Close()
+
+	// The stream lives as long as the shell. Kubernetes does not end what an
+	// exec started when its client goes, so a browser that leaves has the
+	// shell asked to exit, and the stream cancelled if it stays.
+	streamCtx, stopStream := context.WithCancel(context.Background())
+	defer stopStream()
 
 	// Channel to handle resize changes
 	sizeChan := make(chan remotecommand.TerminalSize, 10)
+	sizes := &sizeQueue{ch: sizeChan, done: streamCtx.Done()}
 
 	runExecStream := func(command []string) error {
 		req := kubeclient.Clientset.CoreV1().RESTClient().
@@ -134,11 +155,12 @@ func InteractiveShellWebSocket(c *gin.Context) {
 			Namespace(namespace).
 			SubResource("exec").
 			VersionedParams(&v1.PodExecOptions{
-				Command: command,
-				Stdin:   true,
-				Stdout:  true,
-				Stderr:  true,
-				TTY:     true,
+				Container: execContainer,
+				Command:   command,
+				Stdin:     true,
+				Stdout:    true,
+				Stderr:    true,
+				TTY:       true,
 			}, scheme.ParameterCodec)
 
 		exec, err := kubeclient.NewExecutor("POST", req.URL())
@@ -146,12 +168,12 @@ func InteractiveShellWebSocket(c *gin.Context) {
 			return err
 		}
 
-		return exec.StreamWithContext(context.TODO(), remotecommand.StreamOptions{
+		return exec.StreamWithContext(streamCtx, remotecommand.StreamOptions{
 			Stdin:             stdinReader,
 			Stdout:            stdoutWriter,
 			Stderr:            stdoutWriter,
 			Tty:               true,
-			TerminalSizeQueue: &sizeQueue{ch: sizeChan},
+			TerminalSizeQueue: sizes,
 		})
 	}
 
@@ -175,18 +197,21 @@ func InteractiveShellWebSocket(c *gin.Context) {
 			return err
 		}
 
-		return exec.StreamWithContext(context.TODO(), remotecommand.StreamOptions{
+		return exec.StreamWithContext(streamCtx, remotecommand.StreamOptions{
 			Stdin:             stdinReader,
 			Stdout:            stdoutWriter,
 			Stderr:            stdoutWriter,
 			Tty:               true,
-			TerminalSizeQueue: &sizeQueue{ch: sizeChan},
+			TerminalSizeQueue: sizes,
 		})
 	}
 
 	// Channel to signal when client sends first size
 	firstSizeReceivedChan := make(chan bool, 1)
 	var firstSizeReceived bool
+	// Set once the browser has gone: however the shell ends after that is
+	// the end of a closed window.
+	var clientGone atomic.Bool
 
 	// Receive data from user
 	go func() {
@@ -196,10 +221,11 @@ func InteractiveShellWebSocket(c *gin.Context) {
 				// Distinguish a clean client close (Normal/GoingAway/NoStatus,
 				// also our own 1000 sent from the frontend) from a real broken
 				// connection. Only the latter is interesting in the logs.
-				if websocket.IsCloseError(err,
+				left := websocket.IsCloseError(err,
 					websocket.CloseNormalClosure,
 					websocket.CloseGoingAway,
-					websocket.CloseNoStatusReceived) {
+					websocket.CloseNoStatusReceived)
+				if left {
 					applog.Debugf("Shell closed by client (pod=%s, mode=%s)", pod, mode)
 				} else if websocket.IsUnexpectedCloseError(err,
 					websocket.CloseNormalClosure,
@@ -208,8 +234,30 @@ func InteractiveShellWebSocket(c *gin.Context) {
 					websocket.CloseAbnormalClosure) {
 					applog.Warnf("Unexpected error reading WebSocket: %v", err)
 				}
-				stdinWriter.Write([]byte("exit\n"))
-				stdinWriter.Close()
+				clientGone.Store(true)
+				time.AfterFunc(shellCloseGrace, stopStream)
+				if useAttach {
+					// The serial console gets one exit, and its closed stdin
+					// is what ends the attach.
+					_, _ = stdinWriter.Write([]byte("exit\n"))
+					stdinWriter.Close()
+					return
+				}
+				// What a person does before leaving: Ctrl-C for what runs, then
+				// exit, more than once for a console inside a mode of its own
+				// (vtysh in configure) or a shell opened from the shell. A
+				// socket that only dropped (a proxy's idle timeout) is nobody
+				// leaving, so what runs is left alone and Ctrl-U just clears a
+				// line left half typed, never run with exit glued to it.
+				// Closing a shell's stdin would only strand what it runs, so
+				// a shell that still does not end is cancelled a moment later.
+				first := byte(0x15)
+				if left {
+					first = 0x03
+				}
+				_, _ = stdinWriter.Write([]byte{first})
+				time.Sleep(shellInterruptPause)
+				_, _ = stdinWriter.Write([]byte(shell.Leave + strings.Repeat("exit\n", shellExits)))
 				return
 			}
 
@@ -257,8 +305,11 @@ func InteractiveShellWebSocket(c *gin.Context) {
 		}
 	}()
 
-	// Send data from pod to user
+	// Send data from pod to user. Once the browser has gone, what the shell
+	// still says is dropped, so its last lines never wait on this pipe.
+	forwarded := make(chan struct{})
 	go func() {
+		defer close(forwarded)
 		buf := make([]byte, 1024)
 		for {
 			n, err := stdoutReader.Read(buf)
@@ -266,10 +317,27 @@ func InteractiveShellWebSocket(c *gin.Context) {
 				return
 			}
 			if err := ws.WriteMessage(websocket.BinaryMessage, buf[:n]); err != nil {
+				_, _ = io.Copy(io.Discard, stdoutReader)
 				return
 			}
 		}
 	}()
+	defer stdoutWriter.Close()
+
+	// The first toolbox of a pod may have to pull its image, so the terminal
+	// says what it waits for.
+	if shell.Toolbox {
+		execContainer, _, err = helpers.EnsureToolbox(namespace, pod, func() {
+			_, _ = io.WriteString(stdoutWriter, "Starting the toolbox...\r\n")
+		})
+		if err != nil {
+			applog.Errorf("Toolbox shell (pod=%s): %v", pod, err)
+			_, _ = io.WriteString(stdoutWriter, "The toolbox did not start: "+err.Error()+"\r\n")
+			stdoutWriter.Close()
+			<-forwarded
+			return
+		}
+	}
 
 	// WAIT for client to send first size BEFORE starting stream
 	select {
@@ -282,13 +350,11 @@ func InteractiveShellWebSocket(c *gin.Context) {
 		err = runExecStream(shellCmd)
 	}
 	if err != nil {
-		// When the client closes the WebSocket we feed "exit\n" + EOF to the
-		// pod's shell; depending on the timing the shell may terminate with
-		// 127 (command not found via SIGPIPE) or 130 (SIGINT). Both are the
-		// expected outcome of a client-initiated close, log them as info,
-		// not as errors, to keep the operator logs clean.
+		// A closed window ends its shell with whatever code the last command
+		// left, or with the cancel. None of that is an error worth the log.
 		msg := err.Error()
-		if strings.Contains(msg, "command terminated with exit code 127") ||
+		if clientGone.Load() || streamCtx.Err() != nil ||
+			strings.Contains(msg, "command terminated with exit code 127") ||
 			strings.Contains(msg, "command terminated with exit code 130") ||
 			strings.Contains(msg, "command terminated with exit code 129") {
 			applog.Debugf("Interactive shell closed (client disconnect): %s", msg)
@@ -299,15 +365,18 @@ func InteractiveShellWebSocket(c *gin.Context) {
 	}
 }
 
-// sizeQueue implementa remotecommand.TerminalSizeQueue
+// sizeQueue is the stream's remotecommand.TerminalSizeQueue. It ends with
+// the stream, so nothing is left waiting for a resize that never comes.
 type sizeQueue struct {
-	ch chan remotecommand.TerminalSize
+	ch   chan remotecommand.TerminalSize
+	done <-chan struct{}
 }
 
 func (s *sizeQueue) Next() *remotecommand.TerminalSize {
-	size, ok := <-s.ch
-	if !ok {
+	select {
+	case size := <-s.ch:
+		return &size
+	case <-s.done:
 		return nil
 	}
-	return &size
 }

@@ -30,18 +30,20 @@ const (
 var toolInToolbox sync.Map // "namespace/pod/class" -> bool
 
 // A tool counts when it is the command, or a command of a shell script: at
-// the start or right after a shell operator. "no ip route" inside a vtysh
-// argument is not one.
+// the start, right after a shell operator, or opening a nested `sh -c '...'`.
+// "no ip route" inside a vtysh argument is not one.
+const toolAt = `(?:^|[;&|({!]\s*|\b(?:sh|bash)\s+-c\s+["']\s*)`
+
 var (
-	netnsToolRe = regexp.MustCompile(`(?:^|[;&|({!]\s*)(ip|tc)(?:\s|$)`)
+	netnsToolRe = regexp.MustCompile(toolAt + `(ip|tc)(?:\s|$)`)
 	// An ip call with bridge options (`type bridge stp_state 1`, `type
 	// bridge_slave cost 10`) or a neighbour write (busybox's `ip neigh` only
 	// shows and flushes) needs iproute2's ip, which ships next to the bridge
 	// tool, so it is of that class too; a bare `type bridge` is not, busybox
 	// creates a bridge fine.
-	bridgeToolRe   = regexp.MustCompile(`(?:^|[;&|({!]\s*)bridge(?:\s|$)|\btype bridge_slave\b|\btype bridge\s+\S|\bneigh\s+(?:add|del|change|replace)\b`)
-	iptablesToolRe = regexp.MustCompile(`(?:^|[;&|({!]\s*)(iptables|ip6tables)(?:\s|$)`)
-	taygaToolRe    = regexp.MustCompile(`(?:^|[;&|({!]\s*)tayga(?:\s|$)`)
+	bridgeToolRe   = regexp.MustCompile(toolAt + `bridge(?:\s|$)|\btype bridge_slave\b|\btype bridge\s+\S|\bneigh\s+(?:add|del|change|replace)\b`)
+	iptablesToolRe = regexp.MustCompile(toolAt + `(iptables|ip6tables)(?:\s|$)`)
+	taygaToolRe    = regexp.MustCompile(toolAt + `tayga(?:\s|$)`)
 )
 
 // toolClassOf says which netns tools a command needs: from argv[0] for a

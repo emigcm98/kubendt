@@ -33,6 +33,7 @@ const ALL_TOOLS = ['trace', 'iperf'];
 const SH = { mode: 'sh', label: 'pod shell (sh)' };
 const VTYSH = { mode: 'vtysh', label: 'vtysh console' };
 const SERIAL = { mode: 'serial', label: 'serial console (attach)' };
+const TOOLBOX = { mode: 'toolbox', label: 'network tools (toolbox)' };
 
 test('an FRR router groups its shells and tools', () => {
   nodeMenu({ driver: 'FRRRouterDriver', l3capable: true, tools: ALL_TOOLS, shells: [SH, VTYSH] });
@@ -90,6 +91,25 @@ test('a group with one entry collapses into it', () => {
     'Restart pod',
     'Delete pod',
   ]);
+});
+
+test('the toolbox shell goes with the tools and the node keeps its own shells', () => {
+  const onOpenShell = jest.fn();
+  nodeMenu(
+    { driver: 'HostDriver', l3capable: true, tools: ALL_TOOLS, shells: [SH, TOOLBOX] },
+    { onOpenShell }
+  );
+  expect(labels()).toContain('Open pod shell (sh)');
+  expect(labels()).not.toContain('Shell');
+  fireEvent.mouseEnter(screen.getByText('Tools'));
+  fireEvent.click(screen.getByText('Network tools shell'));
+  expect(onOpenShell).toHaveBeenCalledWith('toolbox');
+});
+
+test('a node without a toolbox shell has no entry for it', () => {
+  nodeMenu({ driver: 'VyOSRouterDriver', l3capable: true, tools: ALL_TOOLS, shells: [SH, SERIAL] });
+  fireEvent.mouseEnter(screen.getByText('Tools'));
+  expect(labels()).not.toContain('Network tools shell');
 });
 
 test('a submenu entry runs its action and closes the menu', () => {
