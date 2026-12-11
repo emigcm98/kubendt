@@ -7,13 +7,16 @@ import (
 )
 
 // The shells a node offers: the pod shell for every container, the serial
-// console for a guest VM or a node that asked for it, and what the driver
-// declares. The pod listing publishes them, the menu shows them and the
-// shell endpoint looks a mode up here.
+// console for a guest VM or a node that asked for it, what the driver
+// declares, and the toolbox shell on a container. The pod listing publishes
+// them, the menu shows them and the shell endpoint looks a mode up here.
 
 var (
 	podShell    = drivers_meta.ShellSpec{Mode: "sh", Label: "pod shell (sh)"}
 	serialShell = drivers_meta.ShellSpec{Mode: "serial", Label: "serial console (attach)"}
+	// The tools the node's image may lack (iptables, nft, tshark, mtr), on
+	// the node's own network.
+	toolboxShell = drivers_meta.ShellSpec{Mode: "toolbox", Label: "network tools (toolbox)", Command: []string{"sh", "-i"}, Toolbox: true}
 )
 
 func hasSerialConsole(pod *v1.Pod) bool {
@@ -23,16 +26,20 @@ func hasSerialConsole(pod *v1.Pod) bool {
 // PodShells lists the shells of a pod, the pod shell first.
 func PodShells(pod *v1.Pod) []drivers_meta.ShellSpec {
 	drv, _ := GetDriverForListedPod(pod)
-	return shellsFor(drv, hasSerialConsole(pod))
+	return shellsFor(drv, hasSerialConsole(pod), IsGuestVM(pod.Labels))
 }
 
-func shellsFor(driver any, serial bool) []drivers_meta.ShellSpec {
+func shellsFor(driver any, serial, guest bool) []drivers_meta.ShellSpec {
 	out := []drivers_meta.ShellSpec{podShell}
 	if serial {
 		out = append(out, serialShell)
 	}
 	if sp, ok := driver.(drivers_meta.ShellProvider); ok {
 		out = append(out, sp.Shells()...)
+	}
+	// A guest's network is inside the VM, its pod only holds the taps.
+	if !guest {
+		out = append(out, toolboxShell)
 	}
 	return out
 }

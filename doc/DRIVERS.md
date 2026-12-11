@@ -43,7 +43,7 @@ Everything beyond the minimum is an optional interface, all of them in `backend/
 | --- | --- | --- | --- |
 | `RuntimeProvider` | `Runtime() string` | A container node | VyOS |
 | `DeviceProvider` | `Devices() []string` | No host devices | VyOS |
-| `ShellProvider` | `Shells() []ShellSpec` | The pod shell, plus the serial console on a VM | FRR, VyOS |
+| `ShellProvider` | `Shells() []ShellSpec` | The pod shell, plus the toolbox shell on a container and the serial console on a VM | FRR, VyOS |
 | `GuestToolProvider` | `GuestWrapper() []string`, `GuestTools() []string` | A container runs every tool in its toolbox; a VM offers none | VyOS |
 | `InterfaceNameConstrainer` | `InterfaceNameConstraints()` | The kernel's rules only | VyOS |
 | `ReadinessProbeProvider` | `ReadinessProbeCommands()` | `command -v ip`, the node is Ready when its image has `ip` | FRR, OVS, VyOS, EXOS, Faucet, P4 |
@@ -56,7 +56,7 @@ What each one feeds:
 
 - **Runtime** is the one declaration that turns a node into a VM: the pod gets `/dev/kvm` through `Devices`, privileged mode, stdin and a TTY, the interface-count ConfigMap and the `kubendt/runtime: qemu` label, and from then on the shells, the tools and the summary treat it as a guest. The backend reads that label in one place, `helpers.RuntimeOf`.
 - **Devices** are host paths added to every pod of the driver unless the topology lists them already.
-- **Shells** are what the node menu offers under Shell besides the pod shell: a mode, a label and the argv exec'd with a TTY. The pod listing publishes them as `shells` and `GET /shell/ws?mode=` takes any of them.
+- **Shells** are what the node menu offers under Shell besides the pod shell (a container's toolbox shell is listed with them and shown among the Tools): a mode, a label, the argv exec'd with a TTY and, for a console a plain `exit` does not leave (VyOS in configure mode), what is typed before it when the window closes. The pod listing publishes them as `shells` and `GET /shell/ws?mode=` takes any of them.
 - **GuestTools** says which of the platform's tools the guest image ships, `trace` and `iperf`, and `GuestWrapper` how an argv gets into the guest (`ssh_qemu sudo` on VyOS, a script the image's entrypoint creates). The pod listing and `GET /drivers` publish `tools`; the menus show a missing one dimmed with the reason.
 - **InterfaceNameConstraints** are checked at deploy and modify, so a name the node's configuration schema would reject fails before anything is wired.
 - **ReadinessProbeCommands** is what Ready means for the node: a VM is Ready when the backend can reach the guest, a router when its daemons answer. The wait for Ready covers the probe's own budget (initial delay plus period times failure threshold, with a margin) when it is longer than the platform's default, so a slow guest declares its boot time here.

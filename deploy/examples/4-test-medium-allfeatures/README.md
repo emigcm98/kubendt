@@ -455,6 +455,7 @@ Notes on the rules:
 
 - A rule is `firewall_add_rule` with a chain (`forward`, `input` or `output`), a number and an action (`accept`, `drop` or `reject`), and what it matches: interfaces in and out, source and destination, protocol (`tcp`, `udp` or `icmp`), destination port and connection state. The chain is checked from the lowest number up and the first match decides; nothing matching, the policy does (`firewall_set_policy`). A rule sent again with the same number replaces it in place, and `firewall_remove_rule` takes it by number.
 - The number lives in the rule's iptables comment (`kubendt-30`), so a rule numbered 25 sent later lands between 20 and 30. A rule written by hand is left where it is and shows with no number.
+- The FRR image ships no `iptables`, so the node's own shell does not see these rules. **Tools**, **Network tools shell** on the router does: `iptables -S` and `nft list ruleset` read them there, and a rule can be written by hand.
 - A port forward changes the destination before the forward chain sees the packet, so rules 40 to 60 name the servers' own addresses, not the uplink's.
 - OSPF is protocol 89, not one a rule takes, so input 30 lets it in by its interface. Without that rule the edge's adjacencies go down once the dead interval passes without hellos.
 - An iptables `LOG` rule in a pod writes nothing on a usual worker, whose kernel logs netfilter for the host's namespace alone, so the counters are what tells which rule hit.
@@ -470,4 +471,4 @@ Notes on the rules:
 - **Internet access not working**: verify the masquerade on `edge-router-0 eth0` in **NAT rules** and that pods in the cluster can reach the internet at all; the external IP on `eth1` only matters for the DNAT tests.
 - **A path stops after step 14**: **Firewall rules** on `edge-router-0` and `svc-router-0` shows each rule with its counter; a rule that should match and stays at zero has its interfaces swapped (`in_iface` is where the packet came in) or names the address the packet had before the DNAT. Setting the policies back to `accept` opens a router while looking.
 
-> Last reviewed: 10 Dec 2026
+> Last reviewed: 11 Dec 2026

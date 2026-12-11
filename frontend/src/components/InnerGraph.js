@@ -21,6 +21,7 @@ import 'reactflow/dist/style.css';
 import MiniMapOverlay from './MiniMapOverlay.js';
 import { ReactComponent as CloseIcon } from '../assets/images/icons/close.svg';
 import ContextMenu from './ContextMenu.js';
+import { preferredShellMode } from './shellModes';
 import EdgeContextMenu from './EdgeContextMenu.js';
 import InterfaceContextMenu from './InterfaceContextMenu.js';
 import './InnerGraph.css';
@@ -681,17 +682,6 @@ const InnerGraph = ({
     }
   }, [matchedNodeIds, nodes, getViewport, setCenter]);
 
-  // The shell a double-click opens, from the shells the node publishes: the
-  // driver's own console first (vtysh, the VyOS CLI), then the serial
-  // console, then the pod shell.
-  const pickPreferredShellMode = (info) => {
-    const shells = info?.shells || [];
-    const own = shells.find((s) => s.mode !== 'sh' && s.mode !== 'serial');
-    if (own) return own.mode;
-    if (shells.some((s) => s.mode === 'serial')) return 'serial';
-    return 'sh';
-  };
-
   return (
     <div
       ref={containerRef}
@@ -804,7 +794,7 @@ const InnerGraph = ({
           if (!onOpenInteractiveShell) return;
           const info = node.data?.fullInfo;
           if (!info) return;
-          const mode = pickPreferredShellMode(info);
+          const mode = preferredShellMode(info.shells);
           onOpenInteractiveShell(info, mode);
         }}
         onEdgeMouseEnter={showKind}

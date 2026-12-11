@@ -20,6 +20,11 @@ func TestToolClassOf(t *testing.T) {
 		{[]string{"sh", "-c", "vtysh -c 'show running-config' | grep '^ip route 0\\.0\\.0\\.0/0 ' | while read -r l; do vtysh -c 'configure terminal' -c \"no $l\"; done"}, toolNone},
 		{[]string{"sh", "-c", "grep -q '^nameserver 8.8.8.8$' /etc/resolv.conf || echo 'nameserver 8.8.8.8' | tee -a /etc/resolv.conf > /dev/null"}, toolNone},
 		{[]string{"cat", "/proc/net/dev"}, toolNone},
+		// A custom that wraps its script in a shell of its own.
+		{[]string{"sh", "-c", "sh -c 'iptables -S FORWARD'"}, toolIptables},
+		{[]string{"sh", "-c", "sysctl -w net.ipv4.ip_forward=1 && bash -c \"tc qdisc show dev eth1\""}, toolNetns},
+		{[]string{"sh", "-c", "vtysh -c 'ip route 10.1.0.0/16 10.0.0.254'"}, toolNone},
+		{[]string{"sh", "-c", "echo 'ip is not a command here'"}, toolNone},
 		{nil, toolNone},
 	}
 	for _, c := range cases {

@@ -56,7 +56,7 @@ func ResolveDriverCaps(name string) (DriverCaps, error) {
 		InterfaceNameConstraints: constraints,
 		Tools:                    DriverTools(inst),
 		KnownImages:              knownImages(inst),
-		Shells:                   shellsFor(inst, isGuestVM(inst)),
+		Shells:                   shellsFor(inst, isGuestVM(inst), isGuestVM(inst)),
 		Aliases:                  drvreg.AliasesOf(name),
 		Examples:                 ActionExamples(name, inst),
 	}, nil

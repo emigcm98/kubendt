@@ -22,20 +22,23 @@ func modes(shells []drivers_meta.ShellSpec) string {
 }
 
 func TestShellsFor(t *testing.T) {
-	if got := modes(shellsFor(struct{}{}, false)); got != "sh" {
-		t.Errorf("a plain container has the pod shell only, got %s", got)
+	if got := modes(shellsFor(struct{}{}, false, false)); got != "sh,toolbox" {
+		t.Errorf("a plain container has the pod shell and the toolbox's, got %s", got)
 	}
-	if got := modes(shellsFor(struct{}{}, true)); got != "sh,serial" {
-		t.Errorf("a serial node adds the console, got %s", got)
+	if got := modes(shellsFor(struct{}{}, true, false)); got != "sh,serial,toolbox" {
+		t.Errorf("a container that asked for the console keeps the toolbox shell, got %s", got)
 	}
-	if got := modes(shellsFor(consoleDriver{}, false)); got != "sh,cli" {
+	if got := modes(shellsFor(struct{}{}, true, true)); got != "sh,serial" {
+		t.Errorf("a guest VM has no toolbox shell, got %s", got)
+	}
+	if got := modes(shellsFor(consoleDriver{}, false, false)); got != "sh,cli,toolbox" {
 		t.Errorf("a driver adds what it declares, got %s", got)
 	}
-	shells := shellsFor(consoleDriver{}, true)
+	shells := shellsFor(consoleDriver{}, true, true)
 	if DefaultShell(shells).Mode != "serial" {
 		t.Errorf("auto opens the serial console when there is one")
 	}
-	if DefaultShell(shellsFor(consoleDriver{}, false)).Mode != "sh" {
+	if DefaultShell(shellsFor(consoleDriver{}, false, false)).Mode != "sh" {
 		t.Errorf("auto opens the pod shell otherwise")
 	}
 	if s, ok := FindShell(shells, "cli"); !ok || strings.Join(s.Command, " ") != "cli" {
@@ -43,5 +46,13 @@ func TestShellsFor(t *testing.T) {
 	}
 	if _, ok := FindShell(shells, "vtysh"); ok {
 		t.Errorf("an undeclared mode is not found")
+	}
+	if _, ok := FindShell(shells, "toolbox"); ok {
+		t.Errorf("a guest VM does not take the toolbox mode")
+	}
+	// The toolbox shell names its command, so the bash probe of the pod's
+	// own container is never applied to it.
+	if s, ok := FindShell(shellsFor(struct{}{}, false, false), "toolbox"); !ok || !s.Toolbox || len(s.Command) == 0 {
+		t.Errorf("the toolbox shell runs its own command in the toolbox, got %+v %v", s, ok)
 	}
 }

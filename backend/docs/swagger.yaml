@@ -6098,9 +6098,11 @@ paths:
     get:
       description: 'Opens a WebSocket connection providing an interactive shell inside
         a pod. Query parameter `mode` picks the shell: `auto` (default, the serial
-        console when the node has one, else the pod shell), `sh`, `serial`, or a mode
-        the node''s driver declares (`vtysh` on FRR, `vyos` on VyOS); the pod listing''s
-        `shells` field says which a node offers.'
+        console when the node has one, else the pod shell), `sh`, `serial`, `toolbox`
+        (a shell in the node''s toolbox, with the network tools its image may lack,
+        on any node that is not a VM), or a mode the node''s driver declares (`vtysh`
+        on FRR, `vyos` on VyOS); the pod listing''s `shells` field says which a node
+        offers.'
       parameters:
       - description: Namespace name
         in: path
@@ -6113,7 +6115,7 @@ paths:
         required: true
         type: string
       - default: auto
-        description: 'Shell mode: auto, sh, serial, or one the driver declares'
+        description: 'Shell mode: auto, sh, serial, toolbox, or one the driver declares'
         in: query
         name: mode
         type: string

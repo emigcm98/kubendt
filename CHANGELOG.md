@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Firewall on the FRR, Linux and VyOS routers: numbered filter rules and a policy per chain, and a `firewall_rules` inspection with what each rule matched.
+- A shell in the node's toolbox, among the tools of every node that is not a VM, with the network tools its image may lack. The toolbox now ships `nftables`.
 
 ### Changed
 
@@ -21,6 +22,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Removed
 
 - The VyOS image's `MGMT_NET`, `MGMT_GATEWAY`, `MGMT_VM_IP`, `SSH_FORWARD_PORT` and `HTTPS_FORWARD_PORT` variables, with the slirp NIC they set up.
+
+### Fixed
+
+- A `custom` whose command wraps its script in `sh -c '...'` runs in the toolbox when the node's image lacks the tool.
+- Closing a terminal with a command still running, or inside `vtysh`'s configure mode, no longer leaves it in the node and its session open in the backend.
 
 ## [1.16.0] - 2026-12-04
 

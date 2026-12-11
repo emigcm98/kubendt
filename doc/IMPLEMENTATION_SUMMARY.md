@@ -155,10 +155,12 @@ KubeNDT implements network topology management for Kubernetes through five inter
 
 **Detection & Shell Adaptation**:
 
-- `InteractiveShellWebSocket()` looks the mode up in the shells the node offers (`helpers.PodShells`): the pod shell for every container, the serial console for a guest VM, and what the driver declares through `drivers_meta.ShellProvider` (`vtysh` on FRR, `vyos` on VyOS, an ssh session into the guest)
+- `InteractiveShellWebSocket()` looks the mode up in the shells the node offers (`helpers.PodShells`): the pod shell for every container, the toolbox shell for every node that is not a VM, the serial console for a guest VM, and what the driver declares through `drivers_meta.ShellProvider` (`vtysh` on FRR, `vyos` on VyOS, an ssh session into the guest)
 - `mode="serial"`: Uses k8s attach API (QEMU serial console)
 - `mode="sh"`: Uses k8s exec API with bash when the image has it, sh otherwise
+- `mode="toolbox"`: exec of `sh` in the pod's toolbox, injected when the pod has none, for the network tools the node's image lacks (`iptables`, `nft`, `tshark`, `mtr`)
 - A declared mode: exec of the driver's command with a TTY
+- A closed window interrupts what its shell runs and types `exit` for it, and a shell that still does not end has its stream cancelled, so nothing stays behind in the node or in the backend; a socket that only drops leaves what runs alone
 - `mode="auto"` (default): the serial console when there is one, the pod shell otherwise
 
 **Pod Configuration Differences**:

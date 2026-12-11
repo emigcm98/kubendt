@@ -1,5 +1,6 @@
 import React from 'react';
 import GraphMenu, { DIVIDER } from './GraphMenu';
+import { TOOLBOX_SHELL } from './shellModes';
 import { ReactComponent as TraceIcon } from '../assets/images/icons/trace-icon.svg';
 import { ReactComponent as SlidersIcon } from '../assets/images/icons/sliders.svg';
 import { ReactComponent as TerminalIcon } from '../assets/images/icons/terminal.svg';
@@ -35,8 +36,12 @@ const ContextMenu = ({
   const info = node.fullInfo || {};
   const isPod = node.type !== 'external';
   // The shells a node offers come from its driver through the pod listing.
-  const shells =
+  // The toolbox's goes with the tools, so the node's own shells stay as they
+  // are, a single one still one click away.
+  const listed =
     info.shells && info.shells.length ? info.shells : [{ mode: 'sh', label: 'pod shell (sh)' }];
+  const shells = listed.filter((sh) => sh.mode !== TOOLBOX_SHELL);
+  const hasToolbox = listed.some((sh) => sh.mode === TOOLBOX_SHELL);
   // The tools a node offers come from its driver through the pod listing; a
   // missing one shows dimmed with the reason, not hidden.
   const tools = info.tools || [];
@@ -79,6 +84,12 @@ const ContextMenu = ({
             onClick: onStartIperf,
           }),
         onStartTC && { label: 'Traffic control', icon: <SlidersIcon />, onClick: onStartTC },
+        onOpenShell &&
+          hasToolbox && {
+            label: 'Network tools shell',
+            icon: <TerminalIcon />,
+            onClick: () => onOpenShell(TOOLBOX_SHELL),
+          },
       ],
     },
     isPod &&
