@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A VyOS guest has no management NIC of the platform's: `eth999` is a free name, and its firewall rules go to VyOS's own chains with nothing kept open for KubeNDT.
 - A link end cannot be named `dum<N>`, the name of an added loopback.
 - Examples 6 and 9 end with loopbacks announced by OSPF.
+- The `kubendt-internal-iface-counts` ConfigMap only exists while the lab has a VM node.
 
 ### Removed
 

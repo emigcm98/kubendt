@@ -12,6 +12,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
 )
 
 // IfaceCountsConfigMapName is the well-known name of the kubendt-internal
@@ -31,30 +32,31 @@ import (
 //     them; the entrypoint falls back to a fixed sleep in that case.
 const IfaceCountsConfigMapName = "kubendt-internal-iface-counts"
 
-// UpdateIfaceCountsConfigMap rebuilds the per-pod expected-iface-count
-// ConfigMap from the current set of Topology CRDs in the namespace. Only
-// QEMU-flagged pods are recorded (non-QEMU pods don't need a snapshot
-// wait, their data interfaces are picked up dynamically by user-space
-// at runtime).
+// ifaceCountsConfigMaps is a variable so the tests can hand it a fake clientset.
+var ifaceCountsConfigMaps = func(namespace string) corev1client.ConfigMapInterface {
+	return kubeclient.Clientset.CoreV1().ConfigMaps(namespace)
+}
+
+// UpdateIfaceCountsConfigMap writes how many data interfaces each VM pod
+// waits for before it starts QEMU, read from the Topology objects. A lab with
+// no VM pod carries no such object, so the one it had is deleted.
 //
-// `nodes` carries the QEMU flag per node-base-name. Callers MUST pass the
-// authoritative node list because StatefulSets may not exist yet at call
-// time (deploy publishes this ConfigMap before creating StatefulSets so
-// kubelet sees the data when it mounts the volume into new pods).
-//
-// Called after every topology mutation (deploy, modify-add, modify-delete,
-// modify-scale-up, modify-scale-down) by the corresponding handler.
-// Idempotent: if nothing changed, the resulting Data map is the same and
-// the Update call is a no-op.
+// nodes says which nodes are VMs. It comes from the caller because deploy and
+// modify publish the counts before the StatefulSets exist.
 func UpdateIfaceCountsConfigMap(namespace string, nodes []types.NodeSpec) error {
+	vms := make(map[string]bool, len(nodes))
+	for _, n := range nodes {
+		if n.Qemu {
+			vms[n.Name] = true
+		}
+	}
+	if len(vms) == 0 {
+		return DeleteIfaceCountsConfigMap(namespace)
+	}
+
 	topologies, err := kubeclient.DynamicClient.Resource(TopologyGVR).Namespace(namespace).List(context.TODO(), metav1.ListOptions{})
 	if err != nil {
 		return fmt.Errorf("could not list topologies: %w", err)
-	}
-
-	isQemuByBase := make(map[string]bool, len(nodes))
-	for _, n := range nodes {
-		isQemuByBase[n.Name] = n.Qemu
 	}
 
 	data := make(map[string]string)
@@ -64,7 +66,7 @@ func UpdateIfaceCountsConfigMap(namespace string, nodes []types.NodeSpec) error 
 		if !ok {
 			base = podName
 		}
-		if !isQemuByBase[base] {
+		if !vms[base] {
 			continue
 		}
 		linkCount, err := readLinkCountFromTopology(&item)
@@ -74,6 +76,10 @@ func UpdateIfaceCountsConfigMap(namespace string, nodes []types.NodeSpec) error 
 			continue
 		}
 		data[podName] = strconv.Itoa(linkCount)
+	}
+	// A VM with no links still has its row, a 0, so no rows is no VM pod.
+	if len(data) == 0 {
+		return DeleteIfaceCountsConfigMap(namespace)
 	}
 
 	desired := &v1.ConfigMap{
@@ -88,9 +94,9 @@ func UpdateIfaceCountsConfigMap(namespace string, nodes []types.NodeSpec) error 
 		Data: data,
 	}
 
-	existing, err := kubeclient.Clientset.CoreV1().ConfigMaps(namespace).Get(context.TODO(), IfaceCountsConfigMapName, metav1.GetOptions{})
+	existing, err := ifaceCountsConfigMaps(namespace).Get(context.TODO(), IfaceCountsConfigMapName, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		_, err := kubeclient.Clientset.CoreV1().ConfigMaps(namespace).Create(context.TODO(), desired, metav1.CreateOptions{})
+		_, err := ifaceCountsConfigMaps(namespace).Create(context.TODO(), desired, metav1.CreateOptions{})
 		if err != nil {
 			return fmt.Errorf("could not create %s ConfigMap: %w", IfaceCountsConfigMapName, err)
 		}
@@ -102,18 +108,16 @@ func UpdateIfaceCountsConfigMap(namespace string, nodes []types.NodeSpec) error 
 
 	existing.Labels = desired.Labels
 	existing.Data = desired.Data
-	if _, err := kubeclient.Clientset.CoreV1().ConfigMaps(namespace).Update(context.TODO(), existing, metav1.UpdateOptions{}); err != nil {
+	if _, err := ifaceCountsConfigMaps(namespace).Update(context.TODO(), existing, metav1.UpdateOptions{}); err != nil {
 		return fmt.Errorf("could not update %s ConfigMap: %w", IfaceCountsConfigMapName, err)
 	}
 	return nil
 }
 
-// DeleteIfaceCountsConfigMap removes the per-pod expected-iface-count
-// ConfigMap. Called on ClearTopology and DeleteNamespace flows so it
-// doesn't linger around as orphan state when the topology goes away.
-// Safe to call even if the ConfigMap doesn't exist.
+// DeleteIfaceCountsConfigMap removes the counts, when the topology is cleared
+// or its last VM goes. One that is not there is no error.
 func DeleteIfaceCountsConfigMap(namespace string) error {
-	err := kubeclient.Clientset.CoreV1().ConfigMaps(namespace).Delete(context.TODO(), IfaceCountsConfigMapName, metav1.DeleteOptions{})
+	err := ifaceCountsConfigMaps(namespace).Delete(context.TODO(), IfaceCountsConfigMapName, metav1.DeleteOptions{})
 	if err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("could not delete %s ConfigMap: %w", IfaceCountsConfigMapName, err)
 	}
