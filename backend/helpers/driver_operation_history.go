@@ -102,6 +102,13 @@ func removedBy(action types.ActionEntry) *RemovedEnds {
 	return nil
 }
 
+// accumulates says whether the action adds to what an earlier one on its
+// state and key left (actions.Action.Accumulates), so both rows stand.
+func accumulates(action types.ActionEntry) bool {
+	d, ok := actions.Lookup(action.Type)
+	return ok && d.Accumulates
+}
+
 // ClearsStateOf says whether running prior takes down the state action
 // writes, as saving prior to the history does: its own state and key when it
 // clears, and the states it clears besides, on its key when it is keyed.

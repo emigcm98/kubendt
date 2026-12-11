@@ -89,6 +89,45 @@ func TestForgetRemoved(t *testing.T) {
 	}
 }
 
+// A subinterface goes with the interface it hangs from, the rows on it too.
+func TestForgetRemovedSubinterfaces(t *testing.T) {
+	op := func(id int64, typ string, a types.ActionEntry) PersistedDriverOperation {
+		a.Type = typ
+		return PersistedDriverOperation{ID: id, ActionType: typ, Action: a}
+	}
+	ops := []PersistedDriverOperation{
+		op(1, "add_vlan_subinterface", types.ActionEntry{Iface: "eth1", VLAN: 10}),
+		op(2, "set_ip", types.ActionEntry{Iface: "eth1.10", CIDR: "10.0.10.1/24"}),
+		op(3, "ospf_set_cost", types.ActionEntry{Iface: "eth1.10", Cost: 5}),
+		op(4, "setup_bridge", types.ActionEntry{Bridge: "br0", Ifaces: []string{"eth1.10", "eth2"}}),
+		op(5, "set_ip", types.ActionEntry{Iface: "eth10", CIDR: "10.0.2.1/24"}),
+		op(6, "set_ip", types.ActionEntry{Iface: "eth10.5", CIDR: "10.0.3.1/24"}),
+		op(7, "set_ip", types.ActionEntry{Iface: "eth1.20", CIDR: "10.0.20.1/24"}),
+	}
+	kept := func(gone *RemovedEnds) []int64 {
+		var ids []int64
+		for _, o := range withoutForgotten(ops, gone, nil) {
+			ids = append(ids, o.ID)
+		}
+		return ids
+	}
+	if got := kept(&RemovedEnds{Ifaces: map[string]bool{"eth1": true}}); !reflect.DeepEqual(got, []int64{4, 5, 6}) {
+		t.Errorf("kept %v, want the bridge and what is on eth10", got)
+	}
+	// A link end the pod still has is no subinterface, whatever its name.
+	if got := kept(&RemovedEnds{Ifaces: map[string]bool{"eth1": true}, Kept: map[string]bool{"eth1.20": true}}); !reflect.DeepEqual(got, []int64{4, 5, 6, 7}) {
+		t.Errorf("kept %v, want the link end eth1.20 left alone", got)
+	}
+	uid := func(n int) *int { return &n }
+	before := []types.LinkSpec{
+		{Node: "r-0", LocalIntf: "eth1", PeerNode: "sw-0", PeerIntf: "eth1", UID: uid(1)},
+		{Node: "r-0", LocalIntf: "eth1.20", PeerNode: "sw-0", PeerIntf: "eth2", UID: uid(2)},
+	}
+	if got := RemovedLinkEnds(before, before[1:])["r-0"]; got == nil || !got.Kept["eth1.20"] || got.has("eth1.20") || !got.has("eth1.10") {
+		t.Errorf("r-0 lost %+v, want eth1 and its subinterfaces, not the link end eth1.20", got)
+	}
+}
+
 func TestForgetRemovedRoutes(t *testing.T) {
 	route := func(id int64, typ, gw string) PersistedDriverOperation {
 		return PersistedDriverOperation{ID: id, ActionType: typ, Action: types.ActionEntry{Type: typ, Gateway: gw}}

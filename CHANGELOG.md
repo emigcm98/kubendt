@@ -32,6 +32,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Closing a terminal with a command still running, or inside `vtysh`'s configure mode, no longer leaves it in the node and its session open in the backend.
 - `replace_ip` on `lo` of a Linux node keeps `127.0.0.1`.
 - A trace to a loopback address, or to one a VyOS router got from an action, ends on that router.
+- `remove_vlan_subinterface` on a VyOS router goes through while a routing protocol still names the subinterface.
+- What was configured on a removed subinterface, or on those of a removed link, leaves the history and no longer comes back or fails at the node's next restart.
+- `add_vlan_subinterface` sent again with another address keeps its place in the history, so a restart no longer loses what was set on the subinterface in between.
 
 ## [1.16.0] - 2026-12-04
 

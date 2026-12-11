@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -267,7 +268,7 @@ func (h *PodHistory) AppliedSince(driverType string, action types.ActionEntry, s
 	// would look applied forever: it counts only while no other operation
 	// on the same state came after it.
 	state, key, _, _ := stateOf(action)
-	if state == "" {
+	if state == "" || accumulates(action) {
 		return true
 	}
 	for _, t := range applied {
@@ -326,11 +327,23 @@ func nextOperationID(ops []PersistedDriverOperation, now time.Time) int64 {
 
 // saveOperation is the history rule: the entries on the state the action
 // writes or clears go, with the entries on an interface the action deletes,
-// an undo nothing would reverse is not kept, and the
-// same payload applied again moves to the end with a fresh stamp instead of
-// stacking a duplicate, so replay runs it once, at its latest position.
+// an undo nothing would reverse is not kept, and the same payload applied
+// again moves to the end with a fresh stamp instead of stacking a duplicate,
+// so replay runs it once, at its latest position. An action that accumulates
+// drops nothing and, applied again, keeps its place: what creates an
+// interface stays ahead of the entries on it.
 func saveOperation(ops []PersistedDriverOperation, namespace, pod, driverType string, action types.ActionEntry, now time.Time) []PersistedDriverOperation {
-	if state, key, clears, undoPersists := stateOf(action); state != "" {
+	payload := actionPayload(action)
+	same := func(op PersistedDriverOperation) bool {
+		return op.DriverType == driverType && op.ActionType == action.Type && actionPayload(opAction(op)) == payload
+	}
+	if accumulates(action) {
+		if i := slices.IndexFunc(ops, same); i >= 0 {
+			out := slices.Clone(ops)
+			out[i].ExecutedAt = now.Format(time.RFC3339Nano)
+			return out
+		}
+	} else if state, key, clears, undoPersists := stateOf(action); state != "" {
 		states, keyed := clearedWith(action)
 		drop := map[int64]bool{}
 		for _, op := range rowsOnState(ops, state, key) {
@@ -347,13 +360,11 @@ func saveOperation(ops []PersistedDriverOperation, namespace, pod, driverType st
 			return ops
 		}
 	}
-	payload := actionPayload(action)
 	kept := make([]PersistedDriverOperation, 0, len(ops)+1)
 	for _, op := range ops {
-		if op.DriverType == driverType && op.ActionType == action.Type && actionPayload(opAction(op)) == payload {
-			continue
+		if !same(op) {
+			kept = append(kept, op)
 		}
-		kept = append(kept, op)
 	}
 	return append(kept, PersistedDriverOperation{
 		ID:         nextOperationID(kept, now),

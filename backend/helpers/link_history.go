@@ -11,10 +11,23 @@ import (
 )
 
 // RemovedEnds is what a pod lost with the links taken from it: the interfaces
-// and the subnets of the addresses they carried.
+// and the subnets of the addresses they carried. Kept is the link ends it
+// still has.
 type RemovedEnds struct {
 	Ifaces  map[string]bool
 	Subnets []netip.Prefix
+	Kept    map[string]bool
+}
+
+// has says whether iface went: one of the interfaces, or a subinterface of
+// one (eth1.10 goes with eth1). A link end may carry a dot in its name, so
+// one the pod still has is not taken for a subinterface.
+func (g *RemovedEnds) has(iface string) bool {
+	if g.Ifaces[iface] {
+		return true
+	}
+	i := strings.LastIndex(iface, ".")
+	return i > 0 && !g.Kept[iface] && g.has(iface[:i])
 }
 
 func subnetsOf(addrs types.Addrs) []netip.Prefix {
@@ -105,6 +118,14 @@ func RemovedLinkEnds(before, after []types.LinkSpec) map[string]*RemovedEnds {
 			removed[e.pod].Subnets = append(removed[e.pod].Subnets, subnetsOf(e.addrs)...)
 		}
 	}
+	for k := range kept {
+		if gone := removed[k.pod]; gone != nil {
+			if gone.Kept == nil {
+				gone.Kept = map[string]bool{}
+			}
+			gone.Kept[k.intf] = true
+		}
+	}
 	return removed
 }
 
@@ -179,11 +200,11 @@ func forgottenDetail(list []Forgotten) string {
 // forgets says what a removal does to one operation: nothing, drop it, or cut
 // the interfaces that went from its list.
 func forgets(action types.ActionEntry, gone *RemovedEnds, remaining []netip.Prefix) (drop bool, cut []string) {
-	if (action.Iface != "" && gone.Ifaces[action.Iface]) || routeLost(action, gone, remaining) {
+	if (action.Iface != "" && gone.has(action.Iface)) || routeLost(action, gone, remaining) {
 		return true, nil
 	}
 	for _, i := range action.Ifaces {
-		if gone.Ifaces[i] {
+		if gone.has(i) {
 			cut = append(cut, i)
 		}
 	}
@@ -231,7 +252,7 @@ func withoutForgotten(ops []PersistedDriverOperation, gone *RemovedEnds, remaini
 		if len(cut) > 0 {
 			left := make([]string, 0, len(action.Ifaces)-len(cut))
 			for _, i := range action.Ifaces {
-				if !gone.Ifaces[i] {
+				if !gone.has(i) {
 					left = append(left, i)
 				}
 			}

@@ -34,7 +34,7 @@ func keyLoopback(a types.ActionEntry) string { return a.Iface }
 func init() {
 	actions.Register[LoopbackCapable](
 		actions.Capability{ID: "LoopbackCapable", Label: "Loopbacks", Description: "Loopback interfaces besides lo, for networks and addresses that hang from no link."},
-		actions.Action[LoopbackCapable]{Type: "add_loopback", Label: "Add loopback", Params: actions.P(actions.Iface, actions.CIDR.Optional()), State: "loopback", Key: keyLoopback,
+		actions.Action[LoopbackCapable]{Type: "add_loopback", Label: "Add loopback", Params: actions.P(actions.Iface, actions.CIDR.Optional()), State: "loopback", Key: keyLoopback, Accumulates: true,
 			Run: func(c LoopbackCapable, a types.ActionEntry) ([][]string, error) {
 				if err := checkLoopbackName(a.Iface); err != nil {
 					return nil, err

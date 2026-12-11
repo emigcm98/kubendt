@@ -105,18 +105,8 @@ func (VyOSRouterDriver) AddLoopback(iface, cidr string) [][]string {
 	return cmds
 }
 
-// RemoveLoopback takes the loopback out of the routing protocols in the same
-// commit: VyOS refuses to delete an interface one of them still names, and
-// their undo actions leave the interface's node behind, empty.
 func (VyOSRouterDriver) RemoveLoopback(iface string) [][]string {
-	var cmds [][]string
-	for _, path := range vyosInterfaceNodes {
-		cmds = append(cmds, []string{"delete " + strings.Join(path, " ") + " " + iface})
-	}
-	for _, v6 := range []bool{false, true} {
-		cmds = append(cmds, []string{"delete " + vyosRIP(v6) + "passive-interface " + iface})
-	}
-	return append(cmds, []string{"delete interfaces dummy " + iface})
+	return [][]string{{"delete interfaces dummy " + iface}}
 }
 
 // vyosIfaceNameRe enforces VyOS' ethernet config schema: only ethN names.
@@ -216,7 +206,7 @@ func (VyOSRouterDriver) ForgetInterfaceCommands(namespace, pod string, ifaces []
 	}
 	lines, kept := vyosForgetInterfaceLines(cfg, ifaces)
 	if len(kept) > 0 {
-		return lines, fmt.Errorf("%s is all the IS-IS interfaces the router has and VyOS does not let them go while IS-IS stays: IS-IS actions fail on it until IS-IS is removed (isis_remove_router) or the node is restarted", strings.Join(kept, ", "))
+		return lines, fmt.Errorf("%s is all the IS-IS interfaces the router has and VyOS does not let them go while IS-IS stays (isis_remove_router stops it)", strings.Join(kept, ", "))
 	}
 	return lines, nil
 }

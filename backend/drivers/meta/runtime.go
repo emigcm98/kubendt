@@ -60,10 +60,10 @@ type InterfaceReleaser interface {
 
 // InterfaceForgetter is implemented by a driver whose node keeps settings that
 // name an interface outside the interface itself, as a guest's config does a
-// protocol's per-interface ones. They are taken out before the interface goes
-// with its link, or they are left naming nothing. Run through its executor.
-// It may hand back both, what takes out the rest and an error for what
-// cannot go.
+// protocol's per-interface ones. They are taken out before the interface goes,
+// with its link or by an action that deletes it, or they are left naming
+// nothing. Run through its executor. It may hand back both, what takes out
+// the rest and an error for what cannot go.
 type InterfaceForgetter interface {
 	ForgetInterfaceCommands(namespace, pod string, ifaces []string) ([][]string, error)
 }

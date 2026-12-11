@@ -536,12 +536,6 @@
   "remove_loopback": {
     "executor": "vyos_api_apply",
     "commands": [
-      ["delete protocols ospf interface dum0"],
-      ["delete protocols ospfv3 interface dum0"],
-      ["delete protocols isis interface dum0"],
-      ["delete protocols static arp interface dum0"],
-      ["delete protocols rip passive-interface dum0"],
-      ["delete protocols ripng passive-interface dum0"],
       ["delete interfaces dummy dum0"]
     ]
   },

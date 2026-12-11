@@ -64,7 +64,12 @@ type Action[C any] struct {
 	// The history forgets the interface as it does one a removed link took:
 	// replaying an action on it would fail on a node that no longer has it.
 	RemovesIface bool
-	Run          func(c C, a types.ActionEntry) ([][]string, error)
+	// Accumulates marks an action that adds to what an earlier one on its
+	// state and key left, where the others replace it: an interface that is
+	// already there gains the new address. The history keeps every row, the
+	// first in its place, ahead of what was configured on the interface since.
+	Accumulates bool
+	Run         func(c C, a types.ActionEntry) ([][]string, error)
 }
 
 // Descriptor is a registered action, usable without knowing C.
@@ -83,6 +88,7 @@ type Descriptor struct {
 	UndoPersists        bool
 	ClearsAlso          []string
 	RemovesIface        bool
+	Accumulates         bool
 	// Universal actions are declared against any driver: they match every
 	// driver and a pod without one.
 	Universal bool
@@ -148,6 +154,9 @@ func Register[C any](capability Capability, acts ...Action[C]) {
 		if act.RemovesIface && act.Key == nil {
 			panic(fmt.Sprintf("actions: %s removes an interface its key does not name", act.Type))
 		}
+		if act.Accumulates && (act.State == "" || act.Clears) {
+			panic(fmt.Sprintf("actions: %s accumulates on a state it does not write", act.Type))
+		}
 		if act.UndoPersists && !act.Clears {
 			panic(fmt.Sprintf("actions: %s is not an undo, UndoPersists means nothing on it", act.Type))
 		}
@@ -167,6 +176,7 @@ func Register[C any](capability Capability, acts ...Action[C]) {
 			UndoPersists:        act.UndoPersists,
 			ClearsAlso:          act.ClearsAlso,
 			RemovesIface:        act.RemovesIface,
+			Accumulates:         act.Accumulates,
 			Universal:           universal,
 			supports:            supports,
 			run: func(driver any, a types.ActionEntry) ([][]string, error) {
