@@ -78,7 +78,7 @@ It is mounted into the node at deploy time:
 - OSPF is configured declaratively via `ospf_*` driver actions in `network_conf.json`.
 - `router-0` also configures a DNAT rule on `eth4` that forwards external TCP port 80 to `web-server` (`10.0.4.10:80`), allowing the web server to be reached directly from the physical network.
 - `web-server` mounts a custom `index.html` file from the namespace file manager.
-- `router-0` ends with a firewall (step 11). On VyOS the input and output rules sit behind a rule that keeps `eth999`, the VM's internal NIC that KubeNDT reaches it through, so no rule or policy locks the platform out.
+- `router-0` ends with a firewall (step 11). KubeNDT reaches a VyOS guest outside its network, so no rule or policy of the router, an `input` at `drop` included, locks the platform out.
 - The external IP assigned to `eth4` and the DNS server and search domain in `network_conf.json` are environment-specific and should be adapted to your lab before applying.
 
 ## Step-By-Step (UI)
@@ -243,7 +243,7 @@ Before loading it, note what is open: from `host-1`, `ping -c 2 10.0.0.10` reach
 Notes on the rules:
 
 - A rule is `firewall_add_rule` with a chain (`forward`, `input` or `output`), a number and an action (`accept`, `drop` or `reject`), and what it matches: interfaces in and out, source and destination, protocol (`tcp`, `udp` or `icmp`), destination port and connection state. The chain is checked from the lowest number up and the first match decides; nothing matching, the policy does (`firewall_set_policy`). A rule sent again with the same number replaces it whole, and `firewall_remove_rule` takes it by number. It is the same on the FRR and Linux routers of example 4.
-- The forward rules are VyOS's `firewall ipv4 forward filter` rules under their own numbers, as `show firewall` in a serial shell lists them. The input and output rules go to the chains `KUBENDT-INPUT` and `KUBENDT-OUTPUT`: their base chain first accepts `eth999` and then jumps there, and the inspection leaves those two rules out.
+- The rules are VyOS's own `firewall ipv4 forward filter`, `input filter` and `output filter` rules under their numbers, as `show firewall` in the node's shell lists them.
 - A port forward changes the destination before the forward chain sees the packet, so rule 60 names the web's own address, not the uplink's.
 - OSPF is protocol 89, not one a rule takes, so input 20 lets in all of `eth1`.
 - VyOS writes its chains anew at each commit of the firewall, so the counters start again from it.
@@ -259,4 +259,4 @@ Notes on the rules:
 - If `wget` to `web-server` returns a default nginx page instead of your content, verify the `web-server/index.html` file was created in the namespace file manager before importing the topology.
 - If a path stops after step 11, **Firewall rules** on `router-0` shows each rule with its counter; a rule that should match and stays at zero has its interfaces swapped (`in_iface` is where the packet came in) or names the address the packet had before the DNAT. Setting the policies back to `accept` opens the router while looking.
 
-> Last reviewed: 10 Dec 2026
+> Last reviewed: 11 Dec 2026

@@ -5,7 +5,8 @@ Gives the running guest a NIC for a pod interface that appeared after boot,
 or takes away the NIC of one whose link went, so a link change does not need
 the guest restarted. It does for one interface what entrypoint.sh does for
 all of them at boot: the tap, the TC redirect, the NIC with the pod
-interface's MAC, and the guest's interface config with the pod's addresses.
+interface's MAC at a PCI slot of its own, the guest's name for that slot and
+its interface config with the pod's addresses.
 
 Run by the backend inside the pod. Safe to run twice, and it undoes a failed
 add: the pod's addresses only leave the pod once the guest has them.
@@ -71,6 +72,14 @@ class QMP:
     def devices(self):
         return {d["name"] for d in self.cmd("qom-list", path="/machine/peripheral")}
 
+    def free_slot(self):
+        """The lowest free slot of the ones entrypoint.sh gives to data NICs."""
+        used = {d["slot"] for bus in self.cmd("query-pci") if bus["bus"] == 0 for d in bus["devices"]}
+        for slot in range(0x06, 0x1F):
+            if slot not in used:
+                return slot
+        raise Failed("no PCI slot left for another NIC")
+
     def gone(self, device, timeout=10):
         """Waits for the guest to let the device go."""
         seen = lambda e: e.get("event") == "DEVICE_DELETED" and e.get("data", {}).get("device") == device
@@ -100,6 +109,31 @@ def api(endpoint, data):
     except ValueError:
         return False, (done.stdout + done.stderr).strip()[-300:]
     return bool(answer.get("success")), answer.get("data") if answer.get("success") else str(answer.get("error")).strip()
+
+
+# VyOS names a NIC by the slot it sits in, from a store of its own that it
+# renders as systemd link files. The entry goes in before the NIC does, so
+# udev gives it the pod interface's name as it appears.
+STORE = """
+from vyos.ifconfig.ifname_store import load_store, save_store, sync_link_files
+s = load_store()
+name, key = {name!r}, {key!r}
+s["interfaces"].pop(name, None)
+s.get("hardware", {{}}).pop(name, None)
+if key:
+    s["interfaces"][name] = key
+if not save_store(s):
+    raise SystemExit("the name store could not be written")
+sync_link_files(s)
+"""
+
+
+def name_slot(iface, slot=None):
+    """Binds the name to a slot in the guest's store, or forgets it."""
+    key = f"ID_PATH=pci-0000:00:{slot:02x}.0" if slot is not None else ""
+    done = subprocess.run(["ssh_qemu", "sudo", "python3", "-"], input=STORE.format(name=iface, key=key), capture_output=True, text=True)
+    if done.returncode != 0:
+        raise Failed(f"the guest did not take the name of {iface}: {(done.stderr or done.stdout).strip()[-200:]}")
 
 
 def exists(iface):
@@ -175,16 +209,19 @@ def add(iface, tap):
             except Failed as err:
                 if "Duplicate" not in str(err):
                     raise
-            qmp.cmd("device_add", driver=os.environ.get("NIC_MODEL", "virtio-net-pci"), netdev=f"net-{iface}", mac=mac, bus="pci.0", id=f"nic-{iface}")
+            slot = qmp.free_slot()
+            name_slot(iface, slot)
+            qmp.cmd("device_add", driver=os.environ.get("NIC_MODEL", "virtio-net-pci"), netdev=f"net-{iface}", mac=mac, bus="pci.0", addr=hex(slot), id=f"nic-{iface}")
 
-        # The guest names a NIC that appears after boot as its kernel does,
-        # so it gets the pod's name here, before anything is configured on it.
+        # udev names it from the store. Should it come up under another name
+        # all the same, it gets the pod's here, before anything is configured.
         name = ""
         for _ in range(20):
+            name = ""
             for line in guest("ip -o link").splitlines():
                 if mac in line.lower():
                     name = line.split(":")[1].strip().split("@")[0]
-            if name:
+            if name == iface:
                 break
             time.sleep(0.5)
         if not name:
@@ -193,7 +230,7 @@ def add(iface, tap):
             guest(f"sudo ip link set dev {name} down && sudo ip link set dev {name} name {iface}")
 
         base = ["interfaces", "ethernet", iface]
-        ops = [{"op": "set", "path": base + ["hw-id", mac]}, {"op": "set", "path": base + ["description", f"KubeNDT {iface}"]}]
+        ops = [{"op": "set", "path": base + ["description", f"KubeNDT {iface}"]}, {"op": "set", "path": base + ["mac", mac]}]
         ops += [{"op": "set", "path": base + ["address", a]} for a in addresses]
         ops += [{"op": "set", "path": base + ["offload", o]} for o in ("gro", "gso", "sg", "tso")]
         if mtu:
@@ -205,6 +242,7 @@ def add(iface, tap):
         try:
             api("configure", [{"op": "delete", "path": ["interfaces", "ethernet", iface]}])
             unwire(qmp, iface, tap)
+            name_slot(iface)
         except Failed:
             pass
         raise
@@ -229,6 +267,7 @@ def remove(iface, tap):
         if not ok:
             raise Failed(f"the guest refused to drop the config of {iface}: {said}")
     unwire(qmp, iface, tap)
+    name_slot(iface)
     print(f"{iface} released")
 
 

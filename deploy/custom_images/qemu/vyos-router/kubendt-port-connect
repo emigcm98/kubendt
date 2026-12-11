@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""ssh's ProxyCommand for ssh_qemu: the guest's virtio-serial port.
+
+Attaches to the socket QEMU gives the port, greets the guest's side (see
+kubendt-sshd-port in the guest) and then relays stdin and stdout.
+"""
+import os
+import select
+import socket
+import sys
+import time
+
+SOCKET = os.environ.get("SSH_PORT_SOCKET", "/run/kubendt-ssh.sock")
+# ssh gives up first (ConnectTimeout), this is the backstop.
+PATIENCE = 8
+
+
+def greet(sock):
+    """Says hello until the guest's side answers the last one, then go."""
+    seen, n, end = b"", 0, time.time() + PATIENCE
+    while True:
+        n += 1
+        sock.sendall(b"kubendt-hello %d\n" % n)
+        if select.select([sock], [], [], 0.2)[0]:
+            data = sock.recv(4096)
+            if not data:
+                return False
+            seen = (seen + data)[-4096:]
+            if b"kubendt-ready %d\n" % n in seen:
+                sock.sendall(b"kubendt-go %d\n" % n)
+                return True
+        if time.time() > end:
+            return False
+
+
+def main():
+    sock = socket.socket(socket.AF_UNIX)
+    try:
+        sock.connect(SOCKET)
+    except OSError as err:
+        sys.stderr.write(f"kubendt-port-connect: {SOCKET}: {err}\n")
+        return 1
+    if not greet(sock):
+        sys.stderr.write("kubendt-port-connect: the guest does not answer on its port\n")
+        return 1
+    while True:
+        readable, _, _ = select.select([0, sock], [], [])
+        if 0 in readable:
+            data = os.read(0, 65536)
+            if not data:
+                return 0
+            sock.sendall(data)
+        if sock in readable:
+            data = sock.recv(65536)
+            if not data:
+                return 0
+            os.write(1, data)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

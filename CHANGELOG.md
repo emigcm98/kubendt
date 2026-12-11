@@ -15,6 +15,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `doc/DEPLOYMENT.md` says how to upgrade an install in the cluster, and that `optional/nodeport.yaml` is applied again after it.
 - Example 4's DMZ hangs from the edge router on a subnet of its own, and the example ends with a firewall on the edge and another before the services.
 - Example 6 ends with a firewall on its edge router.
+- The VyOS image is built on rolling 2026.12.10 and reaches its guest through a virtio-serial port, outside the guest's network, so no firewall, route or ssh setting of the router cuts KubeNDT off.
+- A VyOS guest has no management NIC of the platform's: `eth999` is a free name, and its firewall rules go to VyOS's own chains with nothing kept open for KubeNDT.
+
+### Removed
+
+- The VyOS image's `MGMT_NET`, `MGMT_GATEWAY`, `MGMT_VM_IP`, `SSH_FORWARD_PORT` and `HTTPS_FORWARD_PORT` variables, with the slirp NIC they set up.
 
 ## [1.16.0] - 2026-12-04
 

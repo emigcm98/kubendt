@@ -1,0 +1,11 @@
+# The sshd behind the virtio-serial port (kubendt-sshd-port), apart from
+# VyOS's own ssh service and its config. The key comes with the pod's seed.
+HostKey /etc/kubendt/ssh_host_ed25519_key
+AuthorizedKeysFile /etc/kubendt/authorized_keys
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM yes
+PrintMotd no
+PidFile none
+# One connection carries every call of the backend and every shell.
+MaxSessions 100

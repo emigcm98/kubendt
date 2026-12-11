@@ -11,10 +11,12 @@
 # guestfish does not run inspect-os, it just mounts whatever we tell it.
 #
 # What we inject and where (paths as the guest will see them at runtime):
-#   - /opt/vyatta/etc/config/scripts/vyos-preconfig-bootup.script  (VyOS hook
-#       that copies the per-pod config.boot from the seed CD-ROM at boot)
-#   - /etc/udev/rules.d/64-kubendt-net.rules  (interface-naming fix)
-#   - /usr/local/bin/kubendt-net-name         (helper called by the rule)
+#   - /usr/local/bin/kubendt-seed and its unit, enabled: copies the per-pod
+#       config.boot and management key from the seed CD-ROM before VyOS
+#       starts, which names the NICs from the config's hw-id lines
+#   - /usr/local/bin/kubendt-sshd-port, its unit, enabled, and
+#       /etc/kubendt/sshd_config: the sshd behind the virtio-serial port that
+#       the pod's ssh_qemu uses
 #   - /usr/local/bin/iperf3                   (the static iperf3 the throughput
 #       test needs, built by Dockerfile.kubendt; VyOS's own is too old)
 #   - the en_US.UTF-8 locale and the UTC time zone, as a first boot leaves
@@ -26,7 +28,7 @@
 #
 # The kernel command line of the image's GRUB entry is patched too, see below.
 #
-# Asset files (the four named above, plus locale-archive and locale.gen from
+# Asset files (the ones named above, plus locale-archive and locale.gen from
 # Dockerfile.kubendt) are read from the current working directory.
 
 set -eu
@@ -38,7 +40,7 @@ if [ ! -f "$QCOW2" ]; then
     exit 1
 fi
 
-for f in vyos-preconfig-bootup.script 64-kubendt-net.rules kubendt-net-name iperf3 locale-archive locale.gen; do
+for f in kubendt-seed kubendt-seed.service kubendt-sshd-port kubendt-sshd-port.service kubendt-sshd_config iperf3 locale-archive locale.gen; do
     if [ ! -f "$f" ]; then
         echo "ERROR: asset not found in CWD: $f" >&2
         exit 1
@@ -100,44 +102,35 @@ fi
 echo "  patching ${VERCFG}: no rootdelay, quickusbmodules"
 sed -i 's/set boot_opts="boot=live rootdelay=[0-9]* /set boot_opts="boot=live quickusbmodules /' "${TMPDIR}/version.cfg"
 
-# Strip hw-id lines from the stock config.boot. At udev coldplug the per-pod
-# seed hasn't been applied yet, and vyos_net_name gives config hw-id mappings
-# absolute priority over the predefined (netmap) name AND treats their names
-# as taken. The stock install-time entry (eth0 ↔ install NIC MAC) would
-# therefore steal "eth0" from the cluster-passthrough NIC and shift every
-# rename. Without hw-id lines the netmap predef always wins. The seed
-# config.boot replaces this file on every boot anyway.
-STOCKCFG="${RW}/opt/vyatta/etc/config/config.boot"
-echo "  stripping hw-id lines from stock config.boot"
-guestfish --ro -a "$QCOW2" -m /dev/sda3 download "${STOCKCFG}" "${TMPDIR}/config.boot"
-sed -i '/^[[:space:]]*hw-id[[:space:]]/d' "${TMPDIR}/config.boot"
-
 # The locale and the time zone go in as live-config leaves them on a first
 # boot, with its state files, so it skips both on every pod start: generating
 # them was most of what that service took.
 #
-# Note: chmod is set on each upload. We don't chown explicitly, the parent
-# /opt/vyatta/etc/config/ already has setgid + group=vyattacfg, so files
-# created under it inherit the correct group.
+# The units are enabled by their symlinks, as systemctl enable would leave them.
 guestfish --rw -a "$QCOW2" -m /dev/sda3 <<EOF
-mkdir-p ${RW}/opt/vyatta/etc/config/scripts
-upload vyos-preconfig-bootup.script ${RW}/opt/vyatta/etc/config/scripts/vyos-preconfig-bootup.script
-chmod 0755 ${RW}/opt/vyatta/etc/config/scripts/vyos-preconfig-bootup.script
-
-mkdir-p ${RW}/etc/udev/rules.d
-upload 64-kubendt-net.rules ${RW}/etc/udev/rules.d/64-kubendt-net.rules
-chmod 0644 ${RW}/etc/udev/rules.d/64-kubendt-net.rules
-
 mkdir-p ${RW}/usr/local/bin
-upload kubendt-net-name ${RW}/usr/local/bin/kubendt-net-name
-chmod 0755 ${RW}/usr/local/bin/kubendt-net-name
+upload kubendt-seed ${RW}/usr/local/bin/kubendt-seed
+chmod 0755 ${RW}/usr/local/bin/kubendt-seed
+upload kubendt-sshd-port ${RW}/usr/local/bin/kubendt-sshd-port
+chmod 0755 ${RW}/usr/local/bin/kubendt-sshd-port
 upload iperf3 ${RW}/usr/local/bin/iperf3
 chmod 0755 ${RW}/usr/local/bin/iperf3
 
+mkdir-p ${RW}/etc/kubendt
+upload kubendt-sshd_config ${RW}/etc/kubendt/sshd_config
+chmod 0644 ${RW}/etc/kubendt/sshd_config
+
+mkdir-p ${RW}/etc/systemd/system/sysinit.target.wants
+mkdir-p ${RW}/etc/systemd/system/multi-user.target.wants
+upload kubendt-seed.service ${RW}/etc/systemd/system/kubendt-seed.service
+chmod 0644 ${RW}/etc/systemd/system/kubendt-seed.service
+ln-sf /etc/systemd/system/kubendt-seed.service ${RW}/etc/systemd/system/sysinit.target.wants/kubendt-seed.service
+upload kubendt-sshd-port.service ${RW}/etc/systemd/system/kubendt-sshd-port.service
+chmod 0644 ${RW}/etc/systemd/system/kubendt-sshd-port.service
+ln-sf /etc/systemd/system/kubendt-sshd-port.service ${RW}/etc/systemd/system/multi-user.target.wants/kubendt-sshd-port.service
+
 ${GRUB_UPLOADS}
 upload ${TMPDIR}/version.cfg ${VERCFG}
-upload ${TMPDIR}/config.boot ${STOCKCFG}
-chmod 0660 ${STOCKCFG}
 
 mkdir-p ${RW}/usr/lib/locale
 upload locale-archive ${RW}/usr/lib/locale/locale-archive

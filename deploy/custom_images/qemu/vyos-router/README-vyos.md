@@ -58,8 +58,8 @@ This guide explains how to create custom QEMU-based network nodes from scratch. 
 │  │  │    eth1 ← TAP1 ← eth1 (pod)                        │  │   │
 │  │  │    eth2 ← TAP2 ← eth2 (pod)                        │  │   │
 │  │  │    eth3 ← TAP3 ← eth3 (pod)                        │  │   │
-│  │  │    eth999 (internal mgmt, QEMU slirp               │  │   │
-│  │  │            192.168.255.0/24, ssh_qemu only)        │  │   │
+│  │  │    management port (virtio-serial, no network:     │  │   │
+│  │  │            ssh_qemu and vyos_api)                  │  │   │
 │  │  │                                                    │  │   │
 │  │  │  /config/config.boot (applied on startup)          │  │   │
 │  │  │    - IP addresses                                  │  │   │
@@ -77,13 +77,13 @@ This guide explains how to create custom QEMU-based network nodes from scratch. 
 1. **Meshnet CNI**: Creates pod interfaces (eth1, eth2, eth3, etc.) based on Topology CRDs.
 2. **TAP Devices**: Virtual network interface in user space that bridges pod namespace ↔ QEMU.
 3. **TC Redirect**: Traffic Control rule that redirects L2 frames from pod eth → tap → QEMU.
-4. **MAC identity mapping**: `entrypoint.sh` reads each pod-side veth MAC and passes it verbatim to QEMU via `-device virtio-net-pci,mac=...`, so guest `ethN` and pod `ethN` carry the **same MAC**. This keeps VyOS' `hw-id` pinning consistent with what udev sees.
-5. **Preconfig Script**: VyOS hook (`vyos-preconfig-bootup.script`) that runs on boot and copies the per-pod `config.boot` from the seed CD-ROM into `/opt/vyatta/etc/config/`. Injected into the qcow2 at image build time, see [Phase 3](#phase-3-create-dockerfile).
+4. **MAC identity mapping**: `entrypoint.sh` reads each pod-side veth MAC and passes it verbatim to QEMU via `-device virtio-net-pci,mac=...`, so guest `ethN` and pod `ethN` carry the **same MAC**. That MAC is how VyOS tells at boot which NIC gets which name.
+5. **Seed unit**: `kubendt-seed`, a systemd unit of the image that runs before VyOS starts, copies the per-pod `config.boot` and the management key from the seed CD-ROM onto the disk, so VyOS names the NICs from the config. Injected into the qcow2 at image build time, see [Phase 3](#phase-3-create-dockerfile).
 6. **config.boot**: VyOS configuration file generated per-pod by `entrypoint.sh` and delivered to the guest as a seed CD-ROM (carries IPs, hostname, SSH keys, i.e. anything that depends on the specific pod).
-7. **SMBIOS Type 11 netmap + custom udev rule**: a MAC→ifname table passed to the guest via QEMU `-smbios type=11,value=...` so a build-time udev rule (`64-kubendt-net.rules`) can rename data NICs to the desired name _before_ VyOS' own naming rule runs. Required for non-consecutive names (`eth10`, holes after a delete, etc.). See [Interface Naming Inside The Guest](#interface-naming-inside-the-guest).
+7. **Management port**: a virtio-serial port between the pod and the guest, with an sshd of the guest's own behind it. The pod's `ssh_qemu` and `vyos_api` go through it, so nothing the guest's network does (a firewall, a route, VyOS's ssh service) cuts KubeNDT off. See [The Management Port](#the-management-port).
 8. **Disk overlay**: QEMU does not open the image's `/vyos.qcow2` for writing, which would make the container runtime copy the whole file into every pod. `entrypoint.sh` creates a thin qcow2 next to the seed with the image's disk as its backing file, and the guest writes there. It goes with the pod, as the guest's state always did.
 9. **NIC hotplug**: QEMU's control socket (QMP) is open on a unix socket in the pod, and every NIC and its backend carry an id by the interface's name (`nic-eth2`, `net-eth2`). `kubendt-hotplug add|del ethN`, run by the backend, gives the running guest a NIC for a pod interface that appeared after boot, or takes one away, so a link added or removed does not restart the guest. See [NIC Hotplug](#nic-hotplug).
-10. **Cluster passthrough (eth0)**: the pod's primary CNI interface is passed through like any data NIC (tap0 + TC redirect, same MAC). Its cluster IP and default route move into the VyOS config, so the guest is reachable at the pod IP and can `enable_snat eth0` like the native-container routers. The slirp NIC stays as a loopback-only backend channel, renamed to `eth999`. See [Cluster Passthrough (eth0)](#cluster-passthrough-eth0).
+10. **Cluster passthrough (eth0)**: the pod's primary CNI interface is passed through like any data NIC (tap0 + TC redirect, same MAC). Its cluster IP and default route move into the VyOS config, so the guest is reachable at the pod IP and can `enable_snat eth0` like the native-container routers. See [Cluster Passthrough (eth0)](#cluster-passthrough-eth0).
 
 ---
 
@@ -99,7 +99,7 @@ This section walks through building a VyOS router from complete scratch.
 > ./build-vyos-qcow2.sh                            # the pinned rolling → ./vyos.qcow2
 > ./build-vyos-qcow2.sh latest                     # the newest rolling, to be tested first
 > ./build-vyos-qcow2.sh --list                     # what's available, newest first
-> ./build-vyos-qcow2.sh 2026.07.29-0032-rolling    # a specific release
+> ./build-vyos-qcow2.sh 2026.12.10-0019-rolling    # a specific release
 > ./build-vyos-qcow2.sh -o /tmp/vyos.qcow2 -s 20   # custom output path / disk size (GB)
 > ./build-vyos-qcow2.sh --engine docker            # force a container engine
 > ```
@@ -116,10 +116,10 @@ mkdir -p ~/vyos-build
 cd ~/vyos-build
 
 # Download any VyOS rolling release
-wget https://github.com/vyos/vyos-nightly-build/releases/download/2026.07.29-0032-rolling/vyos-2026.07.29-0032-rolling-generic-amd64.iso
+wget https://github.com/vyos/vyos-nightly-build/releases/download/2026.12.10-0019-rolling/vyos-2026.12.10-0019-rolling-generic-amd64.iso
 
 # Verify checksum (optional)
-sha256sum vyos-2026.07.29-0032-rolling-generic-amd64.iso
+sha256sum vyos-2026.12.10-0019-rolling-generic-amd64.iso
 ```
 
 #### Step 1.2: Create QCOW2 Disk
@@ -145,7 +145,7 @@ qemu-system-x86_64 \
   -m 2048 \
   -smp 2 \
   -drive file=vyos.qcow2,if=virtio \
-  -drive file=vyos-2026.07.29-0032-rolling-generic-amd64.iso,media=cdrom \
+  -drive file=vyos-2026.12.10-0019-rolling-generic-amd64.iso,media=cdrom \
   -nographic \
   -serial mon:stdio
 ```
@@ -159,7 +159,7 @@ vyos@vyos:~$ install image
 Welcome to VyOS installation!
 This command will install VyOS to your permanent storage.
 Would you like to continue? [y/N] y
-What would you like to name this image? (Default: 2026.07.29-0032-rolling) <Enter>
+What would you like to name this image? (Default: 2026.12.10-0019-rolling) <Enter>
 Please enter a password for the "vyos" user: vyos
 WARNING: Default password used. Consider changing it on next login.
 Please confirm password for the "vyos" user: vyos
@@ -182,11 +182,7 @@ Which file would you like as boot config? (Default: 1) <Enter>
 
 Once installation completes, shut the VM down (`poweroff` from inside, or `Ctrl-A X` on the QEMU monitor). The resulting `vyos.qcow2` is your **virgin** image, no further manual edits are needed.
 
-> [!IMPORTANT] Everything that used to be added by hand to this qcow2, the preconfig hook, the udev rule for non-sequential interface names, the helper script, is now injected automatically by `customize-qcow2.sh` (a `guestfish` wrapper) during the Docker build (see [Phase 3](#phase-3-create-dockerfile)). Drop `vyos.qcow2` straight into the build context and the customizer stage will produce the final image.
-
-#### Step 1.4: (Removed) Preconfig Script Injection
-
-This step was previously a manual `vi /config/scripts/vyos-preconfig-bootup.script` inside the running VM. It is no longer needed: Stage 1 of the multi-stage Dockerfile runs [`customize-qcow2.sh`](customize-qcow2.sh) which uses `guestfish` to upload [`vyos-preconfig-bootup.script`](vyos-preconfig-bootup.script) into the qcow2 at `/opt/vyatta/etc/config/scripts/vyos-preconfig-bootup.script` automatically. Skip ahead to [Phase 3](#phase-3-create-dockerfile).
+> [!IMPORTANT] Everything the image adds to this qcow2, the seed unit, the sshd of the management port and the guest tools, is injected by `customize-qcow2.sh` (a `guestfish` wrapper) during the Docker build (see [Phase 3](#phase-3-create-dockerfile)). Drop `vyos.qcow2` straight into the build context and the customizer stage will produce the final image.
 
 #### Phase 2: Create Launch Script
 
@@ -195,10 +191,10 @@ The `entrypoint.sh` script is the heart of the operation. It:
 1. Generates a fresh per-pod management SSH keypair and detects pod data interfaces (eth1, eth2, …), reading each veth's MAC.
 2. Captures `eth0`'s cluster IP, MAC and default gateway for the cluster passthrough, then hands them over to the guest (see [Cluster Passthrough (eth0)](#cluster-passthrough-eth0)).
 3. Creates a TAP device per interface (tap0 for `eth0`, tapN for data NICs) and wires it to the pod-side veth via `tc` ingress redirects (L2 passthrough).
-4. Generates the per-pod `config.boot` from `startup.cfg.tpl` (hostname, cluster `eth0` block + default route, mgmt IP/SSH key, dataplane `ethN { hw-id <MAC> address <IP> … }` blocks).
-5. Wraps the generated `config.boot` in a `cidata`-labelled ISO image (seed CD-ROM) for `vyos-preconfig-bootup.script` to mount and apply at first boot.
-6. Emits the MAC→ifname table to the guest via QEMU SMBIOS Type 11 (one `-smbios type=11,value=kubendt-netmap:<MAC>=<ifname>` arg per NIC, including `eth0` and the slirp NIC's rename to `eth999`), so the build-time udev rule can rename NICs to non-sequential names like `eth10` before VyOS' own naming rule runs.
-7. Launches QEMU with the customised qcow2, the seed CD-ROM, and one `virtio-net-pci` device per passthrough interface using the pod-side MAC verbatim.
+4. Generates the per-pod `config.boot` from `startup.cfg.tpl` (hostname, cluster `eth0` block + default route, the API key, dataplane `ethN { hw-id <MAC> address <IP> … }` blocks).
+5. Wraps the generated `config.boot` and the public half of the management key in a `cidata`-labelled ISO image (seed CD-ROM), which `kubendt-seed` reads in the guest before it names its NICs.
+6. Writes the `ssh_qemu` and `vyos_api` wrappers, which reach the guest through its management port.
+7. Launches QEMU with the customised qcow2, the seed CD-ROM, the management port and one `virtio-net-pci` device per passthrough interface using the pod-side MAC verbatim.
 
 The full file (`entrypoint.sh`) sits next to this README, it's the canonical reference for environment variables and the exact flow. The header block:
 
@@ -211,7 +207,7 @@ The full file (`entrypoint.sh`) sits next to this README, it's the canonical ref
 # 2. Creation of TAP devices + TC ingress redirects for L2 passthrough
 # 3. Dynamic config.boot generation from startup.cfg.tpl
 # 4. Seed CD-ROM build (cidata-labelled ISO carrying config.boot)
-# 5. MAC -> ifname netmap exposed via SMBIOS Type 11 for early-boot udev rename
+# 5. The ssh_qemu and vyos_api wrappers over the guest's management port
 # 6. QEMU VM launch with KVM acceleration
 #
 # Variables (settable via environment):
@@ -227,24 +223,24 @@ The full file (`entrypoint.sh`) sits next to this README, it's the canonical ref
 
 #### Why the release is pinned
 
-The script builds `2026.07.29-0032-rolling` unless told otherwise, because that is the release the image is validated with (example 6 of `experiments/regression.py`), and the rollings from 2026.09 on do not work with this image as it is. VyOS reworked interface naming (T3871): `vyos-router` now runs `vyos-net-name-resolve.service` right after the config migration and before the preconfig hook, so the naming pass only sees the stock `config.boot` of the qcow2, whose `ethernet eth0` node has no `hw-id` (the customizer strips them so the netmap names win at udev time). The pass treats such a node as pending, hands the NICs fresh bootstrap names, and prints `interface 'eth0' still has no hw-id configured after this boot's naming pass`; then the per-pod `config.boot` lands from the seed CD-ROM, references names that no longer exist, and the load ends in `Configuration error`, with no ssh and no API. The same misclassification was reported upstream (vyos-1x PR 5455) and set aside for a larger rework (PR 5479) that binds names to PCI slots through a persistent store and drops `hw-id` altogether. That design fits this image, whose PCI slot layout is fixed by the entrypoint, so the next move is to adapt the naming to it once it ships in a rolling, not to chase the transitional pass. To try a newer release: `./build-vyos-qcow2.sh latest`, build the image, and run `python3 experiments/regression.py 6` against a cluster with it; if the routers never get Ready, read the serial console in the pod log for the naming warning above.
+The script builds `2026.12.10-0019-rolling` unless told otherwise, because that is the release the image is validated with (example 6 of `experiments/regression.py`). A rolling is a nightly build, and VyOS has changed how it names interfaces more than once: the rollings of 2026.09 and 2026.10 added a naming pass inside `vyos-router`, and since 2026.11 names are bound to hardware slots in a store of VyOS's own and `hw-id` is gone from its config (see [Interface Naming Inside The Guest](#interface-naming-inside-the-guest)). To try a newer release: `./build-vyos-qcow2.sh latest`, build the image, and run `python3 experiments/regression.py 6` against a cluster with it; if the routers never get Ready, read the serial console in the pod log.
 
 ### Phase 3: Create Dockerfile
 
 The build is split into **two stages** so libguestfs only lives in the build environment, not in the final runtime image:
 
-- **Stage 1 (`customizer`)** runs [`customize-qcow2.sh`](customize-qcow2.sh) inside a Debian builder. The script uses `guestfish` (from `libguestfs-tools`) to inject three files into the qcow2:
-  - `vyos-preconfig-bootup.script` → `/opt/vyatta/etc/config/scripts/` (the old Phase 1.4 step)
-  - `64-kubendt-net.rules` → `/etc/udev/rules.d/` (interface-naming fix, see [Interface Naming Inside The Guest](#interface-naming-inside-the-guest))
-  - `kubendt-net-name` → `/usr/local/bin/` (helper called by the udev rule)
+- **Stage 1 (`customizer`)** runs [`customize-qcow2.sh`](customize-qcow2.sh) inside a Debian builder. The script uses `guestfish` (from `libguestfs-tools`) to inject into the qcow2:
+  - `kubendt-seed` → `/usr/local/bin/` and its unit, enabled (the per-pod config before the NICs are named, see [Interface Naming Inside The Guest](#interface-naming-inside-the-guest))
+  - `kubendt-sshd-port` → `/usr/local/bin/`, its unit, enabled, and `kubendt-sshd_config` → `/etc/kubendt/sshd_config` (see [The Management Port](#the-management-port))
+  - the static `iperf3` → `/usr/local/bin/` (see [Guest tools](#guest-tools))
 
-  It also applies a few small patches to the stock image. The GRUB boot-menu timeout goes to 0 (5 seconds of dead time per pod start, and the file that holds it moved to `grub.cfg.d/20-vyos-defaults-autoload.cfg` in recent releases, so both locations are handled). And the `hw-id` lines are stripped from the stock `config.boot`, because at udev coldplug they take priority over the SMBIOS netmap and would steal `eth0` from the cluster passthrough (see the [troubleshooting entry](#interface-ends-up-as-eth4-or-any-unexpected-name-inside-vyos)).
+  It also patches the stock image: the GRUB boot-menu timeout goes to 0 (5 seconds of dead time per pod start, and the file that holds it moved to `grub.cfg.d/20-vyos-defaults-autoload.cfg` in recent releases, so both locations are handled).
 
   Two more exist because a pod's disk is thrown away with the pod, so every start is the guest's first boot. The kernel line of the image's GRUB entry loses `rootdelay=5` and gains `quickusbmodules`: the first is a plain sleep before looking for a disk that virtio has there at once, the second stops live-boot from waiting for USB storage. And the `en_US.UTF-8` locale and the UTC time zone go into the overlay as a first boot leaves them, state files of live-config included, so no pod generates them again. The build stops if the kernel line is not the expected one.
 
 - **Stage 2** is the actual runtime image: only QEMU + a handful of tooling, with the customised qcow2 `COPY --from=customizer`. No libguestfs.
 
-> **Why guestfish and not `virt-customize`:** the higher-level `virt-customize` always invokes `inspect-os` first, and libguestfs' inspector does not recognise VyOS' SquashFS+overlayfs layout (the real rootfs lives inside `/boot/<version>/<version>.squashfs`, and nothing identifies the OS at the top of any partition). It aborts with `no operating systems were found in the guest image` before it can run any `--upload`. `guestfish` is the lower-level tool, no inspection, you tell it which partition to mount and where to write. `customize-qcow2.sh` is a thin wrapper that auto-detects the per-release version directory and runs the three uploads.
+> **Why guestfish and not `virt-customize`:** the higher-level `virt-customize` always invokes `inspect-os` first, and libguestfs' inspector does not recognise VyOS' SquashFS+overlayfs layout (the real rootfs lives inside `/boot/<version>/<version>.squashfs`, and nothing identifies the OS at the top of any partition). It aborts with `no operating systems were found in the guest image` before it can run any `--upload`. `guestfish` is the lower-level tool, no inspection, you tell it which partition to mount and where to write. `customize-qcow2.sh` is a thin wrapper that auto-detects the per-release version directory and runs the uploads.
 
 ```dockerfile
 # syntax=docker/dockerfile:1.6
@@ -263,9 +259,11 @@ ENV LIBGUESTFS_BACKEND=direct
 
 WORKDIR /work
 COPY vyos.qcow2                      /work/vyos.qcow2
-COPY 64-kubendt-net.rules            /work/64-kubendt-net.rules
-COPY kubendt-net-name                /work/kubendt-net-name
-COPY vyos-preconfig-bootup.script    /work/vyos-preconfig-bootup.script
+COPY kubendt-seed                    /work/kubendt-seed
+COPY kubendt-seed.service            /work/kubendt-seed.service
+COPY kubendt-sshd-port               /work/kubendt-sshd-port
+COPY kubendt-sshd-port.service       /work/kubendt-sshd-port.service
+COPY kubendt-sshd_config             /work/kubendt-sshd_config
 COPY customize-qcow2.sh              /work/customize-qcow2.sh
 
 RUN chmod +x /work/customize-qcow2.sh \
@@ -286,14 +284,18 @@ RUN apt update && apt install -y \
     coreutils \
     genisoimage \
     openssh-client \
+    curl \
     whois \
+    python3-minimal \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=customizer /work/vyos.qcow2 /vyos.qcow2
 COPY entrypoint.sh                     /entrypoint.sh
 COPY startup.cfg.tpl                   /startup.cfg.tpl
+COPY kubendt-hotplug                   /usr/local/bin/kubendt-hotplug
+COPY kubendt-port-connect              /usr/local/bin/kubendt-port-connect
 
-RUN chmod +x /entrypoint.sh
+RUN chmod +x /entrypoint.sh /usr/local/bin/kubendt-hotplug /usr/local/bin/kubendt-port-connect
 
 CMD ["/entrypoint.sh"]
 ```
@@ -320,10 +322,11 @@ cp /path/to/vyos.qcow2                        ./
 cp /path/to/Dockerfile.kubendt                ./Dockerfile.kubendt
 cp /path/to/entrypoint.sh                     ./
 cp /path/to/startup.cfg.tpl                   ./
-cp /path/to/vyos-preconfig-bootup.script      ./
-cp /path/to/64-kubendt-net.rules              ./
-cp /path/to/kubendt-net-name                  ./
 cp /path/to/customize-qcow2.sh                ./
+cp /path/to/kubendt-seed*                     ./
+cp /path/to/kubendt-sshd*                     ./
+cp /path/to/kubendt-port-connect              ./
+cp /path/to/kubendt-hotplug                   ./
 
 # Build (customize-qcow2.sh runs in Stage 1, runtime image is produced in Stage 2)
 podman build -t vyos-router:dev -f Dockerfile.kubendt .
@@ -443,9 +446,9 @@ QEMU_ARGS+=(
 This identity mapping is important for two reasons:
 
 1. **TC redirect is L2-transparent.** Frames generated by the guest exit `tapN`, are mirrored back to the pod `ethN` by the ingress filter, and reach peer pods unchanged. Since both sides carry the same MAC, peers see the address they expect.
-2. **VyOS' `hw-id` pinning works.** `entrypoint.sh` writes `ethernet ethN { hw-id <MAC> ... }` in the per-pod `config.boot`, and the build-time udev rule (`64-kubendt-net.rules`) keys its rename on the same MAC. Both refer to the **pod-side MAC**, which is exactly what the guest virtio-net device ends up with, so the chain stays consistent.
+2. **VyOS finds each NIC by it.** `entrypoint.sh` writes `ethernet ethN { hw-id <MAC> mac <MAC> ... }` in the per-pod `config.boot`, and VyOS names each NIC at boot by looking its MAC up there (see [Interface Naming Inside The Guest](#interface-naming-inside-the-guest)). That is the **pod-side MAC**, exactly what the guest virtio-net device ends up with. `mac` is what stays in the running config, and where the backend reads an interface's MAC.
 
-The only NIC whose MAC is invented is the internal management one (`eth999`, MAC `52:54:00:12:34:56`), because it lives on QEMU's user-mode slirp network and never crosses to the pod side. Every other NIC, including the `eth0` cluster passthrough, carries the pod-side MAC verbatim.
+Every NIC of the guest, the `eth0` cluster passthrough included, carries the pod-side MAC verbatim.
 
 ### Cluster Passthrough (eth0)
 
@@ -453,25 +456,38 @@ The pod's primary CNI interface (`eth0`, flannel) is passed through to the guest
 
 1. `entrypoint.sh` captures `eth0`'s MAC, IPv4 and default gateway **before** touching anything (deleting the only IPv4 would purge the default route).
 2. The generated `config.boot` gets an `ethernet eth0 { address <podIP> hw-id <podMAC> ... }` block plus a static default route via the pod's own gateway.
-3. The address and route are removed from the pod side and `eth0` is wired to `tap0`. The container keeps only loopback, which is all that `kubectl exec` and the `ssh_qemu` hostfwd need.
+3. The address and route are removed from the pod side and `eth0` is wired to `tap0`. The container keeps only loopback, which is all that `kubectl exec` needs.
 
 What this buys
 
 - The router is **reachable at the pod's cluster IP** from other pods. MACs are identical on both sides, so ARP and conntrack behave as if the guest were the pod, and a Kubernetes `Service` in front works too.
 - `enable_snat eth0` works like on the native-container routers, so a VyOS node can be the twin's internet gateway. The backend guard allows `enable_snat`/`disable_snat` and a firewall rule on `eth0` and rejects everything else.
-- Guest DNS/NTP use a real kernel path out of `eth0` instead of slirp's userspace NAT.
+- Guest DNS/NTP go out of `eth0` like any pod's.
 
-PCI slot layout matters here. The guest kernel names NICs in slot order, so the passthrough NIC sits at `0x05` (kernel `eth0`, rename no-op), data NICs keep `0x06+`, and the slirp NIC moves to `0x1e` so its rename to `eth999` never collides. Without the passthrough (no `eth0` or no IPv4 in the pod), slirp takes `0x05` as before and the guest has no `eth0`.
+The PCI slot layout is fixed, so a NIC always sits at the same slot: the passthrough NIC at `0x05`, data NICs from `0x06` to `0x1e` (which caps them at 25) and the controller of the management port at `0x1f`. Without the passthrough (no `eth0` or no IPv4 in the pod) the guest has no `eth0` and no default route.
 
-On the security side, the guest's sshd still binds `listen-address 192.168.255.15` (slirp IP), so the management key is not exposed on the cluster network. SSH at the cluster IP is a deliberate user action (`set service ssh listen-address <podIP>`), not a side effect.
+On the security side, the boot config has no `service ssh`, the API's nginx listens on the guest's loopback alone and the management port has no address at all, so neither the management key nor the API is exposed on the cluster network or on a data link. SSH at the cluster IP is a deliberate user action (`set service ssh listen-address <podIP>`), not a side effect.
+
+### The Management Port
+
+KubeNDT does not enter the guest through its network. `ssh_qemu` and `vyos_api` go through a virtio-serial port, a byte stream between QEMU and the guest that the guest's network never sees, so no firewall policy, route or change to `service ssh` in the guest cuts the platform off from a router that is otherwise fine. The guest has no NIC of the platform's own either: every interface it has is one of the topology, plus `eth0`.
+
+- **QEMU** gets a `virtio-serial-pci` controller and a port named `org.kubendt.ssh.0`, whose other end is the unix socket `/run/kubendt-ssh.sock` in the pod.
+- **In the guest**, [`kubendt-sshd-port`](kubendt-sshd-port) (a unit of the image) hands the port to an `sshd -i` of its own, with [`/etc/kubendt/sshd_config`](kubendt-sshd_config), a host key made at the first start and the pod's public key, which `kubendt-seed` takes from the seed CD-ROM. None of it is VyOS's ssh service, so deleting or changing that one does not matter.
+- **In the pod**, `ssh_qemu` is ssh with [`kubendt-port-connect`](kubendt-port-connect) as its `ProxyCommand`. One master connection carries every call and every shell (`ControlPersist=300`, and the guest's sshd allows 100 sessions on it). The port takes one client, so the master goes up under a lock and a call never attaches on its own. A terminal works as over any ssh.
+- **`vyos_api`** runs `curl` inside the guest through `ssh_qemu`, against the socket the API daemon listens on (`/run/api.sock`). VyOS's nginx is not in the way, so the wrapper says the two things the backend sends a request again for as it knows them: a guest that is not there, checked before anything is sent (`curl: (7)`), and the API daemon gone with no answer at all (nginx's `502 Bad Gateway`). A connection lost with the request already sent, or an answer cut half way, is neither, since the commit may have gone in.
+
+The port outlives its clients, so a new one may find what the last session left, or an sshd that never saw its client go. Each attach therefore opens with a greeting: the client says `kubendt-hello <n>` until the guest's side answers `kubendt-ready <n>`, then `kubendt-go <n>`, and only then does sshd get the port.
+
+When the port does not answer, the serial console is the other way in: `kubectl attach -it <pod>`, or the serial shell of the node in KubeNDT.
 
 ### NIC Hotplug
 
 With KubeNDT Meshnet a link added to a running pod shows up in it as a new interface, and one removed goes. [`kubendt-hotplug`](kubendt-hotplug) does for that one interface what `entrypoint.sh` does for all of them at boot.
 
-`kubendt-hotplug add eth3`: the tap and the two TC redirects, the link MTU, `netdev_add` and `device_add` over QMP with the pod interface's MAC, and then the guest's side. The guest names a NIC that appears after boot as its kernel does, the next free `ethN`: VyOS's naming script does nothing once the boot is over, and config for an interface that is not there yet is refused, so the name cannot be pinned beforehand. The helper renames it in the guest to the pod interface's name before anything is configured on it, and commits its `hw-id`, addresses, MTU and offloads through the API. Only then do the addresses leave the pod's interface. A failure undoes what was done, the pod keeps its addresses and the helper exits non-zero.
+`kubendt-hotplug add eth3`: the tap and the two TC redirects, the link MTU, and then the NIC. It picks a free PCI slot, binds the pod interface's name to that slot in the guest's name store (see [Interface Naming Inside The Guest](#interface-naming-inside-the-guest)) and only then does `netdev_add` and `device_add` over QMP with the pod interface's MAC, so the NIC shows up in the guest under its name. Its MAC, addresses, MTU and offloads are committed through the API. Only then do the addresses leave the pod's interface. A failure undoes what was done, the pod keeps its addresses and the helper exits non-zero.
 
-`kubendt-hotplug del eth3`: the guest's interface config first, then `device_del`, `netdev_del`, the tap and the redirect. The order matters: with the NIC gone VyOS no longer lets that interface's config be deleted. It needs nothing of the pod's interface, which Meshnet may already have taken. What else in the guest's config names the interface, an OSPF network or a NAT rule, is left alone.
+`kubendt-hotplug del eth3`: the guest's interface config first, then `device_del`, `netdev_del`, the tap, the redirect and the name's entry in the store. The order matters: with the NIC gone VyOS no longer lets that interface's config be deleted. It needs nothing of the pod's interface, which Meshnet may already have taken. What else in the guest's config names the interface, an OSPF network or a NAT rule, is left alone.
 
 Both are safe to run twice, take one lock and give up after 25 seconds, under the backend's exec deadline. The backend knows an image can do this by the helper being there (`test -x /usr/local/bin/kubendt-hotplug`); a router on an older image is recreated on a link change, as before. A guest rebooted from inside comes back on the seed's config, so a NIC added since is unconfigured there, as everything KubeNDT applied is.
 
@@ -481,42 +497,28 @@ The driver declares, through `GuestToolProvider`, which of the platform's tools 
 
 ### Interface Naming Inside The Guest
 
-VyOS' built-in interface-naming udev rule (`/etc/udev/rules.d/65-vyos-net.rules`) looks up each NIC's MAC in `/opt/vyatta/etc/config/config.boot` at coldplug time and renames it to whatever the config says (`ethernet eth10 { hw-id ... }` → rename to `eth10`). The catch in our setup: at coldplug time the per-pod `config.boot` is **still on the seed CD-ROM**, `vyos-preconfig-bootup.script` copies it to disk later, after udev has already run.
+VyOS binds an interface name to the slot its hardware sits in. The bindings live in a store of its own, `/opt/vyatta/etc/config/interface-mapping.json`, which it renders as systemd link files (`/etc/systemd/network/10-vyos-<name>.link`) for udev to apply. A config from before that design carries each NIC's MAC as `hw-id`, and VyOS migrates it at boot: every `hw-id` becomes a binding of that name to the slot where the MAC is found, and the naming pass that follows renames the NICs accordingly, holes and non-consecutive names (`eth10`) included.
 
-The consequence is that during coldplug, VyOS' rule only sees the management NIC's MAC mapping in the stock `config.boot`. For every data NIC it falls back to `vyos_net_name`'s biosdevname-style fallback, which always returns sequential names (`eth1, eth2, eth3, …`) by PCI scan order. So:
-
-- A topology with `eth1, eth2, eth3` works by sheer coincidence, pod-side and biosdevname-fallback names happen to match.
-- A topology with `eth10` (or any hole / non-consecutive name) is renamed by the kernel to `eth4` (the next sequential). When VyOS later commits the config.boot, `interfaces ethernet eth10` fails with `Interface "eth10" does not exist`.
-
-**Fix** (baked into the qcow2 by the customizer stage of the Dockerfile):
-
-1. **`/etc/udev/rules.d/64-kubendt-net.rules`** runs _before_ VyOS' own rule (lower numeric prefix). It calls a small helper and, if the MAC has a desired name in the netmap, sets `ENV{VYOS_IFNAME}=<name>`.
-2. **`/usr/local/bin/kubendt-net-name`** reads the MAC→ifname table from `/sys/firmware/dmi/entries/11-*/raw` (SMBIOS Type 11 "OEM Strings"). The table is provided per-pod by `entrypoint.sh` via one `-smbios type=11,value=kubendt-netmap:<MAC>=<ifname>` per data NIC, and is exposed by the kernel's DMI driver in early boot, well before any udev rule fires.
-3. **VyOS' rule then takes its "predefined" branch**: it calls `vyos_net_name <kernel_name> <MAC> <VYOS_IFNAME>` with three arguments, which bypasses the biosdevname fallback and renames the NIC directly to the predef name.
+The image relies on exactly that. `entrypoint.sh` writes the per-pod `config.boot` in the older form, with an `hw-id` per interface, and all the image has to get right is _when_ that file reaches the disk: before `vyos-router` starts. [`kubendt-seed.service`](kubendt-seed.service) is ordered before udev's coldplug and before `vyos-router`, mounts the seed CD-ROM (`cidata`) and copies `config.boot` to `/opt/vyatta/etc/config/`, along with the key of the management port.
 
 ```text
-QEMU host                       │ Guest (VyOS)
-─────────────────────────────── │ ─────────────────────────────────────────
-for each data NIC:              │
-  -smbios type=11,              │   /sys/firmware/dmi/entries/11-0/raw
-    value=kubendt-netmap:       │            ↑
-       <MAC>=<ifname>           │            │ kubendt-net-name
-                                │            │   (parses with tr '\0' '\n')
-                                │            │            ↑
-                                │            │   64-kubendt-net.rules
-                                │            │   sets ENV{VYOS_IFNAME}=eth10
-                                │            ↓
-                                │   65-vyos-net.rules: calls vyos_net_name
-                                │   with predef → kernel renames to eth10
-                                │            ↓
-                                │   later: vyos-preconfig copies config.boot
-                                │   from /dev/sr0, VyOS commits, eth10 exists
-                                │   → success
+entrypoint.sh (pod)                      │ Guest (VyOS)
+──────────────────────────────────────── │ ─────────────────────────────────────────
+config.boot:                             │   kubendt-seed.service
+  ethernet eth10 { hw-id <MAC> ... }     │     copies config.boot from /dev/sr0
+seed CD-ROM (cidata)                     │            ↓
+-device virtio-net-pci,mac=<MAC>,        │   vyos-router: migrates config.boot,
+        addr=0x7                         │     eth10 → the slot of <MAC> in the store
+                                         │            ↓
+                                         │   vyos-net-name-resolve: renames the NIC
+                                         │     in that slot to eth10
+                                         │            ↓
+                                         │   vyos-router loads the config
 ```
 
-If the helper finds no entry for a given MAC (e.g. the mgmt NIC, whose MAC is already in the stock `config.boot`), `VYOS_IFNAME` stays empty and VyOS' rule runs unchanged, so the fix is strictly additive, with no regression for already-working configurations.
+VyOS's own hook for a boot config, `vyos-preconfig-bootup.script`, runs after that naming pass. A config that arrives then finds the NICs named in sequence (`eth0, eth1, eth2, …`) by PCI order, and its `eth10` fails with `Interface "eth10" does not exist`, which leaves the router with no config at all.
 
-> **Why SMBIOS Type 11 and not QEMU `-fw_cfg`:** the first iteration of this fix used `-fw_cfg name=opt/kubendt/netmap,file=...` because it's the obvious "early-boot key/value" channel in QEMU. It does not work against VyOS, because VyOS' custom kernel builds with `CONFIG_FW_CFG_SYSFS` **unset**, `/sys/firmware/qemu_fw_cfg/` never appears and the `qemu_fw_cfg` module isn't shipped either. SMBIOS Type 11 only needs `CONFIG_DMI=y`, which is ubiquitous (and confirmed `y` in `/proc/config.gz` on the VyOS guest), and is parsed by the kernel core, not by a module. No additional dependencies in the guest other than `tr`, `awk` and `grep`, all present in a base VyOS install.
+A NIC added to a running guest is named the same way: `kubendt-hotplug` writes the binding of its name to its slot into the store before the NIC appears (see [NIC Hotplug](#nic-hotplug)).
 
 ### Config.boot Generation
 
@@ -541,23 +543,6 @@ get_data_ifaces() {
 # 3. Number of interfaces is variable (1-N replicas)
 ```
 
-### SSH and `disable-host-validation`
-
-The `startup.cfg.tpl` includes `disable-host-validation` in the SSH service block:
-
-```
-service {
-    ssh {
-        disable-host-validation
-        ...
-    }
-}
-```
-
-This disables reverse-DNS lookups on incoming SSH connections. Without it, VyOS sshd performs a PTR lookup for the client IP (typically the QEMU slirp address `10.0.2.2`) on every SSH connection. If the router has no working upstream DNS (e.g. it routes through another router with no internet access), this lookup times out after ~20-25 seconds, making every KubeNDT backend call to the guest appear to hang for that duration.
-
----
-
 ## Entrypoint Environment Variables
 
 All runtime behaviour of `entrypoint.sh` can be tuned without rebuilding the image by setting environment variables in the pod spec (or `topology-network.json` `env` field).
@@ -574,13 +559,9 @@ All runtime behaviour of `entrypoint.sh` can be tuned without rebuilding the ima
 | `USERNAME` | `vyos` | VyOS login username created in the boot config. |
 | `PASSWORD` | `vyos` | VyOS login password (plain-text; hashed by the entrypoint via `mkpasswd`). |
 | `NAMESERVERS` | `1.1.1.1,8.8.8.8` | Comma-separated list of DNS nameservers written into the boot config. |
-| `SSH_FORWARD_PORT` | `2222` | Host port (on `127.0.0.1`) forwarded to the VyOS guest SSH port 22 via QEMU user-mode networking. Must be unique per pod on the same node. |
-| `HTTPS_FORWARD_PORT` | `8443` | Host port (on `127.0.0.1`) forwarded to the VyOS guest HTTP API port 443. Used by the `vyos_api` wrapper. |
+| `SSH_PORT_SOCKET` | `/run/kubendt-ssh.sock` | The pod's end of the guest's management port, which `ssh_qemu` attaches to. |
 | `KUBENDT_LINK_MTU` | unset | MTU set at boot on the pod's data interfaces, their taps and the guest's ethernet interfaces (not `eth0`, and not a host uplink, which keeps the host network's MTU). The backend sets it from its own `KUBENDT_LINK_MTU` (1450 by default) so its MTU pass finds nothing to commit; unset, the kernel's defaults stay and the pass sets them after boot. |
 | `KUBENDT_LINK_ADDRESSES` | unset | Extra addresses per data interface, `eth1=a,b;eth2=c`, written into the guest's boot config next to the ones the pod's interfaces carry. The backend sets it when a link declares more than one address on an end; unset, the guest gets the pod's addresses only. |
-| `MGMT_NET` | `192.168.255.0/24` | QEMU user-mode management network prefix. |
-| `MGMT_GATEWAY` | `192.168.255.2` | Gateway IP within the management network (assigned by QEMU slirp). |
-| `MGMT_VM_IP` | `192.168.255.15/24` | IP assigned to the VyOS guest on the management network. |
 | `WORKDIR` | `/run/vyos-seed` | Working directory for the generated seed files and the disk overlay. |
 | `QMP_SOCKET` | `/run/kubendt-qmp.sock` | QEMU's control socket, which `kubendt-hotplug` talks to. |
 | `REWIRE_PAIRS_FILE` | `/run/kubendt-rewire-pairs` | The interfaces `kubendt-rewire-tc` redoes the redirects of, kept current by `kubendt-hotplug`. |
@@ -608,7 +589,7 @@ The same value also propagates to the pod's `kubendt/runtime` label at StatefulS
 | Property   | Value                                                        |
 | ---------- | ------------------------------------------------------------ |
 | `Pattern`  | `^eth\d+$`                                                   |
-| `Reserved` | `eth0` (cluster passthrough), `eth999` (internal management) |
+| `Reserved` | `eth0` (cluster passthrough)                                   |
 
 These constraints are enforced **at the API boundary** by both `DeployNetwork` and `ModifyNetwork`. A topology with `localIntf: "miau"` on a VyOS endpoint, or with `eth0` (which would clash with the cluster passthrough NIC), is rejected with `400 Bad Request` before any pods or topology CRDs are touched. Example error:
 
@@ -630,12 +611,12 @@ The KubeNDT backend talks to VyOS pods through the guest's **HTTP API** for the 
 | `vyos_ssh_cli` | Op-mode via SSH | ad-hoc `show ...` queries and custom actions |
 | `vyos_ssh_apply` | Configure via SSH | legacy/rescue path (`vbash` herestring), no longer used by the action pipeline |
 
-The API executors route through `vyos_api`, a curl wrapper inside the pod that POSTs to the guest over a second loopback hostfwd (`127.0.0.1:8443 → guest 443`). The API is enabled in the seed `config.boot` with a per-pod key generated by `entrypoint.sh` (like the SSH keypair, nothing secret is baked into the image), and it listens only on the internal management IP, never on the cluster network. One `/retrieve` call replaces the old `show interfaces` + `show nat source rules` op-mode pair (~1.8 s each), which is what made `GET /namespaces/ips` slow on VyOS-heavy topologies.
+The API executors route through `vyos_api`, a wrapper inside the pod that runs `curl` in the guest against the API daemon's own socket (see [The Management Port](#the-management-port)). The API is enabled in the seed `config.boot` with a per-pod key generated by `entrypoint.sh` (like the SSH keypair, nothing secret is baked into the image), and its nginx listens only on the guest's loopback, never on the cluster network. One `/retrieve` call replaces the old `show interfaces` + `show nat source rules` op-mode pair (~1.8 s each), which is what made `GET /namespaces/ips` slow on VyOS-heavy topologies.
 
-The SSH executors route through `ssh_qemu`, the wrapper over the loopback SSH hostfwd. Two details are worth knowing.
+The SSH executors route through `ssh_qemu`, ssh over the guest's management port. Two details are worth knowing.
 
-- **Per-pod keypair**. The management SSH key is generated by `entrypoint.sh` on every pod start (`ssh-keygen -t ed25519`). The public half rides the seed `config.boot`.
-- **Connection multiplexing**. The wrapper sets `ControlMaster=auto` with `ControlPersist=300`, so the first call establishes the session and subsequent ones reuse it, skipping the SSH handshake. Stale sockets fall back to a direct connection.
+- **Per-pod keypair**. The management SSH key is generated by `entrypoint.sh` on every pod start (`ssh-keygen -t ed25519`). The public half rides the seed CD-ROM, as a key file for the sshd of the management port and in `config.boot` for VyOS's own.
+- **Connection multiplexing**. One master connection (`ControlPersist=300`) carries every call, so only the first one after a quiet period pays the SSH handshake.
 
 ### Action batching
 
@@ -691,7 +672,7 @@ Rule numbers are derived deterministically from the interface name to avoid coll
 
 ### Firewall capability
 
-The firewall actions write VyOS's own firewall. Forward rules go to `firewall ipv4|ipv6 forward filter` under their numbers. Input and output rules go to the chains `KUBENDT-INPUT` and `KUBENDT-OUTPUT`, which the base chain jumps to after its rule 1 accepts `eth999`: every call of the backend into the guest rides that NIC, so a `drop` policy or a rule matching anything cannot cut it. A rule is deleted before it is set again, since a `set` on VyOS adds to what a rule matches. The `firewall_rules` inspection reads the counters from the guest's nftables (`nft list ruleset`), which start again at each commit of the firewall.
+The firewall actions write VyOS's own firewall: `firewall ipv4|ipv6 forward|input|output filter`, each rule under its number and the policy as the chain's `default-action`. Nothing is kept open for KubeNDT, which reaches the guest outside its network (see [The Management Port](#the-management-port)), so an `input` and an `output` at `drop` leave the router as manageable as before. A rule is deleted before it is set again, since a `set` on VyOS adds to what a rule matches. The `firewall_rules` inspection reads the counters from the guest's nftables (`nft list ruleset`), which start again at each commit of the firewall.
 
 ### Interface state in the UI
 
@@ -723,14 +704,13 @@ tc filter show dev tap1 ingress
 ls -lh /run/vyos-seed/seed.iso
 cat /run/vyos-seed/config.boot
 
-# (from the guest console / ssh_qemu) Verify the seed CD-ROM was mounted:
-mount | grep -E 'sr0|cidata'
+# (from the guest console / ssh_qemu) Verify the seed CD-ROM is there:
+sudo blkid /dev/sr0
 
-# Verify the preconfig script ran (matches the '[preconfig]' tag emitted
-# by /opt/vyatta/etc/config/scripts/vyos-preconfig-bootup.script):
-sudo journalctl -b | grep -F '[preconfig]'
+# Verify the seed unit ran:
+sudo journalctl -b | grep -F 'kubendt-seed'
 # Expected: a single line of the form
-#   vyos-router[...]: [preconfig] Applied /opt/vyatta/etc/config/config.boot from /dev/sr0
+#   kubendt-seed: config.boot in place from /dev/sr0
 
 # Confirm the per-pod config.boot landed on disk:
 cat /opt/vyatta/etc/config/config.boot
@@ -738,57 +718,40 @@ cat /opt/vyatta/etc/config/config.boot
 
 ### Interface ends up as `eth4` (or any unexpected name) inside VyOS
 
-If `show interfaces` inside the guest lists a NIC as `eth4` with no IP and Admin Down when the topology declared something different (e.g. `eth10`), the SMBIOS netmap path isn't taking effect. Check:
+If `show interfaces` inside the guest lists a NIC as `eth4` with no IP and Admin Down when the topology declared something different (e.g. `eth10`), VyOS named it without the per-pod config. Check:
 
 ```bash
-# Inside the pod, confirm the netmap entries were emitted as QEMU args:
-kubectl logs <pod> | grep -E 'kubendt-netmap|SMBIOS'
-# Should show lines like:
-#   [INFO] Building MAC→ifname netmap (SMBIOS Type 11):
-#   [INFO]     kubendt-netmap:e2:64:94:2b:41:20=eth1
-#   [INFO]     kubendt-netmap:7a:c2:64:c5:6a:d8=eth10
+# The seed unit must have put the config in place:
+ssh_qemu "sudo journalctl -b | grep kubendt-seed"
 
-# And the -smbios args ended up on the QEMU cmdline:
-kubectl exec <pod> -- sh -c "ps -o args -A | grep qemu-system | tr ' ' '\\n' | grep kubendt-netmap"
+# What VyOS's naming pass decided this boot, and its store:
+ssh_qemu "cat /run/vyos-net-name-resolve.json /opt/vyatta/etc/config/interface-mapping.json"
+# Expected: every interface of the pod under "interfaces", bound to its slot
+# (eth10 at PCI 0x07 reads ID_NET_NAME_SLOT=ens7), and nothing under "missing".
 
-# Inside the guest VM:
-ssh_qemu "ls /sys/firmware/dmi/entries/ | grep '^11-'"
-# Expected: 11-0  (Type 11 'OEM Strings' entry)
+ssh_qemu "sudo journalctl -b | grep vyos-net-name-resolve"
 
-ssh_qemu "sudo tr '\\0' '\\n' < /sys/firmware/dmi/entries/11-0/raw | grep '^kubendt-netmap:'"
-# Expected: one line per data NIC.
+# The config the pod generated carries a hw-id per interface:
+kubectl exec <pod> -- grep -B3 hw-id /run/vyos-seed/config.boot
 
-# Confirm both files are present in the qcow2:
-ssh_qemu "ls -l /etc/udev/rules.d/64-kubendt-net.rules \
-                /usr/local/bin/kubendt-net-name"
-
-# Confirm the predef branch fired during boot:
-ssh_qemu "sudo journalctl -b | grep 'predefined interface name'"
-# Expected: one line per data NIC, e.g.
-#   vyos_net_name[...]: predefined interface name for 'e6' is 'eth10'
-
-# The full coldplug rename decisions (per NIC: hw-id lookup, predef, final
-# name) are logged by vyos_net_name to:
-ssh_qemu "sudo cat /run/udev/log/vyatta-net-name.coldplug"
-# If a line says "use hw-id ... in config mapped to ..." the STOCK config.boot
-# inside the qcow2 still contains hw-id entries; they take priority over the
-# netmap predef and shift every rename. customize-qcow2.sh strips them at
-# build time. Rebuild the image if they reappear.
 # If SSH is down (commit failed), reach the guest over the serial console:
 #   kubectl attach -it <pod>    # login with vyos / $PASSWORD
 ```
 
-If the rules file or helper are missing inside the qcow2, the build's customizer stage failed silently, re-run with `--no-cache` and verify `customize-qcow2.sh` ran without errors (look for its `"Injecting kubendt assets into ... detected VyOS version dir: ..."` lines in the build log).
+If the unit is missing inside the qcow2, the build's customizer stage failed, re-run with `--no-cache` and verify `customize-qcow2.sh` ran without errors (look for its `"Injecting kubendt assets into ... detected VyOS version dir: ..."` lines in the build log).
 
-If the files are present but `/sys/firmware/dmi/entries/11-0/raw` is missing, QEMU was launched without the `-smbios type=11,...` args, check the kubectl logs for the `"Building MAC→ifname netmap"` section of the entrypoint.
+### `ssh_qemu` does not answer
 
-If `/sys/firmware/dmi/entries/11-0/raw` exists and contains the strings, but the rename still doesn't happen, run `udevadm test` for one of the data interfaces inside the guest to see exactly which rule fires and what `vyos_net_name` is called with.
+```bash
+# The pod's side: the port's socket, the master connection and the last error.
+kubectl exec <pod> -- sh -c 'ls -la /run/kubendt-ssh.sock; ssh -o ControlPath=/run/ssh_qemu.ctl -O check guest; cat /run/ssh_qemu.err'
 
-### SSH latency / 20-25s delay on backend calls
+# The guest's side, from the serial console (kubectl attach -it <pod>):
+systemctl status kubendt-sshd-port
+ls -la /dev/virtio-ports/ /etc/kubendt/
+```
 
-If KubeNDT operations on a VyOS pod take 20-25 seconds, the cause is likely VyOS sshd performing a reverse-DNS lookup on the connecting IP that times out (common when the router has no internet access or no working DNS).
-
-**Fix**: ensure `disable-host-validation` is present in `startup.cfg.tpl` under `service { ssh { ... } }`. This is already included in the current template.
+While the guest boots the port answers before VyOS has loaded its config, about half a minute after the pod starts.
 
 ### The container restarts and says the pod already started a guest
 
@@ -816,12 +779,13 @@ kubectl exec pod -- ls -la /dev/kvm /dev/net/tun
 Building a QEMU-based network node involves:
 
 1. **Creating the virgin image**: OS installation in QCOW2 (Phase 1), no manual edits inside the VM
-2. **Build-time customization**: Stage 1 of the multi-stage Dockerfile runs `customize-qcow2.sh`, a `guestfish` wrapper that detects the VyOS version dir and injects the preconfig hook, the `64-kubendt-net.rules` udev rule, and the `kubendt-net-name` helper into `/boot/<version>/rw/` (the overlayfs upper layer) inside the qcow2
-3. **Per-pod config**: `entrypoint.sh` generates `config.boot` from the actual pod interfaces (including the `eth0` cluster block and the pod's default route) and ships it via a seed CD-ROM, and also emits a MAC→ifname netmap to the guest via QEMU `-smbios type=11` (OEM Strings)
-4. **Early-boot interface rename**: the build-time udev rule consumes the SMBIOS netmap (`/sys/firmware/dmi/entries/11-0/raw`) so non-sequential names (`eth10`, etc.) are renamed correctly _before_ VyOS' own rule runs, see [Interface Naming Inside The Guest](#interface-naming-inside-the-guest)
-5. **TAP + TC**: pod eth ↔ TAP ↔ QEMU userspace ↔ guest eth, for the data NICs _and_ the `eth0` cluster passthrough, so the guest owns the pod's cluster IP and can masquerade twin traffic out of it
-6. **API-level validation**: the VyOS driver declares an `InterfaceNameConstraints` of `^eth\d+$` with `eth0` and `eth999` reserved. The backend rejects invalid names at deploy/modify time
-7. **Containerization**: Stage 2 of the Dockerfile is a slim runtime image with QEMU, the customized qcow2, and the launcher script
-8. **Deployment**: the `VyOSRouterDriver` declares QEMU as its runtime via `drivers_meta.RuntimeProvider`, so KubeNDT applies the QEMU pod spec (KVM device, privileged mode, iface-counts ConfigMap mount, serial shell) automatically. No `qemu` flag in the topology JSON.
+2. **Build-time customization**: Stage 1 of the multi-stage Dockerfile runs `customize-qcow2.sh`, a `guestfish` wrapper that detects the VyOS version dir and injects the seed unit, the sshd of the management port and the guest tools into `/boot/<version>/rw/` (the overlayfs upper layer) inside the qcow2
+3. **Per-pod config**: `entrypoint.sh` generates `config.boot` from the actual pod interfaces (including the `eth0` cluster block and the pod's default route) and ships it via a seed CD-ROM
+4. **Names from the config**: the seed unit puts that `config.boot` on the disk before VyOS starts, so VyOS names the NICs from its `hw-id` lines, non-sequential names (`eth10`, etc.) included, see [Interface Naming Inside The Guest](#interface-naming-inside-the-guest)
+5. **Management port**: `ssh_qemu` and `vyos_api` reach the guest by a virtio-serial port and an sshd of its own, outside the guest's network, see [The Management Port](#the-management-port)
+6. **TAP + TC**: pod eth ↔ TAP ↔ QEMU userspace ↔ guest eth, for the data NICs _and_ the `eth0` cluster passthrough, so the guest owns the pod's cluster IP and can masquerade twin traffic out of it
+7. **API-level validation**: the VyOS driver declares an `InterfaceNameConstraints` of `^eth\d+$` with `eth0` reserved. The backend rejects invalid names at deploy/modify time
+8. **Containerization**: Stage 2 of the Dockerfile is a slim runtime image with QEMU, the customized qcow2, and the launcher script
+9. **Deployment**: the `VyOSRouterDriver` declares QEMU as its runtime via `drivers_meta.RuntimeProvider`, so KubeNDT applies the QEMU pod spec (KVM device, privileged mode, iface-counts ConfigMap mount, serial shell) automatically. No `qemu` flag in the topology JSON.
 
 The result is a full-featured network OS running inside Kubernetes, with full control over interfaces, routing, NAT, and protocols.

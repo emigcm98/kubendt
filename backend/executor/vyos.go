@@ -10,9 +10,12 @@ import (
 
 // VyOS executors. The guest VM is reachable over two channels, both bridged
 // by wrappers that entrypoint.sh drops into the pod:
-//   - ssh_qemu:  SSH over a loopback hostfwd (rescue/debug path)
-//   - vyos_api:  the guest's HTTP API over a second loopback hostfwd
+//   - ssh_qemu:  SSH into the guest (rescue/debug path)
+//   - vyos_api:  the guest's HTTP API
 //     (hot path: structured reads and atomic configure batches)
+//
+// How the wrappers get there is the image's business: a virtio-serial port,
+// outside the guest's network.
 const (
 	SSHQemuExecutorName      = "ssh_qemu"       // generic SSH access to the QEMU guest
 	VyOSSSHCLIExecutorName   = "vyos_ssh_cli"   // op-mode commands via vyatta-op-cmd-wrapper
@@ -49,11 +52,11 @@ type VyOSAPIExecutor struct{ KubectlBase }
 // e.g.: kubectl exec <pod> -- vyos_api configure '[{"op":"set","path":["interfaces",...]}]'
 type VyOSAPIApplyExecutor struct{ KubectlBase }
 
-// The guest's HTTP API sits behind an nginx of its own, and for a moment after
-// the API first answers its daemon may be gone again: nginx then says 502,
-// or 503, for a request that never got to it. Nothing was applied, so the
-// request is sent again a few times before it counts as failed. A variable so
-// a test can shorten the pause.
+// The guest's API daemon may be gone for a moment, after it first answers or
+// when it dies under a request. An nginx in front of it then says 502, or
+// 503, and the image's wrapper, which goes round nginx, says the same.
+// Nothing was applied, so the request is sent again a few times before it
+// counts as failed. A variable so a test can shorten the pause.
 var (
 	vyosAPIRetries    = 5
 	vyosAPIRetryPause = 2 * time.Second
