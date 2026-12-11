@@ -17,11 +17,10 @@ REPO="vyos/vyos-nightly-build"
 API="https://api.github.com/repos/${REPO}"
 
 # The release the image is validated with (example 6 of the regression). It
-# is the default on purpose: rollings from 2026.09 on run a boot-time
-# interface naming pass (VyOS T3871) before the per-pod config lands, which
-# renames the NICs away from what that config expects, so a newer release is
-# an explicit choice to test, not a default to drift into.
-PINNED_VERSION="2026.07.29-0032-rolling"
+# is the default on purpose: a rolling is a nightly build and VyOS has changed
+# how it names interfaces more than once, so a newer release is an explicit
+# choice to test, not a default to drift into.
+PINNED_VERSION="2026.12.10-0019-rolling"
 VERSION=""
 OUTPUT="./vyos.qcow2"
 DISK_GB="10"

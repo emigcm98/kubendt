@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""An sshd of the guest's own on the virtio-serial port, for the pod's ssh_qemu.
+
+The port does not cross the guest's network, so no firewall, route or change
+to VyOS's ssh service can cut it. It is a bare byte stream that outlives its
+clients: a new one may find what the last one left, or an sshd that never saw
+it leave. So each attach starts with a greeting. The client says hello until
+it hears ready, then go, and only then does sshd get the port.
+"""
+import os
+import subprocess
+import time
+
+PORT = "/dev/virtio-ports/org.kubendt.ssh.0"
+HOST_KEY = "/etc/kubendt/ssh_host_ed25519_key"
+SSHD = ["/usr/sbin/sshd", "-i", "-e", "-f", "/etc/kubendt/sshd_config"]
+
+
+def greet(fd):
+    """Returns once a client has said go to our last ready."""
+    line, ready = b"", None
+    while True:
+        # One byte at a time: what follows the go is already sshd's.
+        byte = os.read(fd, 1)
+        if not byte:
+            # With no client attached a read ends at once instead of waiting.
+            time.sleep(0.05)
+            line = b""
+            continue
+        if byte != b"\n":
+            line = (line + byte)[-64:]
+            continue
+        word, _, n = line.rpartition(b" ")
+        line = b""
+        if word.endswith(b"kubendt-hello") and n.isdigit():
+            ready = n
+            os.write(fd, b"kubendt-ready " + n + b"\n")
+        elif word.endswith(b"kubendt-go") and n == ready:
+            return
+
+
+def main():
+    if not os.path.exists(HOST_KEY):
+        os.makedirs(os.path.dirname(HOST_KEY), exist_ok=True)
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", HOST_KEY], check=True)
+    while True:
+        try:
+            fd = os.open(PORT, os.O_RDWR)
+        except OSError:
+            time.sleep(0.2)
+            continue
+        greet(fd)
+        os.makedirs("/run/sshd", exist_ok=True)
+        child = subprocess.Popen(SSHD, stdin=fd, stdout=fd)
+        # The port opens once, so it is the child's until it ends.
+        os.close(fd)
+        child.wait()
+
+
+if __name__ == "__main__":
+    main()

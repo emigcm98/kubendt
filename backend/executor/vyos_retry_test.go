@@ -22,6 +22,10 @@ func TestVyOSAPINotThere(t *testing.T) {
 		"a request that timed out":         {"curl: (28) Operation timed out after 25001 milliseconds", errors.New("command terminated with exit code 28"), false},
 		"the connection cut half way":      {"curl: (56) Recv failure: Connection reset by peer", errors.New("command terminated with exit code 56"), false},
 		"a 502 in the body of a good read": {nginx502, nil, false},
+		// What the image's vyos_api says, which goes round nginx.
+		"the wrapper, no guest on the port":    {"curl: (7) the guest does not answer on its port", errors.New("command terminated with exit code 7"), true},
+		"the wrapper, the daemon gone unheard": {"curl: (52) Empty reply from server\nthe guest's API daemon went away with the request unanswered (502 Bad Gateway)", exit22, true},
+		"the wrapper, the way lost half way":   {"vyos_api: the way to the guest was lost with the request sent, it may have been applied", errors.New("command terminated with exit code 255"), false},
 	} {
 		if got := vyosAPINotThere(c.out, c.err); got != c.want {
 			t.Errorf("%s: got %v", name, got)

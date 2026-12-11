@@ -8,23 +8,18 @@ CPU_CORES="${CPU_CORES:-1}"
 QEMU_BIN="${QEMU_BIN:-qemu-system-x86_64}"
 NIC_MODEL="${NIC_MODEL:-virtio-net-pci}"
 
-SSH_FORWARD_PORT="${SSH_FORWARD_PORT:-2222}"
+# ssh_qemu and vyos_api reach the guest by a virtio-serial port, outside its
+# network, so the guest has no NIC of the platform's own.
+SSH_PORT_SOCKET="${SSH_PORT_SOCKET:-/run/kubendt-ssh.sock}"
 SSH_PRIVATE_KEY="${SSH_PRIVATE_KEY:-/ssh_key}"
 SSH_PUBLIC_KEY="${SSH_PUBLIC_KEY:-/ssh_key.pub}"
 
-# Guest HTTP API (used by the backend for reads and configure batches)
-HTTPS_FORWARD_PORT="${HTTPS_FORWARD_PORT:-8443}"
 # The platform's link MTU, handed over by the backend. Set on the pod's data
 # interfaces, their taps and the guest's config at boot, so the backend's MTU
 # pass finds nothing to commit. Empty leaves everything at the kernel's own.
 LINK_MTU="${KUBENDT_LINK_MTU:-}"
 LINK_ADDRS="${KUBENDT_LINK_ADDRESSES:-}"
 API_KEY_FILE="${API_KEY_FILE:-/run/kubendt/api-key}"
-
-# Management network for QEMU user-mode networking
-MGMT_NET="${MGMT_NET:-192.168.255.0/24}"
-MGMT_GATEWAY="${MGMT_GATEWAY:-192.168.255.2}"
-MGMT_VM_IP="${MGMT_VM_IP:-192.168.255.15/24}"
 
 # Base system config values
 USERNAME="${USERNAME:-vyos}"
@@ -189,9 +184,8 @@ generate_nameservers_block() {
 # ── eth0 (primary CNI / cluster) passthrough ────────────────────────────────
 # eth0 is passed through to the guest like the data NICs (tap0 + tc), so VyOS
 # owns the cluster IP: reachable from other pods and able to SNAT twin
-# traffic, like the native-container routers. The slirp NIC remains as the
-# ssh_qemu channel only, renamed to eth999 in the guest. See README-vyos.md
-# → "Cluster Passthrough (eth0)".
+# traffic, like the native-container routers. See README-vyos.md → "Cluster
+# Passthrough (eth0)".
 ETH0_MAC=""
 ETH0_IPV4=""
 ETH0_GW=""
@@ -274,7 +268,10 @@ generate_interfaces_block() {
         echo "        address \"${addr}\""
       done
       echo "        description \"KubeNDT ${eth_if}\""
+      # hw-id is what VyOS turns into the NIC's name at boot and then drops,
+      # mac is what stays in the config for the backend to read.
       echo "        hw-id \"${guest_mac}\""
+      echo "        mac \"${guest_mac}\""
       if [[ -n "${iface_mtu}" ]]; then
         echo "        mtu \"${iface_mtu}\""
       fi
@@ -293,10 +290,31 @@ generate_interfaces_block() {
   done < <(get_data_ifaces)
 }
 
+# The guest routes by the pod's own gateway, as any other pod would. A pod
+# with no eth0 passthrough has none, and its guest gets no default route.
+generate_default_route_block() {
+  local output_file="$1"
+  : > "${output_file}"
+
+  [[ -z "${ETH0_GW}" ]] && return 0
+
+  {
+    echo "protocols {"
+    echo "    static {"
+    echo "        route 0.0.0.0/0 {"
+    echo "            next-hop ${ETH0_GW} {"
+    echo "            }"
+    echo "        }"
+    echo "    }"
+    echo "}"
+  } >> "${output_file}"
+}
+
 generate_boot_config() {
   local interfaces_tmp="$1"
   local nameservers_tmp="$2"
   local eth0_tmp="$3"
+  local route_tmp="$4"
 
   if [[ ! -f "${BOOTCFG_TEMPLATE}" ]]; then
     echo "[ERROR] Missing template: ${BOOTCFG_TEMPLATE}" >&2
@@ -310,19 +328,9 @@ generate_boot_config() {
 
   mkdir -p "$(dirname "${FINAL_BOOTCFG}")"
 
-  local ssh_pubkey
   local hostname_short
-  local mgmt_vm_ip_no_cidr
-  local default_gw
 
-  ssh_pubkey="$(awk '{print $2}' "${SSH_PUBLIC_KEY}")"
   hostname_short="$(hostname -s)"
-  mgmt_vm_ip_no_cidr="${MGMT_VM_IP%%/*}"
-
-  # Guest default route: the pod's own gateway when the cluster passthrough
-  # is active (so the guest routes exactly like any other pod would), the
-  # slirp gateway otherwise.
-  default_gw="${ETH0_GW:-${MGMT_GATEWAY}}"
 
   sed \
     -e "/^[[:space:]]*__ETH0_BLOCK__[[:space:]]*$/r ${eth0_tmp}" \
@@ -331,16 +339,12 @@ generate_boot_config() {
     -e '/^[[:space:]]*__INTERFACES_BLOCK__[[:space:]]*$/d' \
     -e "/^[[:space:]]*__NAMESERVERS_BLOCK__[[:space:]]*$/r ${nameservers_tmp}" \
     -e '/^[[:space:]]*__NAMESERVERS_BLOCK__[[:space:]]*$/d' \
+    -e "/^[[:space:]]*__DEFAULT_ROUTE_BLOCK__[[:space:]]*$/r ${route_tmp}" \
+    -e '/^[[:space:]]*__DEFAULT_ROUTE_BLOCK__[[:space:]]*$/d' \
     -e "s|__HOSTNAME__|${hostname_short//|/\\|}|g" \
     -e "s|__USER__|${USERNAME//|/\\|}|g" \
     -e "s|__ENCRYPTED_PASSWORD__|${ENCRYPTED_PASSWORD//|/\\|}|g" \
-    -e "s|__SSH_PUBLIC_KEY__|${ssh_pubkey//|/\\|}|g" \
     -e "s|__API_KEY__|${API_KEY//|/\\|}|g" \
-    -e "s|__MGMT_GUEST_IFACE__|${MGMT_GUEST_IFACE//|/\\|}|g" \
-    -e "s|__MGMT_NIC_MAC__|${MGMT_NIC_MAC//|/\\|}|g" \
-    -e "s|__MGMT_VM_IP__|${MGMT_VM_IP//|/\\|}|g" \
-    -e "s|__MGMT_VM_IP_NO_CIDR__|${mgmt_vm_ip_no_cidr//|/\\|}|g" \
-    -e "s|__DEFAULT_GW__|${default_gw//|/\\|}|g" \
     "${BOOTCFG_TEMPLATE}" \
     > "${FINAL_BOOTCFG}"
 
@@ -351,6 +355,8 @@ generate_seed_iso() {
   mkdir -p "${SEED_DIR}"
   rm -f "${SEED_ISO}"
   cp "${FINAL_BOOTCFG}" "${SEED_DIR}/config.boot"
+  # The key of the guest's sshd on the management port, apart from the config.
+  cp "${SSH_PUBLIC_KEY}" "${SEED_DIR}/authorized_keys"
 
   (
     cd "${SEED_DIR}"
@@ -359,19 +365,30 @@ generate_seed_iso() {
       -volid cidata \
       -joliet \
       -rock \
-      config.boot >/dev/null 2>&1
+      config.boot authorized_keys >/dev/null 2>&1
   )
 
   echo "[INFO] Generated seed ISO at ${SEED_ISO}"
 }
 
 create_ssh_qemu_wrapper() {
-  # ControlMaster/ControlPersist: each `kubectl exec` spawns a fresh ssh, but
-  # the mux socket persists in the container, so repeat calls skip the SSH
-  # handshake. auto falls back to a direct connection on a stale socket.
+  # ssh into the guest over its virtio-serial port, where an sshd of its own
+  # waits (kubendt-sshd-port): no firewall, route or ssh setting of the guest
+  # can cut it. One master connection carries every call. It goes up under a
+  # lock, the port takes one client, and a call never attaches by itself.
+  # --attach only brings the connection up, for vyos_api.
   cat > /usr/local/bin/ssh_qemu <<EOF
 #!/usr/bin/env bash
-exec ssh -i "${SSH_PRIVATE_KEY}" -p "${SSH_FORWARD_PORT}" -o StrictHostKeyChecking=no -o ConnectTimeout=5 -o BatchMode=yes -o ServerAliveInterval=3 -o ServerAliveCountMax=3 -o ControlMaster=auto -o ControlPath=/run/ssh_qemu.ctl -o ControlPersist=300 "${USERNAME}@127.0.0.1" "\$@"
+O=(-i "${SSH_PRIVATE_KEY}" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=3 -o ServerAliveCountMax=3 -o ControlPath=/run/ssh_qemu.ctl)
+T="${USERNAME}@guest"
+if ! ssh "\${O[@]}" -O check "\$T" 2>/dev/null; then
+  flock -w 6 -o /run/ssh_qemu.lock bash -c 'T="\$1"; shift; ssh "\$@" -O check "\$T" 2>/dev/null || ssh "\$@" -o ProxyCommand=kubendt-port-connect -o ControlMaster=yes -o ControlPersist=300 -fN "\$T" </dev/null >/dev/null 2>/run/ssh_qemu.err' _ "\$T" "\${O[@]}" || {
+    tail -n 1 /run/ssh_qemu.err >&2
+    exit 255
+  }
+fi
+[ "\${1:-}" = "--attach" ] && exit 0
+exec ssh "\${O[@]}" -o ProxyCommand=false -o ControlMaster=no "\$T" "\$@"
 EOF
 
   chmod +x /usr/local/bin/ssh_qemu
@@ -379,16 +396,38 @@ EOF
 }
 
 create_vyos_api_wrapper() {
-  # vyos_api <endpoint> [json-data]: POST to the guest HTTP API, print the raw
-  # body. curl fails on HTTP >= 400 keeping the error JSON visible, so failed
-  # commits surface as failed execs. --max-time stays under the 30s exec deadline.
+  # vyos_api <endpoint> [json-data]: POST to the guest's HTTP API, print the raw
+  # body. The request is made inside the guest, on the socket the API daemon
+  # listens on, so it needs no way in through the guest's network. curl fails
+  # on HTTP >= 400 keeping the error JSON visible, so failed commits surface
+  # as failed execs. --max-time stays under the 30s exec deadline.
   cat > /usr/local/bin/vyos_api <<EOF
 #!/usr/bin/env bash
 ep="\$1"; shift || true
 data="\${1:-{\}}"
-exec curl -ksS --fail-with-body --connect-timeout 5 --max-time 25 \\
-  -F data="\${data}" -F key="\$(cat ${API_KEY_FILE})" \\
-  "https://127.0.0.1:${HTTPS_FORWARD_PORT}/\${ep}"
+# The backend sends a request again only when nothing got to the API, so a
+# guest that is not there is told apart before anything is sent, and said as
+# curl says nobody listening. A connection lost under the request is not.
+if ! ssh_qemu --attach 2>/dev/null; then
+  echo "curl: (7) the guest does not answer on its port" >&2
+  exit 7
+fi
+printf '%s' "\${data}" | ssh_qemu curl -sS --fail-with-body --max-time 25 --unix-socket /run/api.sock \\
+  -F "'data=<-'" -F "key=\$(cat ${API_KEY_FILE})" "\$(printf '%q' "http://localhost/\${ep}")"
+rc=\$?
+# The API daemon gone with no answer at all, which the nginx that used to sit
+# in front said as a 502, and the backend sends again for. An answer cut half
+# way is not that.
+case "\$rc" in
+  52)
+    echo "the guest's API daemon went away with the request unanswered (502 Bad Gateway)" >&2
+    exit 22
+    ;;
+  255)
+    echo "vyos_api: the way to the guest was lost with the request sent, it may have been applied" >&2
+    ;;
+esac
+exit "\$rc"
 EOF
 
   chmod +x /usr/local/bin/vyos_api
@@ -428,12 +467,10 @@ QEMU_ARGS=(
   -serial mon:stdio
   -nic none
   -qmp "unix:${QMP_SOCKET},server=on,wait=off"
+  -device "virtio-serial-pci,id=kubendt-serial,bus=pci.0,addr=0x1f"
+  -chardev "socket,id=kubendt-ssh,path=${SSH_PORT_SOCKET},server=on,wait=off"
+  -device "virtserialport,chardev=kubendt-ssh,name=org.kubendt.ssh.0"
 )
-
-# The slirp mgmt NIC is appended later: its PCI slot depends on whether the
-# eth0 passthrough is active (see the PCI layout note below).
-MGMT_NIC_MAC="52:54:00:12:34:56"
-MGMT_GUEST_IFACE="eth999"
 
 # Determine the number of dataplane interfaces this pod is expected to have.
 # kubendt writes per-pod expected counts into the kubendt-internal-iface-counts
@@ -493,11 +530,7 @@ done < <(get_data_ifaces)
 capture_eth0
 
 echo "[INFO] Found dataplane interfaces: ${DATA_IFACES[*]:-<none>}"
-echo "[INFO] Management SSH will be forwarded on 127.0.0.1:${SSH_FORWARD_PORT}"
-echo "[INFO] Guest HTTP API will be forwarded on 127.0.0.1:${HTTPS_FORWARD_PORT}"
-echo "[INFO] Management network: ${MGMT_NET}"
-echo "[INFO] Management gateway: ${MGMT_GATEWAY}"
-echo "[INFO] Management VM IP: ${MGMT_VM_IP}"
+echo "[INFO] ssh_qemu and vyos_api reach the guest by its virtio-serial port (${SSH_PORT_SOCKET})"
 echo "[INFO] VyOS user: ${USERNAME}"
 echo "[INFO] Nameservers: ${NAMESERVERS}"
 
@@ -508,6 +541,7 @@ mkdir -p "${SEED_DIR}"
 INTERFACES_TMP="$(mktemp)"
 NAMESERVERS_TMP="$(mktemp)"
 ETH0_TMP="$(mktemp)"
+ROUTE_TMP="$(mktemp)"
 
 ENCRYPTED_PASSWORD="$(mkpasswd -m sha-512 -R 656000 -S iQooHUXD1YCIzFZw "${PASSWORD}")"
 
@@ -517,12 +551,13 @@ ip link set dev lo alias "${GUEST_MARK}"
 generate_eth0_block "${ETH0_TMP}"
 generate_interfaces_block "${INTERFACES_TMP}"
 generate_nameservers_block "${NAMESERVERS_TMP}"
-generate_boot_config "${INTERFACES_TMP}" "${NAMESERVERS_TMP}" "${ETH0_TMP}"
+generate_default_route_block "${ROUTE_TMP}"
+generate_boot_config "${INTERFACES_TMP}" "${NAMESERVERS_TMP}" "${ETH0_TMP}" "${ROUTE_TMP}"
 
-rm -f "${INTERFACES_TMP}" "${NAMESERVERS_TMP}" "${ETH0_TMP}"
+rm -f "${INTERFACES_TMP}" "${NAMESERVERS_TMP}" "${ETH0_TMP}" "${ROUTE_TMP}"
 
 # Hand the cluster IP over to the guest. The container keeps only loopback,
-# which is all that kubectl exec and the ssh_qemu hostfwd need.
+# which is all that kubectl exec needs.
 if [[ -n "${ETH0_MAC}" ]]; then
   ip route del default dev eth0 2>/dev/null || true
   remove_iface_addr eth0 "${ETH0_IPV4}"
@@ -537,28 +572,14 @@ QEMU_ARGS+=(
   -drive "file=${SEED_ISO},format=raw,media=cdrom,readonly=on"
 )
 
-# MAC→ifname table consumed inside the VM by the kubendt-net-name udev helper
-# (see 64-kubendt-net.rules). Delivered via SMBIOS Type 11 (OEM Strings) so
-# it is readable from the guest at /sys/firmware/dmi/entries/11-0/raw before
-# udev coldplug runs, the only way to get VyOS to honour non-sequential
-# names (eth10, holes after a delete, etc.) at first boot. The seed CD-ROM
-# is mounted too late.
-#
-# Why SMBIOS and not QEMU fw_cfg: VyOS' custom kernel builds with
-# CONFIG_FW_CFG_SYSFS unset, so /sys/firmware/qemu_fw_cfg never appears.
-# DMI/SMBIOS parsing is in the kernel core (CONFIG_DMI=y, ubiquitous) and
-# requires no module.
-echo "[INFO] Building MAC→ifname netmap (SMBIOS Type 11):"
-
 REWIRE_PAIRS=""
 
-# PCI layout. The guest kernel names NICs by slot order, which is what
-# keeps the udev renames collision-free:
-#   0x05        eth0 passthrough (kernel eth0 → rename no-op)
-#   0x06..0x1d  data NICs (kernel eth1.., as before)
-#   0x1e        slirp mgmt NIC (always last → eth999 rename never collides;
-#               caps data NICs at 24)
-# Without the passthrough, slirp takes 0x05 as it always did.
+# PCI layout, fixed so a NIC always sits at the same slot. VyOS binds each
+# name to a slot from the hw-id lines of the config, which kubendt-seed puts
+# on the disk before the guest names anything:
+#   0x05        eth0 passthrough
+#   0x06..0x1e  data NICs, which caps them at 25
+#   0x1f        the controller of the management port
 if [[ -n "${ETH0_MAC}" ]]; then
   echo "[INFO] Wiring eth0 <-> tap0 (cluster passthrough)"
   echo "[INFO] eth0 MAC: ${ETH0_MAC}"
@@ -566,28 +587,13 @@ if [[ -n "${ETH0_MAC}" ]]; then
 
   wire_iface_to_tap "eth0" "tap0"
 
-  echo "[INFO]     kubendt-netmap:${ETH0_MAC}=eth0"
-
   REWIRE_PAIRS="eth0:tap0 "
 
   QEMU_ARGS+=(
     -netdev "tap,id=net-eth0,ifname=tap0,script=no,downscript=no"
     -device "${NIC_MODEL},netdev=net-eth0,id=nic-eth0,mac=${ETH0_MAC},bus=pci.0,addr=0x5"
-    -smbios "type=11,value=kubendt-netmap:${ETH0_MAC}=eth0"
   )
-  MGMT_PCI_ADDR="0x1e"
-else
-  MGMT_PCI_ADDR="0x5"
 fi
-
-# Slirp mgmt NIC: only carries the loopback SSH hostfwd for ssh_qemu;
-# renamed to eth999 in the guest so the eth0 name stays free.
-echo "[INFO]     kubendt-netmap:${MGMT_NIC_MAC}=${MGMT_GUEST_IFACE}"
-QEMU_ARGS+=(
-  -netdev "user,id=mgmt0,net=${MGMT_NET},hostfwd=tcp:127.0.0.1:${SSH_FORWARD_PORT}-:22,hostfwd=tcp:127.0.0.1:${HTTPS_FORWARD_PORT}-:443"
-  -device "${NIC_MODEL},netdev=mgmt0,mac=${MGMT_NIC_MAC},bus=pci.0,addr=${MGMT_PCI_ADDR}"
-  -smbios "type=11,value=kubendt-netmap:${MGMT_NIC_MAC}=${MGMT_GUEST_IFACE}"
-)
 
 tap_idx=0
 for eth_if in "${DATA_IFACES[@]}"; do
@@ -595,7 +601,7 @@ for eth_if in "${DATA_IFACES[@]}"; do
   # Tap name uses the same numeric suffix as the eth it bridges, so that
   # `tc filter show dev tap923` is self-explanatory and the eth↔tap mapping
   # is obvious in logs (eth2↔tap2, eth923↔tap923). tap_idx stays sequential
-  # for the PCI slot, which is what determines guest enumeration order.
+  # for the PCI slot.
   # Assumes ^eth\d+$, true for every QEMU driver today (VyOS). If a future
   # QEMU driver allows arbitrary names this needs a fallback.
   tap_if="tap${eth_if#eth}"
@@ -615,8 +621,6 @@ for eth_if in "${DATA_IFACES[@]}"; do
     ip link set dev "${tap_if}" mtu "${LINK_MTU}" 2>/dev/null || true
   fi
 
-  echo "[INFO]     kubendt-netmap:${guest_mac}=${eth_if}"
-
   REWIRE_PAIRS="${REWIRE_PAIRS}${eth_if}:${tap_if} "
 
   # The NIC and its backend are named after the interface, as kubendt-hotplug
@@ -624,7 +628,6 @@ for eth_if in "${DATA_IFACES[@]}"; do
   QEMU_ARGS+=(
     -netdev "tap,id=net-${eth_if},ifname=${tap_if},script=no,downscript=no"
     -device "${NIC_MODEL},netdev=net-${eth_if},id=nic-${eth_if},mac=${guest_mac},bus=pci.0,addr=${pci_addr}"
-    -smbios "type=11,value=kubendt-netmap:${guest_mac}=${eth_if}"
   )
 done
 

@@ -1,16 +1,5 @@
 interfaces {
     __ETH0_BLOCK__
-    ethernet __MGMT_GUEST_IFACE__ {
-        address "__MGMT_VM_IP__"
-        description "kubendt internal management (ssh_qemu)"
-        hw-id "__MGMT_NIC_MAC__"
-        offload {
-            gro
-            gso
-            sg
-            tso
-        }
-    }
     __INTERFACES_BLOCK__
     loopback lo {
     }
@@ -26,14 +15,8 @@ service {
             rest {
             }
         }
-        listen-address "__MGMT_VM_IP_NO_CIDR__"
+        listen-address "127.0.0.1"
         port "443"
-    }
-    ssh {
-        listen-address "__MGMT_VM_IP_NO_CIDR__"
-        port "22"
-        disable-password-authentication
-        disable-host-validation
     }
     ntp {
         allow-client {
@@ -54,14 +37,7 @@ service {
         }
     }
 }
-protocols {
-    static {
-        route 0.0.0.0/0 {
-            next-hop __DEFAULT_GW__ {
-            }
-        }
-    }
-}
+__DEFAULT_ROUTE_BLOCK__
 system {
     config-management {
         commit-revisions "100"
@@ -95,10 +71,6 @@ system {
             authentication {
                 encrypted-password "__ENCRYPTED_PASSWORD__"
                 plaintext-password ""
-                public-keys mgmt {
-                    key "__SSH_PUBLIC_KEY__"
-                    type "ssh-ed25519"
-                }
             }
         }
         banner {

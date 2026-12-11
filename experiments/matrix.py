@@ -190,7 +190,7 @@ class Lab:
             return has and told, "the OSPF network in the running config" + ("" if has else " is gone") + ("" if told else "; it was not told its ethernet link's bandwidth")
         if kind == "vyos":
             out = self.sh(pod, VM_IFACE(pod, "ip -br addr; /opt/vyatta/bin/vyatta-op-cmd-wrapper show configuration commands | grep 'ospf area' || true"))[1]
-            got = sorted(l.split()[0] for l in out.splitlines() if l.startswith("eth") and not l.startswith(("eth0", "eth999")))
+            got = sorted(l.split()[0] for l in out.splitlines() if l.startswith("eth") and l.split()[0] != "eth0")
             ok = got == want and f"10.{n}.1.0/24" in out and f"10.{n}.1.1/24" in out
             return ok, f"guest interfaces {got}, want {want}; the OSPF network {'there' if f'10.{n}.1.0/24' in out.split('ospf')[-1] else 'gone'}"
         if kind == "exos":

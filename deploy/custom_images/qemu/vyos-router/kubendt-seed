@@ -1,0 +1,50 @@
+#!/bin/sh
+# Puts the pod's config.boot and management key on the disk before VyOS
+# starts, since it names the NICs from the config's hw-id lines before it
+# loads anything else. Run by kubendt-seed.service.
+
+MNT="/run/vyos-cidata"
+SRC=""
+
+say() { echo "kubendt-seed: $*" > /dev/kmsg 2>/dev/null || echo "kubendt-seed: $*"; }
+
+# This early the CD-ROM may still be showing up.
+for try in $(seq 1 50); do
+  for dev in /dev/sr0 /dev/sr1; do
+    if [ -b "$dev" ] && blkid "$dev" 2>/dev/null | grep -q 'LABEL="cidata"'; then
+      SRC="$dev"
+      break 2
+    fi
+  done
+  [ "$try" = 1 ] && modprobe -a sr_mod isofs 2>/dev/null
+  sleep 0.1
+done
+
+if [ -z "$SRC" ]; then
+  say "no cidata device found"
+  exit 0
+fi
+
+mkdir -p "$MNT"
+if ! mount -o ro "$SRC" "$MNT"; then
+  say "could not mount $SRC"
+  exit 0
+fi
+
+if [ -f "$MNT/config.boot" ]; then
+  cp "$MNT/config.boot" /opt/vyatta/etc/config/config.boot
+  chgrp vyattacfg /opt/vyatta/etc/config/config.boot
+  chmod 660 /opt/vyatta/etc/config/config.boot
+  say "config.boot in place from $SRC"
+else
+  say "no config.boot on $SRC"
+fi
+
+if [ -f "$MNT/authorized_keys" ]; then
+  mkdir -p /etc/kubendt
+  cp "$MNT/authorized_keys" /etc/kubendt/authorized_keys
+  chmod 644 /etc/kubendt/authorized_keys
+fi
+
+umount "$MNT" || true
+exit 0

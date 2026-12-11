@@ -90,36 +90,31 @@ func (VyOSRouterDriver) RemoveVLANSubinterface(parent string, vlan int) [][]stri
 // vyosIfaceNameRe enforces VyOS' ethernet config schema: only ethN names.
 var vyosIfaceNameRe = regexp.MustCompile(`^eth\d+$`)
 
-// vyosInternalMgmtIface is the guest name of the slirp NIC carrying the
-// backend's ssh_qemu/vyos_api channel. Renamed away from eth0 so the cluster
-// passthrough can take that name; must never surface as a data interface.
-const vyosInternalMgmtIface = "eth999"
-
 // InterfaceNameConstraints reflects what VyOS' configd accepts for
 // `interfaces ethernet <name>`. eth0 is reserved for the cluster (primary CNI)
-// passthrough NIC, eth999 for the internal management NIC.
+// passthrough NIC.
 func (VyOSRouterDriver) InterfaceNameConstraints() drivers_meta.InterfaceNameConstraints {
 	return drivers_meta.InterfaceNameConstraints{
 		Pattern:      vyosIfaceNameRe,
 		PatternHuman: `^eth\d+$ (e.g. eth1, eth10, eth42)`,
-		Reserved:     []string{"eth0", vyosInternalMgmtIface},
+		Reserved:     []string{"eth0"},
 	}
 }
 
 // ReadinessProbeCommands makes the pod Ready only when both control channels
 // into the guest answer: ssh_qemu (rescue path) and the HTTP API (hot path,
-// what configure and replay use). SSH comes up 7-10 s before the API and
-// nginx answers 502 in between, so probing SSH alone made Ready arrive while
-// the router could not yet be configured. Probing starts at 30 s (boot
-// optimisations pulled the envelope below the historical ~73 s) with the
-// same total failure budget as before, 30 + 5*21 = 135 s.
+// what configure and replay use). SSH comes up well before the API, so
+// probing SSH alone made Ready arrive while the router could not yet be
+// configured. Probing starts at 30 s (boot optimisations pulled the envelope
+// below the historical ~73 s) with the same total failure budget as before,
+// 30 + 5*21 = 135 s.
 func (VyOSRouterDriver) ReadinessProbeCommands() drivers_meta.ReadinessProbeSpec {
 	return drivers_meta.ReadinessProbeSpec{
 		Command: []string{"sh", "-c",
 			`ssh_qemu echo ok >/dev/null && vyos_api retrieve '{"op":"showConfig","path":["system","host-name"]}' >/dev/null`},
 		InitialDelaySeconds: 30,
 		PeriodSeconds:       5,
-		TimeoutSeconds:      12, // ssh ConnectTimeout=5 plus curl --connect-timeout 5, with margin
+		TimeoutSeconds:      12, // a guest that is silent takes ssh_qemu up to 11 s to say so
 		FailureThreshold:    21,
 	}
 }
@@ -580,39 +575,16 @@ func (d VyOSRouterDriver) Routes(namespace, pod string) (capabilities.Rows, erro
 	return capabilities.FRRRoutes(d, namespace, pod)
 }
 
-// Neighbors leaves out the slirp management NIC, which is not a data
-// interface of the node.
 func (VyOSRouterDriver) Neighbors(namespace, pod string) (capabilities.Rows, error) {
-	rows, err := capabilities.LinuxNeighborsThrough(func(argv []string) ([]byte, error) {
+	return capabilities.LinuxNeighborsThrough(func(argv []string) ([]byte, error) {
 		return executor.ExecAndGet(namespace, pod, append([]string{"ssh_qemu", "sudo"}, argv...))
 	})
-	if err != nil {
-		return nil, err
-	}
-	out := rows[:0]
-	for _, r := range rows {
-		if r["interface"] != vyosInternalMgmtIface {
-			out = append(out, r)
-		}
-	}
-	return out, nil
 }
 
-// Interfaces reads the guest's, without the slirp management NIC either.
 func (VyOSRouterDriver) Interfaces(namespace, pod string) (capabilities.Rows, error) {
-	rows, err := capabilities.LinuxInterfacesThrough(func(argv []string) ([]byte, error) {
+	return capabilities.LinuxInterfacesThrough(func(argv []string) ([]byte, error) {
 		return executor.ExecAndGet(namespace, pod, append([]string{"ssh_qemu", "sudo"}, argv...))
 	})
-	if err != nil {
-		return nil, err
-	}
-	out := rows[:0]
-	for _, r := range rows {
-		if r["interface"] != vyosInternalMgmtIface {
-			out = append(out, r)
-		}
-	}
-	return out, nil
 }
 
 func (d VyOSRouterDriver) OSPFNeighbors(namespace, pod string) (capabilities.Rows, error) {
@@ -691,10 +663,9 @@ func (VyOSRouterDriver) NAT64Disable() [][]string {
 }
 
 // ─── Firewall ────────────────────────────────────────────────────────────────
-// Forward rules live in VyOS's forward chain under their own numbers. Input
-// and output rules go to a chain of their own instead: the base chain first
-// accepts the management NIC, which carries every call into the guest, and
-// then jumps there, so no rule or policy can lock KubeNDT out.
+// Rules live in VyOS's own forward, input and output chains under their
+// numbers. KubeNDT reaches the guest outside its network, so no rule or
+// policy here can lock it out and nothing needs to be kept open for it.
 
 var _ capabilities.FirewallCapable = (*VyOSRouterDriver)(nil)
 var _ capabilities.FirewallRuleInspector = (*VyOSRouterDriver)(nil)
@@ -706,40 +677,15 @@ func vyosFirewall(v6 bool) string {
 	return "firewall ipv4 "
 }
 
-func vyosFirewallChain(chain string) string { return "KUBENDT-" + strings.ToUpper(chain) }
-
 func vyosFirewallRulePath(v6 bool, chain string, number int) string {
-	if chain == "forward" {
-		return vyosFirewall(v6) + "forward filter rule " + strconv.Itoa(number)
-	}
-	return vyosFirewall(v6) + "name " + vyosFirewallChain(chain) + " rule " + strconv.Itoa(number)
-}
-
-// vyosFirewallGuard puts the management NIC's accept and the jump first in
-// an input or output chain. Setting them again is a no-op for VyOS.
-func vyosFirewallGuard(v6 bool, chain string) [][]string {
-	if chain == "forward" {
-		return nil
-	}
-	base := "set " + vyosFirewall(v6) + chain + " filter "
-	iface := "inbound-interface"
-	if chain == "output" {
-		iface = "outbound-interface"
-	}
-	return [][]string{
-		{base + "rule 1 action accept"},
-		{base + "rule 1 " + iface + " name " + vyosInternalMgmtIface},
-		{base + "rule 2 action jump"},
-		{base + "rule 2 jump-target " + vyosFirewallChain(chain)},
-		{"set " + vyosFirewall(v6) + "name " + vyosFirewallChain(chain) + " default-action return"},
-	}
+	return vyosFirewall(v6) + chain + " filter rule " + strconv.Itoa(number)
 }
 
 // AddFirewallRule deletes the rule first, since a set on VyOS adds to what
 // a rule already matches instead of replacing it.
 func (VyOSRouterDriver) AddFirewallRule(r capabilities.FirewallRule) [][]string {
 	p := vyosFirewallRulePath(r.V6, r.Chain, r.Number)
-	cmds := append(vyosFirewallGuard(r.V6, r.Chain), []string{"delete " + p})
+	cmds := [][]string{{"delete " + p}}
 	set := func(rest string) { cmds = append(cmds, []string{"set " + p + " " + rest}) }
 	set("action " + r.Action)
 	if r.InIface != "" {
@@ -774,7 +720,7 @@ func (VyOSRouterDriver) RemoveFirewallRule(v6 bool, chain string, number int) []
 }
 
 func (VyOSRouterDriver) SetFirewallPolicy(v6 bool, chain, policy string) [][]string {
-	return append(vyosFirewallGuard(v6, chain), []string{"set " + vyosFirewall(v6) + chain + " filter default-action " + policy})
+	return [][]string{{"set " + vyosFirewall(v6) + chain + " filter default-action " + policy}}
 }
 
 // FirewallRules reads the counters from the guest's nftables, where VyOS
@@ -796,21 +742,12 @@ var (
 	vyosNFTNumRe   = regexp.MustCompile(`-(\d+)$`)
 )
 
-// vyosFirewallRows are a chain's rows in the order they are evaluated:
-// what sits in the base chain before the jump, the rules it jumps to, and
-// what comes after it.
-type vyosFirewallRows struct {
-	policy, before, jumped, after capabilities.Rows
-	pastJump                      bool
-}
-
 // parseVyOSFirewall turns the vyos_filter tables of `nft list ruleset` into
-// rows: per family and chain the policy, then the rules, the guard left out.
-// A rule someone wrote into an input or output base chain by hand shows
-// with no number, since KubeNDT does not place rules there.
+// rows: per family and chain the policy, then the rules as they are
+// evaluated. A rule's number comes from the comment VyOS gives it.
 func parseVyOSFirewall(text string) capabilities.Rows {
-	chains := map[string]*vyosFirewallRows{}
-	family, nftChain, chain, base := "", "", "", false
+	policies, rules := map[string]capabilities.Rows{}, map[string]capabilities.Rows{}
+	family, chain := "", ""
 	for _, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
 		if m := vyosNFTTableRe.FindStringSubmatch(line); m != nil {
@@ -833,11 +770,9 @@ func parseVyOSFirewall(text string) capabilities.Rows {
 			continue
 		}
 		if m := vyosNFTChainRe.FindStringSubmatch(line); m != nil {
-			nftChain, chain, base = m[1], "", false
-			if b := vyosNFTBaseRe.FindStringSubmatch(nftChain); b != nil {
-				chain, base = strings.ToLower(b[1]), true
-			} else if c, ok := strings.CutPrefix(strings.TrimPrefix(strings.TrimPrefix(nftChain, "NAME6_"), "NAME_"), "KUBENDT-"); ok && (c == "INPUT" || c == "OUTPUT") {
-				chain = strings.ToLower(c)
+			chain = ""
+			if b := vyosNFTBaseRe.FindStringSubmatch(m[1]); b != nil {
+				chain = strings.ToLower(b[1])
 			}
 			continue
 		}
@@ -846,44 +781,22 @@ func parseVyOSFirewall(text string) capabilities.Rows {
 			continue
 		}
 		key := family + " " + chain
-		c := chains[key]
-		if c == nil {
-			c = &vyosFirewallRows{}
-			chains[key] = c
-		}
 		match, action, comment := strings.ReplaceAll(m[1], `"`, ""), m[4], m[5]
 		row := map[string]string{"family": family, "chain": chain, "rule": "", "match": match, "action": action, "packets": m[2], "bytes": m[3]}
-		num := ""
+		if strings.Contains(comment, "default-action") {
+			row["rule"] = "policy"
+			policies[key] = append(policies[key], row)
+			continue
+		}
 		if n := vyosNFTNumRe.FindStringSubmatch(comment); n != nil {
-			num = n[1]
+			row["rule"] = n[1]
 		}
-		switch {
-		case strings.Contains(comment, "default-action"):
-			if base {
-				row["rule"] = "policy"
-				c.policy = append(c.policy, row)
-			}
-		case !base:
-			row["rule"] = num
-			c.jumped = append(c.jumped, row)
-		case chain == "forward":
-			row["rule"] = num
-			c.before = append(c.before, row)
-		case num == "1" && action == "accept" && (match == "iifname "+vyosInternalMgmtIface || match == "oifname "+vyosInternalMgmtIface):
-		case num == "2" && strings.HasPrefix(action, "jump ") && strings.HasSuffix(action, "_"+vyosFirewallChain(chain)):
-			c.pastJump = true
-		case c.pastJump:
-			c.after = append(c.after, row)
-		default:
-			c.before = append(c.before, row)
-		}
+		rules[key] = append(rules[key], row)
 	}
 	var rows capabilities.Rows
 	for _, f := range []string{"4", "6"} {
 		for _, name := range []string{"forward", "input", "output"} {
-			if c := chains[f+" "+name]; c != nil {
-				rows = append(append(append(append(rows, c.policy...), c.before...), c.jumped...), c.after...)
-			}
+			rows = append(append(rows, policies[f+" "+name]...), rules[f+" "+name]...)
 		}
 	}
 	return rows
@@ -1351,7 +1264,11 @@ func vyosInterfaceEntry(iface string, node map[string]interface{}) map[string]st
 	} else {
 		entry["state"] = "up"
 	}
-	if mac, ok := cfgLeaf(node, "hw-id"); ok {
+	// The image writes each NIC's MAC as the interface's own, which a set_mac
+	// changes too. hw-id is where a VyOS from before 2026.11 kept it.
+	if mac, ok := cfgLeaf(node, "mac"); ok {
+		entry["mac"] = mac
+	} else if mac, ok := cfgLeaf(node, "hw-id"); ok {
 		entry["mac"] = mac
 	}
 	addrs := cfgLeaves(node, "address")
@@ -1388,7 +1305,7 @@ func (d *VyOSRouterDriver) GetEffectiveInterfaces(namespace, podName string) ([]
 	var result []map[string]string
 	for iface, raw := range ethernets {
 		node, ok := raw.(map[string]interface{})
-		if !ok || iface == vyosInternalMgmtIface || types.IsPseudoInterface(iface) {
+		if !ok || types.IsPseudoInterface(iface) {
 			continue
 		}
 		result = append(result, vyosInterfaceEntry(iface, node))
@@ -1435,9 +1352,8 @@ func (d *VyOSRouterDriver) GetEffectiveInterfaceStates(namespace, podName string
 	ethernets, _ := cfgChild(cfg, "interfaces", "ethernet")
 	states := make(map[string]bool, len(ethernets))
 	for iface, raw := range ethernets {
-		// eth0 (cluster passthrough) has no topology link to colour, and the
-		// internal management NIC is not a data interface at all.
-		if iface == "eth0" || iface == vyosInternalMgmtIface {
+		// eth0 (cluster passthrough) has no topology link to colour.
+		if iface == "eth0" {
 			continue
 		}
 		node, ok := raw.(map[string]interface{})

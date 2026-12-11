@@ -9,7 +9,7 @@
 # VyOS' SquashFS+overlayfs layout, so virt-customize aborts with
 # "no operating systems were found in the guest image". guestfish doesn't
 # inspect, we just tell it which partition to mount. customize-qcow2.sh
-# wraps the version-dir detection + the three uploads.
+# wraps the version-dir detection and the uploads.
 #
 # Build notes:
 #   - libguestfs runs an internal microVM. In environments without /dev/kvm
@@ -59,9 +59,11 @@ ENV LIBGUESTFS_BACKEND=direct
 
 WORKDIR /work
 COPY vyos.qcow2                      /work/vyos.qcow2
-COPY 64-kubendt-net.rules            /work/64-kubendt-net.rules
-COPY kubendt-net-name                /work/kubendt-net-name
-COPY vyos-preconfig-bootup.script    /work/vyos-preconfig-bootup.script
+COPY kubendt-seed                    /work/kubendt-seed
+COPY kubendt-seed.service            /work/kubendt-seed.service
+COPY kubendt-sshd-port               /work/kubendt-sshd-port
+COPY kubendt-sshd-port.service       /work/kubendt-sshd-port.service
+COPY kubendt-sshd_config             /work/kubendt-sshd_config
 COPY customize-qcow2.sh              /work/customize-qcow2.sh
 COPY --from=tools /iperf3            /work/iperf3
 RUN cp /usr/lib/locale/locale-archive /etc/locale.gen /work/
@@ -99,7 +101,9 @@ COPY entrypoint.sh                     /entrypoint.sh
 COPY startup.cfg.tpl                   /startup.cfg.tpl
 # Adds and removes a NIC while the guest runs, for the backend (python3 above).
 COPY kubendt-hotplug                   /usr/local/bin/kubendt-hotplug
+# ssh_qemu's way to the guest's virtio-serial port (python3 too).
+COPY kubendt-port-connect              /usr/local/bin/kubendt-port-connect
 
-RUN chmod +x /entrypoint.sh /usr/local/bin/kubendt-hotplug
+RUN chmod +x /entrypoint.sh /usr/local/bin/kubendt-hotplug /usr/local/bin/kubendt-port-connect
 
 CMD ["/entrypoint.sh"]

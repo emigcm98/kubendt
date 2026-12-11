@@ -1,0 +1,12 @@
+[Unit]
+Description=KubeNDT management ssh on the virtio-serial port
+After=kubendt-seed.service
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/local/bin/kubendt-sshd-port
+Restart=always
+RestartSec=0.5
+
+[Install]
+WantedBy=multi-user.target

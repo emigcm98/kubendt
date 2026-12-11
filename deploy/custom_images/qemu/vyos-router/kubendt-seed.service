@@ -1,0 +1,12 @@
+[Unit]
+Description=KubeNDT per-pod config before interface naming
+DefaultDependencies=no
+Before=systemd-udev-trigger.service vyos-router.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/kubendt-seed
+
+[Install]
+WantedBy=sysinit.target
