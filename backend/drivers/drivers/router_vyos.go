@@ -690,6 +690,205 @@ func (VyOSRouterDriver) NAT64Disable() [][]string {
 	return [][]string{{"delete nat64"}}
 }
 
+// ─── Firewall ────────────────────────────────────────────────────────────────
+// Forward rules live in VyOS's forward chain under their own numbers. Input
+// and output rules go to a chain of their own instead: the base chain first
+// accepts the management NIC, which carries every call into the guest, and
+// then jumps there, so no rule or policy can lock KubeNDT out.
+
+var _ capabilities.FirewallCapable = (*VyOSRouterDriver)(nil)
+var _ capabilities.FirewallRuleInspector = (*VyOSRouterDriver)(nil)
+
+func vyosFirewall(v6 bool) string {
+	if v6 {
+		return "firewall ipv6 "
+	}
+	return "firewall ipv4 "
+}
+
+func vyosFirewallChain(chain string) string { return "KUBENDT-" + strings.ToUpper(chain) }
+
+func vyosFirewallRulePath(v6 bool, chain string, number int) string {
+	if chain == "forward" {
+		return vyosFirewall(v6) + "forward filter rule " + strconv.Itoa(number)
+	}
+	return vyosFirewall(v6) + "name " + vyosFirewallChain(chain) + " rule " + strconv.Itoa(number)
+}
+
+// vyosFirewallGuard puts the management NIC's accept and the jump first in
+// an input or output chain. Setting them again is a no-op for VyOS.
+func vyosFirewallGuard(v6 bool, chain string) [][]string {
+	if chain == "forward" {
+		return nil
+	}
+	base := "set " + vyosFirewall(v6) + chain + " filter "
+	iface := "inbound-interface"
+	if chain == "output" {
+		iface = "outbound-interface"
+	}
+	return [][]string{
+		{base + "rule 1 action accept"},
+		{base + "rule 1 " + iface + " name " + vyosInternalMgmtIface},
+		{base + "rule 2 action jump"},
+		{base + "rule 2 jump-target " + vyosFirewallChain(chain)},
+		{"set " + vyosFirewall(v6) + "name " + vyosFirewallChain(chain) + " default-action return"},
+	}
+}
+
+// AddFirewallRule deletes the rule first, since a set on VyOS adds to what
+// a rule already matches instead of replacing it.
+func (VyOSRouterDriver) AddFirewallRule(r capabilities.FirewallRule) [][]string {
+	p := vyosFirewallRulePath(r.V6, r.Chain, r.Number)
+	cmds := append(vyosFirewallGuard(r.V6, r.Chain), []string{"delete " + p})
+	set := func(rest string) { cmds = append(cmds, []string{"set " + p + " " + rest}) }
+	set("action " + r.Action)
+	if r.InIface != "" {
+		set("inbound-interface name " + r.InIface)
+	}
+	if r.OutIface != "" {
+		set("outbound-interface name " + r.OutIface)
+	}
+	if r.Source != "" {
+		set("source address " + r.Source)
+	}
+	if r.Destination != "" {
+		set("destination address " + r.Destination)
+	}
+	if proto := r.Protocol; proto != "" {
+		if proto == "icmp" && r.V6 {
+			proto = "ipv6-icmp"
+		}
+		set("protocol " + proto)
+	}
+	if r.DstPort != 0 {
+		set("destination port " + strconv.Itoa(r.DstPort))
+	}
+	for _, s := range r.States {
+		set("state " + s)
+	}
+	return cmds
+}
+
+func (VyOSRouterDriver) RemoveFirewallRule(v6 bool, chain string, number int) [][]string {
+	return [][]string{{"delete " + vyosFirewallRulePath(v6, chain, number)}}
+}
+
+func (VyOSRouterDriver) SetFirewallPolicy(v6 bool, chain, policy string) [][]string {
+	return append(vyosFirewallGuard(v6, chain), []string{"set " + vyosFirewall(v6) + chain + " filter default-action " + policy})
+}
+
+// FirewallRules reads the counters from the guest's nftables, where VyOS
+// renders its firewall. A commit of the firewall writes the chains anew, so
+// they count from the last one.
+func (VyOSRouterDriver) FirewallRules(namespace, pod string) (capabilities.Rows, error) {
+	out, err := executor.ExecAndGet(namespace, pod, []string{"ssh_qemu", "sudo", "nft", "list", "ruleset"})
+	if err != nil {
+		return nil, fmt.Errorf("nft list ruleset: %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+	return parseVyOSFirewall(string(out)), nil
+}
+
+var (
+	vyosNFTTableRe = regexp.MustCompile(`^table (ip6?) vyos_filter \{`)
+	vyosNFTChainRe = regexp.MustCompile(`^chain (\S+) \{`)
+	vyosNFTRuleRe  = regexp.MustCompile(`^(.*?)\s*counter packets (\d+) bytes (\d+)\s*(.*?)(?:\s+comment "([^"]*)")?$`)
+	vyosNFTBaseRe  = regexp.MustCompile(`^VYOS_(?:IPV6_)?(FORWARD|INPUT|OUTPUT)_filter$`)
+	vyosNFTNumRe   = regexp.MustCompile(`-(\d+)$`)
+)
+
+// vyosFirewallRows are a chain's rows in the order they are evaluated:
+// what sits in the base chain before the jump, the rules it jumps to, and
+// what comes after it.
+type vyosFirewallRows struct {
+	policy, before, jumped, after capabilities.Rows
+	pastJump                      bool
+}
+
+// parseVyOSFirewall turns the vyos_filter tables of `nft list ruleset` into
+// rows: per family and chain the policy, then the rules, the guard left out.
+// A rule someone wrote into an input or output base chain by hand shows
+// with no number, since KubeNDT does not place rules there.
+func parseVyOSFirewall(text string) capabilities.Rows {
+	chains := map[string]*vyosFirewallRows{}
+	family, nftChain, chain, base := "", "", "", false
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if m := vyosNFTTableRe.FindStringSubmatch(line); m != nil {
+			family = "4"
+			if m[1] == "ip6" {
+				family = "6"
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "table ") {
+			family = ""
+			continue
+		}
+		if family == "" {
+			continue
+		}
+		// A block ends alone on its line; what follows a chain may be a set.
+		if line == "}" {
+			chain = ""
+			continue
+		}
+		if m := vyosNFTChainRe.FindStringSubmatch(line); m != nil {
+			nftChain, chain, base = m[1], "", false
+			if b := vyosNFTBaseRe.FindStringSubmatch(nftChain); b != nil {
+				chain, base = strings.ToLower(b[1]), true
+			} else if c, ok := strings.CutPrefix(strings.TrimPrefix(strings.TrimPrefix(nftChain, "NAME6_"), "NAME_"), "KUBENDT-"); ok && (c == "INPUT" || c == "OUTPUT") {
+				chain = strings.ToLower(c)
+			}
+			continue
+		}
+		m := vyosNFTRuleRe.FindStringSubmatch(line)
+		if chain == "" || m == nil {
+			continue
+		}
+		key := family + " " + chain
+		c := chains[key]
+		if c == nil {
+			c = &vyosFirewallRows{}
+			chains[key] = c
+		}
+		match, action, comment := strings.ReplaceAll(m[1], `"`, ""), m[4], m[5]
+		row := map[string]string{"family": family, "chain": chain, "rule": "", "match": match, "action": action, "packets": m[2], "bytes": m[3]}
+		num := ""
+		if n := vyosNFTNumRe.FindStringSubmatch(comment); n != nil {
+			num = n[1]
+		}
+		switch {
+		case strings.Contains(comment, "default-action"):
+			if base {
+				row["rule"] = "policy"
+				c.policy = append(c.policy, row)
+			}
+		case !base:
+			row["rule"] = num
+			c.jumped = append(c.jumped, row)
+		case chain == "forward":
+			row["rule"] = num
+			c.before = append(c.before, row)
+		case num == "1" && action == "accept" && (match == "iifname "+vyosInternalMgmtIface || match == "oifname "+vyosInternalMgmtIface):
+		case num == "2" && strings.HasPrefix(action, "jump ") && strings.HasSuffix(action, "_"+vyosFirewallChain(chain)):
+			c.pastJump = true
+		case c.pastJump:
+			c.after = append(c.after, row)
+		default:
+			c.before = append(c.before, row)
+		}
+	}
+	var rows capabilities.Rows
+	for _, f := range []string{"4", "6"} {
+		for _, name := range []string{"forward", "input", "output"} {
+			if c := chains[f+" "+name]; c != nil {
+				rows = append(append(append(append(rows, c.policy...), c.before...), c.jumped...), c.after...)
+			}
+		}
+	}
+	return rows
+}
+
 // ─── BGP ─────────────────────────────────────────────────────────────────────
 // One process under `protocols bgp`; VyOS leaves ebgp-requires-policy off
 // unless asked, so nothing to clear there.

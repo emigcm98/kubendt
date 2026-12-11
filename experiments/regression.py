@@ -14,7 +14,7 @@ part of CI.
   python3 regression.py users      # accounts, levels and quotas on a lab of two hosts
   KEEP=5 ...                       # leave example 5 deployed
   SKIP_RAW=1 ...                   # skip the raw kubectl delete of example 3 (a backend with KUBENDT_RECOVERY=off)
-  EXTERNAL_FROM=local,h1,h2 ...    # this machine or ssh hosts that reach example 4's uplink, to get its published web from outside
+  EXTERNAL_FROM=local,h1,h2 ...    # this machine or ssh hosts that reach the uplinks of examples 4 and 6, to get their published web from outside
 
 Example 5 (Open5GS) applies network_conf.json and then subscriber_conf.json, and
 never restarts amf-0 (the core keeps no UE state, a restarted AMF strands the UE)."""
@@ -105,6 +105,35 @@ def answered(ns, pod, ip, port):
         rc, out = kexec(ns, pod, f's=$(date +%s); nc -z -w 3 {ip} {port}; echo "took $(( $(date +%s) - s ))"')
         m = re.search(r"took (\d+)", out)
         return bool(m) and int(m.group(1)) <= 1, out[-120:]
+    return f
+
+def external(uplink, port=80, answer=False):
+    """From outside an uplink: the published web's page, a connect to another
+    published port, or with answer any reply at once, a refusal included."""
+    def f():
+        # The worker under the edge cannot reach its own macvlan, so any of the hosts may answer.
+        if port == 80 and not answer:
+            cmd = f"curl -s -m 5 http://{uplink}/"
+        elif answer:
+            cmd = f"s=$(date +%s); timeout 5 bash -c '</dev/tcp/{uplink}/{port}' 2>/dev/null; echo \"rc $? took $(( $(date +%s) - s ))\""
+        else:
+            cmd = f"timeout 5 bash -c '</dev/tcp/{uplink}/{port}' && echo connected"
+        seen = []
+        for host in os.environ["EXTERNAL_FROM"].split(","):
+            argv = ["sh", "-c", cmd] if host == "local" else ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, cmd]
+            p = subprocess.run(argv, capture_output=True, text=True, timeout=30)
+            m = re.search(r"rc (\d+) took (\d+)", p.stdout)
+            if (m and m.group(1) in ("0", "1") and int(m.group(2)) <= 2) if answer else (p.returncode == 0 and ("<" in p.stdout or "connected" in p.stdout)):
+                return True, f"{host}: {p.stdout[-120:]}"
+            seen.append(f"{host}: rc {p.returncode} {(p.stdout or p.stderr)[-80:]}")
+        return False, "; ".join(seen)
+    return f
+
+def guest_ping(ns, pod, ip, count=3):
+    """A ping from a VyOS guest."""
+    def f():
+        rc, out = kexec(ns, pod, f"ssh_qemu ping -c {count} -W 2 {ip}", timeout=40)
+        return rc == 0 and " 0% packet loss" in out, out.splitlines()[-2:] if out else out
     return f
 
 def negated(f):
@@ -392,20 +421,6 @@ def ex4_firewall(ex, d):
     page = lambda pod, url: contains(ns, pod, f"wget -qO- -T 5 {url} 2>&1", "<")
     uplink = next(a["cidr"].split("/")[0] for t in json.load(open(f"{d}/network_conf.json"))["targets"] if t["pod"] == "edge-router-0"
                   for a in t["actions"] if a["type"] == "replace_ip")
-    def external(port=80):
-        """The published web's page, or a connect to another published port, from outside."""
-        def f():
-            # The worker under the edge cannot reach its own macvlan, so any of the hosts may answer.
-            cmd = f"curl -s -m 5 http://{uplink}/" if port == 80 else f"timeout 5 bash -c '</dev/tcp/{uplink}/{port}' && echo connected"
-            seen = []
-            for host in os.environ["EXTERNAL_FROM"].split(","):
-                argv = ["sh", "-c", cmd] if host == "local" else ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, cmd]
-                p = subprocess.run(argv, capture_output=True, text=True, timeout=30)
-                if p.returncode == 0 and ("<" in p.stdout or "connected" in p.stdout):
-                    return True, f"{host}: {p.stdout[-120:]}"
-                seen.append(f"{host}: rc {p.returncode} {(p.stdout or p.stderr)[-80:]}")
-            return False, "; ".join(seen)
-        return f
     def rows(pod, chain):
         return [r for r in (inspect(ns, pod, "firewall_rules") or []) if r.get("family") == "4" and r.get("chain") == chain]
     def rules_are(pod, chain, want):
@@ -431,9 +446,9 @@ def ex4_firewall(ex, d):
         ex.note("user-0 does not reach 8.8.8.8 through the edge's snat, the internet rows are not checked")
     outside = bool(os.environ.get("EXTERNAL_FROM"))
     if outside:
-        ok, det, w = retry(external(), 60); ex.check(f"the published web answers on {uplink} from outside, no firewall yet", ok, det, w)
+        ok, det, w = retry(external(uplink), 60); ex.check(f"the published web answers on {uplink} from outside, no firewall yet", ok, det, w)
         outside = ok
-        ok, det, w = retry(external(5201), 30); ex.check("the published iperf port connects from outside, no firewall yet", ok, det, w)
+        ok, det, w = retry(external(uplink, 5201), 30); ex.check("the published iperf port connects from outside, no firewall yet", ok, det, w)
     else:
         ex.note("EXTERNAL_FROM unset, the published web is not reached from outside")
 
@@ -453,8 +468,8 @@ def ex4_firewall(ex, d):
     if internet:
         ok, det, w = retry(ping(ns, "user-0", "8.8.8.8"), 30); ex.check("user-0 still reaches the internet (edge 20)", ok, det, w)
     if outside:
-        ok, det, w = retry(external(), 60); ex.check("the published web still answers from outside (edge 40)", ok, det, w)
-        ok, det, w = retry(external(5201), 30); ex.check("the published iperf port still connects from outside (edge 50)", ok, det, w)
+        ok, det, w = retry(external(uplink), 60); ex.check("the published web still answers from outside (edge 40)", ok, det, w)
+        ok, det, w = retry(external(uplink, 5201), 30); ex.check("the published iperf port still connects from outside (edge 50)", ok, det, w)
     ok, det = counted("edge-router-0", "forward", "30"); ex.check("edge-router counted the inside's connections to the dmz (forward 30)", ok, det)
     ok, det = counted("svc-router-0", "forward", "50"); ex.check("svc-router counted the users' connections to web-internal (forward 50)", ok, det)
 
@@ -468,7 +483,7 @@ def ex4_firewall(ex, d):
         if internet:
             ok, det, w = retry(ping(ns, "user-0", "8.8.8.8"), 60); ex.check("user-0 reaches the internet after the edge's restart (snat)", ok, det, w)
         if outside:
-            ok, det, w = retry(external(), 90); ex.check("the published web answers from outside after the edge's restart", ok, det, w)
+            ok, det, w = retry(external(uplink), 90); ex.check("the published web answers from outside after the edge's restart", ok, det, w)
 
 def ex4():
     d = f"{EX}/4-test-medium-allfeatures"; ex = Example("4-test-medium-allfeatures", "allfeatures"); setup(ex)
@@ -611,6 +626,83 @@ def vyos_op(ns, pod, cmd, needle):
         return needle in out, out[-300:]
     return f
 
+def ex6_firewall(ex, d):
+    """README step 11: router-0's firewall, LAN 1 kept to the internet and only the web
+    published, then router-0 restarted. Input and output policies on VyOS must leave
+    KubeNDT its way into the guest, which every inspection and the replay go through."""
+    ns = ex.ns
+    page = lambda pod, url: contains(ns, pod, f"wget -qO- -T 5 {url} 2>&1", "<")
+    uplink = next(a["cidr"].split("/")[0] for t in json.load(open(f"{d}/network_conf.json"))["targets"] if t["pod"] == "router-0"
+                  for a in t["actions"] if a["type"] == "replace_ip")
+    def rows(family, chain):
+        return [r for r in (inspect(ns, "router-0", "firewall_rules") or []) if r.get("family") == family and r.get("chain") == chain]
+    def rules_are(family, chain, want):
+        def f():
+            got = rows(family, chain)
+            numbers = [r["rule"] for r in got if r.get("rule") != "policy"]
+            policy = next((r.get("action") for r in got if r.get("rule") == "policy"), None)
+            return numbers == want and policy == "drop", f"{numbers}, policy {policy}"
+        return f
+    def counted(family, chain, rule):
+        got = rows(family, chain)
+        return any(r.get("rule") == rule and int(r.get("packets") or 0) > 0 for r in got), got
+    tens = lambda n: [str(10 * i) for i in range(1, n + 1)]
+    sets = (("4", "forward", tens(6)), ("4", "input", tens(4)), ("6", "forward", tens(2)))
+
+    ok, det, w = retry(ping(ns, "host-1", "10.0.0.10"), 60); ex.check("host-1 pings host-0, no firewall yet", ok, det, w)
+    ok, det, w = retry(ping(ns, "host-1", "10.0.2.10"), 60); ex.check("host-1 pings host-2, no firewall yet", ok, det, w)
+    ok, det, w = retry(page("host-1", "http://10.0.4.10"), 60); ex.check("host-1 reaches web-server, no firewall yet", ok, det, w)
+    ok, det, w = retry(guest_ping(ns, "router-1", "fd00:a::10"), 60); ex.check("router-1 pings host-0 over IPv6, no firewall yet", ok, det, w)
+    ok, det, w = retry(answered(ns, "host-1", "10.0.1.1", 22), 30); ex.check("router-0 answers host-1 on a closed port, no firewall yet", ok, det, w)
+    internet = ping(ns, "host-1", "8.8.8.8")()[0]
+    if not internet:
+        ex.note("host-1 does not reach 8.8.8.8 through router-0's snat, the internet rows are not checked")
+    outside = bool(os.environ.get("EXTERNAL_FROM"))
+    if outside:
+        ok, det, w = retry(external(uplink), 60); ex.check(f"the published web answers on {uplink} from outside, no firewall yet", ok, det, w)
+        outside = ok
+        ok, det, w = retry(external(uplink, 22, answer=True), 30); ex.check("router-0 answers a closed port on its uplink from outside, no firewall yet", ok, det, w)
+    else:
+        ex.note("EXTERNAL_FROM unset, router-0's uplink is not reached from outside")
+
+    configure(ex, f"{d}/network_conf_firewall.json", label="configure (firewall on router-0)")
+    applied = time.time()
+    for family, chain, want in sets:
+        ok, det, w = retry(rules_are(family, chain, want), 30); ex.check(f"router-0 IPv{family} {chain}: rules {want[0]} to {want[-1]} in order, policy drop", ok, det, w)
+    ok, det, w = retry(lambda: (bool(inspect(ns, "router-0", "interfaces")), "no rows"), 30); ex.check("KubeNDT still reads router-0's guest behind its input policy", ok, det, w)
+    ok, det, w = retry(ping(ns, "host-0", "10.0.2.10"), 30); ex.check("host-0 still pings host-2 (forward 20)", ok, det, w)
+    ok, det, w = retry(page("host-0", "http://10.0.4.10"), 30); ex.check("host-0 still reaches web-server (forward 20)", ok, det, w)
+    ok, det, w = retry(ping(ns, "host-2", "10.0.0.10"), 30); ex.check("host-2 still pings host-0 (forward 40)", ok, det, w)
+    ok, det, w = retry(ping(ns, "host-0", "fd00:10::2"), 30); ex.check("host-0 still pings router-1 over IPv6 (IPv6 forward 20)", ok, det, w)
+    ok, det, w = retry(ping(ns, "host-1", "10.0.1.1"), 30); ex.check("host-1 still pings its gateway (input 40)", ok, det, w)
+    ok, det, w = retry(answered(ns, "host-0", "10.0.0.1", 22), 30); ex.check("router-0 still answers LAN 0 (input 30)", ok, det, w)
+    ok, det, w = retry(negated(ping(ns, "host-1", "10.0.0.10", count=2)), 30); ex.check("host-1 no longer pings host-0 (forward policy)", ok, det, w)
+    ok, det, w = retry(negated(ping(ns, "host-1", "10.0.2.10", count=2)), 30); ex.check("host-1 no longer pings host-2 (forward policy)", ok, det, w)
+    ok, det, w = retry(negated(page("host-1", "http://10.0.4.10")), 30); ex.check("host-1 no longer reaches web-server (forward policy)", ok, det, w)
+    ok, det, w = retry(negated(guest_ping(ns, "router-1", "fd00:a::10", count=2)), 30); ex.check("router-1 no longer pings host-0 over IPv6 (IPv6 forward policy)", ok, det, w)
+    ok, det, w = retry(negated(answered(ns, "host-1", "10.0.1.1", 22)), 30); ex.check("router-0 no longer answers host-1 on a closed port (input policy)", ok, det, w)
+    if internet:
+        ok, det, w = retry(ping(ns, "host-1", "8.8.8.8"), 30); ex.check("host-1 still reaches the internet (forward 50)", ok, det, w)
+        ok, det = counted("4", "forward", "50"); ex.check("router-0 counted host-1's way out (forward 50)", ok, det)
+    if outside:
+        ok, det, w = retry(external(uplink), 60); ex.check("the published web still answers from outside (forward 60)", ok, det, w)
+        ok, det, w = retry(negated(external(uplink, 22, answer=True)), 30); ex.check("router-0 no longer answers its uplink's closed port from outside (input policy)", ok, det, w)
+    ok, det = counted("4", "forward", "20"); ex.check("router-0 counted LAN 0's connections (forward 20)", ok, det)
+    # Without input 20 the adjacency would go when router-1's dead interval runs out.
+    time.sleep(max(0, 45 - (time.time() - applied)))
+    ok, det, w = retry(inspect_has(ns, "router-0", "ospf_neighbors", "state", "Full"), 30); ex.check("router-0 OSPF still Full 45 s after the firewall (input 20)", ok, det, w)
+
+    if restart(ex, "router-0"):
+        for family, chain, want in sets:
+            ok, det, w = retry(rules_are(family, chain, want), 120); ex.check(f"router-0 IPv{family} {chain} back after its restart (replay)", ok, det, w)
+        ok, det, w = retry(inspect_has(ns, "router-0", "ospf_neighbors", "state", "Full"), 180); ex.check("router-0 OSPF Full again behind its input policy", ok, det, w)
+        ok, det, w = retry(ping(ns, "host-0", "10.0.2.10"), 120); ex.check("host-0 pings host-2 after router-0's restart", ok, det, w)
+        ok, det, w = retry(negated(ping(ns, "host-1", "10.0.0.10", count=2)), 30); ex.check("host-1 still cannot ping host-0 after the restart", ok, det, w)
+        if internet:
+            ok, det, w = retry(ping(ns, "host-1", "8.8.8.8"), 60); ex.check("host-1 reaches the internet after router-0's restart (snat)", ok, det, w)
+        if outside:
+            ok, det, w = retry(external(uplink), 90); ex.check("the published web answers from outside after router-0's restart", ok, det, w)
+
 def ex6():
     d = f"{EX}/6-test-vyos"; ex = Example("6-test-vyos", "vyos"); setup(ex)
     upload_dir(ex, f"{d}/files")
@@ -638,6 +730,7 @@ def ex6():
             ok, det, w = retry(ping(ex.ns, "host-0", "10.0.2.10"), 60); ex.check("host-0 still reaches 10.0.2.10 after it", ok, det, w)
         else:
             ex.note("router-0 does not take links live here (stock Meshnet, or an image without the helper): the live link step is skipped")
+        ex6_firewall(ex, d)
         if restart(ex, "router-1"):
             ok, det, w = retry(ping(ex.ns, "host-0", "10.0.2.10"), 300); ex.check("host-0 ping 10.0.2.10 after router-1 restart (VyOS replay)", ok, det, w)
             ok, det, w = retry(inspect_has(ex.ns, "router-0", "ospf_neighbors", "state", "Full"), 120); ex.check("router-0 OSPF Full again after router-1 restart", ok, det, w)

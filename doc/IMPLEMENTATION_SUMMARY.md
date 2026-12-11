@@ -17,7 +17,7 @@ KubeNDT implements network topology management for Kubernetes through five inter
   - `L2Capable`: Link layer (up/down)
   - `L3Capable`: IP operations (address, routing, DNS)
   - `NATCapable`: NAT rules (SNAT/DNAT via iptables)
-  - `FirewallCapable`: numbered filter rules per chain and a policy per chain (iptables on the Linux and FRR routers)
+  - `FirewallCapable`: numbered filter rules per chain and a policy per chain (iptables on the Linux and FRR routers, VyOS's own firewall on VyOS)
   - `SwitchCapable`: Bridge operations (brctl)
   - `VLANCapable`: Access and trunk ports (`bridge vlan` on Linux, `tag` and `trunks` on OVS)
   - `SubinterfaceCapable`: 802.1Q subinterfaces on hosts and routers (`ip link type vlan`, VyOS `vif`)

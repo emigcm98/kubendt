@@ -8,12 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Firewall on the FRR and Linux routers: numbered filter rules and a policy per chain, and a `firewall_rules` inspection with what each rule matched.
+- Firewall on the FRR, Linux and VyOS routers: numbered filter rules and a policy per chain, and a `firewall_rules` inspection with what each rule matched.
 
 ### Changed
 
 - `doc/DEPLOYMENT.md` says how to upgrade an install in the cluster, and that `optional/nodeport.yaml` is applied again after it.
 - Example 4's DMZ hangs from the edge router on a subnet of its own, and the example ends with a firewall on the edge and another before the services.
+- Example 6 ends with a firewall on its edge router.
 
 ## [1.16.0] - 2026-12-04
 
