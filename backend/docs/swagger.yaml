@@ -144,6 +144,8 @@ definitions:
       dead_interval:
         example: 40
         type: integer
+      default_originate:
+        type: boolean
       device:
         example: /dev/net/tun
         type: string
@@ -205,6 +207,9 @@ definitions:
       hello_interval:
         example: 10
         type: integer
+      holdtime:
+        example: 9
+        type: integer
       iface:
         example: eth1
         type: string
@@ -221,9 +226,21 @@ definitions:
       internalPort:
         example: 80
         type: integer
+      keepalive:
+        description: The timers of the BGP process, in seconds.
+        example: 3
+        type: integer
       level:
         example: level-2
         type: string
+      local_preference:
+        description: |-
+          What a neighbour's import or export policy sets on its routes. 0 is a
+          value for the preference and the MED, so pointers tell it from unset.
+          Prepend is the AS numbers put ahead of the path, the same one repeated
+          as a rule.
+        example: 200
+        type: integer
       mac:
         description: |-
           MAC is the address set_mac gives an interface, or the one a static
@@ -233,6 +250,9 @@ definitions:
       match:
         example: 10.0.2.2/32
         type: string
+      med:
+        example: 50
+        type: integer
       mode:
         example: rstp
         type: string
@@ -255,6 +275,9 @@ definitions:
       network_type:
         example: point-to-point
         type: string
+      next_hop_self:
+        description: A neighbour's iBGP options and the password of its session.
+        type: boolean
       options:
         $ref: '#/definitions/types.ActionOptions'
       ospf_area:
@@ -266,6 +289,9 @@ definitions:
         type: string
       params:
         example: 08:00:00:00:02:22 2
+        type: string
+      password:
+        example: s3cret
         type: string
       pool:
         example: 172.22.19.0/24
@@ -281,6 +307,10 @@ definitions:
           the IPv6 hosts onto.
         example: 64:ff9b::/96
         type: string
+      prepend:
+        items:
+          type: integer
+        type: array
       priority:
         example: 255
         type: integer
@@ -297,6 +327,8 @@ definitions:
       remote_as:
         example: 65002
         type: integer
+      route_reflector_client:
+        type: boolean
       router_id:
         example: 10.0.255.1
         type: string

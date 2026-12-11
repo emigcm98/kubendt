@@ -164,14 +164,46 @@ var vyosAPIConfigureOps = map[string]bool{
 	"comment": true,
 }
 
+// vyosFields splits a configure line into its path, at spaces. A value with
+// spaces goes between double quotes, as the CLI itself takes it.
+func vyosFields(line string) ([]string, error) {
+	var fields []string
+	var cur strings.Builder
+	quoted, open := false, false
+	for _, r := range line {
+		switch {
+		case r == '"':
+			quoted, open = !quoted, true
+		case !quoted && (r == ' ' || r == '\t'):
+			if open {
+				fields = append(fields, cur.String())
+				cur.Reset()
+				open = false
+			}
+		default:
+			cur.WriteRune(r)
+			open = true
+		}
+	}
+	if quoted {
+		return nil, fmt.Errorf("unbalanced quote in configure line %q", line)
+	}
+	if open {
+		fields = append(fields, cur.String())
+	}
+	return fields, nil
+}
+
 // VyOSConfigureOpsJSON converts driver-emitted VyOS CLI lines
 // ("set interfaces ethernet eth1 address 10.0.0.1/24") into the JSON op
-// array for POST /configure. Tokens are whitespace-split, which is safe for
-// every command the drivers generate (no quoted values with spaces).
+// array for POST /configure.
 func VyOSConfigureOpsJSON(lines []string) (string, error) {
 	ops := make([]vyosConfigureOp, 0, len(lines))
 	for _, line := range lines {
-		fields := strings.Fields(line)
+		fields, err := vyosFields(line)
+		if err != nil {
+			return "", err
+		}
 		if len(fields) < 2 {
 			return "", fmt.Errorf("configure line too short for API conversion: %q", line)
 		}

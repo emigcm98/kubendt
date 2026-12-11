@@ -2,6 +2,7 @@ package capabilities
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 )
 
@@ -168,6 +169,31 @@ func TestParseFRRBGPSummary(t *testing.T) {
 	}
 	if rows[1]["family"] != "6" || rows[1]["state"] != "Active" {
 		t.Errorf("v6 peer: %v", rows[1])
+	}
+}
+
+// Two paths to a prefix, the best listed second, and a local network.
+const frrBGPRoutesSample = `{"vrfId":0,"routerId":"10.1.0.1","defaultLocPrf":100,"localAS":65001,"routes":{
+"10.3.0.0/24":[{"valid":true,"pathFrom":"external","metric":0,"weight":0,"peerId":"10.0.13.2","path":"65003","origin":"IGP","nexthops":[{"ip":"10.0.13.2","afi":"ipv4","used":true}]},
+{"valid":true,"bestpath":true,"selectionReason":"Local Pref","pathFrom":"external","metric":50,"locPrf":200,"weight":0,"peerId":"10.0.12.2","path":"65002 65002 65003","origin":"IGP","nexthops":[{"ip":"10.0.12.2","afi":"ipv4","used":true}]}],
+"10.1.0.0/24":[{"valid":true,"bestpath":true,"pathFrom":"external","metric":0,"weight":32768,"peerId":"(unspec)","path":"","origin":"IGP","nexthops":[{"ip":"0.0.0.0","afi":"ipv4","used":true}]}]},
+"totalRoutes":2,"totalPaths":3}`
+
+func TestParseFRRBGPRoutes(t *testing.T) {
+	rows, err := parseFRRBGPRoutes([]byte(frrBGPRoutesSample), "4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Rows{
+		{"family": "4", "prefix": "10.1.0.0/24", "next_hop": "0.0.0.0", "local_pref": "", "med": "0", "as_path": "", "best": "yes"},
+		{"family": "4", "prefix": "10.3.0.0/24", "next_hop": "10.0.12.2", "local_pref": "200", "med": "50", "as_path": "65002 65002 65003", "best": "yes"},
+		{"family": "4", "prefix": "10.3.0.0/24", "next_hop": "10.0.13.2", "local_pref": "", "med": "0", "as_path": "65003", "best": ""},
+	}
+	if !reflect.DeepEqual(rows, want) {
+		t.Errorf("got  %v\nwant %v", rows, want)
+	}
+	if rows, err := parseFRRBGPRoutes([]byte(`{"routes": {  } ,"totalRoutes":0}`), "6"); err != nil || len(rows) != 0 {
+		t.Errorf("an empty table: %v, %v", rows, err)
 	}
 }
 

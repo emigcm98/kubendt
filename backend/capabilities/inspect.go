@@ -56,6 +56,7 @@ type RIPInspector interface {
 
 type BGPInspector interface {
 	BGPSummary(namespace, pod string) (Rows, error)
+	BGPRoutes(namespace, pod string) (Rows, error)
 }
 
 type ISISInspector interface {
@@ -134,7 +135,9 @@ func init() {
 			Run: func(c RIPInspector, ns, pod string) (Rows, error) { return c.RIPRoutes(ns, pod) }})
 	actions.RegisterInspections[BGPInspector]("BGPCapable",
 		actions.Inspection[BGPInspector]{ID: "bgp_summary", Label: "BGP neighbors", Columns: cols("family", "Family", "neighbor", "Neighbor", "remote_as", "Remote AS", "state", "State", "prefixes_received", "Received", "prefixes_sent", "Sent", "uptime", "Uptime"),
-			Run: func(c BGPInspector, ns, pod string) (Rows, error) { return c.BGPSummary(ns, pod) }})
+			Run: func(c BGPInspector, ns, pod string) (Rows, error) { return c.BGPSummary(ns, pod) }},
+		actions.Inspection[BGPInspector]{ID: "bgp_routes", Label: "BGP routes", Columns: cols("family", "Family", "prefix", "Prefix", "next_hop", "Next hop", "local_pref", "LocPrf", "med", "MED", "as_path", "AS path", "best", "Best"),
+			Run: func(c BGPInspector, ns, pod string) (Rows, error) { return c.BGPRoutes(ns, pod) }})
 	actions.RegisterInspections[ISISInspector]("ISISCapable",
 		actions.Inspection[ISISInspector]{ID: "isis_neighbors", Label: "IS-IS neighbors", Columns: cols("neighbor", "Neighbor", "interface", "Interface", "level", "Level", "state", "State", "hold_time", "Hold time"),
 			Run: func(c ISISInspector, ns, pod string) (Rows, error) { return c.ISISNeighbors(ns, pod) }})

@@ -137,6 +137,21 @@ type ActionEntry struct {
 	Neighbor     string `json:"neighbor,omitempty" example:"10.0.0.2"`
 	UpdateSource string `json:"update_source,omitempty" example:"eth1"`
 	Multihop     int    `json:"multihop,omitempty" example:"2"`
+	// A neighbour's iBGP options and the password of its session.
+	NextHopSelf          bool   `json:"next_hop_self,omitempty"`
+	RouteReflectorClient bool   `json:"route_reflector_client,omitempty"`
+	DefaultOriginate     bool   `json:"default_originate,omitempty"`
+	Password             string `json:"password,omitempty" example:"s3cret"`
+	// The timers of the BGP process, in seconds.
+	Keepalive int `json:"keepalive,omitempty" example:"3"`
+	Holdtime  int `json:"holdtime,omitempty" example:"9"`
+	// What a neighbour's import or export policy sets on its routes. 0 is a
+	// value for the preference and the MED, so pointers tell it from unset.
+	// Prepend is the AS numbers put ahead of the path, the same one repeated
+	// as a rule.
+	LocalPreference *int  `json:"local_preference,omitempty" example:"200"`
+	MED             *int  `json:"med,omitempty" example:"50"`
+	Prepend         []int `json:"prepend,omitempty"`
 
 	// IS-IS: the NET of the process and a level, which is the process type
 	// (level-1, level-2, level-1-2), an interface's circuit type, or the

@@ -56,7 +56,7 @@
   "bgp_add_neighbor": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","router bgp","-c","neighbor 10.0.0.2 remote-as 65002","-c","neighbor 10.0.0.2 update-source eth1","-c","neighbor 10.0.0.2 ebgp-multihop 2","-c","address-family ipv4 unicast","-c","neighbor 10.0.0.2 activate"]
+      ["vtysh","-c","configure terminal","-c","router bgp","-c","neighbor 10.0.0.2 remote-as 65001","-c","address-family ipv4 unicast","-c","neighbor 10.0.0.2 activate","-c","neighbor 10.0.0.2 route-reflector-client","-c","neighbor 10.0.0.2 next-hop-self","-c","no neighbor 10.0.0.2 default-originate","-c","neighbor 10.0.0.2 update-source dum0","-c","no neighbor 10.0.0.2 ebgp-multihop","-c","neighbor 10.0.0.2 password s3cret"]
     ]
   },
   "bgp_add_network": {
@@ -71,10 +71,22 @@
       ["vtysh","-c","configure terminal","-c","router bgp","-c","address-family ipv6 unicast","-c","redistribute ospf6"]
     ]
   },
+  "bgp_remove_export_policy": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","router bgp","-c","address-family ipv6 unicast","-c","no neighbor fd00::2 route-map kubendt-fd00--2-out out","-c","no route-map kubendt-fd00--2-out"]
+    ]
+  },
+  "bgp_remove_import_policy": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","router bgp","-c","address-family ipv4 unicast","-c","no neighbor 10.0.0.2 route-map kubendt-10-0-0-2-in in","-c","no route-map kubendt-10-0-0-2-in"]
+    ]
+  },
   "bgp_remove_neighbor": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","router bgp","-c","no neighbor fd00::2"]
+      ["vtysh","-c","configure terminal","-c","router bgp","-c","no neighbor fd00::2","-c","no route-map kubendt-fd00--2-in","-c","no route-map kubendt-fd00--2-out"]
     ]
   },
   "bgp_remove_network": {
@@ -95,10 +107,34 @@
       ["vtysh","-c","configure terminal","-c","no router bgp"]
     ]
   },
+  "bgp_remove_timers": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","router bgp","-c","no timers bgp"]
+    ]
+  },
+  "bgp_set_export_policy": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","router bgp","-c","address-family ipv6 unicast","-c","neighbor fd00::2 activate","-c","route-map kubendt-fd00--2-out permit 10","-c","no set as-path prepend","-c","no set local-preference","-c","set as-path prepend 65001 65001","-c","set metric 50","-c","router bgp","-c","address-family ipv6 unicast","-c","neighbor fd00::2 route-map kubendt-fd00--2-out out"]
+    ]
+  },
+  "bgp_set_import_policy": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","router bgp","-c","address-family ipv4 unicast","-c","neighbor 10.0.0.2 activate","-c","route-map kubendt-10-0-0-2-in permit 10","-c","no set as-path prepend","-c","set local-preference 200","-c","no set metric","-c","router bgp","-c","address-family ipv4 unicast","-c","neighbor 10.0.0.2 route-map kubendt-10-0-0-2-in in"]
+    ]
+  },
   "bgp_set_router": {
     "executor": "kubectl",
     "commands": [
       ["vtysh","-c","configure terminal","-c","router bgp 65001","-c","no bgp ebgp-requires-policy","-c","bgp router-id 10.255.0.1"]
+    ]
+  },
+  "bgp_set_timers": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","router bgp","-c","timers bgp 3 9"]
     ]
   },
   "clear_dns": {

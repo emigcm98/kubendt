@@ -92,6 +92,17 @@ def inspect_has(ns, pod, what, column, needle):
         return bool(hit), hit[:2] if hit else rows[:3]
     return f
 
+def inspect_row(ns, pod, what, **want):
+    """A row with every given column at the given value."""
+    def f():
+        rows = inspect(ns, pod, what)
+        if rows is None:
+            return False, f"{what}: no answer"
+        hit = [r for r in rows if all(str(r.get(k, "")) == v for k, v in want.items())]
+        near = [r for r in rows if str(r.get("prefix", "")) == want.get("prefix")]
+        return bool(hit), hit[:1] if hit else (near or rows[:3])
+    return f
+
 def contains(ns, pod, cmd, needle):
     def f():
         rc, out = kexec(ns, pod, cmd)
@@ -863,9 +874,22 @@ def ex9():
         if restart(ex, "rb-2"):
             for ip, what in (("172.17.0.3", "its lo"), ("172.17.100.1", "its added loopback")):
                 ok, det, w = retry(ping(ex.ns, "ha-0", ip), 180); ex.check(f"ha-0 ping {ip} after rb-2 restart ({what}, replayed)", ok, det, w)
+        # Policy on the ring: A takes D as its transit, D prepends toward A. Only what the policy settles is judged.
+        configure(ex, f"{d}/network_conf_bgp_policy.json", label="configure (bgp policy)")
+        ok, det, w = retry(inspect_row(ex.ns, "ra-0", "bgp_routes", prefix="172.18.2.0/24", next_hop="172.31.0.13", local_pref="200", as_path="65004 65004 65004 65003", best="yes"), 90); ex.check("ra-0 prefers D's path to LAN C2, four ASes long (LocPrf 200)", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "ra-0", "bgp_routes", prefix="172.18.2.0/24", next_hop="172.31.0.2", as_path="65002 65003", best=""), 90); ex.check("over the two ASes through B", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "ra-0", "bgp_routes", prefix="172.19.0.0/24", as_path="65004 65004 65004", best="yes"), 90); ex.check("ra-0 sees D's pool with the prepended path", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "rb-0", "bgp_routes", prefix="172.19.0.0/24", next_hop="172.31.0.1", as_path="65001 65004 65004 65004", best=""), 90); ex.check("rb-0 sees D's pool through A four ASes long", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "rb-0", "bgp_routes", prefix="172.19.0.0/24", next_hop="172.31.0.6", as_path="65003 65004", best="yes"), 90); ex.check("and prefers the path through C", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "ha-0", "traceroute -n -m 8 -w 1 172.18.2.10", " 172.31.0.13 "), 90); ex.check("ha-0's trace to hc-1 leaves A through D", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "ha-0", "172.18.2.10"), 60); ex.check("ha-0 ping hc-1 with the policy", ok, det, w)
         if restart(ex, "rd-0"):
             ok, det, w = retry(inspect_count(ex.ns, "rd-0", "bgp_summary", "state", "Established", 2), 180); ex.check("rd-0 Established again after the restart (replay)", ok, det, w)
             ok, det, w = retry(ping(ex.ns, "hd-0", "64:ff9b::172.16.1.10"), 150); ex.check("hd-0 ping ha-0 through NAT64 after the restart", ok, det, w)
+            ok, det, w = retry(inspect_row(ex.ns, "rb-0", "bgp_routes", prefix="172.19.0.0/24", next_hop="172.31.0.1", as_path="65001 65004 65004 65004"), 150); ex.check("rd-0 prepends toward A again after the restart (replay)", ok, det, w)
+        if restart(ex, "ra-0"):
+            ok, det, w = retry(inspect_row(ex.ns, "ra-0", "bgp_routes", prefix="172.18.2.0/24", next_hop="172.31.0.13", local_pref="200", best="yes"), 180); ex.check("ra-0 prefers D's path again after the restart (replay)", ok, det, w)
+            ok, det, w = retry(ping(ex.ns, "ha-0", "172.18.2.10"), 120); ex.check("ha-0 ping hc-1 after the restart", ok, det, w)
     teardown(ex); return ex
 
 def ex10():

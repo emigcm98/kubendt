@@ -1,0 +1,27 @@
+{
+  "targets": [
+    {
+      "pod": "ra-0",
+      "actions": [
+        {
+          "type": "bgp_set_import_policy",
+          "neighbor": "172.31.0.13",
+          "local_preference": 200
+        }
+      ]
+    },
+    {
+      "pod": "rd-0",
+      "actions": [
+        {
+          "type": "bgp_set_export_policy",
+          "neighbor": "172.31.0.14",
+          "prepend": [
+            65004,
+            65004
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -331,7 +331,8 @@ func nextOperationID(ops []PersistedDriverOperation, now time.Time) int64 {
 // again moves to the end with a fresh stamp instead of stacking a duplicate,
 // so replay runs it once, at its latest position. An action that accumulates
 // drops nothing and, applied again, keeps its place: what creates an
-// interface stays ahead of the entries on it.
+// interface stays ahead of the entries on it. One that keeps its place
+// replaces its entry where it stands, a BGP process ahead of its neighbours.
 func saveOperation(ops []PersistedDriverOperation, namespace, pod, driverType string, action types.ActionEntry, now time.Time) []PersistedDriverOperation {
 	payload := actionPayload(action)
 	same := func(op PersistedDriverOperation) bool {
@@ -344,6 +345,18 @@ func saveOperation(ops []PersistedDriverOperation, namespace, pod, driverType st
 			return out
 		}
 	} else if state, key, clears, undoPersists := stateOf(action); state != "" {
+		if place := rowsOnState(ops, state, key); keepsPlace(action) && len(place) > 0 {
+			out := make([]PersistedDriverOperation, 0, len(ops))
+			for _, op := range ops {
+				if s, k, _, _ := stateOf(opAction(op)); s != state || k != key {
+					out = append(out, op)
+				} else if op.ID == place[0].ID {
+					op.DriverType, op.ActionType, op.Action, op.ExecutedAt = driverType, action.Type, action, now.Format(time.RFC3339Nano)
+					out = append(out, op)
+				}
+			}
+			return out
+		}
 		states, keyed := clearedWith(action)
 		drop := map[int64]bool{}
 		for _, op := range rowsOnState(ops, state, key) {

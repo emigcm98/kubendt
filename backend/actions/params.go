@@ -34,6 +34,7 @@ const (
 	KindFile       Kind = "file"        // a file of the namespace's file manager, its content reaches the action in FileContent
 	KindMAC        Kind = "mac"         // a 48-bit MAC address
 	KindWordList   Kind = "word_list"   // words from a set the action checks, a connection state for one
+	KindBool       Kind = "bool"        // a switch, off when absent
 )
 
 // Param is one field of ActionEntry an action reads, by its JSON name.
@@ -120,6 +121,15 @@ var (
 	SrcCIDR       = Param{Name: "src_cidr", Kind: KindCIDR, Required: false}
 	DstPort       = Param{Name: "dst_port", Kind: KindPort, Required: false}
 	ConnState     = Param{Name: "state", Kind: KindWordList, Required: false}
+	Keepalive     = Param{Name: "keepalive", Kind: KindNumber, Required: true}
+	Holdtime      = Param{Name: "holdtime", Kind: KindNumber, Required: true}
+	LocalPref     = Param{Name: "local_preference", Kind: KindNumber, Required: false}
+	MED           = Param{Name: "med", Kind: KindNumber, Required: false}
+	Prepend       = Param{Name: "prepend", Kind: KindNumberList, Required: false}
+	NextHopSelf   = Param{Name: "next_hop_self", Kind: KindBool, Required: false}
+	RRClient      = Param{Name: "route_reflector_client", Kind: KindBool, Required: false}
+	DefaultOrig   = Param{Name: "default_originate", Kind: KindBool, Required: false}
+	Password      = Param{Name: "password", Kind: KindText, Required: false}
 )
 
 // ProtectedInterface is the pod's cluster interface. An action on it would
