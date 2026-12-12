@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { API_BASE_URL } from '../config';
+import { CATALOG } from './AppHeader';
 import {
   Meter,
   PodsStat,
@@ -245,7 +246,7 @@ const StartCard = ({ onOpenTokens }) => {
         Your API tokens <span>Tokens →</span>
       </button>
       <button type="button" className="home-start" onClick={() => navigate('/drivers')}>
-        What each node kind can do <span>Drivers →</span>
+        What each node kind can do <span>{CATALOG.label} →</span>
       </button>
       <a className="home-start" href={EXAMPLES_URL} target="_blank" rel="noopener noreferrer">
         Labs to start from <span>Examples →</span>

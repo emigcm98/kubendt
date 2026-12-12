@@ -19,6 +19,10 @@ function App() {
       <Route path="/cluster" element={<ClusterPage />} />
       <Route path="/profile" element={<ProfilePage />} />
       <Route path="/settings" element={<SettingsPage />} />
+      <Route
+        path="/drivers/capabilities/:capability?"
+        element={<DriversPage view="capabilities" />}
+      />
       <Route path="/drivers/:driver?" element={<DriversPage />} />
       <Route path="/state" element={<StatePage />} />
       <Route path="/users" element={<UsersPage />} />

@@ -33,7 +33,7 @@
   left: 50%;
   transform: translateX(-50%);
   border: 5px solid transparent;
-  border-bottom-color: var(--primary);
+  border-bottom-color: var(--primary-fill);
 }
 
 .kbn-tooltip-top::before {
@@ -43,7 +43,7 @@
   left: 50%;
   transform: translateX(-50%);
   border: 5px solid transparent;
-  border-top-color: var(--primary);
+  border-top-color: var(--primary-fill);
 }
 
 @keyframes kbn-tooltip-fade {

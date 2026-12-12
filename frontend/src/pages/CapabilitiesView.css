@@ -1,0 +1,285 @@
+/* The catalog read by capability: the matrix and the page of one. */
+.caps-matrix-scroll {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.caps-matrix {
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+
+.caps-matrix th,
+.caps-matrix td {
+  padding: 0;
+  border-bottom: 1px solid var(--border-light);
+  font-weight: 400;
+}
+
+.caps-matrix tbody tr:last-child th,
+.caps-matrix tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.caps-matrix a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.caps-matrix-type,
+.caps-matrix-count-head,
+.caps-matrix-group th {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+}
+
+.caps-matrix thead th {
+  border-bottom: 0;
+}
+
+.caps-matrix .caps-matrix-type {
+  padding: 10px 6px 2px;
+  text-align: center;
+}
+
+.caps-matrix .caps-matrix-count-head {
+  padding: 0 14px 10px;
+  vertical-align: bottom;
+  text-align: right;
+}
+
+/* Driver names read upwards, so a column is as wide as its mark. */
+.caps-matrix .caps-matrix-driver {
+  width: 38px;
+  padding: 4px 0 10px;
+  vertical-align: bottom;
+  text-align: center;
+}
+
+.caps-matrix-driver a {
+  display: inline-block;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  white-space: nowrap;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-body);
+}
+
+.caps-matrix-driver a:hover,
+.caps-matrix-cap a:hover {
+  color: var(--primary);
+}
+
+.caps-matrix-group th {
+  padding: 6px 14px;
+  background: var(--panel-from);
+  border-top: 1px solid var(--border-light);
+  text-align: left;
+}
+
+.caps-matrix-cap {
+  text-align: left;
+  white-space: nowrap;
+}
+
+.caps-matrix-cap a {
+  display: block;
+  padding: 7px 18px 7px 14px;
+  color: var(--text-heading);
+}
+
+.caps-matrix .caps-matrix-count {
+  padding: 0 14px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-subtle);
+}
+
+.caps-matrix-cell {
+  width: 38px;
+  text-align: center;
+}
+
+.caps-matrix-cell a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+}
+
+.caps-matrix .caps-matrix-edge {
+  border-left: 1px solid var(--border-light);
+}
+
+.caps-matrix-mark {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.caps-matrix-cell a:hover .caps-matrix-mark {
+  background: var(--primary);
+}
+
+.caps-matrix tbody tr:not(.caps-matrix-group):hover th,
+.caps-matrix tbody tr:not(.caps-matrix-group):hover td,
+.caps-matrix .caps-matrix-over {
+  background: var(--panel-from);
+}
+
+.caps-matrix-driver.caps-matrix-over a {
+  color: var(--primary);
+}
+
+.caps-matrix-every {
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--text-subtle);
+}
+
+/* One capability. Wider than a driver's page, for commands side by side. */
+.caps-detail {
+  max-width: 1180px;
+}
+
+.caps-desc {
+  max-width: 860px;
+  margin: 0 0 14px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.caps-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.caps-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text-body);
+  font-size: 0.84rem;
+  text-decoration: none;
+}
+
+.caps-chip:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.caps-chip-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.caps-section {
+  margin-bottom: 26px;
+}
+
+.caps-action {
+  margin-bottom: 10px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--shadow-color-cool) 6%, transparent);
+  font-size: 0.84rem;
+}
+
+.caps-action-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.caps-action-name {
+  font-family: var(--font-mono);
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.caps-action-params {
+  margin: 5px 0 2px;
+}
+
+.caps-action .drivers-example-params {
+  display: block;
+  margin-top: 6px;
+}
+
+.caps-blocks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.caps-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 8px;
+  background: var(--panel-from);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+}
+
+/* Side by side a command is narrow: break it at a space when there is one. */
+.caps-block .drivers-example-cmd {
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
+.caps-block-drivers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+
+.caps-driver {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.caps-driver:hover {
+  color: var(--primary);
+}
+
+.caps-bare {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin-top: 6px;
+  font-size: 0.78rem;
+  color: var(--text-subtle);
+}
+
+.caps-action-only {
+  margin-top: 0;
+}
+
+.caps-reads {
+  max-width: 860px;
+}
