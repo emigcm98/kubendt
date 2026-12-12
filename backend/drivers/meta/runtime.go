@@ -1,5 +1,7 @@
 package drivers_meta
 
+import "kubendt/types"
+
 // Runtime constants identify the execution model a driver expects for its
 // pods. Drivers that don't implement RuntimeProvider are assumed to run as
 // regular Linux processes inside the container.
@@ -56,6 +58,16 @@ func TakesLinksLive(driver any) bool {
 // to let go when the interface's link is removed from a running node.
 type InterfaceReleaser interface {
 	ReleaseInterface(iface string) [][]string
+}
+
+// LeftoverSweeper is implemented by a driver whose node keeps, past an
+// action, what the action's own commands cannot name and only the node
+// can tell: a guest's config with the policies of the neighbours a BGP
+// process had when it stops. The commands go after the action's, through its
+// executor. Nothing for an action that leaves nothing, or when the node
+// cannot be read.
+type LeftoverSweeper interface {
+	LeftoverCommands(namespace, pod string, a types.ActionEntry) [][]string
 }
 
 // InterfaceForgetter is implemented by a driver whose node keeps settings that

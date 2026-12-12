@@ -49,6 +49,7 @@ var _ drivers_meta.ReadinessProbeProvider = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.GuestToolProvider = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.GuestMTUSetter = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.InterfaceForgetter = (*VyOSRouterDriver)(nil)
+var _ drivers_meta.LeftoverSweeper = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.DeviceProvider = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.ShellProvider = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.InterfaceNameConstrainer = (*VyOSRouterDriver)(nil)
@@ -192,6 +193,44 @@ var vyosInterfaceNodes = [][]string{
 	{"protocols", "ospfv3", "interface"},
 	{"protocols", "isis", "interface"},
 	{"protocols", "static", "arp", "interface"},
+}
+
+// LeftoverCommands deletes, when BGP stops, the route-maps and prefix lists
+// the policies of its neighbours left in the guest's config, read from the
+// guest: `delete protocols bgp` takes the bindings and leaves them. In the
+// same commit, so nothing is ever bound to a policy that is gone.
+func (VyOSRouterDriver) LeftoverCommands(namespace, pod string, a types.ActionEntry) [][]string {
+	if a.Type != "bgp_remove_router" {
+		return nil
+	}
+	cfg, err := vyosFetchConfig(namespace, pod)
+	if err != nil {
+		return nil
+	}
+	return vyosPolicyLeftovers(cfg)
+}
+
+var vyosPolicyNameRe = regexp.MustCompile(`^kubendt-.*-(in|out)$`)
+
+// vyosPolicyLeftovers is the deletes of every route-map and prefix list of
+// a neighbour's policy that the config holds.
+func vyosPolicyLeftovers(cfg map[string]interface{}) [][]string {
+	policy, _ := cfg["policy"].(map[string]interface{})
+	var lines [][]string
+	for _, kind := range []string{"route-map", "prefix-list", "prefix-list6"} {
+		held, _ := policy[kind].(map[string]interface{})
+		names := make([]string, 0, len(held))
+		for name := range held {
+			if vyosPolicyNameRe.MatchString(name) {
+				names = append(names, name)
+			}
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			lines = append(lines, []string{"delete policy " + kind + " " + name})
+		}
+	}
+	return lines
 }
 
 // ForgetInterfaceCommands deletes what the guest's config holds of the

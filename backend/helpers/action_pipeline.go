@@ -86,6 +86,11 @@ func PlanActions(namespace, podName string, driver any, driverErr error, acts []
 			err = fmt.Errorf("action %q produced no commands", a.Type)
 		}
 		if err == nil {
+			if sweeper, ok := driver.(drivers_meta.LeftoverSweeper); ok {
+				commands = append(commands, sweeper.LeftoverCommands(namespace, podName, a)...)
+			}
+		}
+		if err == nil {
 			p.Exec, err = executor.Get(execName)
 		}
 		p.Executor = execName

@@ -290,7 +290,7 @@ Notes on the loopbacks:
 
 Notes on the routes:
 
-- `add_static_route` takes a `distance`, 1 to 255. Routes to one prefix on different distances stand side by side and the lowest is the one in use; sent again, a route takes the distance of the last call. On a plain Linux node, which has no distance, it is the route's metric.
+- `add_static_route` takes a `distance`, 1 to 255. Routes to one prefix on different distances stand side by side and the lowest is the one in use, two on one distance share it; sent again, a route takes the distance of the last call. On a plain Linux node, which has no distance, it is the route's metric, and a second route on one metric takes the place of the first.
 - Both backups name their `device`, which ties each to its cable: when the cable goes down the route goes with it, and the next one to the prefix takes over.
 - `add_blackhole_route` and `remove_blackhole_route` take a prefix, and a `distance` too. VyOS and FRR refuse a blackhole on the distance of a gateway to the same prefix: behind it, on a higher one, it is the last resort when the gateway goes.
 

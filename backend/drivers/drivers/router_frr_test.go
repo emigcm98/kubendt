@@ -1,7 +1,6 @@
 package drivers
 
 import (
-	"fmt"
 	"kubendt/actions"
 	"reflect"
 	"strings"
@@ -19,12 +18,8 @@ func TestFRRRoutesGoThroughStaticd(t *testing.T) {
 	drop6 := "{ ! ip -6 -o route show default dev eth0 | grep -q . || ip -6 route del default dev eth0; }"
 	clear4 := `vtysh -c 'show running-config' | grep '^ip route 0\.0\.0\.0/0 ' | while read -r l; do vtysh -c 'configure terminal' -c "no $l"; done`
 	clear6 := `vtysh -c 'show running-config' | grep '^ipv6 route ::/0 ' | while read -r l; do vtysh -c 'configure terminal' -c "no $l"; done`
-	clearOn := func(words, prefix string, distance int) string {
-		return fmt.Sprintf(`vtysh -c 'show running-config' | awk -v p='%s %s ' -v d=%d 'index($0, p) == 1 && $4 != "blackhole" { n = ($NF ~ /^[0-9]+$/) ? $NF : 1; if (n == d) print }'`, words, prefix, distance) +
-			` | while read -r l; do vtysh -c 'configure terminal' -c "no $l"; done`
-	}
-	ensure := func(line, clear string) [][]string {
-		return [][]string{{"sh", "-c", "{ vtysh -c 'show running-config' | grep -qxF '" + line + "' || { " + clear + " && vtysh -c 'configure terminal' -c '" + line + "'; }; }"}}
+	route := func(line string) [][]string {
+		return [][]string{{"vtysh", "-c", "configure terminal", "-c", line}}
 	}
 	cases := []struct {
 		name string
@@ -37,10 +32,10 @@ func TestFRRRoutesGoThroughStaticd(t *testing.T) {
 			drop6 + " && { vtysh -c 'show running-config' | grep -qxF 'ipv6 route ::/0 fd00:1::2' || { " + clear6 + " && vtysh -c 'configure terminal' -c 'ipv6 route ::/0 fd00:1::2'; }; }"}}},
 		{"remove default v4", d.RemoveDefaultRoute(), [][]string{{"sh", "-c", drop4 + " && " + clear4}}},
 		{"remove default v6", d.RemoveDefaultRoute6(), [][]string{{"sh", "-c", drop6 + " && " + clear6}}},
-		{"static with device", d.AddStaticRoute("10.1.0.0/16", "10.0.0.254", "eth2", 0), ensure("ip route 10.1.0.0/16 10.0.0.254 eth2", clearOn("ip route", "10.1.0.0/16", 1))},
-		{"static, distance 1 is the default", d.AddStaticRoute("10.1.0.0/16", "10.0.0.254", "", 1), ensure("ip route 10.1.0.0/16 10.0.0.254", clearOn("ip route", "10.1.0.0/16", 1))},
-		{"static backup, only its distance cleared", d.AddStaticRoute("10.1.0.0/16", "10.0.1.254", "eth3", 200), ensure("ip route 10.1.0.0/16 10.0.1.254 eth3 200", clearOn("ip route", "10.1.0.0/16", 200))},
-		{"static v6 with a distance", d.AddStaticRoute("fd00:99::/64", "fd00:1::2", "", 200), ensure("ipv6 route fd00:99::/64 fd00:1::2 200", clearOn("ipv6 route", "fd00:99::/64", 200))},
+		{"static with device, next to any other gateway", d.AddStaticRoute("10.1.0.0/16", "10.0.0.254", "eth2", 0), route("ip route 10.1.0.0/16 10.0.0.254 eth2")},
+		{"static, distance 1 is the default", d.AddStaticRoute("10.1.0.0/16", "10.0.0.254", "", 1), route("ip route 10.1.0.0/16 10.0.0.254")},
+		{"static backup", d.AddStaticRoute("10.1.0.0/16", "10.0.1.254", "eth3", 200), route("ip route 10.1.0.0/16 10.0.1.254 eth3 200")},
+		{"static v6 with a distance", d.AddStaticRoute("fd00:99::/64", "fd00:1::2", "", 200), route("ipv6 route fd00:99::/64 fd00:1::2 200")},
 		{"remove static with device, whatever its distance", d.RemoveStaticRoute("10.1.0.0/16", "10.0.0.254", "eth2"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "no ip route 10.1.0.0/16 10.0.0.254 eth2"}}},
 		{"blackhole", d.AddBlackholeRoute("10.9.0.0/16", 0), [][]string{{"vtysh", "-c", "configure terminal", "-c", "ip route 10.9.0.0/16 blackhole"}}},
 		{"blackhole v6 with a distance", d.AddBlackholeRoute("fd00:9::/48", 250), [][]string{{"vtysh", "-c", "configure terminal", "-c", "ipv6 route fd00:9::/48 blackhole 250"}}},
@@ -275,7 +270,9 @@ func TestFRRBGP(t *testing.T) {
 	}{
 		{"router with id", d.BGPSetRouter(65001, "10.255.0.1"), [][]string{append(append([]string{}, conf...), "-c", "router bgp 65001", "-c", "no bgp ebgp-requires-policy", "-c", "bgp router-id 10.255.0.1")}},
 		{"router without id", d.BGPSetRouter(65001, ""), [][]string{append(append([]string{}, conf...), "-c", "router bgp 65001", "-c", "no bgp ebgp-requires-policy", "-c", "no bgp router-id")}},
-		{"no router", d.BGPRemoveRouter(), [][]string{append(append([]string{}, conf...), "-c", "no router bgp")}},
+		{"no router, and the policies its neighbours left", d.BGPRemoveRouter(), [][]string{{"sh", "-c", "vtysh -c 'configure terminal' -c 'no router bgp' && vtysh -c 'show running-config' | " +
+			`awk '$1 == "route-map" && $2 ~ /^kubendt-.*-(in|out)$/ {print "route-map " $2} ($1 == "ip" || $1 == "ipv6") && $2 == "prefix-list" && $3 ~ /^kubendt-.*-(in|out)$/ {print $1 " prefix-list " $3}' | sort -u | ` +
+			`while read -r l; do vtysh -c 'configure terminal' -c "no $l"; done`}}},
 		{"neighbor v4 plain", d.BGPAddNeighbor(capabilities.BGPNeighbor{Address: "10.0.0.2", RemoteAS: 65002}), append(
 			bgp("neighbor 10.0.0.2 remote-as 65002", "address-family ipv4 unicast", "neighbor 10.0.0.2 activate", "no neighbor 10.0.0.2 next-hop-self", "no neighbor 10.0.0.2 default-originate",
 				"no neighbor 10.0.0.2 update-source", "no neighbor 10.0.0.2 ebgp-multihop", "no neighbor 10.0.0.2 password"),

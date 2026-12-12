@@ -43,6 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Example 8 ends with a metric on each redistribution and one organization summarized towards the other.
 - Example 9 ends with aggregates and prefix filters on its ring.
 - Example 7 ends with a link brought down and up.
+- On an FRR router a second static route to a prefix on the same distance no longer takes the place of the first: both stand and share the prefix, as on VyOS.
 
 ### Removed
 
@@ -65,6 +66,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `isis_add_interface` and `isis_set_router` sent again keep their place in the history, so an FRR router no longer loses the metric of the interface at its next restart.
 - An interface brought down and up keeps its IPv6 addresses, its static neighbours and the routes through it, which the kernel dropped and `link_up` now puts back.
 - On a Linux node, removing a route or a static neighbour that is not there is no longer an error.
+- `bgp_remove_router` takes the route-maps and prefix lists of its neighbours' policies off the router, where they stayed unbound.
 
 ## [1.16.0] - 2026-12-04
 
