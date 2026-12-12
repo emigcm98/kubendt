@@ -18,8 +18,10 @@ func TestFRRRoutesGoThroughStaticd(t *testing.T) {
 	drop6 := "{ ! ip -6 -o route show default dev eth0 | grep -q . || ip -6 route del default dev eth0; }"
 	clear4 := `vtysh -c 'show running-config' | grep '^ip route 0\.0\.0\.0/0 ' | while read -r l; do vtysh -c 'configure terminal' -c "no $l"; done`
 	clear6 := `vtysh -c 'show running-config' | grep '^ipv6 route ::/0 ' | while read -r l; do vtysh -c 'configure terminal' -c "no $l"; done`
-	route := func(line string) [][]string {
-		return [][]string{{"vtysh", "-c", "configure terminal", "-c", line}}
+	// A gateway's line that holds a bfd it should not goes first, then the line.
+	route := func(hop, line string) [][]string {
+		return [][]string{{"sh", "-c", "vtysh -c 'show running-config' | awk -v h='" + hop + "' -v w='" + line + `' '(index($0, h " ") == 1 || $0 == h) && / bfd( |$)/ && $0 != w' | ` +
+			"while read -r l; do vtysh -c 'configure terminal' -c 'no " + hop + "'; done; vtysh -c 'configure terminal' -c '" + line + "'"}}
 	}
 	cases := []struct {
 		name string
@@ -32,10 +34,12 @@ func TestFRRRoutesGoThroughStaticd(t *testing.T) {
 			drop6 + " && { vtysh -c 'show running-config' | grep -qxF 'ipv6 route ::/0 fd00:1::2' || { " + clear6 + " && vtysh -c 'configure terminal' -c 'ipv6 route ::/0 fd00:1::2'; }; }"}}},
 		{"remove default v4", d.RemoveDefaultRoute(), [][]string{{"sh", "-c", drop4 + " && " + clear4}}},
 		{"remove default v6", d.RemoveDefaultRoute6(), [][]string{{"sh", "-c", drop6 + " && " + clear6}}},
-		{"static with device, next to any other gateway", d.AddStaticRoute("10.1.0.0/16", "10.0.0.254", "eth2", 0), route("ip route 10.1.0.0/16 10.0.0.254 eth2")},
-		{"static, distance 1 is the default", d.AddStaticRoute("10.1.0.0/16", "10.0.0.254", "", 1), route("ip route 10.1.0.0/16 10.0.0.254")},
-		{"static backup", d.AddStaticRoute("10.1.0.0/16", "10.0.1.254", "eth3", 200), route("ip route 10.1.0.0/16 10.0.1.254 eth3 200")},
-		{"static v6 with a distance", d.AddStaticRoute("fd00:99::/64", "fd00:1::2", "", 200), route("ipv6 route fd00:99::/64 fd00:1::2 200")},
+		{"static with device, next to any other gateway", d.AddStaticRoute("10.1.0.0/16", "10.0.0.254", "eth2", 0), route("ip route 10.1.0.0/16 10.0.0.254 eth2", "ip route 10.1.0.0/16 10.0.0.254 eth2")},
+		{"static, distance 1 is the default", d.AddStaticRoute("10.1.0.0/16", "10.0.0.254", "", 1), route("ip route 10.1.0.0/16 10.0.0.254", "ip route 10.1.0.0/16 10.0.0.254")},
+		{"static backup", d.AddStaticRoute("10.1.0.0/16", "10.0.1.254", "eth3", 200), route("ip route 10.1.0.0/16 10.0.1.254 eth3", "ip route 10.1.0.0/16 10.0.1.254 eth3 200")},
+		{"static v6 with a distance", d.AddStaticRoute("fd00:99::/64", "fd00:1::2", "", 200), route("ipv6 route fd00:99::/64 fd00:1::2", "ipv6 route fd00:99::/64 fd00:1::2 200")},
+		{"static watched by bfd", d.AddMonitoredStaticRoute("10.1.0.0/16", "10.0.0.254", "eth2", 0, ""), route("ip route 10.1.0.0/16 10.0.0.254 eth2", "ip route 10.1.0.0/16 10.0.0.254 eth2 bfd")},
+		{"static backup watched on a profile", d.AddMonitoredStaticRoute("fd00:99::/64", "fd00:1::2", "", 200, "fast"), route("ipv6 route fd00:99::/64 fd00:1::2", "ipv6 route fd00:99::/64 fd00:1::2 200 bfd profile fast")},
 		{"remove static with device, whatever its distance", d.RemoveStaticRoute("10.1.0.0/16", "10.0.0.254", "eth2"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "no ip route 10.1.0.0/16 10.0.0.254 eth2"}}},
 		{"blackhole", d.AddBlackholeRoute("10.9.0.0/16", 0), [][]string{{"vtysh", "-c", "configure terminal", "-c", "ip route 10.9.0.0/16 blackhole"}}},
 		{"blackhole v6 with a distance", d.AddBlackholeRoute("fd00:9::/48", 250), [][]string{{"vtysh", "-c", "configure terminal", "-c", "ipv6 route fd00:9::/48 blackhole 250"}}},
@@ -275,11 +279,18 @@ func TestFRRBGP(t *testing.T) {
 			`while read -r l; do vtysh -c 'configure terminal' -c "no $l"; done`}}},
 		{"neighbor v4 plain", d.BGPAddNeighbor(capabilities.BGPNeighbor{Address: "10.0.0.2", RemoteAS: 65002}), append(
 			bgp("neighbor 10.0.0.2 remote-as 65002", "address-family ipv4 unicast", "neighbor 10.0.0.2 activate", "no neighbor 10.0.0.2 next-hop-self", "no neighbor 10.0.0.2 default-originate",
-				"no neighbor 10.0.0.2 update-source", "no neighbor 10.0.0.2 ebgp-multihop", "no neighbor 10.0.0.2 password"),
+				"no neighbor 10.0.0.2 update-source", "no neighbor 10.0.0.2 ebgp-multihop", "no neighbor 10.0.0.2 password", "no neighbor 10.0.0.2 bfd"),
 			[]string{"sh", "-c", "vtysh -c 'configure terminal' -c 'router bgp' -c 'address-family ipv4 unicast' -c 'no neighbor 10.0.0.2 route-reflector-client' >/dev/null 2>&1 || true"})},
 		{"neighbor v6 with options", d.BGPAddNeighbor(capabilities.BGPNeighbor{Address: "fd00::2", RemoteAS: 65001, UpdateSource: "eth1", Multihop: 2, Password: "s3cret", NextHopSelf: true, RouteReflectorClient: true, DefaultOriginate: true, V6: true}),
 			bgp("neighbor fd00::2 remote-as 65001", "address-family ipv6 unicast", "neighbor fd00::2 activate", "neighbor fd00::2 route-reflector-client", "neighbor fd00::2 next-hop-self", "neighbor fd00::2 default-originate",
-				"neighbor fd00::2 update-source eth1", "neighbor fd00::2 ebgp-multihop 2", "neighbor fd00::2 password s3cret")},
+				"neighbor fd00::2 update-source eth1", "neighbor fd00::2 ebgp-multihop 2", "neighbor fd00::2 password s3cret", "no neighbor fd00::2 bfd")},
+		{"neighbor watched by bfd, a profile it held cleared", d.BGPAddNeighbor(capabilities.BGPNeighbor{Address: "10.0.0.2", RemoteAS: 65002, BFD: true}), append(
+			bgp("neighbor 10.0.0.2 remote-as 65002", "address-family ipv4 unicast", "neighbor 10.0.0.2 activate", "no neighbor 10.0.0.2 next-hop-self", "no neighbor 10.0.0.2 default-originate",
+				"no neighbor 10.0.0.2 update-source", "no neighbor 10.0.0.2 ebgp-multihop", "no neighbor 10.0.0.2 password", "neighbor 10.0.0.2 bfd", "neighbor 10.0.0.2 bfd profile kubendt.none", "no neighbor 10.0.0.2 bfd profile"),
+			[]string{"sh", "-c", "vtysh -c 'configure terminal' -c 'router bgp' -c 'address-family ipv4 unicast' -c 'no neighbor 10.0.0.2 route-reflector-client' >/dev/null 2>&1 || true"})},
+		{"neighbor watched on a profile", d.BGPAddNeighbor(capabilities.BGPNeighbor{Address: "fd00::2", RemoteAS: 65001, RouteReflectorClient: true, BFD: true, BFDProfile: "fast", V6: true}),
+			bgp("neighbor fd00::2 remote-as 65001", "address-family ipv6 unicast", "neighbor fd00::2 activate", "neighbor fd00::2 route-reflector-client", "no neighbor fd00::2 next-hop-self", "no neighbor fd00::2 default-originate",
+				"no neighbor fd00::2 update-source", "no neighbor fd00::2 ebgp-multihop", "no neighbor fd00::2 password", "neighbor fd00::2 bfd", "neighbor fd00::2 bfd profile fast")},
 		{"no neighbor", d.BGPRemoveNeighbor("10.0.0.2"), bgp("no neighbor 10.0.0.2", "no route-map kubendt-10-0-0-2-in", "no route-map kubendt-10-0-0-2-out", "no ip prefix-list kubendt-10-0-0-2-in", "no ip prefix-list kubendt-10-0-0-2-out")},
 		{"timers", d.BGPSetTimers(3, 9), bgp("timers bgp 3 9")},
 		{"no timers", d.BGPRemoveTimers(), bgp("no timers bgp")},
@@ -404,6 +415,84 @@ func TestFRRLinkBandwidthCommands(t *testing.T) {
 	for kbit, mbit := range map[int]int{1: 1, 499: 1, 1499: 1, 1500: 2, 1544: 2, 10000: 10, 10_000_000: 10000, 900_000_000: 100000} {
 		if got := frrBandwidthMbit(kbit); got != mbit {
 			t.Errorf("%d kbit/s: got %d Mbit/s, want %d", kbit, got, mbit)
+		}
+	}
+}
+
+func TestFRRBFD(t *testing.T) {
+	var d FRRRouterDriver
+	iface := func(name string, lines ...string) [][]string {
+		argv := []string{"vtysh", "-c", "configure terminal", "-c", "interface " + name}
+		for _, l := range lines {
+			argv = append(argv, "-c", l)
+		}
+		return [][]string{argv}
+	}
+	inISIS := func(name string, lines ...string) [][]string {
+		set := "vtysh -c 'configure terminal' -c 'interface " + name + "'"
+		for _, l := range lines {
+			set += " -c '" + l + "'"
+		}
+		return [][]string{{"sh", "-c", "vtysh -c 'show running-config' | awk -v i=" + name + ` '$0=="interface "i{f=1;next} /^exit/{f=0} f && / router isis /{m=1} END{exit !m}' || ` +
+			"{ echo '" + name + " is not in IS-IS'; exit 1; }; " + set}}
+	}
+	cases := []struct {
+		name string
+		got  [][]string
+		want [][]string
+	}{
+		{"ospf, the bfd line ahead of its profile", d.OSPFSetBFD("eth1", "fast"), iface("eth1", "ip ospf bfd", "ip ospf bfd profile fast")},
+		{"ospf with no profile: off the one it held by way of one that cannot be", d.OSPFSetBFD("eth1", ""), iface("eth1", "ip ospf bfd", "ip ospf bfd profile kubendt.none", "no ip ospf bfd profile")},
+		{"no ospf bfd", d.OSPFRemoveBFD("eth1"), iface("eth1", "no ip ospf bfd")},
+		{"ospf6", d.OSPF6SetBFD("eth1", "fast"), iface("eth1", "ipv6 ospf6 bfd", "ipv6 ospf6 bfd profile fast")},
+		{"ospf6 with no profile", d.OSPF6SetBFD("eth1", ""), iface("eth1", "ipv6 ospf6 bfd", "ipv6 ospf6 bfd profile kubendt.none", "no ipv6 ospf6 bfd profile")},
+		{"no ospf6 bfd", d.OSPF6RemoveBFD("eth1"), iface("eth1", "no ipv6 ospf6 bfd")},
+		{"isis, only on an interface that is in it", d.ISISSetBFD("eth1", "fast"), inISIS("eth1", "isis bfd", "isis bfd profile fast")},
+		{"isis with no profile, where the no wants a name", d.ISISSetBFD("eth1", ""), inISIS("eth1", "isis bfd", "isis bfd profile kubendt.none", "no isis bfd profile kubendt.none")},
+		{"no isis bfd", d.ISISRemoveBFD("eth1"), iface("eth1", "no isis bfd")},
+		{"a profile, whole", d.BFDSetProfile(capabilities.BFDProfile{Name: "fast", Transmit: 100, Receive: 100, Multiplier: 3}),
+			[][]string{{"vtysh", "-c", "configure terminal", "-c", "bfd", "-c", "profile fast", "-c", "transmit-interval 100", "-c", "receive-interval 100", "-c", "detect-multiplier 3"}}},
+		{"a profile with one value clears the others", d.BFDSetProfile(capabilities.BFDProfile{Name: "fast", Multiplier: 5}),
+			[][]string{{"vtysh", "-c", "configure terminal", "-c", "bfd", "-c", "profile fast", "-c", "no transmit-interval", "-c", "no receive-interval", "-c", "detect-multiplier 5"}}},
+		{"no profile", d.BFDRemoveProfile("fast"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "bfd", "-c", "no profile fast"}}},
+	}
+	for _, c := range cases {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s:\n got  %q\n want %q", c.name, c.got, c.want)
+		}
+	}
+}
+
+// Nothing comes of a BFD line with bfdd down, so every action that asks for
+// a session, and the profiles, wait for its socket.
+func TestFRRBFDNeedsItsDaemon(t *testing.T) {
+	var d FRRRouterDriver
+	for name, c := range map[string]struct {
+		capability string
+		action     types.ActionEntry
+		want       string
+	}{
+		"a profile":                  {"BFDCapable", types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "fast"}, "bfdd"},
+		"ospf_set_bfd":               {"OSPFCapable", types.ActionEntry{Type: "ospf_set_bfd", Iface: "eth1"}, "bfdd"},
+		"isis_set_bfd":               {"ISISCapable", types.ActionEntry{Type: "isis_set_bfd", Iface: "eth1"}, "bfdd"},
+		"a neighbour with bfd":       {"BGPCapable", types.ActionEntry{Type: "bgp_add_neighbor", Neighbor: "10.0.0.2", BFD: true}, "bfdd"},
+		"a neighbour without":        {"BGPCapable", types.ActionEntry{Type: "bgp_add_neighbor", Neighbor: "10.0.0.2"}, "bgpd"},
+		"a static route with bfd":    {"L3Capable", types.ActionEntry{Type: "add_static_route", DstCIDR: "10.1.0.0/16", Gateway: "10.0.0.254", BFD: true}, "bfdd"},
+		"a static route without":     {"L3Capable", types.ActionEntry{Type: "add_static_route", DstCIDR: "10.1.0.0/16", Gateway: "10.0.0.254"}, ""},
+		"ospf_remove_bfd needs none": {"OSPFCapable", types.ActionEntry{Type: "ospf_remove_bfd", Iface: "eth1"}, "ospfd"},
+	} {
+		cmd, failure, ok := d.CapabilityPrecondition(c.capability, c.action)
+		if c.want == "" {
+			if ok {
+				t.Errorf("%s: wants %v", name, cmd)
+			}
+			continue
+		}
+		if !ok || cmd[2] != "/var/run/frr/"+c.want+".vty" {
+			t.Errorf("%s: got %v, want the socket of %s", name, cmd, c.want)
+		}
+		if c.want == "bfdd" && !strings.Contains(failure, "deployed again") {
+			t.Errorf("%s: the message does not say the node has to be deployed again: %q", name, failure)
 		}
 	}
 }

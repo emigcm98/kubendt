@@ -3,7 +3,7 @@
 Two organizations, each with its own interior routing, joined by a border router that redistributes between them: organization A runs RIPv2 over a mesh of six routers, organization B runs OSPFv2 in four areas, and the example walks through the classic exercises on such a network (routing tables, DR and BDR, stub and totally stubby areas, summarization, redistribution, LSA types). It exercises:
 
 - The whole RIP and OSPF surface of KubeNDT on FRR: networks, passive interfaces, point-to-point links, priority, cost, area types, area ranges, authentication, redistribution
-- A 27 pod, 32 link topology deployed and configured from five files
+- A 27 pod, 32 link topology deployed and configured from six files
 - Routing tables, neighbours and traceroutes read from the routers' consoles, link failures and captures from the UI
 - Every link between two routers is a serial line (`kind: serial`, 1.544 Mbit/s each way) and the rest FastEthernet (`kind: fastethernet`). FRR is told each speed, so OSPF's costs in B follow the cables: 50000 for a serial, 1000 for a LAN. It needs KubeNDT Meshnet with link kinds (`supported` in `GET /network/link-kinds`); on another Meshnet drop the `kind` fields of the topology file.
 
@@ -68,8 +68,9 @@ The OSPF router IDs are `172.22.19.1` to `172.22.19.6` for RB1 to RB6, taken fro
 - `network_conf_ospf_advanced.json`: the OSPF features on top of the base: DR and BDR on LAN B3, stub and totally stubby areas, a cost that moves a path, MD5 on the backbone links
 - `network_conf_redistribute.json`: RIP on the A-B link and the two redistribution lines on `rb-0`, the step that joins the organizations
 - `network_conf_metrics.json`: step 8, a metric on each redistribution and B as one route towards A
+- `network_conf_bfd.json`: step 9, BFD on the three links of B's backbone
 
-Apply them in that order. After the first two each organization routes within itself and knows nothing of the other; the third changes how B routes inside; the fourth joins them; the fifth is step 8.
+Apply them in that order. After the first two each organization routes within itself and knows nothing of the other; the third changes how B routes inside; the fourth joins them; the last two are steps 8 and 9.
 
 ## Notable Characteristics
 
@@ -217,6 +218,17 @@ Capture on the RB1-RB3 link (`rb-0 eth3`) from the link's menu and filter `ospf`
 - `ping -c 3 172.22.16.170` from `ha-1` still reaches `hb-3`.
 
 `ospf_redistribute`, `ospf6_redistribute`, `rip_redistribute`, `isis_redistribute` and `bgp_redistribute` take a `metric`, and the two of OSPF a `metric_type`, 1 or 2. Sent again without them, the redistribution goes back to the router's own values. `add_blackhole_route` takes a prefix, and a `distance` as `add_static_route` does.
+
+### 9. BFD on the backbone
+
+OSPF finds out that a neighbour is gone when its hellos stop coming, 40 s after the last one on these links. A link that is cut with both interfaces still up, a loss of 100% from its menu, leaves B routing into a hole until then. BFD watches the neighbour itself and tells OSPF within a second.
+
+- Before loading the file, shape the RB1-RB2 link (`rb-0 eth2`, `rb-1 eth1`) with a loss of 100% from its menu while `hb-0` pings `ha-0` (`ping 172.22.48.10`): the ping stops, and comes back through RB3 only when `rb-1` drops the neighbour, about half a minute later. Remove the shaping.
+- Load `network_conf_bfd.json`: a profile of 100 ms and three packets lost on the three backbone routers, and `ospf_set_bfd` on both ends of the three links.
+- Panel of `rb-1`, **State**, **BFD peers**: `172.22.17.1` on `eth1` and `172.22.17.10` on `eth2`, `up`, at 100 ms and 3.
+- Cut the same link again: the ping stops for about a second and goes on through RB3. In **OSPF neighbors** of `rb-1` the one on `eth1` is gone at once. Remove the shaping and it returns.
+
+`ospf_set_bfd`, `ospf6_set_bfd` and `isis_set_bfd` take an interface, and `bgp_add_neighbor` and `add_static_route` a `bfd` option; both ends have to ask for the session to come up. `bfd_profile` names the profile its timers come from, set with `bfd_set_profile` (`transmit_interval` and `receive_interval` in milliseconds, `detect_multiplier`); without one a session runs at 300 ms and three lost. A static route with `bfd` stays in the table while the session with its gateway is up, which is what lets a backup route take over from a gateway that stopped answering. The gateway has to ask too, with a route back with `bfd` or a protocol's session on that link: towards a host or a plain Linux router the route never enters the table. On VyOS a session sent again without its profile keeps that profile's timers until the profile is removed.
 
 ## Experiments
 

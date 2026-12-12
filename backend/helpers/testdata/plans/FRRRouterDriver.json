@@ -48,7 +48,7 @@
   "add_static_route": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","ip route 10.1.0.0/16 10.0.0.254 eth1"]
+      ["sh","-c","vtysh -c 'show running-config' | awk -v h='ip route 10.1.0.0/16 10.0.0.254 eth1' -v w='ip route 10.1.0.0/16 10.0.0.254 eth1' '(index($0, h \" \") == 1 || $0 == h) \u0026\u0026 / bfd( |$)/ \u0026\u0026 $0 != w' | while read -r l; do vtysh -c 'configure terminal' -c 'no ip route 10.1.0.0/16 10.0.0.254 eth1'; done; vtysh -c 'configure terminal' -c 'ip route 10.1.0.0/16 10.0.0.254 eth1'"]
     ]
   },
   "add_vlan_subinterface": {
@@ -57,6 +57,18 @@
       ["sh","-c","ip link show eth1.10 \u003e/dev/null 2\u003e\u00261 || ip link add link eth1 name eth1.10 type vlan id 10"],
       ["ip","link","set","eth1.10","up"],
       ["ip","addr","replace","10.0.10.1/24","dev","eth1.10"]
+    ]
+  },
+  "bfd_remove_profile": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","bfd","-c","no profile fast"]
+    ]
+  },
+  "bfd_set_profile": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","bfd","-c","profile fast","-c","transmit-interval 100","-c","receive-interval 100","-c","detect-multiplier 3"]
     ]
   },
   "bgp_add_aggregate": {
@@ -68,7 +80,7 @@
   "bgp_add_neighbor": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","router bgp","-c","neighbor 10.0.0.2 remote-as 65001","-c","address-family ipv4 unicast","-c","neighbor 10.0.0.2 activate","-c","neighbor 10.0.0.2 route-reflector-client","-c","neighbor 10.0.0.2 next-hop-self","-c","no neighbor 10.0.0.2 default-originate","-c","neighbor 10.0.0.2 update-source dum0","-c","no neighbor 10.0.0.2 ebgp-multihop","-c","neighbor 10.0.0.2 password s3cret"]
+      ["vtysh","-c","configure terminal","-c","router bgp","-c","neighbor 10.0.0.2 remote-as 65001","-c","address-family ipv4 unicast","-c","neighbor 10.0.0.2 activate","-c","neighbor 10.0.0.2 route-reflector-client","-c","neighbor 10.0.0.2 next-hop-self","-c","no neighbor 10.0.0.2 default-originate","-c","neighbor 10.0.0.2 update-source dum0","-c","no neighbor 10.0.0.2 ebgp-multihop","-c","neighbor 10.0.0.2 password s3cret","-c","neighbor 10.0.0.2 bfd","-c","neighbor 10.0.0.2 bfd profile kubendt.none","-c","no neighbor 10.0.0.2 bfd profile"]
     ]
   },
   "bgp_add_network": {
@@ -254,6 +266,12 @@
       ["vtysh","-c","configure terminal","-c","interface eth1","-c","no isis password"]
     ]
   },
+  "isis_remove_bfd": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","no isis bfd"]
+    ]
+  },
   "isis_remove_interface": {
     "executor": "kubectl",
     "commands": [
@@ -318,6 +336,12 @@
     "executor": "kubectl",
     "commands": [
       ["vtysh","-c","configure terminal","-c","interface eth1","-c","isis password clear s3cret"]
+    ]
+  },
+  "isis_set_bfd": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","vtysh -c 'show running-config' | awk -v i=eth1 '$0==\"interface \"i{f=1;next} /^exit/{f=0} f \u0026\u0026 / router isis /{m=1} END{exit !m}' || { echo 'eth1 is not in IS-IS'; exit 1; }; vtysh -c 'configure terminal' -c 'interface eth1' -c 'isis bfd' -c 'isis bfd profile fast'"]
     ]
   },
   "isis_set_metric": {
@@ -423,6 +447,12 @@
       ["vtysh","-c","configure terminal","-c","router ospf6","-c","no area 2 nssa"]
     ]
   },
+  "ospf6_remove_bfd": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","no ipv6 ospf6 bfd"]
+    ]
+  },
   "ospf6_remove_cost": {
     "executor": "kubectl",
     "commands": [
@@ -487,6 +517,12 @@
     "executor": "kubectl",
     "commands": [
       ["vtysh","-c","configure terminal","-c","router ospf6","-c","area 2 stub no-summary"]
+    ]
+  },
+  "ospf6_set_bfd": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ipv6 ospf6 bfd","-c","ipv6 ospf6 bfd profile kubendt.none","-c","no ipv6 ospf6 bfd profile"]
     ]
   },
   "ospf6_set_cost": {
@@ -579,6 +615,12 @@
       ["vtysh","-c","configure terminal","-c","interface eth1","-c","no ip ospf authentication","-c","no ip ospf message-digest-key 1"]
     ]
   },
+  "ospf_remove_bfd": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","no ip ospf bfd"]
+    ]
+  },
   "ospf_remove_cost": {
     "executor": "kubectl",
     "commands": [
@@ -655,6 +697,12 @@
     "executor": "kubectl",
     "commands": [
       ["vtysh","-c","configure terminal","-c","interface eth1","-c","ip ospf authentication message-digest","-c","ip ospf message-digest-key 1 md5 s3cret"]
+    ]
+  },
+  "ospf_set_bfd": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ip ospf bfd","-c","ip ospf bfd profile fast"]
     ]
   },
   "ospf_set_cost": {

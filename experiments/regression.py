@@ -878,6 +878,20 @@ def ex8():
         ok, det, w = retry(inspect_no_row(ex.ns, "ra-3", "rip_routes", destination="172.22.16.64/26"), 150); ex.check("and B's aggregates one by one no longer", ok, det, w)
         ok, det, w = retry(contains(ex.ns, "rb-0", 'vtysh -c "show ip route 172.22.18.1"', "blackhole"), 30); ex.check("rb-0 drops what no network of B matches (blackhole route)", ok, det, w)
         ok, det, w = retry(ping(ex.ns, "ha-1", "172.22.16.170"), 90); ex.check("ha-1 ping hb-3 through the summary", ok, det, w)
+        # BFD on B's backbone: a link cut with both interfaces up is noticed in a second, and B routes round it.
+        configure(ex, f"{d}/network_conf_bfd.json", label="configure (bfd on the backbone of B)")
+        ok, det, w = retry(inspect_row(ex.ns, "rb-1", "bfd_peers", peer="172.22.17.1", interface="eth1", state="up", transmit="100", multiplier="3"), 60); ex.check("rb-1 (RB2) holds a BFD session with rb-0 at 100 ms", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "rb-1", "bfd_peers", peer="172.22.17.10", interface="eth2", state="up"), 60); ex.check("and one with rb-2", ok, det, w)
+        ends = (("rb-0", "eth2"), ("rb-1", "eth1"))
+        pid = C.start_ping(ex.ns, "hb-0", "172.22.48.10", interval=0.2)
+        time.sleep(2)
+        configure(ex, label="configure (RB1-RB2 cut with a loss of 100%)", body={"targets": [{"pod": p, "actions": [{"type": "add_qdisc", "iface": i, "tcparams": {"loss": "100%"}}]} for p, i in ends]})
+        ok, det, w = retry(inspect_no_row(ex.ns, "rb-1", "ospf_neighbors", neighbor="172.22.19.1"), 8, every=1); ex.check("rb-1 drops rb-0 from OSPF within seconds of the cut", ok, det, w)
+        time.sleep(8)
+        res = C.stop_ping(ex.ns, "hb-0", pid, interval=0.2) if pid else {}
+        ex.check("hb-0's ping to ha-0 stops for 5 s at most and goes on round the cut, through rb-2", (res.get("replies") or 0) > 20 and res.get("max_gap_s", 99) <= 5, res)
+        configure(ex, label="configure (RB1-RB2 mended)", body={"targets": [{"pod": p, "actions": [{"type": "del_qdisc", "iface": i}]} for p, i in ends]})
+        ok, det, w = retry(inspect_count(ex.ns, "rb-1", "ospf_neighbors", "state", "Full", 2), 150); ex.check("rb-1 Full with rb-0 again once the link is mended", ok, det, w)
         if restart(ex, "rb-2"):
             ok, det, w = retry(inspect_count(ex.ns, "rb-2", "ospf_neighbors", "state", "Full", 5), 180); ex.check("rb-2 Full with its five neighbours after the restart (replay)", ok, det, w)
             ok, det, w = retry(lambda: ("IA 172.22.16.64/26" in ia("rb-1")[1] and tstub()[0], ia("rb-1")[1][-200:]), 150); ex.check("ranges and area types back after the replay", ok, det, w)

@@ -56,6 +56,21 @@
       ["set interfaces ethernet eth1 vif 10 address 10.0.10.1/24"]
     ]
   },
+  "bfd_remove_profile": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols bfd profile fast"]
+    ]
+  },
+  "bfd_set_profile": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols bfd profile fast"],
+      ["set protocols bfd profile fast interval transmit 100"],
+      ["set protocols bfd profile fast interval receive 100"],
+      ["set protocols bfd profile fast interval multiplier 3"]
+    ]
+  },
   "bgp_add_aggregate": {
     "executor": "vyos_api_apply",
     "commands": [
@@ -74,7 +89,9 @@
       ["set protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast"],
       ["set protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast nexthop-self"],
       ["set protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast route-reflector-client"],
-      ["delete protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast default-originate"]
+      ["delete protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast default-originate"],
+      ["delete protocols bgp neighbor 10.0.0.2 bfd"],
+      ["set protocols bgp neighbor 10.0.0.2 bfd"]
     ]
   },
   "bgp_add_network": {
@@ -304,6 +321,12 @@
       ["delete protocols isis interface eth1 password"]
     ]
   },
+  "isis_remove_bfd": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols isis interface eth1 bfd"]
+    ]
+  },
   "isis_remove_interface": {
     "executor": "vyos_api_apply",
     "commands": [
@@ -371,6 +394,14 @@
     "commands": [
       ["delete protocols isis interface eth1 password"],
       ["set protocols isis interface eth1 password plaintext-password s3cret"]
+    ]
+  },
+  "isis_set_bfd": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols isis interface eth1 bfd"],
+      ["set protocols isis interface eth1 bfd"],
+      ["set protocols isis interface eth1 bfd profile fast"]
     ]
   },
   "isis_set_metric": {
@@ -482,6 +513,12 @@
       ["delete protocols ospfv3 area 2 area-type"]
     ]
   },
+  "ospf6_remove_bfd": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols ospfv3 interface eth1 bfd"]
+    ]
+  },
   "ospf6_remove_cost": {
     "executor": "vyos_api_apply",
     "commands": [
@@ -548,6 +585,13 @@
     "commands": [
       ["delete protocols ospfv3 area 2 area-type"],
       ["set protocols ospfv3 area 2 area-type stub no-summary"]
+    ]
+  },
+  "ospf6_set_bfd": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols ospfv3 interface eth1 bfd"],
+      ["set protocols ospfv3 interface eth1 bfd"]
     ]
   },
   "ospf6_set_cost": {
@@ -644,6 +688,12 @@
       ["delete protocols ospf interface eth1 authentication"]
     ]
   },
+  "ospf_remove_bfd": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols ospf interface eth1 bfd"]
+    ]
+  },
   "ospf_remove_cost": {
     "executor": "vyos_api_apply",
     "commands": [
@@ -722,6 +772,14 @@
     "executor": "vyos_api_apply",
     "commands": [
       ["set protocols ospf interface eth1 authentication md5 key-id 1 md5-key s3cret"]
+    ]
+  },
+  "ospf_set_bfd": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols ospf interface eth1 bfd"],
+      ["set protocols ospf interface eth1 bfd"],
+      ["set protocols ospf interface eth1 bfd profile fast"]
     ]
   },
   "ospf_set_cost": {

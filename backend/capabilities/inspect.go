@@ -60,6 +60,10 @@ type BGPInspector interface {
 	BGPRoutes(namespace, pod string) (Rows, error)
 }
 
+type BFDInspector interface {
+	BFDPeers(namespace, pod string) (Rows, error)
+}
+
 type ISISInspector interface {
 	ISISNeighbors(namespace, pod string) (Rows, error)
 }
@@ -141,6 +145,11 @@ func init() {
 			Run: func(c BGPInspector, ns, pod string) (Rows, error) { return c.BGPSummary(ns, pod) }},
 		actions.Inspection[BGPInspector]{ID: "bgp_routes", Label: "BGP routes", Columns: cols("family", "Family", "prefix", "Prefix", "next_hop", "Next hop", "local_pref", "LocPrf", "med", "MED", "as_path", "AS path", "best", "Best"),
 			Run: func(c BGPInspector, ns, pod string) (Rows, error) { return c.BGPRoutes(ns, pod) }})
+	actions.RegisterInspections[BFDInspector]("BFDCapable",
+		actions.Inspection[BFDInspector]{ID: "bfd_peers", Label: "BFD peers", Columns: append(cols("peer", "Peer", "interface", "Interface", "state", "State", "uptime", "Uptime"),
+			actions.Column{Name: "transmit", Label: "Tx", Description: "Transmit interval in use, in milliseconds"}, actions.Column{Name: "receive", Label: "Rx", Description: "Receive interval in use, in milliseconds"},
+			actions.Column{Name: "multiplier", Label: "Mult", Description: "Packets lost in a row before the peer is down"}),
+			Run: func(c BFDInspector, ns, pod string) (Rows, error) { return c.BFDPeers(ns, pod) }})
 	actions.RegisterInspections[ISISInspector]("ISISCapable",
 		actions.Inspection[ISISInspector]{ID: "isis_neighbors", Label: "IS-IS neighbors", Columns: cols("neighbor", "Neighbor", "interface", "Interface", "level", "Level", "state", "State", "hold_time", "Hold time"),
 			Run: func(c ISISInspector, ns, pod string) (Rows, error) { return c.ISISNeighbors(ns, pod) }})

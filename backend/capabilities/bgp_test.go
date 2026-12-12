@@ -115,3 +115,84 @@ func TestBGPPrefixRules(t *testing.T) {
 		}
 	}
 }
+
+// bfdStub answers what the BFD checks reach.
+type bfdStub struct {
+	BFDCapable
+	OSPFCapable
+}
+
+func (bfdStub) BFDSetProfile(p BFDProfile) [][]string { return [][]string{{p.Name}} }
+func (bfdStub) BFDRemoveProfile(n string) [][]string  { return [][]string{{n}} }
+func (bfdStub) OSPFSetBFD(i, p string) [][]string     { return [][]string{{i, p}} }
+func (bfdStub) AddMonitoredStaticRoute(dst, via, dev string, distance int, profile string) [][]string {
+	return [][]string{{"monitored", dst, via, profile}}
+}
+
+func TestBFDActionChecks(t *testing.T) {
+	for name, tc := range map[string]struct {
+		driver any
+		action types.ActionEntry
+		want   string
+	}{
+		"a profile":                          {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "fast", TransmitInterval: 100, ReceiveInterval: 100, DetectMultiplier: 3}, ""},
+		"a profile with one value":           {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "slow_1", DetectMultiplier: 5}, ""},
+		"a profile with no name":             {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", TransmitInterval: 100}, "missing required field"},
+		"a profile that says nothing":        {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "fast"}, "needs one of"},
+		"a name with a dot":                  {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "a.b", TransmitInterval: 100}, "bfd_profile takes"},
+		"an interval under 10 ms":            {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "fast", TransmitInterval: 9}, "transmit_interval must be"},
+		"an interval over a minute":          {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "fast", ReceiveInterval: 60001}, "receive_interval must be"},
+		"a multiplier of 1":                  {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "fast", DetectMultiplier: 1}, "detect_multiplier must be"},
+		"removing a profile":                 {bfdStub{}, types.ActionEntry{Type: "bfd_remove_profile", BFDProfile: "fast"}, ""},
+		"ospf with a profile":                {bfdStub{}, types.ActionEntry{Type: "ospf_set_bfd", Iface: "eth1", BFDProfile: "fast"}, ""},
+		"ospf with none":                     {bfdStub{}, types.ActionEntry{Type: "ospf_set_bfd", Iface: "eth1"}, ""},
+		"ospf with a name of two words":      {bfdStub{}, types.ActionEntry{Type: "ospf_set_bfd", Iface: "eth1", BFDProfile: "two words"}, "bfd_profile takes"},
+		"a neighbour with bfd and a profile": {bgpStub{}, types.ActionEntry{Type: "bgp_add_neighbor", Neighbor: "10.0.0.2", RemoteAS: 65001, BFD: true, BFDProfile: "fast"}, ""},
+		"a neighbour with a profile alone":   {bgpStub{}, types.ActionEntry{Type: "bgp_add_neighbor", Neighbor: "10.0.0.2", RemoteAS: 65001, BFDProfile: "fast"}, "bfd_profile needs bfd"},
+		"a static route with bfd": {struct {
+			L3Base
+			bfdStub
+		}{}, types.ActionEntry{Type: "add_static_route", DstCIDR: "10.1.0.0/16", Gateway: "10.0.0.254", BFD: true, BFDProfile: "fast"}, ""},
+		"a static route with a profile alone": {struct {
+			L3Base
+			bfdStub
+		}{}, types.ActionEntry{Type: "add_static_route", DstCIDR: "10.1.0.0/16", Gateway: "10.0.0.254", BFDProfile: "fast"}, "bfd_profile needs bfd"},
+		"bfd on a node that runs none": {L3Base{}, types.ActionEntry{Type: "add_static_route", DstCIDR: "10.1.0.0/16", Gateway: "10.0.0.254", BFD: true}, "needs a router that runs BFD"},
+	} {
+		d, ok := actions.Lookup(tc.action.Type)
+		if !ok {
+			t.Fatalf("%s: %s is not registered", name, tc.action.Type)
+		}
+		err := d.Validate(tc.action)
+		if err == nil {
+			_, err = d.Run(tc.driver, tc.action)
+		}
+		switch {
+		case tc.want == "" && err != nil:
+			t.Errorf("%s: %v", name, err)
+		case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
+			t.Errorf("%s: got %v, want an error with %q", name, err, tc.want)
+		}
+	}
+}
+
+func TestParseFRRBFDPeers(t *testing.T) {
+	peers := `[{"multihop":false,"peer":"fe80::2","local":"fe80::1","vrf":"default","interface":"eth1","id":7,"status":"up","uptime":12,"detect-multiplier":3,"receive-interval":300,"transmit-interval":300},
+	 {"multihop":false,"peer":"10.20.12.2","local":"10.20.12.1","vrf":"default","interface":"eth1","id":3,"status":"up","uptime":40,"detect-multiplier":4,"receive-interval":100,"transmit-interval":100},
+	 {"multihop":false,"peer":"10.20.23.2","vrf":"default","id":9,"status":"down","downtime":5,"detect-multiplier":3,"receive-interval":300,"transmit-interval":300}]`
+	rows, err := parseFRRBFDPeers([]byte(peers))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Rows{
+		{"peer": "10.20.23.2", "interface": "", "state": "down", "uptime": "", "transmit": "300", "receive": "300", "multiplier": "3"},
+		{"peer": "10.20.12.2", "interface": "eth1", "state": "up", "uptime": "40s", "transmit": "100", "receive": "100", "multiplier": "4"},
+		{"peer": "fe80::2", "interface": "eth1", "state": "up", "uptime": "12s", "transmit": "300", "receive": "300", "multiplier": "3"},
+	}
+	if !reflect.DeepEqual(rows, want) {
+		t.Errorf("got %v\nwant %v", rows, want)
+	}
+	if rows, err := parseFRRBFDPeers([]byte(" ")); err != nil || rows != nil {
+		t.Errorf("no output: %v %v", rows, err)
+	}
+}

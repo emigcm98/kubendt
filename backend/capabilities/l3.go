@@ -70,12 +70,23 @@ func init() {
 				}
 				return r.RemoveDefaultRoute6(), nil
 			}},
-		actions.Action[L3Capable]{Type: "add_static_route", Label: "Add static route", Params: actions.P(actions.DstCIDR, actions.Gateway, actions.Device.Optional(), actions.Distance), State: "static_route", Key: keyStaticRoute,
+		actions.Action[L3Capable]{Type: "add_static_route", Label: "Add static route", Params: actions.P(actions.DstCIDR, actions.Gateway, actions.Device.Optional(), actions.Distance, actions.BFD, actions.BFDProfile.Optional()), State: "static_route", Key: keyStaticRoute,
 			Run: func(c L3Capable, a types.ActionEntry) ([][]string, error) {
 				if err := routeDistance(a); err != nil {
 					return nil, err
 				}
-				return c.AddStaticRoute(a.DstCIDR, a.Gateway, a.Device, a.Distance), nil
+				profile, err := bfdOption(a)
+				if err != nil {
+					return nil, err
+				}
+				if !a.BFD {
+					return c.AddStaticRoute(a.DstCIDR, a.Gateway, a.Device, a.Distance), nil
+				}
+				m, ok := c.(StaticRouteMonitor)
+				if !ok {
+					return nil, fmt.Errorf("%s: bfd needs a router that runs BFD, which this node does not", a.Type)
+				}
+				return m.AddMonitoredStaticRoute(a.DstCIDR, a.Gateway, a.Device, a.Distance, profile), nil
 			}},
 		actions.Action[L3Capable]{Type: "remove_static_route", Label: "Remove static route", Params: actions.P(actions.DstCIDR, actions.Gateway, actions.Device.Optional()), State: "static_route", Key: keyStaticRoute, Clears: true,
 			Run: func(c L3Capable, a types.ActionEntry) ([][]string, error) {

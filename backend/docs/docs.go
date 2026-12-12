@@ -4020,6 +4020,14 @@ const docTemplate = `{
                     "type": "string",
                     "example": "md5"
                 },
+                "bfd": {
+                    "description": "BFD: a session for an interface's neighbours, a BGP neighbour or the\ngateway of a static route, the profile its timers come from, and a\nprofile's own values, the intervals in milliseconds.",
+                    "type": "boolean"
+                },
+                "bfd_profile": {
+                    "type": "string",
+                    "example": "fast"
+                },
                 "bridge": {
                     "type": "string",
                     "example": "br0"
@@ -4063,6 +4071,10 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "detect_multiplier": {
+                    "type": "integer",
+                    "example": 3
                 },
                 "device": {
                     "type": "string",
@@ -4295,6 +4307,10 @@ const docTemplate = `{
                     "type": "string",
                     "example": "OpenFlow13"
                 },
+                "receive_interval": {
+                    "type": "integer",
+                    "example": 100
+                },
                 "redistribute": {
                     "description": "RIP: the route source to redistribute and the protocol timers.",
                     "type": "string",
@@ -4343,6 +4359,10 @@ const docTemplate = `{
                 },
                 "timers": {
                     "$ref": "#/definitions/types.RIPTimers"
+                },
+                "transmit_interval": {
+                    "type": "integer",
+                    "example": 100
                 },
                 "type": {
                     "type": "string",
