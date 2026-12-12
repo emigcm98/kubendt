@@ -734,7 +734,7 @@
   "remove_static_neighbor": {
     "executor": "kubectl",
     "commands": [
-      ["ip","neigh","del","10.0.1.254","dev","eth1"]
+      ["sh","-c","ip neigh show 10.0.1.254 dev eth1 | grep -q PERMANENT || exit 0; ip neigh del 10.0.1.254 dev eth1"]
     ]
   },
   "remove_static_route": {

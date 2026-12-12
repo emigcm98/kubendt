@@ -41,13 +41,16 @@ func (L3Base) SetDefaultRoute(gateway string) [][]string {
 	return [][]string{{"ip", "route", "replace", "default", "via", gateway}}
 }
 
+// Removing a route that is not there is nothing to do, not an error: the
+// kernel drops the routes of an interface that goes down, and a remove that
+// failed then would keep its row for link_up to bring the route back.
 func (L3Base) RemoveDefaultRoute() [][]string {
-	return [][]string{{"ip", "route", "del", "default"}}
+	return [][]string{{"sh", "-c", "ip route show | grep -q '^default ' || exit 0; ip route del default"}}
 }
 
 // `ip route del default` only reaches the IPv4 table.
 func (L3Base) RemoveDefaultRoute6() [][]string {
-	return [][]string{{"ip", "-6", "route", "del", "default"}}
+	return [][]string{{"sh", "-c", "ip -6 route show | grep -q '^default ' || exit 0; ip -6 route del default"}}
 }
 
 // A plain Linux node has no distance, so it goes in as the route's metric,
@@ -81,24 +84,34 @@ func linuxRoute(dstCIDR, route, mine string, distance int) [][]string {
 		fmt.Sprintf(`[ "$m" = %d ] || %s route del %s metric "$m"; done`, metric, ip, route)}}
 }
 
+// shownGateway is a gateway as `ip route show` prints it.
+func shownGateway(via string) string {
+	if ip := net.ParseIP(via); ip != nil {
+		return ip.String()
+	}
+	return via
+}
+
 func (L3Base) AddStaticRoute(dstCIDR, via, dev string, distance int) [][]string {
 	route := dstCIDR + " via " + via
 	if dev != "" {
 		route += " dev " + dev
 	}
-	shown := via
-	if ip := net.ParseIP(via); ip != nil {
-		shown = ip.String()
-	}
+	shown := shownGateway(via)
 	return linuxRoute(dstCIDR, route, `*" via `+shown+` "*|*" via `+shown+`"`, distance)
 }
 
+// A route that is not there is nothing to remove, as with the default one.
 func (L3Base) RemoveStaticRoute(dstCIDR, via, dev string) [][]string {
-	cmd := []string{"ip", "route", "del", dstCIDR, "via", via}
-	if dev != "" {
-		cmd = append(cmd, "dev", dev)
+	ip := "ip"
+	if IsIPv6(dstCIDR) {
+		ip = "ip -6"
 	}
-	return [][]string{cmd}
+	route := dstCIDR + " via " + via
+	if dev != "" {
+		route += " dev " + dev
+	}
+	return [][]string{{"sh", "-c", ip + " route show " + dstCIDR + " | grep -qF ' via " + shownGateway(via) + " ' || exit 0; " + ip + " route del " + route}}
 }
 
 func (L3Base) AddBlackholeRoute(dstCIDR string, distance int) [][]string {
@@ -106,10 +119,11 @@ func (L3Base) AddBlackholeRoute(dstCIDR string, distance int) [][]string {
 }
 
 func (L3Base) RemoveBlackholeRoute(dstCIDR string) [][]string {
+	ip := "ip"
 	if IsIPv6(dstCIDR) {
-		return [][]string{{"ip", "-6", "route", "del", "blackhole", dstCIDR}}
+		ip = "ip -6"
 	}
-	return [][]string{{"ip", "route", "del", "blackhole", dstCIDR}}
+	return [][]string{{"sh", "-c", ip + " route show " + dstCIDR + " | grep -q '^blackhole ' || exit 0; " + ip + " route del blackhole " + dstCIDR}}
 }
 
 // replace, so a replay does not fail on an entry already there, and
@@ -118,8 +132,10 @@ func (L3Base) AddStaticNeighbor(iface, address, mac string) [][]string {
 	return [][]string{{"ip", "neigh", "replace", address, "lladdr", mac, "dev", iface, "nud", "permanent"}}
 }
 
+// An entry that is not there is nothing to remove: the kernel drops them all
+// when the interface goes down.
 func (L3Base) RemoveStaticNeighbor(iface, address string) [][]string {
-	return [][]string{{"ip", "neigh", "del", address, "dev", iface}}
+	return [][]string{{"sh", "-c", "ip neigh show " + address + " dev " + iface + " | grep -q PERMANENT || exit 0; ip neigh del " + address + " dev " + iface}}
 }
 
 func (L3Base) AddDNSNameserver(server string) [][]string {

@@ -42,6 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Example 6 ends with a backup route behind OSPF and a null route for its block.
 - Example 8 ends with a metric on each redistribution and one organization summarized towards the other.
 - Example 9 ends with aggregates and prefix filters on its ring.
+- Example 7 ends with a link brought down and up.
 
 ### Removed
 
@@ -62,6 +63,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A trace between two nodes joined by several links runs on the link each hop used, where it was drawn between them.
 - `isis_redistribute` of OSPFv3 or RIPng on a VyOS router, which failed on the source's name.
 - `isis_add_interface` and `isis_set_router` sent again keep their place in the history, so an FRR router no longer loses the metric of the interface at its next restart.
+- An interface brought down and up keeps its IPv6 addresses, its static neighbours and the routes through it, which the kernel dropped and `link_up` now puts back.
+- On a Linux node, removing a route or a static neighbour that is not there is no longer an error.
 
 ## [1.16.0] - 2026-12-04
 

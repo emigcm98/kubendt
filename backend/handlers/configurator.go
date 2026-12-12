@@ -226,8 +226,6 @@ func ConfigureNetwork(c *gin.Context) {
 			result.warnings = helpers.ShapingStillDeclared(podName, over)
 		}
 
-		outcomes, _ := helpers.RunPlannedActions(namespace, podName, plans, helpers.RunOptions{})
-
 		var persisted []int
 		fail := func(p helpers.PlannedAction, err error, commands []string) {
 			result.errorList = append(result.errorList, ErrorEntry{Pod: podConfig.Pod, Driver: driverType, Error: err.Error()})
@@ -242,8 +240,7 @@ func ConfigureNetwork(c *gin.Context) {
 			})
 			result.failures++
 		}
-		for i, p := range plans {
-			o := outcomes[i]
+		record := func(p helpers.PlannedAction, o helpers.ActionOutcome) {
 			switch {
 			case p.Skip != "":
 				result.actionResults = append(result.actionResults, ActionResult{
@@ -276,6 +273,28 @@ func ConfigureNetwork(c *gin.Context) {
 				})
 				result.successes++
 			}
+		}
+		// The run is cut after a link_up: its interface gets back what the
+		// kernel dropped when it went down before the next action runs, which
+		// may be a route through it, and with the history as the actions
+		// before it left it.
+		for start := 0; start < len(plans); {
+			end := start
+			for end < len(plans) && !helpers.RestoresInterface(plans[end]) {
+				end++
+			}
+			up := end < len(plans)
+			if up {
+				end++
+			}
+			outcomes, _ := helpers.RunPlannedActions(namespace, podName, plans[start:end], helpers.RunOptions{})
+			for i, o := range outcomes {
+				record(plans[start+i], o)
+			}
+			if last := outcomes[len(outcomes)-1]; up && last.Ran && last.Err == nil {
+				result.warnings = append(result.warnings, helpers.RestoreInterface(namespace, podName, driver, plans[end-1].Action.Iface, history.Operations())...)
+			}
+			start = end
 		}
 		// An action that ran but is not in the history would not survive a
 		// restart, so it is reported as failed, as it always was.
