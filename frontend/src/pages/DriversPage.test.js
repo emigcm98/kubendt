@@ -114,6 +114,19 @@ describe('DriversPage', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/drivers/FRRRouterDriver');
   });
 
+  test('a capability card leads to its page, and the switch to the capabilities', async () => {
+    mockParams = { driver: 'FRRRouterDriver' };
+    render(<DriversPage />);
+    await screen.findByRole('heading', { name: 'FRRRouterDriver' });
+    expect(screen.getByRole('link', { name: 'BGP Routing' })).toHaveAttribute(
+      'href',
+      '/drivers/capabilities/BGPCapable'
+    );
+    expect(screen.getByRole('tab', { name: 'Drivers' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('tab', { name: 'Capabilities' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/drivers/capabilities');
+  });
+
   test('says when the route names no driver', async () => {
     mockParams = { driver: 'NoSuchDriver' };
     render(<DriversPage />);

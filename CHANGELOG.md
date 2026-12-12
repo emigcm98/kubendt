@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Redistribution takes a `metric` on the FRR and VyOS routers, and a `metric_type` into OSPF and OSPFv3.
 - BFD on the FRR and VyOS routers, for the routing protocols and static routes, with timer profiles.
 - A `bfd_peers` inspection, with the state and the timers of every session.
+- A view by capability next to the drivers page: who implements each one, and the commands of every driver side by side.
 
 ### Changed
 
@@ -48,6 +49,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On an FRR router a second static route to a prefix on the same distance no longer takes the place of the first: both stand and share the prefix, as on VyOS.
 - FRR routers start `bfdd`. A lab deployed before has to be deployed again to use BFD.
 - Example 8 ends with BFD on its OSPF backbone.
+- The header's Drivers button is now Catalog, since the page reads by driver or by capability.
 
 ### Removed
 

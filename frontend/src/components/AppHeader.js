@@ -12,6 +12,12 @@ import ThemeToggle from './ThemeToggle';
 import GithubMark from './GithubMark';
 import './AppHeader.css';
 
+// The page of drivers and capabilities, named in one place.
+export const CATALOG = {
+  label: 'Catalog',
+  hint: 'Every driver and capability, and what a node of each kind can do',
+};
+
 // The bar on top of the pages that are not a namespace's. On the left the
 // brand, then the project's links on the Home or the page's title elsewhere;
 // on the right the page's own buttons, the tool's pages and the account.
@@ -62,10 +68,10 @@ const AppHeader = ({ links = false, title = null, actions = null, current = '' }
           className={`app-header-btn${current === 'drivers' ? ' app-header-btn-on' : ''}`}
           aria-current={current === 'drivers' ? 'page' : undefined}
           onClick={() => navigate('/drivers')}
-          title="Every driver and what its nodes can do"
+          title={CATALOG.hint}
         >
           <BoxIcon className="app-icon" aria-hidden="true" />
-          <span className="app-header-btn-label">Drivers</span>
+          <span className="app-header-btn-label">{CATALOG.label}</span>
         </button>
         {auth.isAdmin && (
           <button

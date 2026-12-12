@@ -1,30 +1,34 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import AppHeader from '../components/AppHeader';
+import AppHeader, { CATALOG } from '../components/AppHeader';
 import { API_BASE_URL } from '../config';
 import '../components/NamespaceNavbar.css';
 import './DriversPage.css';
-import { iconOf } from '../components/nodeIcons';
 import { ReactComponent as BoxIcon } from '../assets/images/icons/box.svg';
+import {
+  capabilityIndex,
+  groupCapabilities,
+  groupDrivers,
+  sampleText,
+  typeLabel,
+} from './capabilityIndex';
+import {
+  CapabilityDetail,
+  CapabilityList,
+  CapabilityMatrix,
+  Go,
+  capabilityPath,
+  typeIcon,
+} from './CapabilitiesView';
 
-const TYPE_ORDER = ['router', 'switch', 'host', 'controller'];
-// A driver is drawn as its nodes are by default, by its type.
-const typeIcon = (type) => iconOf({ type: type === 'controller' ? 'host' : type }).src;
 const TOOL_LABELS = { trace: 'Traceroute', iperf: 'Throughput test' };
 
-const typeLabel = (type) =>
-  type === 'switch' ? 'Switches' : `${type.charAt(0).toUpperCase()}${type.slice(1)}s`;
-
-const typeRank = (type) => {
-  const i = TYPE_ORDER.indexOf(type);
-  return i < 0 ? TYPE_ORDER.length : i;
-};
-
-// Every driver as GET /drivers publishes it: what its nodes can do, read
-// and run, for whoever writes a topology or an action.
-const DriversPage = () => {
+// GET /drivers read two ways, for whoever writes a topology or an action:
+// by driver, what its nodes can do, read and run, and by capability, who
+// implements it and how.
+const DriversPage = ({ view = 'drivers' }) => {
   const navigate = useNavigate();
-  const { driver: wanted } = useParams();
+  const { driver: wanted, capability: wantedCapability } = useParams();
   const [drivers, setDrivers] = useState(null);
   const [error, setError] = useState('');
 
@@ -48,65 +52,104 @@ const DriversPage = () => {
     };
   }, []);
 
-  // By type in the order a lab is read, the default of each type first.
-  const groups = useMemo(() => {
-    if (!drivers) return [];
-    const byType = {};
-    for (const d of drivers) (byType[d.type] = byType[d.type] || []).push(d);
-    return Object.keys(byType)
-      .sort((a, b) => typeRank(a) - typeRank(b) || a.localeCompare(b))
-      .map((type) => ({
-        type,
-        drivers: byType[type]
-          .slice()
-          .sort(
-            (a, b) => Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name)
-          ),
-      }));
-  }, [drivers]);
+  const groups = useMemo(() => groupDrivers(drivers), [drivers]);
+  const capabilities = useMemo(() => capabilityIndex(drivers), [drivers]);
+  const capabilityGroups = useMemo(() => groupCapabilities(capabilities), [capabilities]);
+  const byCapability = view === 'capabilities';
 
   const selected = useMemo(() => {
-    if (!drivers || drivers.length === 0) return null;
+    if (byCapability || !drivers || drivers.length === 0) return null;
     if (wanted) return drivers.find((d) => d.name === wanted) || null;
     return groups[0]?.drivers[0] || drivers[0];
-  }, [drivers, groups, wanted]);
+  }, [byCapability, drivers, groups, wanted]);
 
+  const capability = useMemo(
+    () => (byCapability && capabilities.find((c) => c.id === wantedCapability)) || null,
+    [byCapability, capabilities, wantedCapability]
+  );
+
+  // Each page opens at its top, or at the card a link from the capabilities
+  // side names.
+  const pane = useRef(null);
+  useEffect(() => {
+    const id = decodeURIComponent(window.location.hash.slice(1));
+    const card = selected && id ? document.getElementById(id) : null;
+    if (card?.scrollIntoView) card.scrollIntoView();
+    else if (pane.current) pane.current.scrollTop = 0;
+  }, [selected, capability, byCapability]);
+
+  const loaded = drivers && drivers.length > 0;
   return (
     <div className="drivers-root">
       <AppHeader
-        title={{ icon: BoxIcon, label: 'Drivers', hint: 'Every driver and what its nodes can do' }}
+        title={{ icon: BoxIcon, label: CATALOG.label, hint: CATALOG.hint }}
         current="drivers"
       />
 
       <div className="drivers-page">
         <aside className="drivers-list">
-          {drivers === null && <p className="drivers-note">Loading…</p>}
-          {error && <p className="drivers-note drivers-error">{error}</p>}
-          {groups.map((g) => (
-            <div className="drivers-group" key={g.type}>
-              <div className="drivers-group-title">{typeLabel(g.type)}</div>
-              {g.drivers.map((d) => (
-                <button
-                  key={d.name}
-                  type="button"
-                  className={`drivers-item${selected?.name === d.name ? ' active' : ''}`}
-                  onClick={() => navigate(`/drivers/${d.name}`)}
-                >
-                  <img src={typeIcon(d.type)} alt="" className="drivers-item-icon" />
-                  <span className="drivers-item-name">{d.name}</span>
-                  {d.isDefault && <span className="drivers-tag">default</span>}
-                </button>
+          <div className="drivers-views" role="tablist" aria-label="Read the catalog by">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!byCapability}
+              className={`drivers-view${byCapability ? '' : ' active'}`}
+              onClick={() => navigate('/drivers')}
+            >
+              Drivers
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={byCapability}
+              className={`drivers-view${byCapability ? ' active' : ''}`}
+              onClick={() => navigate('/drivers/capabilities')}
+            >
+              Capabilities
+            </button>
+          </div>
+          <div className="drivers-list-body">
+            {drivers === null && <p className="drivers-note">Loading…</p>}
+            {error && <p className="drivers-note drivers-error">{error}</p>}
+            {byCapability && loaded && (
+              <CapabilityList groups={capabilityGroups} selected={wantedCapability || ''} />
+            )}
+            {!byCapability &&
+              groups.map((g) => (
+                <div className="drivers-group" key={g.type}>
+                  <div className="drivers-group-title">{typeLabel(g.type)}</div>
+                  {g.drivers.map((d) => (
+                    <button
+                      key={d.name}
+                      type="button"
+                      className={`drivers-item${selected?.name === d.name ? ' active' : ''}`}
+                      onClick={() => navigate(`/drivers/${d.name}`)}
+                    >
+                      <img src={typeIcon(d.type)} alt="" className="drivers-item-icon" />
+                      <span className="drivers-item-name">{d.name}</span>
+                      {d.isDefault && <span className="drivers-tag">default</span>}
+                    </button>
+                  ))}
+                </div>
               ))}
-            </div>
-          ))}
+          </div>
         </aside>
-        <main className="drivers-detail">
-          {drivers && drivers.length > 0 && !selected && (
+        <main className="drivers-detail" ref={pane}>
+          {!byCapability && loaded && !selected && (
             <p className="drivers-note">
               No driver named <code>{wanted}</code>.
             </p>
           )}
           {selected && <DriverDetail driver={selected} />}
+          {byCapability && loaded && wantedCapability && !capability && (
+            <p className="drivers-note">
+              No capability named <code>{wantedCapability}</code>.
+            </p>
+          )}
+          {byCapability && loaded && !wantedCapability && (
+            <CapabilityMatrix groups={capabilityGroups} driverGroups={groups} />
+          )}
+          {capability && <CapabilityDetail key={capability.id} capability={capability} />}
         </main>
       </div>
     </div>
@@ -206,12 +249,6 @@ const DriverDetail = ({ driver }) => {
   );
 };
 
-// The sample parameters of an example, as a request would carry them.
-const exampleParams = (params) =>
-  Object.entries(params || {})
-    .map(([k, v]) => `${k}=${Array.isArray(v) || typeof v === 'object' ? JSON.stringify(v) : v}`)
-    .join('  ');
-
 // A capability: its actions with their parameters and, unfolded, the
 // commands the driver runs for the sample parameters of each.
 const CapabilityCard = ({ cap }) => {
@@ -220,7 +257,11 @@ const CapabilityCard = ({ cap }) => {
   return (
     <article className="drivers-cap" id={cap.id}>
       <div className="drivers-cap-head">
-        <h3 className="drivers-cap-title">{cap.label || cap.id}</h3>
+        <h3 className="drivers-cap-title">
+          <Go to={capabilityPath(cap.id)} title="Every driver that implements it, compared">
+            {cap.label || cap.id}
+          </Go>
+        </h3>
         <code className="drivers-cap-id">{cap.id}</code>
         {hasExamples && (
           <button
@@ -273,7 +314,7 @@ const CapabilityCard = ({ cap }) => {
                       <div className="drivers-example">
                         {Object.keys(m.example.params || {}).length > 0 && (
                           <span className="drivers-example-params">
-                            with {exampleParams(m.example.params)}
+                            with {sampleText(m.example.params)}
                           </span>
                         )}
                         {(m.example.commands || []).map((c, i) => (
