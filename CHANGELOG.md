@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A `bgp_routes` inspection: the BGP table with the local preference, the MED and the AS path of every path.
 - OSPFv3 on the FRR and VyOS routers takes the interface and area settings OSPF has, as `ospf6_` actions.
 - An `ospf6_interfaces` inspection, with the area, state and cost of each interface in OSPFv3.
+- The hops of a trace carry their `legs`, the link of each step, and mark as estimated the ones no hop answered for, which the graph draws dotted.
 
 ### Changed
 
@@ -47,6 +48,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `bgp_set_router` and `bgp_add_neighbor` sent again keep their place in the history, so an FRR router no longer loses its neighbours at its next restart.
 - `ospf6_add_interface` sent again with another area moves the interface on FRR, which answered without doing it.
 - On VyOS `ospf_set_area_type` sent again replaces the area's type, where it left the earlier one next to the new.
+- A trace between two nodes joined by several links runs on the link each hop used, where it was drawn between them.
 
 ## [1.16.0] - 2026-12-04
 

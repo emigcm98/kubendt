@@ -3,6 +3,7 @@ import { nodeAddresses } from './addresses';
 import './TracePanel.css';
 import ToolWindowHead from './ToolWindowHead';
 import fitInView from './fitInView';
+import { putHop } from './traceLegs';
 import { ReactComponent as DownloadIcon } from '../assets/images/icons/download.svg';
 import { WS_BASE_URL, API_BASE_URL } from '../config';
 import { ReactComponent as TraceIcon } from '../assets/images/icons/trace-icon.svg';
@@ -18,6 +19,10 @@ import { ReactComponent as ClusterIcon } from '../assets/images/icons/cluster.sv
 // over the finished path. Running again replays from the source.
 
 // The header chip's tone for each state.
+// What the estimated mark of a hop or of a node on its way says on hover.
+const ESTIMATED_HINT =
+  'No hop answered for this part of the way: it is the shortest one, dotted on the graph';
+
 const STATUS_TONE = {
   connecting: 'busy',
   starting: 'busy',
@@ -178,15 +183,23 @@ const TracePanel = ({
             viaExternal = true;
           }
         }
+        // The cable of each step, when the backend names them. An estimated
+        // one is a leg no hop answered for.
+        const legs =
+          !viaExternal && h.segment === 'link' && h.legs?.length === path.length - 1
+            ? h.legs
+            : null;
         for (let i = 1; i < path.length; i++) {
           const endpoint = i === path.length - 1;
           const seg = viaExternal ? 'external' : h.segment === 'tunnel' ? 'tunnel' : 'link';
-          wps.push({ pod: path[i], seg });
+          const leg = legs ? legs[i - 1] : null;
+          wps.push({ pod: path[i], seg, leg, estimated: !!leg?.estimated });
           rows.push({
             key: `h${h.ttl}-${i}`,
             step: wps.length - 1,
             pod: path[i],
             kind: endpoint ? 'l3' : 'relay',
+            estimated: endpoint ? !!legs?.some((l) => l.estimated) : !!leg?.estimated,
             ttl: endpoint ? h.ttl : null,
             ip: endpoint ? h.ip : null,
             rtt: endpoint ? h.rtt : null,
@@ -393,7 +406,7 @@ const TracePanel = ({
         setStatus(msg.state);
         if (msg.outcome) setOutcome(msg.outcome);
         if (msg.state === 'done') finishedAtRef.current = new Date().toISOString();
-      } else if (msg.type === 'hop') setHops((prev) => [...prev, msg]);
+      } else if (msg.type === 'hop') setHops((prev) => putHop(prev, msg));
       else if (msg.type === 'error') {
         setErrorMsg(msg.message);
         setStatus('error');
@@ -801,7 +814,14 @@ const TracePanel = ({
                 </>
               ) : r.kind === 'relay' ? (
                 <span className="trace-hop-node trace-hop-relay-label">
-                  ↳ {nodeLabel[r.pod] || r.pod} <span className="trace-hop-l2">L2</span>
+                  ↳ {nodeLabel[r.pod] || r.pod}{' '}
+                  {r.estimated ? (
+                    <span className="trace-hop-l2" title={ESTIMATED_HINT}>
+                      estimated
+                    </span>
+                  ) : (
+                    <span className="trace-hop-l2">L2</span>
+                  )}
                 </span>
               ) : r.kind === 'internet' ? (
                 <>
@@ -830,6 +850,12 @@ const TracePanel = ({
                   <span className="trace-hop-node">
                     {nodeLabel[r.pod] || r.pod}
                     {r.tunnel && <span className="trace-hop-tunnel"> ⤳ tunnel</span>}
+                    {r.estimated && (
+                      <span className="trace-hop-estimated" title={ESTIMATED_HINT}>
+                        {' '}
+                        ≈ estimated
+                      </span>
+                    )}
                   </span>
                 </>
               )}

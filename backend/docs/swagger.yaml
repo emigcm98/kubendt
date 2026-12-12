@@ -3601,6 +3601,11 @@ definitions:
           topology, or "timeout" for no reply.
         example: l3
         type: string
+      legs:
+        description: Legs are the cables of the path, one per step, none for a tunnel.
+        items:
+          $ref: '#/definitions/types.TraceLegDoc'
+        type: array
       metrics:
         $ref: '#/definitions/types.TraceMetricsDoc'
       node:
@@ -3630,6 +3635,24 @@ definitions:
           Unreachable holds the ICMP flag ("!N", "!H") when a router dropped the
           probe, empty otherwise.
         example: '!N'
+        type: string
+    type: object
+  types.TraceLegDoc:
+    properties:
+      estimated:
+        example: true
+        type: boolean
+      from:
+        example: r2-0
+        type: string
+      fromIface:
+        example: eth2
+        type: string
+      to:
+        example: upf-0
+        type: string
+      toIface:
+        example: eth1
         type: string
     type: object
   types.TraceMetricsDoc:

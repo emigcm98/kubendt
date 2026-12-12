@@ -362,6 +362,12 @@
   color: var(--role-owner);
 }
 
+.trace-hop-estimated {
+  font-style: italic;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
 .trace-hop-rtt {
   flex-shrink: 0;
   width: 64px;
