@@ -8605,6 +8605,13 @@ const docTemplate = `{
                     "type": "string",
                     "example": "l3"
                 },
+                "legs": {
+                    "description": "Legs are the cables of the path, one per step, none for a tunnel.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.TraceLegDoc"
+                    }
+                },
                 "metrics": {
                     "$ref": "#/definitions/types.TraceMetricsDoc"
                 },
@@ -8639,6 +8646,31 @@ const docTemplate = `{
                     "description": "Unreachable holds the ICMP flag (\"!N\", \"!H\") when a router dropped the\nprobe, empty otherwise.",
                     "type": "string",
                     "example": "!N"
+                }
+            }
+        },
+        "types.TraceLegDoc": {
+            "type": "object",
+            "properties": {
+                "estimated": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "from": {
+                    "type": "string",
+                    "example": "r2-0"
+                },
+                "fromIface": {
+                    "type": "string",
+                    "example": "eth2"
+                },
+                "to": {
+                    "type": "string",
+                    "example": "upf-0"
+                },
+                "toIface": {
+                    "type": "string",
+                    "example": "eth1"
                 }
             }
         },

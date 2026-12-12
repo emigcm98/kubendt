@@ -381,6 +381,31 @@
   box-shadow: 0 0 10px color-mix(in srgb, var(--trace-path-active) 90%, transparent);
 }
 
+/* Estimated legs, which no hop answered for: dots, apart from the solid
+   legs and from the dashes of a tunnel, before and after the packet. */
+.trace-seg-estimated,
+.trace-seg-estimated.trace-seg-done,
+.trace-seg-estimated.trace-seg-active {
+  --trace-dot: var(--text-heading);
+  background: repeating-linear-gradient(
+    90deg,
+    var(--trace-dot) 0,
+    var(--trace-dot) 3px,
+    transparent 3px,
+    transparent 8px
+  );
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.trace-seg-estimated.trace-seg-done {
+  --trace-dot: var(--trace-path);
+}
+
+.trace-seg-estimated.trace-seg-active {
+  --trace-dot: var(--trace-path-active);
+}
+
 /* Tunnel segments: dashed once traversed, still green & visible. */
 .trace-seg-tunnel.trace-seg-done {
   background: repeating-linear-gradient(

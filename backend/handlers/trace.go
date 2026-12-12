@@ -113,7 +113,7 @@ func TraceWebSocket(c *gin.Context) {
 		map[bool]string{true: "reusing", false: "injected"}[run.Reused], namespace, pod, dest, method, container)
 	sendCtl(gin.H{"type": "meta", "source": pod, "dest": dest, "method": method, "container": container, "reused": run.Reused})
 
-	// Build the IP-to-node index and the adjacency up front so hops can be
+	// Build the IP-to-node index and the topology up front so hops can be
 	// annotated as they arrive.
 	sendCtl(gin.H{"type": "status", "state": "resolving"})
 	ipIndex, err := helpers.BuildTraceIPIndex(namespace)
@@ -121,7 +121,7 @@ func TraceWebSocket(c *gin.Context) {
 		applog.Warnf("Trace: could not build IP index: %v (hops will be unresolved)", err)
 		ipIndex = map[string]helpers.TraceIPNode{}
 	}
-	adjacency := helpers.BuildPodAdjacency(namespace)
+	topo := helpers.BuildTraceTopology(namespace)
 	cluster := helpers.BuildTraceClusterInfo()
 
 	ctx, cancel := context.WithTimeout(context.Background(), traceRunTimeout)
@@ -139,7 +139,7 @@ func TraceWebSocket(c *gin.Context) {
 
 	// Probe via the shared core, forwarding each hop to the browser as it comes.
 	sendCtl(gin.H{"type": "status", "state": map[bool]string{true: "measuring", false: "tracing"}[metrics]})
-	outcome, runErr := helpers.RunTrace(ctx, namespace, pod, container, dest, method, metrics, cycles, ipIndex, adjacency, cluster, probeWrapper,
+	outcome, runErr := helpers.RunTrace(ctx, namespace, pod, container, dest, method, metrics, cycles, ipIndex, topo, cluster, probeWrapper,
 		func(hop helpers.TraceHop) { sendCtl(traceHopFrame{Type: "hop", TraceHop: hop}) })
 	if runErr != nil && ctx.Err() == nil {
 		applog.Errorf("Trace stream ended with error (%s): %v", container, runErr)
@@ -198,7 +198,7 @@ func TraceReport(c *gin.Context) {
 	if err != nil {
 		ipIndex = map[string]helpers.TraceIPNode{}
 	}
-	adjacency := helpers.BuildPodAdjacency(namespace)
+	topo := helpers.BuildTraceTopology(namespace)
 	cluster := helpers.BuildTraceClusterInfo()
 
 	ctx, cancel := context.WithTimeout(context.Background(), traceRunTimeout)
@@ -206,8 +206,8 @@ func TraceReport(c *gin.Context) {
 
 	startedAt := time.Now()
 	hops := make([]helpers.TraceHop, 0)
-	outcome, runErr := helpers.RunTrace(ctx, namespace, pod, container, dest, method, metrics, cycles, ipIndex, adjacency, cluster, probeWrapper,
-		func(hop helpers.TraceHop) { hops = append(hops, hop) })
+	outcome, runErr := helpers.RunTrace(ctx, namespace, pod, container, dest, method, metrics, cycles, ipIndex, topo, cluster, probeWrapper,
+		func(hop helpers.TraceHop) { hops = helpers.PutTraceHop(hops, hop) })
 	finishedAt := time.Now()
 	if runErr != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": runErr.Error()})

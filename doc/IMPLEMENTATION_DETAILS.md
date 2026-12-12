@@ -787,10 +787,12 @@ The probe does not run in the node image. On a container node it runs in the pod
 
 Every hop IP is mapped back to a node. `helpers.BuildTraceIPIndex` builds the index up front from the live IPv4 addresses of every pod (`ip -o -4 addr show`, which keeps the MAC-less TUN devices like `ogstun` and `uesimtun0` that the normal interface listing drops, so tunnel endpoints resolve) plus the IPs declared on the topology links. A guest VM is asked inside the guest, through its driver's wrapper, and an address on `lo` counts like any other, so a trace to a router's loopback ends on that router. `helpers.AnnotateTraceHop` tags each hop.
 
-- `l3`, resolved to a node. The path from the previous hop is rebuilt with a BFS over the pod adjacency (`BuildPodAdjacency`, `BFSPath`), so the packet animates through the switches on that segment.
+- `l3`, resolved to a node. The path from the previous hop is the shortest one over the links (`TraceTopology`, `BFSPath`), so the packet animates through the switches on that segment.
 - `tunnel`, resolved but with no topology path from the previous hop, like a GTP-U tunnel from UE to UPF. Drawn as a dashed overlay edge. The frontend refines this. When both ends sit on the same external-network node they share a physical L2 segment, so it reroutes through the grey node instead.
 - `external`, a real IP outside the topology. Private ranges show as "external network", public ones as the internet (the packet flies outward).
 - `timeout`, no reply for that TTL.
+
+Each step of an `l3` path is a leg with its cable (`TraceHop.Legs`, in `helpers/trace_legs.go`): the pods and the interfaces at its ends, which is how the graph draws it on the right one of several links between two nodes. A leg is known when the interface the hop answered from names it and it lies on a shortest way there, or when it is the only cable between its two nodes and the way crosses nothing but switches. The rest are `estimated`, dotted on the graph and marked in the hop list: a way that crosses a node which would have answered and did not (under a tunnel, past a router that timed out), and a cable among several that nothing told apart, where the first that no hop next to it is known to use is taken (in by one cable and out by the other, as on a UPF). A Linux router signs its answer with the address of the interface the answer leaves by, so over parallel cables with an asymmetric return the known leg is the reply's, not the probe's; VyOS signs with the one the probe came in by.
 
 ### 12.3 Modes, probes and verdict
 
@@ -800,7 +802,7 @@ Metrics mode runs `mtr -n --json -c <cycles>` once and parses the report into th
 
 The verdict is `unreachable` when a router answers ICMP `!N` or `!H` (red ✕), `delivered` when the destination replies (green ✓), or `unreached` when replies just stop. That last one stays amber because it might be a host filtering ICMP rather than a real drop.
 
-Both modes go through one shared core, `helpers.RunTrace`, with an `emit(hop)` callback. The WebSocket forwards each hop live and the REST handler collects them into one document.
+Both modes go through one shared core, `helpers.RunTrace`, with an `emit(hop)` callback. The WebSocket forwards each hop live and the REST handler collects them into one document. A hop is emitted again, with its TTL, when the next one settles which cable it took; both ends replace it in their list.
 
 ### 12.4 Interfaces and endpoints
 
@@ -809,7 +811,7 @@ Two front-ends sit over the same core (Swagger tag **trace**). The source node m
 - `GET /trace/ws/{namespace}/{podName}` (WebSocket) streams `meta`, `status`, `hop` and `error` frames for the animated `TracePanel`. It is one-shot and closing the socket cancels the probe.
 - `GET /trace/run/{namespace}/{podName}?dest=&method=&metrics=&cycles=` runs the same probe and returns it as one JSON document (`source`, `destination`, `method`, `mode`, `outcome`, `startedAt`, `finishedAt`, `hops`), the same shape as the panel's JSON export.
 
-Code lives in `backend/helpers/trace.go`, `backend/handlers/trace.go` and `backend/routes.go`. The UI is `frontend/src/components/TracePanel.js` plus the packet and edge overlay in `InnerGraph.js`, launched from the node `ContextMenu.js`.
+Code lives in `backend/helpers/trace.go`, `backend/helpers/trace_legs.go`, `backend/handlers/trace.go` and `backend/routes.go`. The UI is `frontend/src/components/TracePanel.js` plus the packet and edge overlay in `InnerGraph.js` (`traceLegs.js` finds the edge of a leg), launched from the node `ContextMenu.js`.
 
 ### 12.5 Limitations
 

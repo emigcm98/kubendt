@@ -1122,10 +1122,23 @@ type TraceHopDoc struct {
 	// probe, empty otherwise.
 	Unreachable string   `json:"unreachable,omitempty" example:"!N"`
 	Path        []string `json:"path,omitempty" example:"ue-0,upf-0"`
+	// Legs are the cables of the path, one per step, none for a tunnel.
+	Legs []TraceLegDoc `json:"legs,omitempty"`
 	// Segment is "link" for a topology path (maybe through switches) or "tunnel"
 	// for an overlay jump like GTP-U.
 	Segment string           `json:"segment,omitempty" example:"tunnel"`
 	Metrics *TraceMetricsDoc `json:"metrics,omitempty"`
+}
+
+// TraceLegDoc is one cable of a hop's path, with the interface at each end.
+// Estimated says no hop answered for it: it ends on a router that stayed
+// silent, or other cables join the same two nodes and nothing told which.
+type TraceLegDoc struct {
+	From      string `json:"from" example:"r2-0"`
+	To        string `json:"to" example:"upf-0"`
+	FromIface string `json:"fromIface,omitempty" example:"eth2"`
+	ToIface   string `json:"toIface,omitempty" example:"eth1"`
+	Estimated bool   `json:"estimated,omitempty" example:"true"`
 }
 
 // TraceReportResponse is returned by GET /trace/run/:namespace/:podName.

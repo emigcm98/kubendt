@@ -26,6 +26,7 @@ import EdgeContextMenu from './EdgeContextMenu.js';
 import InterfaceContextMenu from './InterfaceContextMenu.js';
 import './InnerGraph.css';
 import { API_BASE_URL } from '../config';
+import { edgeOfLeg, edgeShift } from './traceLegs';
 import { ReactComponent as PacketEnvelope } from '../assets/images/icons/trace-packet.svg';
 import { ReactComponent as PacketDrop } from '../assets/images/icons/trace-drop.svg';
 import { ReactComponent as PacketCheck } from '../assets/images/icons/trace-check.svg';
@@ -1231,10 +1232,19 @@ const InnerGraph = ({
                   if (c) lastReal = c;
                 }
               }
+              // A leg that names its cable is drawn on it: shifted like the
+              // edge when several links join the two nodes.
+              const shifts = wps.map((wp) => {
+                const edge = edgeOfLeg(edges, wp.leg);
+                return edge
+                  ? edgeShift(edge, centerOf(edge.source), centerOf(edge.target))
+                  : { x: 0, y: 0 };
+              });
+              const at = (p, i) => p && { x: p.x + shifts[i].x, y: p.y + shifts[i].y };
               const els = [];
               for (let i = 1; i < wps.length; i += 1) {
-                const a = pts[i - 1];
-                const b = pts[i];
+                const a = at(pts[i - 1], i);
+                const b = at(pts[i], i);
                 if (!a || !b) continue;
                 const done = i <= trace.step;
                 const active = i === trace.step;
@@ -1268,7 +1278,7 @@ const InnerGraph = ({
                 els.push(
                   <div
                     key={`trace-seg-${i}`}
-                    className={`trace-seg${done ? ' trace-seg-done' : ''}${active ? ' trace-seg-active' : ''}${seg === 'tunnel' ? ' trace-seg-tunnel' : ''}${seg === 'external' ? ' trace-seg-external' : ''}`}
+                    className={`trace-seg${done ? ' trace-seg-done' : ''}${active ? ' trace-seg-active' : ''}${seg === 'tunnel' ? ' trace-seg-tunnel' : ''}${seg === 'external' ? ' trace-seg-external' : ''}${wps[i].estimated ? ' trace-seg-estimated' : ''}`}
                     style={{
                       transformOrigin: '0 50%',
                       transform: `translate(${a.x}px, ${a.y - 1.5}px) rotate(${angle}deg)`,
@@ -1278,7 +1288,7 @@ const InnerGraph = ({
                 );
               }
               const curStep = Math.min(trace.step, wps.length - 1);
-              const pos = pts[curStep];
+              const pos = at(pts[curStep], curStep);
               const leaving = curStep > 0 && wps[curStep] && wps[curStep].seg === 'internet';
               // The packet dies at its own final spot, wherever it ended. Dim
               // the envelope there and stamp the mark over it, not over a node

@@ -187,12 +187,14 @@ type TraceHop struct {
 	IP    string  `json:"ip,omitempty"`
 	RTT   float64 `json:"rtt,omitempty"`
 	Node  string  `json:"node,omitempty"`  // resolved pod name, matches the graph node id
-	Iface string  `json:"iface,omitempty"` // ingress interface on that node
+	Iface string  `json:"iface,omitempty"` // interface of that node the answer came from
 	Kind  string  `json:"kind"`
 	// Unreachable holds the ICMP flag ("!N", "!H") when a router dropped the
 	// probe, empty otherwise.
 	Unreachable string   `json:"unreachable,omitempty"`
 	Path        []string `json:"path,omitempty"` // pods to cross from the previous hop to this one
+	// Legs are the cables of that path, one per step of it, none for a tunnel.
+	Legs []TraceLeg `json:"legs,omitempty"`
 	// Segment is "link" for a real topology path (maybe through switches) or
 	// "tunnel" for an overlay jump like a GTP-U tunnel, which the frontend draws
 	// dashed.
@@ -214,15 +216,16 @@ type TraceMetrics struct {
 }
 
 // AnnotateTraceHop resolves an IP to its node and rebuilds the path from prevPod,
-// either a link path through switches or a tunnel when there is no path. Both
-// the traceroute and mtr paths use it so they annotate the same way.
-func AnnotateTraceHop(ip, prevPod string, ipIndex map[string]TraceIPNode, adjacency map[string][]string, cluster *TraceClusterInfo) (kind, node, iface, segment string, path []string) {
+// either a link path through switches, with its cables, or a tunnel when
+// there is no path. Both the traceroute and mtr paths use it so they annotate
+// the same way.
+func AnnotateTraceHop(ip, prevPod string, ipIndex map[string]TraceIPNode, topo *TraceTopology, cluster *TraceClusterInfo) (kind, node, iface, segment string, path []string, legs []TraceLeg) {
 	if n, found := ipIndex[ip]; found {
 		kind = "l3"
 		node = n.Pod
 		iface = n.Iface
-		if p := BFSPath(adjacency, prevPod, node); p != nil {
-			path = p
+		if p, l := topo.way(prevPod, node, iface); p != nil {
+			path, legs = p, l
 			segment = "link"
 		} else {
 			path = []string{prevPod, node}
@@ -313,9 +316,14 @@ func ParseMtrReport(b []byte) ([]MtrHub, error) {
 // behind the live WebSocket stream and the one-shot REST report. The WebSocket
 // emit forwards each hop to the browser, the REST one appends to a slice.
 // Cancelling ctx (client disconnect or timeout) aborts the probe.
+//
+// A hop may be emitted twice: again, with its TTL, when the next one settles
+// which cable it took (PutTraceHop keeps a list right).
 func RunTrace(ctx context.Context, namespace, pod, container, dest, method string, metrics bool, cycles int,
-	ipIndex map[string]TraceIPNode, adjacency map[string][]string, cluster *TraceClusterInfo,
+	ipIndex map[string]TraceIPNode, topo *TraceTopology, cluster *TraceClusterInfo,
 	probeWrapper []string, emit func(TraceHop)) (string, error) {
+
+	walk := &traceWalk{topo: topo, index: ipIndex, cluster: cluster, prev: pod}
 
 	// Guest-VM drivers prefix the probe (e.g. ["ssh_qemu", "sudo"]) so it runs
 	// inside the guest instead of the pod netns.
@@ -336,10 +344,11 @@ func RunTrace(ctx context.Context, namespace, pod, container, dest, method strin
 		if err != nil {
 			return "", fmt.Errorf("could not parse mtr output: %w", err)
 		}
-		prevPod := pod
 		reached := false
+		// The report comes whole, so every leg is settled before a hop is sent.
+		batch := make([]*TraceHop, 0, len(hubs))
 		for _, hub := range hubs {
-			hop := TraceHop{TTL: hub.Count}
+			hop := &TraceHop{TTL: hub.Count}
 			// Every hub carries stats (a timeout hub still reports 100% loss).
 			hop.Metrics = &TraceMetrics{
 				Loss: hub.Loss, Avg: hub.Avg, Best: hub.Best, Worst: hub.Worst,
@@ -350,13 +359,12 @@ func RunTrace(ctx context.Context, namespace, pod, container, dest, method strin
 			} else {
 				hop.IP = hub.Host
 				hop.RTT = hub.Avg
-				kind, node, iface, seg, path := AnnotateTraceHop(hub.Host, prevPod, ipIndex, adjacency, cluster)
-				hop.Kind, hop.Node, hop.Iface, hop.Segment, hop.Path = kind, node, iface, seg, path
-				if kind == "l3" {
-					prevPod = node
-				}
+				walk.add(hop, hub.Host)
 			}
-			emit(hop)
+			batch = append(batch, hop)
+		}
+		for _, hop := range batch {
+			emit(*hop)
 		}
 		if n := len(hubs); n > 0 {
 			last := hubs[n-1]
@@ -377,7 +385,6 @@ func RunTrace(ctx context.Context, namespace, pod, container, dest, method strin
 	defer runCancel()
 
 	stdoutReader, stdoutWriter := io.Pipe()
-	prevPod := pod
 	targetIP := ""
 	consecutive := 0
 	reached := false
@@ -400,11 +407,11 @@ func RunTrace(ctx context.Context, namespace, pod, container, dest, method strin
 			if !ok {
 				continue
 			}
-			hop := TraceHop{TTL: ttl}
+			hop := &TraceHop{TTL: ttl}
 			if isTimeout {
 				consecutive++
 				hop.Kind = "timeout"
-				emit(hop)
+				emit(*hop)
 				if consecutive >= MaxConsecutiveTraceTimeouts {
 					runCancel() // silent black hole: give up early
 					return
@@ -418,10 +425,8 @@ func RunTrace(ctx context.Context, namespace, pod, container, dest, method strin
 				hop.Unreachable = u
 				dropped = true
 			}
-			kind, node, iface, seg, path := AnnotateTraceHop(ip, prevPod, ipIndex, adjacency, cluster)
-			hop.Kind, hop.Node, hop.Iface, hop.Segment, hop.Path = kind, node, iface, seg, path
-			if kind == "l3" {
-				prevPod = node
+			if amended := walk.add(hop, ip); amended != nil {
+				emit(*amended)
 			}
 			if targetIP != "" && ip == targetIP {
 				reached = true
@@ -430,7 +435,7 @@ func RunTrace(ctx context.Context, namespace, pod, container, dest, method strin
 			if strings.Contains(line, "[open]") || strings.Contains(line, "[closed]") {
 				reached = true
 			}
-			emit(hop)
+			emit(*hop)
 			if dropped {
 				runCancel() // explicit unreachable: definitive stop
 				return
@@ -598,28 +603,6 @@ func BuildTraceClusterInfo() *TraceClusterInfo {
 		}
 	}
 	return info
-}
-
-// BuildPodAdjacency returns an undirected pod to neighbour-pods map from the
-// topology links, external endpoints left out. Used to rebuild the L2 segment
-// (through switches) between two consecutive L3 hops.
-func BuildPodAdjacency(namespace string) map[string][]string {
-	adj := make(map[string][]string)
-	links, err := BuildLinksFromTopologyCRDs(namespace)
-	if err != nil {
-		return adj
-	}
-	add := func(a, b string) {
-		if a == "" || b == "" || a == "external" || b == "external" {
-			return
-		}
-		adj[a] = append(adj[a], b)
-	}
-	for _, l := range links {
-		add(l.Node, l.PeerNode)
-		add(l.PeerNode, l.Node)
-	}
-	return adj
 }
 
 // BFSPath returns the shortest path of pod names from src to dst, both ends

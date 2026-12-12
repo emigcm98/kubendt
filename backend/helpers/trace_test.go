@@ -2,7 +2,10 @@ package helpers
 
 import (
 	"net"
+	"reflect"
 	"testing"
+
+	"kubendt/types"
 )
 
 func TestParseTraceHop(t *testing.T) {
@@ -195,27 +198,30 @@ func TestParseMtrReport(t *testing.T) {
 
 func TestAnnotateTraceHop(t *testing.T) {
 	idx := map[string]TraceIPNode{"10.5.0.1": {Pod: "router-0", Iface: "eth2"}}
-	adj := map[string][]string{
-		"host-0":   {"switch-0"},
-		"switch-0": {"host-0", "router-0"},
-		"router-0": {"switch-0"},
-	}
+	topo := NewTraceTopology([]types.LinkSpec{
+		{Node: "host-0", LocalIntf: "eth1", PeerNode: "switch-0", PeerIntf: "eth1"},
+		{Node: "switch-0", LocalIntf: "eth2", PeerNode: "router-0", PeerIntf: "eth2"},
+	}, map[string]bool{"host-0": true, "router-0": true})
 
-	// Resolved + topology path through the switch → "link".
-	kind, node, iface, seg, path := AnnotateTraceHop("10.5.0.1", "host-0", idx, adj, nil)
+	// Resolved + topology path through the switch → "link", a cable per step.
+	kind, node, iface, seg, path, legs := AnnotateTraceHop("10.5.0.1", "host-0", idx, topo, nil)
 	if kind != "l3" || node != "router-0" || iface != "eth2" || seg != "link" ||
 		!equalSlice(path, []string{"host-0", "switch-0", "router-0"}) {
 		t.Errorf("l3/link mismatch: kind=%s node=%s iface=%s seg=%s path=%v", kind, node, iface, seg, path)
 	}
+	want := []TraceLeg{{From: "host-0", To: "switch-0", FromIface: "eth1", ToIface: "eth1"}, {From: "switch-0", To: "router-0", FromIface: "eth2", ToIface: "eth2"}}
+	if !reflect.DeepEqual(legs, want) {
+		t.Errorf("legs through the switch: got %+v, want %+v", legs, want)
+	}
 
-	// Resolved but no topology path from the previous pod → "tunnel".
-	kind, node, _, seg, path = AnnotateTraceHop("10.5.0.1", "gnb", idx, adj, nil)
-	if kind != "l3" || node != "router-0" || seg != "tunnel" || !equalSlice(path, []string{"gnb", "router-0"}) {
-		t.Errorf("tunnel mismatch: kind=%s node=%s seg=%s path=%v", kind, node, seg, path)
+	// Resolved but no topology path from the previous pod → "tunnel", no cable.
+	kind, node, _, seg, path, legs = AnnotateTraceHop("10.5.0.1", "gnb", idx, topo, nil)
+	if kind != "l3" || node != "router-0" || seg != "tunnel" || !equalSlice(path, []string{"gnb", "router-0"}) || legs != nil {
+		t.Errorf("tunnel mismatch: kind=%s node=%s seg=%s path=%v legs=%v", kind, node, seg, path, legs)
 	}
 
 	// Unresolved IP → "external".
-	kind, node, _, _, _ = AnnotateTraceHop("9.9.9.9", "host-0", idx, adj, nil)
+	kind, node, _, _, _, _ = AnnotateTraceHop("9.9.9.9", "host-0", idx, topo, nil)
 	if kind != "external" || node != "" {
 		t.Errorf("external mismatch: kind=%s node=%s", kind, node)
 	}
@@ -223,14 +229,109 @@ func TestAnnotateTraceHop(t *testing.T) {
 	// Unresolved IP inside the cluster infrastructure → "cluster".
 	_, podNet, _ := net.ParseCIDR("10.244.2.0/24")
 	cluster := &TraceClusterInfo{nets: []*net.IPNet{podNet}, ips: map[string]bool{"10.208.103.21": true}}
-	if kind, _, _, _, _ = AnnotateTraceHop("10.244.2.1", "host-0", idx, adj, cluster); kind != "cluster" {
+	if kind, _, _, _, _, _ = AnnotateTraceHop("10.244.2.1", "host-0", idx, topo, cluster); kind != "cluster" {
 		t.Errorf("pod-cidr hop should be cluster, got %s", kind)
 	}
-	if kind, _, _, _, _ = AnnotateTraceHop("10.208.103.21", "host-0", idx, adj, cluster); kind != "cluster" {
+	if kind, _, _, _, _, _ = AnnotateTraceHop("10.208.103.21", "host-0", idx, topo, cluster); kind != "cluster" {
 		t.Errorf("node-ip hop should be cluster, got %s", kind)
 	}
-	if kind, _, _, _, _ = AnnotateTraceHop("10.208.0.1", "host-0", idx, adj, cluster); kind != "external" {
+	if kind, _, _, _, _, _ = AnnotateTraceHop("10.208.0.1", "host-0", idx, topo, cluster); kind != "external" {
 		t.Errorf("lan gateway should stay external, got %s", kind)
+	}
+}
+
+// r1 and r2 are joined by two cables (A, B) and round r3; gw hangs from r1 by
+// two more (in, out) and ends a tunnel from h1; h3 sits behind a switch.
+func traceLab() *TraceTopology {
+	link := func(a, ai, b, bi string) types.LinkSpec {
+		return types.LinkSpec{Node: a, LocalIntf: ai, PeerNode: b, PeerIntf: bi}
+	}
+	return NewTraceTopology([]types.LinkSpec{
+		link("h1", "eth1", "r1", "eth1"),
+		link("r1", "eth2", "r2", "eth1"), link("r1", "eth3", "r2", "eth2"),
+		link("r2", "eth3", "h2", "eth1"),
+		link("r1", "eth4", "r3", "eth1"), link("r3", "eth2", "r2", "eth4"),
+		link("r1", "eth5", "gw", "eth1"), link("r1", "eth6", "gw", "eth2"),
+		link("h3", "eth1", "sw", "eth1"), link("sw", "eth2", "r2", "eth5"),
+		link("r2", "eth6", "external", "ens18"),
+	}, map[string]bool{"h1": true, "h2": true, "h3": true, "r1": true, "r2": true, "r3": true, "gw": true})
+}
+
+func TestTraceWay(t *testing.T) {
+	topo := traceLab()
+	leg := func(from, fi, to, ti string, estimated bool) TraceLeg {
+		return TraceLeg{From: from, FromIface: fi, To: to, ToIface: ti, Estimated: estimated}
+	}
+	for name, tc := range map[string]struct {
+		prev, node, iface string
+		path              []string
+		legs              []TraceLeg
+	}{
+		"the only cable":                           {"h1", "r1", "eth1", []string{"h1", "r1"}, []TraceLeg{leg("h1", "eth1", "r1", "eth1", false)}},
+		"one of two cables, named by the answer":   {"r1", "r2", "eth2", []string{"r1", "r2"}, []TraceLeg{leg("r1", "eth3", "r2", "eth2", false)}},
+		"the same from the other end":              {"r2", "r1", "eth2", []string{"r2", "r1"}, []TraceLeg{leg("r2", "eth1", "r1", "eth2", false)}},
+		"two cables and a loopback that answers":   {"r1", "r2", "dum0", []string{"r1", "r2"}, []TraceLeg{leg("r1", "", "r2", "", true)}},
+		"one cable and a loopback that answers":    {"h2", "r2", "dum0", []string{"h2", "r2"}, []TraceLeg{leg("h2", "eth1", "r2", "eth3", false)}},
+		"the far side of the node, round the ring": {"r1", "r2", "eth4", []string{"r1", "r2"}, []TraceLeg{leg("r1", "", "r2", "", true)}},
+		"through a switch":                         {"h3", "r2", "eth5", []string{"h3", "sw", "r2"}, []TraceLeg{leg("h3", "eth1", "sw", "eth1", false), leg("sw", "eth2", "r2", "eth5", false)}},
+		"a tunnel device across a silent router":   {"h1", "gw", "vx0", []string{"h1", "r1", "gw"}, []TraceLeg{leg("h1", "eth1", "r1", "eth1", true), leg("r1", "", "gw", "", true)}},
+		"a router that timed out before the hop":   {"h1", "r3", "eth1", []string{"h1", "r1", "r3"}, []TraceLeg{leg("h1", "eth1", "r1", "eth1", true), leg("r1", "eth4", "r3", "eth1", false)}},
+		"a switch and a silent router on the way":  {"h3", "h2", "tun0", []string{"h3", "sw", "r2", "h2"}, []TraceLeg{leg("h3", "eth1", "sw", "eth1", true), leg("sw", "eth2", "r2", "eth5", true), leg("r2", "eth3", "h2", "eth1", true)}},
+		"the node itself":                          {"r1", "r1", "eth1", []string{"r1"}, nil},
+		"no way there":                             {"h1", "elsewhere", "eth1", nil, nil},
+	} {
+		path, legs := topo.way(tc.prev, tc.node, tc.iface)
+		if !equalSlice(path, tc.path) || !reflect.DeepEqual(legs, tc.legs) {
+			t.Errorf("%s: got %v %+v, want %v %+v", name, path, legs, tc.path, tc.legs)
+		}
+	}
+}
+
+// h1 reaches r2's loopback through its tunnel to gw: in by one of gw's
+// cables, unseen, and out by the other, which r1 answers for.
+func TestTraceWalkSettlesByElimination(t *testing.T) {
+	index := map[string]TraceIPNode{"10.99.0.1": {Pod: "gw", Iface: "vx0"}, "10.0.12.1": {Pod: "r1", Iface: "eth6"}, "10.0.200.2": {Pod: "r2", Iface: "dum0"}}
+	walk := &traceWalk{topo: traceLab(), index: index, prev: "h1"}
+
+	first := &TraceHop{TTL: 1}
+	if amended := walk.add(first, "10.99.0.1"); amended != nil {
+		t.Fatalf("nothing to amend yet, got %+v", amended)
+	}
+	if got := first.Legs[1]; !got.Estimated || got.FromIface != "eth5" || got.ToIface != "eth1" {
+		t.Errorf("with nothing known the first cable stands in: %+v", got)
+	}
+
+	// r1 answers from eth6, the cable out of gw: the way in was the other one,
+	// which it already was, so the first hop stands.
+	second := &TraceHop{TTL: 2}
+	if amended := walk.add(second, "10.0.12.1"); amended != nil {
+		t.Errorf("the first hop was right already, got %+v", amended)
+	}
+	if got := second.Legs[0]; got.Estimated || got.FromIface != "eth2" || got.ToIface != "eth6" {
+		t.Errorf("gw to r1 by the cable r1 answered from: %+v", got)
+	}
+
+	// The loopback names no cable, and neither of r1's two to r2 is known.
+	third := &TraceHop{TTL: 3}
+	walk.add(third, "10.0.200.2")
+	if got := third.Legs[0]; !got.Estimated || got.FromIface != "eth2" || got.ToIface != "eth1" {
+		t.Errorf("r1 to r2, a guess on the first cable: %+v", got)
+	}
+
+	// The other order: out by the first cable makes the way in the second,
+	// and the hop already sent comes back amended.
+	index["10.0.11.1"] = TraceIPNode{Pod: "r1", Iface: "eth5"}
+	walk = &traceWalk{topo: traceLab(), index: index, prev: "h1"}
+	first = &TraceHop{TTL: 1}
+	walk.add(first, "10.99.0.1")
+	amended := walk.add(&TraceHop{TTL: 2}, "10.0.11.1")
+	if amended == nil || amended.TTL != 1 || amended.Legs[1].FromIface != "eth6" || amended.Legs[1].ToIface != "eth2" || !amended.Legs[1].Estimated {
+		t.Fatalf("want the first hop again with gw's other cable, still a guess, got %+v", amended)
+	}
+
+	hops := PutTraceHop(PutTraceHop(PutTraceHop(nil, TraceHop{TTL: 1}), TraceHop{TTL: 2}), *amended)
+	if len(hops) != 2 || hops[0].Legs == nil || hops[1].TTL != 2 {
+		t.Errorf("a hop sent again takes its place in the list: %+v", hops)
 	}
 }
 
