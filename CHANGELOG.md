@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - BGP policy per neighbour on the FRR and VyOS routers: `bgp_set_import_policy` and `bgp_set_export_policy` set a local preference, a MED or an AS path prepend on its routes.
 - `bgp_set_timers`, and `next_hop_self`, `route_reflector_client`, `default_originate` and `password` on `bgp_add_neighbor`.
 - A `bgp_routes` inspection: the BGP table with the local preference, the MED and the AS path of every path.
+- OSPFv3 on the FRR and VyOS routers takes the interface and area settings OSPF has, as `ospf6_` actions.
+- An `ospf6_interfaces` inspection, with the area, state and cost of each interface in OSPFv3.
 
 ### Changed
 
@@ -27,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The `kubendt-internal-iface-counts` ConfigMap only exists while the lab has a VM node.
 - On VyOS `bgp_set_router` and `bgp_add_neighbor` clear what the request does not set, as on FRR.
 - Example 9 ends with a BGP policy on its ring.
+- Example 7 moves its lab side to an OSPFv3 stub area and sets a cost on the transit link.
 
 ### Removed
 
@@ -42,6 +45,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - What was configured on a removed subinterface, or on those of a removed link, leaves the history and no longer comes back or fails at the node's next restart.
 - `add_vlan_subinterface` sent again with another address keeps its place in the history, so a restart no longer loses what was set on the subinterface in between.
 - `bgp_set_router` and `bgp_add_neighbor` sent again keep their place in the history, so an FRR router no longer loses its neighbours at its next restart.
+- `ospf6_add_interface` sent again with another area moves the interface on FRR, which answered without doing it.
+- On VyOS `ospf_set_area_type` sent again replaces the area's type, where it left the earlier one next to the new.
 
 ## [1.16.0] - 2026-12-04
 

@@ -329,10 +329,22 @@
       ["set nat64 source rule 1 translation pool 1 port 1024-32767"]
     ]
   },
+  "ospf6_add_area_range": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["set protocols ospfv3 area 2 range fd00:2::/32"]
+    ]
+  },
   "ospf6_add_interface": {
     "executor": "vyos_api_apply",
     "commands": [
       ["set protocols ospfv3 interface eth1 area 0"]
+    ]
+  },
+  "ospf6_mtu_ignore": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["set protocols ospfv3 interface eth1 mtu-ignore"]
     ]
   },
   "ospf6_originate_default": {
@@ -353,10 +365,40 @@
       ["set protocols ospfv3 redistribute ripng"]
     ]
   },
+  "ospf6_remove_area_range": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols ospfv3 area 2 range fd00:2::/32"]
+    ]
+  },
+  "ospf6_remove_area_type": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols ospfv3 area 2 area-type"]
+    ]
+  },
+  "ospf6_remove_cost": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols ospfv3 interface eth1 cost"]
+    ]
+  },
   "ospf6_remove_interface": {
     "executor": "vyos_api_apply",
     "commands": [
       ["delete protocols ospfv3 interface eth1 area"]
+    ]
+  },
+  "ospf6_remove_mtu_ignore": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols ospfv3 interface eth1 mtu-ignore"]
+    ]
+  },
+  "ospf6_remove_network_type": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols ospfv3 interface eth1 network"]
     ]
   },
   "ospf6_remove_originate_default": {
@@ -371,6 +413,12 @@
       ["delete protocols ospfv3 interface eth1 passive"]
     ]
   },
+  "ospf6_remove_priority": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols ospfv3 interface eth1 priority"]
+    ]
+  },
   "ospf6_remove_redistribute": {
     "executor": "vyos_api_apply",
     "commands": [
@@ -383,10 +431,49 @@
       ["delete protocols ospfv3 parameters router-id"]
     ]
   },
+  "ospf6_remove_timers": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols ospfv3 interface eth1 hello-interval"],
+      ["delete protocols ospfv3 interface eth1 dead-interval"]
+    ]
+  },
+  "ospf6_set_area_type": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols ospfv3 area 2 area-type"],
+      ["set protocols ospfv3 area 2 area-type stub no-summary"]
+    ]
+  },
+  "ospf6_set_cost": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["set protocols ospfv3 interface eth1 cost 50"]
+    ]
+  },
+  "ospf6_set_network_type": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["set protocols ospfv3 interface eth1 network point-to-point"]
+    ]
+  },
+  "ospf6_set_priority": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["set protocols ospfv3 interface eth1 priority 0"]
+    ]
+  },
   "ospf6_set_router_id": {
     "executor": "vyos_api_apply",
     "commands": [
       ["set protocols ospfv3 parameters router-id 10.255.0.1"]
+    ]
+  },
+  "ospf6_set_timers": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["set protocols ospfv3 interface eth1 hello-interval 5"],
+      ["set protocols ospfv3 interface eth1 dead-interval 20"]
     ]
   },
   "ospf_add_area_range": {
@@ -519,6 +606,7 @@
   "ospf_set_area_type": {
     "executor": "vyos_api_apply",
     "commands": [
+      ["delete protocols ospf area 2 area-type"],
       ["set protocols ospf area 2 area-type stub no-summary"]
     ]
   },

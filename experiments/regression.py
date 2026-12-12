@@ -103,6 +103,12 @@ def inspect_row(ns, pod, what, **want):
         return bool(hit), hit[:1] if hit else (near or rows[:3])
     return f
 
+def lacks(ns, pod, cmd, needle):
+    def f():
+        rc, out = kexec(ns, pod, cmd)
+        return rc == 0 and needle not in out, out[-300:]
+    return f
+
 def contains(ns, pod, cmd, needle):
     def f():
         rc, out = kexec(ns, pod, cmd)
@@ -781,8 +787,19 @@ def ex7():
         tb = toolbox_of(ex.ns, "lab-router-0")
         rc, out = C.kexec(ex.ns, "lab-router-0", "ip6tables -t nat -S", container=tb) if tb else (1, "no toolbox on lab-router-0")
         ex.check("lab-router holds the ip6tables MASQUERADE and DNAT rules", rc == 0 and "-o eth2 -j MASQUERADE" in out and "--to-destination [fd00:20::10]:80" in out, out)
+        # OSPFv3: the lab side moves to a stub area of its own and the transit link gets a cost.
+        configure(ex, f"{d}/network_conf_ospf6_area.json", label="configure (ospfv3 stub area and cost)")
+        ok, det, w = retry(inspect_row(ex.ns, "office-router-0", "ospf6_interfaces", interface="eth2", area="0.0.0.1", cost="50"), 60); ex.check("office-router eth2 is in area 1 at cost 50", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "lab-router-0", "ospf6_interfaces", interface="eth1", area="0.0.0.1"), 60); ex.check("lab-router eth1 moved to area 1", ok, det, w)
+        ok, det, w = retry(inspect_has(ex.ns, "office-router-0", "ospf6_neighbors", "state", "Full"), 150); ex.check("office-router OSPFv3 Full with lab-router in the new area", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "lab-router-0", 'vtysh -c "show ipv6 route ospf6"', "::/0"), 120); ex.check("lab-router follows a default route from the border", ok, det, w)
+        ok, det, w = retry(lacks(ex.ns, "lab-router-0", 'vtysh -c "show ipv6 route ospf6"', "fd00:10::/64"), 60); ex.check("and no longer carries the office prefix", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "office-router-0", 'vtysh -c "show ipv6 route fd00:20::/64"', "metric 60"), 90); ex.check("office-router reaches the lab prefix at metric 60 (50 and 10)", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "laptop-0", "fd00:20::50"), 60); ex.check("laptop-0 ping sensor with the lab in its stub area", ok, det, w)
         if restart(ex, "lab-router-0"):
             ok, det, w = retry(ping(ex.ns, "laptop-0", "fd00:20::50"), 120); ex.check("laptop-0 ping sensor over IPv6 after lab-router restart (replay)", ok, det, w)
+            ok, det, w = retry(contains(ex.ns, "lab-router-0", 'vtysh -c "show ipv6 route ospf6"', "::/0"), 150); ex.check("lab-router has its default route again after the restart (stub area replayed)", ok, det, w)
+            ok, det, w = retry(inspect_row(ex.ns, "lab-router-0", "ospf6_interfaces", interface="eth2", area="0.0.0.1"), 60); ex.check("lab-router eth2 is in area 1 after the restart", ok, det, w)
             ok, det, w = retry(contains(ex.ns, "laptop-0", "wget -qO- http://[fd00:1::2]:8080 2>&1", "dual stack"), 120); ex.check("laptop-0 wget through the IPv6 port forward again after the restart (NAT66 replayed)", ok, det, w)
             ok, det, w = retry(inspect_has(ex.ns, "office-router-0", "ospf_neighbors", "state", "Full"), 150); ex.check("office-router OSPFv2 Full again after lab-router restart", ok, det, w)
             ok, det, w = retry(inspect_has(ex.ns, "office-router-0", "ospf6_neighbors", "state", "Full"), 150); ex.check("office-router OSPFv3 Full again after lab-router restart", ok, det, w)

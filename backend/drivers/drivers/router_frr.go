@@ -384,8 +384,12 @@ func frrOSPF6(line string) [][]string {
 	return [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", line}}
 }
 
-func frrOSPF6Iface(iface, line string) [][]string {
-	return [][]string{{"vtysh", "-c", "configure terminal", "-c", "interface " + iface, "-c", line}}
+func frrOSPF6Iface(iface string, lines ...string) [][]string {
+	argv := []string{"vtysh", "-c", "configure terminal", "-c", "interface " + iface}
+	for _, l := range lines {
+		argv = append(argv, "-c", l)
+	}
+	return [][]string{argv}
 }
 
 func (FRRRouterDriver) OSPF6SetRouterID(routerID string) [][]string {
@@ -394,8 +398,10 @@ func (FRRRouterDriver) OSPF6SetRouterID(routerID string) [][]string {
 
 func (FRRRouterDriver) OSPF6RemoveRouterID() [][]string { return frrOSPF6("no ospf6 router-id") }
 
+// FRR leaves an interface in the area it has when told another, with no
+// error, so it leaves first: a second add moves the interface.
 func (FRRRouterDriver) OSPF6AddInterface(iface, area string) [][]string {
-	return frrOSPF6Iface(iface, "ipv6 ospf6 area "+area)
+	return frrOSPF6Iface(iface, "no ipv6 ospf6 area", "ipv6 ospf6 area "+area)
 }
 
 func (FRRRouterDriver) OSPF6RemoveInterface(iface, area string) [][]string {
@@ -424,6 +430,68 @@ func (FRRRouterDriver) OSPF6OriginateDefault() [][]string {
 
 func (FRRRouterDriver) OSPF6RemoveOriginateDefault() [][]string {
 	return frrOSPF6("no default-information originate")
+}
+
+func (FRRRouterDriver) OSPF6MTUIgnore(iface string) [][]string {
+	return frrOSPF6Iface(iface, "ipv6 ospf6 mtu-ignore")
+}
+
+func (FRRRouterDriver) OSPF6RemoveMTUIgnore(iface string) [][]string {
+	return frrOSPF6Iface(iface, "no ipv6 ospf6 mtu-ignore")
+}
+
+func (FRRRouterDriver) OSPF6SetCost(iface string, cost int) [][]string {
+	return frrOSPF6Iface(iface, fmt.Sprintf("ipv6 ospf6 cost %d", cost))
+}
+
+func (FRRRouterDriver) OSPF6RemoveCost(iface string) [][]string {
+	return frrOSPF6Iface(iface, "no ipv6 ospf6 cost")
+}
+
+func (FRRRouterDriver) OSPF6SetPriority(iface string, priority int) [][]string {
+	return frrOSPF6Iface(iface, fmt.Sprintf("ipv6 ospf6 priority %d", priority))
+}
+
+func (FRRRouterDriver) OSPF6RemovePriority(iface string) [][]string {
+	return frrOSPF6Iface(iface, "no ipv6 ospf6 priority")
+}
+
+func (FRRRouterDriver) OSPF6SetTimers(iface string, hello, dead int) [][]string {
+	return frrOSPF6Iface(iface, fmt.Sprintf("ipv6 ospf6 hello-interval %d", hello), fmt.Sprintf("ipv6 ospf6 dead-interval %d", dead))
+}
+
+func (FRRRouterDriver) OSPF6RemoveTimers(iface string) [][]string {
+	return frrOSPF6Iface(iface, "no ipv6 ospf6 hello-interval", "no ipv6 ospf6 dead-interval")
+}
+
+func (FRRRouterDriver) OSPF6SetNetworkType(iface, networkType string) [][]string {
+	return frrOSPF6Iface(iface, "ipv6 ospf6 network "+networkType)
+}
+
+func (FRRRouterDriver) OSPF6RemoveNetworkType(iface string) [][]string {
+	return frrOSPF6Iface(iface, "no ipv6 ospf6 network")
+}
+
+// ospf6d takes one type over another as it stands, the summaries follow at
+// once, so none of ospfd's dropping and setting again.
+func (FRRRouterDriver) OSPF6SetAreaType(area, areaType string) [][]string {
+	return frrOSPF6("area " + area + " " + frrAreaType(areaType))
+}
+
+func (FRRRouterDriver) OSPF6RemoveAreaType(area, areaType string) [][]string {
+	kind := "stub"
+	if strings.HasSuffix(areaType, "nssa") {
+		kind = "nssa"
+	}
+	return frrOSPF6("no area " + area + " " + kind)
+}
+
+func (FRRRouterDriver) OSPF6AddAreaRange(area, cidr string) [][]string {
+	return frrOSPF6("area " + area + " range " + cidr)
+}
+
+func (FRRRouterDriver) OSPF6RemoveAreaRange(area, cidr string) [][]string {
+	return frrOSPF6("no area " + area + " range " + cidr)
 }
 
 // ─── RIPCapable ──────────────────────────────────────────────────────────────
@@ -782,6 +850,10 @@ func (d FRRRouterDriver) OSPFInterfaces(namespace, pod string) (capabilities.Row
 
 func (d FRRRouterDriver) OSPF6Neighbors(namespace, pod string) (capabilities.Rows, error) {
 	return capabilities.FRROSPF6Neighbors(d, namespace, pod)
+}
+
+func (d FRRRouterDriver) OSPF6Interfaces(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRROSPF6Interfaces(d, namespace, pod)
 }
 
 func (d FRRRouterDriver) RIPRoutes(namespace, pod string) (capabilities.Rows, error) {

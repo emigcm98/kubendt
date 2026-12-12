@@ -7,6 +7,7 @@ IPv6 end-to-end scenario, dual stack where it makes sense and IPv6 only where a 
 - An IPv6-only host next to dual stack ones on the same L2 segment
 - Traceroute, mtr and iperf3 toward IPv6 targets from the dashboard
 - NAT66 on the lab router: the lab masqueraded behind its transit address and a port forwarded to the web server over IPv6
+- OSPFv3 areas: the lab side becomes a stub area of its own and the transit link gets a cost
 - A router restart that brings back its addresses and its IPv6 routes
 
 ## Topology Overview
@@ -39,6 +40,7 @@ Network segments:
 - `topology-network-test-dual-stack.json`: network inventory and links, with `localIp` and `peerIp` as arrays where an end carries both families
 - `network_conf.json`: post-deploy actions (bridges, default routes of both families on the hosts, OSPFv2 and OSPFv3 on the routers)
 - `network_conf_nat66.json`: NAT66 on `lab-router`, SNAT on its transit interface and a port forward to `web`
+- `network_conf_ospf6_area.json`: step 9, the lab side of OSPFv3 moved to area 1, a stub, and a cost on the transit link
 - `files/web/index.html`: the page `web` serves, mounted into the nginx image
 
 ## Notable Characteristics
@@ -123,9 +125,26 @@ Create a namespace (e.g. `dual-stack` or any name you prefer).
 - Ping `fd00:10::11` from `sensor-0` and capture on `laptop-0 eth1` meanwhile: the echo requests arrive from `fd00:1::2`, not from the sensor. Without the SNAT they carry `fd00:20::50`.
 - The rules live in `ip6tables` inside the router's network namespace, run from the pod's toolbox since the FRR image ships no iptables; the node's history keeps both actions and replays them when the pod is recreated.
 
-### 9. Restart a router
+### 9. OSPFv3: an area of its own for the lab
 
-- Right-click `lab-router-0` and choose **Restart pod**. The pod comes back with both addresses on every link end (the first from the link, the second from the platform) and its persisted operations replayed, OSPFv3 included: both adjacencies come back. The NAT66 rules come back with them: the `wget` through the forward works again.
+Up to here both routers are in area 0 for IPv6. This step puts the lab side in area 1 and makes it a stub: `office-router` becomes the border between the two areas, and `lab-router` stops carrying the office's prefixes one by one and follows a default route to the border. The transit link gets a cost of 50 on the office side. IPv4 stays as it was, one OSPFv2 area.
+
+- Load `network_conf_ospf6_area.json`. It adds `eth2` of `office-router` and both interfaces of `lab-router` again with `ospf_area: "1"`, which moves them, sets the area type on both routers (`totally-stub` on the border, `stub` inside: every router of a stub area has to say so, or they do not become neighbours) and the cost on `office-router eth2`.
+- Panel of `office-router`, **State**, **OSPFv3 interfaces**: `eth1` in area `0.0.0.0`, `eth2` in `0.0.0.1` with cost 50. **OSPFv3 neighbors** shows `lab-router` in `Full` again within a minute: an interface that changes area makes its adjacency anew.
+- Panel of `lab-router`, **State**, **Routes**: its only OSPFv3 route is `::/0` through `eth2`, and `fd00:10::/64` is gone. On `office-router` the lab prefix `fd00:20::/64` has metric 60, the 50 of its `eth2` and the 10 of the lab's LAN. From the consoles:
+
+  ```bash
+  vtysh -c "show ipv6 route ospf6"    # on both
+  vtysh -c "show ipv6 ospf6"          # on office-router: Area 1[Stub, No Summary]
+  ```
+
+- The pings of step 6 work as before, `laptop-0` to `fd00:20::50` now through the lab's default route on the way back.
+
+OSPFv3 takes the interface and area settings OSPF does: `ospf6_set_cost`, `ospf6_set_priority`, `ospf6_set_timers`, `ospf6_set_network_type` and `ospf6_mtu_ignore` on an interface, `ospf6_set_area_type` (`stub`, `totally-stub`, `nssa`, `totally-nssa`) and `ospf6_add_area_range` on an area, each with its `remove`.
+
+### 10. Restart a router
+
+- Right-click `lab-router-0` and choose **Restart pod**. The pod comes back with both addresses on every link end (the first from the link, the second from the platform) and its persisted operations replayed, OSPFv3 included: both adjacencies come back, in area 1 for IPv6, with the default route of the stub area. The NAT66 rules come back with them: the `wget` through the forward works again.
 - Repeat the IPv6 ping from `laptop-0` to `sensor-0`.
 
 ## Troubleshooting
@@ -136,4 +155,4 @@ Create a namespace (e.g. `dual-stack` or any name you prefer).
 - If a router pod stays in `SysctlForbidden`, the kubelet does not allow `net.ipv6.conf.all.forwarding`; the cluster guide has the `allowedUnsafeSysctls` list.
 - If `wget http://[fd00:20::10]` fails while the ping works, make sure the mounted page is in place and that `web-0` has its IPv6 default route; the nginx image listens on `[::]:80` by default.
 
-> Last reviewed: 3 Dec 2026
+> Last reviewed: 12 Dec 2026

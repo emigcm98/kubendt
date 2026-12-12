@@ -172,6 +172,29 @@ func TestParseFRRBGPSummary(t *testing.T) {
 	}
 }
 
+// An interface set point-to-point (its type still says broadcast), a passive
+// one, and two the node has outside OSPFv3.
+const frrOSPF6InterfacesSample = `{"dum9":{"status":"up","type":"BROADCAST","interfaceId":5},
+"eth1":{"status":"up","type":"BROADCAST","attachedToArea":true,"areaId":"0.0.0.1","cost":50,"ospf6InterfaceState":"PointToPoint","priority":0,
+"timerIntervalsConfigHello":5,"timerIntervalsConfigDead":20,"timerPassiveIface":false,"dr":"0.0.0.0","bdr":"0.0.0.0","mtuMismatchDetection":"disabled"},
+"eth2":{"status":"up","type":"BROADCAST","attachedToArea":true,"areaId":"0.0.0.0","cost":10,"ospf6InterfaceState":"DR","priority":1,
+"timerIntervalsConfigHello":10,"timerIntervalsConfigDead":40,"timerPassiveIface":true},
+"lo":{"status":"up","type":"LOOPBACK","interfaceId":1}}`
+
+func TestParseFRROSPF6Interfaces(t *testing.T) {
+	rows, err := parseFRROSPF6Interfaces([]byte(frrOSPF6InterfacesSample))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Rows{
+		{"interface": "eth1", "area": "0.0.0.1", "state": "PointToPoint", "cost": "50", "priority": "0", "hello": "5", "dead": "20", "passive": ""},
+		{"interface": "eth2", "area": "0.0.0.0", "state": "DR", "cost": "10", "priority": "1", "hello": "10", "dead": "40", "passive": "yes"},
+	}
+	if !reflect.DeepEqual(rows, want) {
+		t.Errorf("got  %v\nwant %v", rows, want)
+	}
+}
+
 // Two paths to a prefix, the best listed second, and a local network.
 const frrBGPRoutesSample = `{"vrfId":0,"routerId":"10.1.0.1","defaultLocPrf":100,"localAS":65001,"routes":{
 "10.3.0.0/24":[{"valid":true,"pathFrom":"external","metric":0,"weight":0,"peerId":"10.0.13.2","path":"65003","origin":"IGP","nexthops":[{"ip":"10.0.13.2","afi":"ipv4","used":true}]},
