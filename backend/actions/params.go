@@ -35,6 +35,7 @@ const (
 	KindMAC        Kind = "mac"         // a 48-bit MAC address
 	KindWordList   Kind = "word_list"   // words from a set the action checks, a connection state for one
 	KindBool       Kind = "bool"        // a switch, off when absent
+	KindPrefixList Kind = "prefix_list" // network prefixes, 10.1.0.0/16 and not an address inside it
 )
 
 // Param is one field of ActionEntry an action reads, by its JSON name.
@@ -131,6 +132,12 @@ var (
 	RRClient      = Param{Name: "route_reflector_client", Kind: KindBool, Required: false}
 	DefaultOrig   = Param{Name: "default_originate", Kind: KindBool, Required: false}
 	Password      = Param{Name: "password", Kind: KindText, Required: false}
+	Permit        = Param{Name: "permit", Kind: KindPrefixList, Required: false}
+	Deny          = Param{Name: "deny", Kind: KindPrefixList, Required: false}
+	SummaryOnly   = Param{Name: "summary_only", Kind: KindBool, Required: false}
+	Metric        = Param{Name: "metric", Kind: KindNumber, Required: false}
+	MetricType    = Param{Name: "metric_type", Kind: KindNumber, Required: false}
+	Distance      = Param{Name: "distance", Kind: KindNumber, Required: false}
 )
 
 // ProtectedInterface is the pod's cluster interface. An action on it would
@@ -230,6 +237,13 @@ func checkKind(k Kind, v reflect.Value) error {
 		for i := 0; i < v.Len(); i++ {
 			if net.ParseIP(v.Index(i).String()) == nil {
 				return fmt.Errorf("must be IP addresses, got %q", v.Index(i).String())
+			}
+		}
+	case KindPrefixList:
+		for i := 0; i < v.Len(); i++ {
+			s := v.Index(i).String()
+			if _, n, err := net.ParseCIDR(s); err != nil || n.String() != s {
+				return fmt.Errorf("must be network prefixes like 10.1.0.0/16, got %q", s)
 			}
 		}
 	case KindDomainList:

@@ -114,8 +114,24 @@ func (XRDRouterDriver) RemoveDefaultRoute() [][]string {
 	return [][]string{{"router static", "address-family ipv4 unicast", " no 0.0.0.0/0", "!"}}
 }
 
-func (XRDRouterDriver) AddStaticRoute(dstCIDR, via, dev string) [][]string {
-	return [][]string{{"router static", "address-family ipv4 unicast", " " + dstCIDR + " " + via, "!"}}
+func xrStaticRoute(dstCIDR, hop string, distance int) [][]string {
+	line := " " + dstCIDR + " " + hop
+	if distance > 0 {
+		line += fmt.Sprintf(" %d", distance)
+	}
+	return [][]string{{"router static", "address-family ipv4 unicast", line, "!"}}
+}
+
+func (XRDRouterDriver) AddStaticRoute(dstCIDR, via, dev string, distance int) [][]string {
+	return xrStaticRoute(dstCIDR, via, distance)
+}
+
+func (XRDRouterDriver) AddBlackholeRoute(dstCIDR string, distance int) [][]string {
+	return xrStaticRoute(dstCIDR, "Null0", distance)
+}
+
+func (XRDRouterDriver) RemoveBlackholeRoute(dstCIDR string) [][]string {
+	return [][]string{{"router static", "address-family ipv4 unicast", " no " + dstCIDR + " Null0", "!"}}
 }
 
 func (XRDRouterDriver) RemoveStaticRoute(dstCIDR, via, dev string) [][]string {

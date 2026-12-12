@@ -629,7 +629,8 @@ When the `network_conf.json` for a pod triggers multiple configure-mode actions 
 | `link_up` / `link_down` | Enable / disable an interface |
 | `set_ip` / `remove_ip` / `replace_ip` | Manage interface IP addresses |
 | `set_default_route` / `remove_default_route` | Default gateway |
-| `add_static_route` / `remove_static_route` | Static routes |
+| `add_static_route` / `remove_static_route` | Static routes, with a `distance` for a backup |
+| `add_blackhole_route` / `remove_blackhole_route` | Null routes |
 | `add_dns_nameserver` / `remove_dns_nameserver` | DNS server |
 | `add_dns_search` / `remove_dns_search` | DNS search domain |
 | `enable_snat` | Configure MASQUERADE (SNAT) on the given interface |

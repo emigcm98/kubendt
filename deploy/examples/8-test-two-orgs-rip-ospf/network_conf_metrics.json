@@ -1,0 +1,28 @@
+{
+    "targets": [
+        {
+            "pod": "rb-0",
+            "actions": [
+                {
+                    "type": "ospf_redistribute",
+                    "redistribute": "rip",
+                    "metric": 100,
+                    "metric_type": 1
+                },
+                {
+                    "type": "add_blackhole_route",
+                    "dst_cidr": "172.22.16.0/22"
+                },
+                {
+                    "type": "rip_redistribute",
+                    "redistribute": "static",
+                    "metric": 5
+                },
+                {
+                    "type": "rip_remove_redistribute",
+                    "redistribute": "ospf"
+                }
+            ]
+        }
+    ]
+}

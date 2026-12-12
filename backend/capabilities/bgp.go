@@ -2,6 +2,7 @@ package capabilities
 
 import (
 	"fmt"
+	"net"
 	"regexp"
 	"strings"
 
@@ -24,8 +25,12 @@ type BGPCapable interface {
 	BGPRemovePolicy(neighbor string, export, v6 bool) [][]string
 	BGPAddNetwork(network string, v6 bool) [][]string
 	BGPRemoveNetwork(network string, v6 bool) [][]string
-	BGPRedistribute(source string, v6 bool) [][]string
+	BGPRedistribute(r Redistribution, v6 bool) [][]string
 	BGPRemoveRedistribute(source string, v6 bool) [][]string
+	// An aggregate is announced while a more specific prefix is in the
+	// table, alone when summaryOnly.
+	BGPAddAggregate(prefix string, summaryOnly, v6 bool) [][]string
+	BGPRemoveAggregate(prefix string, v6 bool) [][]string
 }
 
 // BGPNeighbor is a neighbour as bgp_add_neighbor describes it. What it does
@@ -42,20 +47,61 @@ type BGPNeighbor struct {
 	V6                   bool
 }
 
-// BGPPolicy is what a neighbour's import or export policy sets on every
-// route that crosses it. A driver renders it whole, so a clause left out of
-// a second call goes.
+// BGPPolicy is which routes cross a neighbour in one direction and what is
+// set on them. A driver renders it whole, so a clause left out of a second
+// call goes.
 type BGPPolicy struct {
 	Neighbor        string
 	Export          bool
 	LocalPreference *int
 	MED             *int
 	Prepend         []int
+	Permit          []string
+	Deny            []string
 	V6              bool
 }
 
-// RouteMap is the route-map that holds the policy on the node.
+// RouteMap is the route-map that holds the policy on the node. Its prefix
+// list, when it filters, goes by the same name.
 func (p BGPPolicy) RouteMap() string { return BGPRouteMap(p.Neighbor, p.Export) }
+
+// PrefixRule is one line of a policy's prefix list. Le is the longest
+// prefix inside it that still matches, 0 for the prefix alone.
+type PrefixRule struct {
+	Permit bool
+	Prefix string
+	Le     int
+}
+
+// PrefixRules is the policy's filter as a prefix list: what it denies, then
+// what it permits, then everything else when it permits nothing by name. A
+// prefix stands for the more specific ones too, the default route only for
+// itself. Empty when the policy does not filter.
+func (p BGPPolicy) PrefixRules() []PrefixRule {
+	if len(p.Permit)+len(p.Deny) == 0 {
+		return nil
+	}
+	bits, all := 32, "0.0.0.0/0"
+	if p.V6 {
+		bits, all = 128, "::/0"
+	}
+	var rules []PrefixRule
+	add := func(permit bool, prefixes []string) {
+		for _, prefix := range prefixes {
+			r := PrefixRule{Permit: permit, Prefix: prefix, Le: bits}
+			if strings.HasSuffix(prefix, "/0") {
+				r.Le = 0
+			}
+			rules = append(rules, r)
+		}
+	}
+	add(false, p.Deny)
+	add(true, p.Permit)
+	if len(p.Permit) == 0 {
+		rules = append(rules, PrefixRule{Permit: true, Prefix: all, Le: bits})
+	}
+	return rules
+}
 
 var notAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
 
@@ -74,8 +120,9 @@ func BGPRouteMap(neighbor string, export bool) string {
 var BGPSources = []string{"connected", "static", "ospf", "rip", "isis", "kernel"}
 
 const (
-	maxAS         int64 = 1<<32 - 1
-	maxBGPPrepend       = 10
+	maxAS          int64 = 1<<32 - 1
+	maxBGPPrepend        = 10
+	maxBGPPrefixes       = 50
 )
 
 func bgpAS(a types.ActionEntry, field string, n int) error {
@@ -127,8 +174,17 @@ func bgpTimers(a types.ActionEntry) error {
 }
 
 func bgpPolicy(a types.ActionEntry, export bool) (BGPPolicy, error) {
-	if a.LocalPreference == nil && a.MED == nil && len(a.Prepend) == 0 {
-		return BGPPolicy{}, fmt.Errorf("%s: needs one of local_preference, med, prepend", a.Type)
+	if a.LocalPreference == nil && a.MED == nil && len(a.Prepend) == 0 && len(a.Permit)+len(a.Deny) == 0 {
+		return BGPPolicy{}, fmt.Errorf("%s: needs one of local_preference, med, prepend, permit, deny", a.Type)
+	}
+	v6 := IsIPv6(a.Neighbor)
+	if n := len(a.Permit) + len(a.Deny); n > maxBGPPrefixes {
+		return BGPPolicy{}, fmt.Errorf("%s: permit and deny take up to %d prefixes together, got %d", a.Type, maxBGPPrefixes, n)
+	}
+	for _, prefix := range append(append([]string{}, a.Permit...), a.Deny...) {
+		if IsIPv6(prefix) != v6 {
+			return BGPPolicy{}, fmt.Errorf("%s: prefix %s is not of the family of neighbor %s", a.Type, prefix, a.Neighbor)
+		}
 	}
 	for field, v := range map[string]*int{"local_preference": a.LocalPreference, "med": a.MED} {
 		if v != nil && int64(*v) > maxAS {
@@ -143,7 +199,15 @@ func bgpPolicy(a types.ActionEntry, export bool) (BGPPolicy, error) {
 			return BGPPolicy{}, err
 		}
 	}
-	return BGPPolicy{Neighbor: a.Neighbor, Export: export, LocalPreference: a.LocalPreference, MED: a.MED, Prepend: a.Prepend, V6: IsIPv6(a.Neighbor)}, nil
+	return BGPPolicy{Neighbor: a.Neighbor, Export: export, LocalPreference: a.LocalPreference, MED: a.MED, Prepend: a.Prepend, Permit: a.Permit, Deny: a.Deny, V6: v6}, nil
+}
+
+// An aggregate is a network, not an address inside one.
+func bgpAggregate(a types.ActionEntry) error {
+	if _, n, err := net.ParseCIDR(a.CIDR); err != nil || n.String() != a.CIDR {
+		return fmt.Errorf("%s: cidr must be a network prefix like 10.1.0.0/16, got %q", a.Type, a.CIDR)
+	}
+	return nil
 }
 
 // ASPath is the AS numbers of a prepend as a router writes them.
@@ -156,7 +220,7 @@ func ASPath(path []int) string {
 }
 
 func init() {
-	policyParams := actions.P(actions.Neighbor, actions.LocalPref, actions.MED, actions.Prepend)
+	policyParams := actions.P(actions.Neighbor, actions.Permit, actions.Deny, actions.LocalPref, actions.MED, actions.Prepend)
 	// A policy lives under its neighbour, and both under the process.
 	policies := []string{"bgp_import_policy", "bgp_export_policy"}
 	setPolicy := func(export bool) func(c BGPCapable, a types.ActionEntry) ([][]string, error) {
@@ -182,7 +246,7 @@ func init() {
 				}
 				return c.BGPSetRouter(a.AS, a.RouterID), nil
 			}},
-		actions.Action[BGPCapable]{Type: "bgp_remove_router", Label: "Stop BGP", State: "bgp_router", Clears: true, ClearsAlso: append([]string{"bgp_neighbor", "bgp_network", "bgp_redistribute", "bgp_timers"}, policies...),
+		actions.Action[BGPCapable]{Type: "bgp_remove_router", Label: "Stop BGP", State: "bgp_router", Clears: true, ClearsAlso: append([]string{"bgp_neighbor", "bgp_network", "bgp_aggregate", "bgp_redistribute", "bgp_timers"}, policies...),
 			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) { return c.BGPRemoveRouter(), nil }},
 		actions.Action[BGPCapable]{Type: "bgp_set_timers", Label: "Set timers", Params: actions.P(actions.Keepalive, actions.Holdtime), State: "bgp_timers",
 			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) {
@@ -218,13 +282,28 @@ func init() {
 			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) {
 				return c.BGPRemoveNetwork(a.CIDR, IsIPv6(a.CIDR)), nil
 			}},
-		actions.Action[BGPCapable]{Type: "bgp_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute, actions.Family), State: "bgp_redistribute", Key: keyRedistributeFamily,
+		actions.Action[BGPCapable]{Type: "bgp_add_aggregate", Label: "Announce aggregate", Params: actions.P(actions.CIDR, actions.SummaryOnly), State: "bgp_aggregate", Key: keyCIDR,
+			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) {
+				if err := bgpAggregate(a); err != nil {
+					return nil, err
+				}
+				return c.BGPAddAggregate(a.CIDR, a.SummaryOnly, IsIPv6(a.CIDR)), nil
+			}},
+		actions.Action[BGPCapable]{Type: "bgp_remove_aggregate", Label: "Stop announcing aggregate", Params: actions.P(actions.CIDR), State: "bgp_aggregate", Key: keyCIDR, Clears: true,
+			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) {
+				return c.BGPRemoveAggregate(a.CIDR, IsIPv6(a.CIDR)), nil
+			}},
+		actions.Action[BGPCapable]{Type: "bgp_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute, actions.Family, actions.Metric), State: "bgp_redistribute", Key: keyRedistributeFamily,
 			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) {
 				s, err := bgpSource(a)
 				if err != nil {
 					return nil, err
 				}
-				return c.BGPRedistribute(s, a.Family == "6"), nil
+				r, err := redistribution(a, s, 0, maxAS, false)
+				if err != nil {
+					return nil, err
+				}
+				return c.BGPRedistribute(r, a.Family == "6"), nil
 			}},
 		actions.Action[BGPCapable]{Type: "bgp_remove_redistribute", Label: "Stop redistributing routes", Params: actions.P(actions.Redistribute, actions.Family), State: "bgp_redistribute", Key: keyRedistributeFamily, Clears: true,
 			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) {

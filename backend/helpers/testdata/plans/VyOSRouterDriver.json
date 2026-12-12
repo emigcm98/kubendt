@@ -1,4 +1,12 @@
 {
+  "add_blackhole_route": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols static route 10.9.0.0/16 blackhole"],
+      ["set protocols static route 10.9.0.0/16 blackhole"],
+      ["set protocols static route 10.9.0.0/16 blackhole distance 250"]
+    ]
+  },
   "add_dns_nameserver": {
     "executor": "vyos_api_apply",
     "commands": [
@@ -36,7 +44,9 @@
   "add_static_route": {
     "executor": "vyos_api_apply",
     "commands": [
-      ["set protocols static route 10.1.0.0/16 next-hop 10.0.0.254"]
+      ["delete protocols static route 10.1.0.0/16 next-hop 10.0.0.254"],
+      ["set protocols static route 10.1.0.0/16 next-hop 10.0.0.254"],
+      ["set protocols static route 10.1.0.0/16 next-hop 10.0.0.254 interface eth1"]
     ]
   },
   "add_vlan_subinterface": {
@@ -44,6 +54,14 @@
     "commands": [
       ["set interfaces ethernet eth1 vif 10"],
       ["set interfaces ethernet eth1 vif 10 address 10.0.10.1/24"]
+    ]
+  },
+  "bgp_add_aggregate": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols bgp address-family ipv4-unicast aggregate-address 10.1.0.0/16"],
+      ["set protocols bgp address-family ipv4-unicast aggregate-address 10.1.0.0/16"],
+      ["set protocols bgp address-family ipv4-unicast aggregate-address 10.1.0.0/16 summary-only"]
     ]
   },
   "bgp_add_neighbor": {
@@ -68,21 +86,31 @@
   "bgp_redistribute": {
     "executor": "vyos_api_apply",
     "commands": [
-      ["set protocols bgp address-family ipv6-unicast redistribute ospfv3"]
+      ["delete protocols bgp address-family ipv6-unicast redistribute ospfv3"],
+      ["set protocols bgp address-family ipv6-unicast redistribute ospfv3"],
+      ["set protocols bgp address-family ipv6-unicast redistribute ospfv3 metric 20"]
+    ]
+  },
+  "bgp_remove_aggregate": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols bgp address-family ipv4-unicast aggregate-address 10.1.0.0/16"]
     ]
   },
   "bgp_remove_export_policy": {
     "executor": "vyos_api_apply",
     "commands": [
       ["delete protocols bgp neighbor fd00::2 address-family ipv6-unicast route-map export"],
-      ["delete policy route-map kubendt-fd00--2-out"]
+      ["delete policy route-map kubendt-fd00--2-out"],
+      ["delete policy prefix-list6 kubendt-fd00--2-out"]
     ]
   },
   "bgp_remove_import_policy": {
     "executor": "vyos_api_apply",
     "commands": [
       ["delete protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast route-map import"],
-      ["delete policy route-map kubendt-10-0-0-2-in"]
+      ["delete policy route-map kubendt-10-0-0-2-in"],
+      ["delete policy prefix-list kubendt-10-0-0-2-in"]
     ]
   },
   "bgp_remove_neighbor": {
@@ -90,7 +118,9 @@
     "commands": [
       ["delete protocols bgp neighbor fd00::2"],
       ["delete policy route-map kubendt-fd00--2-in"],
-      ["delete policy route-map kubendt-fd00--2-out"]
+      ["delete policy route-map kubendt-fd00--2-out"],
+      ["delete policy prefix-list6 kubendt-fd00--2-in"],
+      ["delete policy prefix-list6 kubendt-fd00--2-out"]
     ]
   },
   "bgp_remove_network": {
@@ -121,6 +151,7 @@
     "executor": "vyos_api_apply",
     "commands": [
       ["delete policy route-map kubendt-fd00--2-out"],
+      ["delete policy prefix-list6 kubendt-fd00--2-out"],
       ["set policy route-map kubendt-fd00--2-out rule 10 action permit"],
       ["set policy route-map kubendt-fd00--2-out rule 10 set as-path prepend \"65001 65001\""],
       ["set policy route-map kubendt-fd00--2-out rule 10 set metric 50"],
@@ -131,7 +162,15 @@
     "executor": "vyos_api_apply",
     "commands": [
       ["delete policy route-map kubendt-10-0-0-2-in"],
+      ["delete policy prefix-list kubendt-10-0-0-2-in"],
+      ["set policy prefix-list kubendt-10-0-0-2-in rule 5 action deny"],
+      ["set policy prefix-list kubendt-10-0-0-2-in rule 5 prefix 10.9.0.0/16"],
+      ["set policy prefix-list kubendt-10-0-0-2-in rule 5 le 32"],
+      ["set policy prefix-list kubendt-10-0-0-2-in rule 10 action permit"],
+      ["set policy prefix-list kubendt-10-0-0-2-in rule 10 prefix 0.0.0.0/0"],
+      ["set policy prefix-list kubendt-10-0-0-2-in rule 10 le 32"],
       ["set policy route-map kubendt-10-0-0-2-in rule 10 action permit"],
+      ["set policy route-map kubendt-10-0-0-2-in rule 10 match ip address prefix-list kubendt-10-0-0-2-in"],
       ["set policy route-map kubendt-10-0-0-2-in rule 10 set local-preference 200"],
       ["set protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast route-map import kubendt-10-0-0-2-in"]
     ]
@@ -249,6 +288,7 @@
   "isis_redistribute": {
     "executor": "vyos_api_apply",
     "commands": [
+      ["delete protocols isis redistribute ipv6 ospf6 level-2"],
       ["set protocols isis redistribute ipv6 ospf6 level-2"]
     ]
   },
@@ -426,6 +466,7 @@
   "ospf6_redistribute": {
     "executor": "vyos_api_apply",
     "commands": [
+      ["delete protocols ospfv3 redistribute ripng"],
       ["set protocols ospfv3 redistribute ripng"]
     ]
   },
@@ -579,7 +620,10 @@
   "ospf_redistribute": {
     "executor": "vyos_api_apply",
     "commands": [
-      ["set protocols ospf redistribute rip"]
+      ["delete protocols ospf redistribute rip"],
+      ["set protocols ospf redistribute rip"],
+      ["set protocols ospf redistribute rip metric 50"],
+      ["set protocols ospf redistribute rip metric-type 1"]
     ]
   },
   "ospf_remove_area_range": {
@@ -711,6 +755,12 @@
       ["set protocols ospf interface eth2 dead-interval 20"]
     ]
   },
+  "remove_blackhole_route": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols static route 10.9.0.0/16 blackhole"]
+    ]
+  },
   "remove_controller": { "unsupported": true },
   "remove_default_route": {
     "executor": "vyos_api_apply",
@@ -790,6 +840,7 @@
   "rip_redistribute": {
     "executor": "vyos_api_apply",
     "commands": [
+      ["delete protocols ripng redistribute connected"],
       ["set protocols ripng redistribute connected"]
     ]
   },

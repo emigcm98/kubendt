@@ -17,7 +17,7 @@ type OSPF6Capable interface {
 	OSPF6RemoveInterface(iface, area string) [][]string
 	OSPF6PassiveInterface(iface string) [][]string
 	OSPF6RemovePassiveInterface(iface string) [][]string
-	OSPF6Redistribute(source string) [][]string
+	OSPF6Redistribute(r Redistribution) [][]string
 	OSPF6RemoveRedistribute(source string) [][]string
 	OSPF6OriginateDefault() [][]string
 	OSPF6RemoveOriginateDefault() [][]string
@@ -85,13 +85,17 @@ func init() {
 			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) {
 				return c.OSPF6RemovePassiveInterface(a.Iface), nil
 			}},
-		actions.Action[OSPF6Capable]{Type: "ospf6_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute), State: "ospf6_redistribute", Key: keyRedistribute,
+		actions.Action[OSPF6Capable]{Type: "ospf6_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute, actions.Metric, actions.MetricType), State: "ospf6_redistribute", Key: keyRedistribute,
 			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) {
 				s, err := ospf6Source(a)
 				if err != nil {
 					return nil, err
 				}
-				return c.OSPF6Redistribute(s), nil
+				r, err := redistribution(a, s, 0, maxOSPFMetric, true)
+				if err != nil {
+					return nil, err
+				}
+				return c.OSPF6Redistribute(r), nil
 			}},
 		actions.Action[OSPF6Capable]{Type: "ospf6_remove_redistribute", Label: "Stop redistributing routes", Params: actions.P(actions.Redistribute), State: "ospf6_redistribute", Key: keyRedistribute, Clears: true,
 			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) {

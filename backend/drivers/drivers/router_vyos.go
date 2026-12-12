@@ -433,12 +433,37 @@ func vyosStaticRoute(dstCIDR string) string {
 	return "protocols static route "
 }
 
-func (VyOSRouterDriver) AddStaticRoute(dstCIDR, via, dev string) [][]string {
-	return [][]string{{"set " + vyosStaticRoute(dstCIDR) + dstCIDR + " next-hop " + via}}
+// A node is written anew, since a set merges into it and would keep the
+// distance or the interface of an earlier call.
+func vyosAnew(node string, distance int, more ...string) [][]string {
+	cmds := [][]string{{"delete " + node}, {"set " + node}}
+	if distance > 0 {
+		cmds = append(cmds, []string{fmt.Sprintf("set %s distance %d", node, distance)})
+	}
+	for _, m := range more {
+		cmds = append(cmds, []string{"set " + node + " " + m})
+	}
+	return cmds
+}
+
+func (VyOSRouterDriver) AddStaticRoute(dstCIDR, via, dev string, distance int) [][]string {
+	hop := vyosStaticRoute(dstCIDR) + dstCIDR + " next-hop " + via
+	if dev != "" {
+		return vyosAnew(hop, distance, "interface "+dev)
+	}
+	return vyosAnew(hop, distance)
 }
 
 func (VyOSRouterDriver) RemoveStaticRoute(dstCIDR, via, dev string) [][]string {
 	return [][]string{{"delete " + vyosStaticRoute(dstCIDR) + dstCIDR + " next-hop " + via}}
+}
+
+func (VyOSRouterDriver) AddBlackholeRoute(dstCIDR string, distance int) [][]string {
+	return vyosAnew(vyosStaticRoute(dstCIDR)+dstCIDR+" blackhole", distance)
+}
+
+func (VyOSRouterDriver) RemoveBlackholeRoute(dstCIDR string) [][]string {
+	return [][]string{{"delete " + vyosStaticRoute(dstCIDR) + dstCIDR + " blackhole"}}
 }
 
 // A static ARP entry hangs off the plain interface name, vifs included.
@@ -507,8 +532,8 @@ func (VyOSRouterDriver) OSPF6RemovePassiveInterface(iface string) [][]string {
 	return [][]string{{"delete protocols ospfv3 interface " + iface + " passive"}}
 }
 
-func (VyOSRouterDriver) OSPF6Redistribute(source string) [][]string {
-	return [][]string{{"set protocols ospfv3 redistribute " + source}}
+func (VyOSRouterDriver) OSPF6Redistribute(r capabilities.Redistribution) [][]string {
+	return vyosRedistribute("protocols ospfv3 redistribute "+r.Source, r)
 }
 
 func (VyOSRouterDriver) OSPF6RemoveRedistribute(source string) [][]string {
@@ -628,8 +653,8 @@ func (VyOSRouterDriver) RIPRemovePassiveInterface(iface string, v6 bool) [][]str
 	return [][]string{{"delete " + vyosRIP(v6) + "passive-interface " + iface}}
 }
 
-func (VyOSRouterDriver) RIPRedistribute(source string, v6 bool) [][]string {
-	return [][]string{{"set " + vyosRIP(v6) + "redistribute " + vyosRIPSource(source, v6)}}
+func (VyOSRouterDriver) RIPRedistribute(r capabilities.Redistribution, v6 bool) [][]string {
+	return vyosRedistribute(vyosRIP(v6)+"redistribute "+vyosRIPSource(r.Source, v6), r)
 }
 
 func (VyOSRouterDriver) RIPRemoveRedistribute(source string, v6 bool) [][]string {
@@ -995,12 +1020,24 @@ func (VyOSRouterDriver) BGPAddNeighbor(n capabilities.BGPNeighbor) [][]string {
 	}
 }
 
-// The neighbour takes its policies with it, VyOS would leave the route-maps.
+func vyosPrefixList(v6 bool) string {
+	if v6 {
+		return "policy prefix-list6 "
+	}
+	return "policy prefix-list "
+}
+
+// The neighbour takes its policies with it, VyOS would leave the route-maps
+// and their prefix lists.
 func (VyOSRouterDriver) BGPRemoveNeighbor(neighbor string) [][]string {
+	in, out := capabilities.BGPRouteMap(neighbor, false), capabilities.BGPRouteMap(neighbor, true)
+	list := "delete " + vyosPrefixList(capabilities.IsIPv6(neighbor))
 	return [][]string{
 		{"delete protocols bgp neighbor " + neighbor},
-		{"delete policy route-map " + capabilities.BGPRouteMap(neighbor, false)},
-		{"delete policy route-map " + capabilities.BGPRouteMap(neighbor, true)},
+		{"delete policy route-map " + in},
+		{"delete policy route-map " + out},
+		{list + in},
+		{list + out},
 	}
 }
 
@@ -1012,11 +1049,33 @@ func vyosDirection(export bool) string {
 }
 
 // The route-map is written anew, since a set merges into what a rule held:
-// deleted and set in one commit, the binding never sees it missing.
+// deleted and set in one commit, the binding never sees it missing. So is
+// the prefix list its rule matches when the policy filters.
 func (VyOSRouterDriver) BGPSetPolicy(p capabilities.BGPPolicy) [][]string {
 	name := p.RouteMap()
 	rule := "set policy route-map " + name + " rule 10 "
-	cmds := [][]string{{"delete policy route-map " + name}, {rule + "action permit"}}
+	list := vyosPrefixList(p.V6) + name
+	cmds := [][]string{{"delete policy route-map " + name}, {"delete " + list}}
+	rules := p.PrefixRules()
+	for i, r := range rules {
+		entry := fmt.Sprintf("set %s rule %d ", list, (i+1)*5)
+		action := "deny"
+		if r.Permit {
+			action = "permit"
+		}
+		cmds = append(cmds, []string{entry + "action " + action}, []string{entry + "prefix " + r.Prefix})
+		if r.Le > 0 {
+			cmds = append(cmds, []string{fmt.Sprintf("%sle %d", entry, r.Le)})
+		}
+	}
+	cmds = append(cmds, []string{rule + "action permit"})
+	if len(rules) > 0 {
+		family := "ip"
+		if p.V6 {
+			family = "ipv6"
+		}
+		cmds = append(cmds, []string{rule + "match " + family + " address prefix-list " + name})
+	}
 	if p.LocalPreference != nil {
 		cmds = append(cmds, []string{fmt.Sprintf("%sset local-preference %d", rule, *p.LocalPreference)})
 	}
@@ -1030,9 +1089,11 @@ func (VyOSRouterDriver) BGPSetPolicy(p capabilities.BGPPolicy) [][]string {
 }
 
 func (VyOSRouterDriver) BGPRemovePolicy(neighbor string, export, v6 bool) [][]string {
+	name := capabilities.BGPRouteMap(neighbor, export)
 	return [][]string{
 		{fmt.Sprintf("delete %s route-map %s", vyosNeighborFamily(neighbor, v6), vyosDirection(export))},
-		{"delete policy route-map " + capabilities.BGPRouteMap(neighbor, export)},
+		{"delete policy route-map " + name},
+		{"delete " + vyosPrefixList(v6) + name},
 	}
 }
 
@@ -1044,8 +1105,21 @@ func (VyOSRouterDriver) BGPRemoveNetwork(network string, v6 bool) [][]string {
 	return [][]string{{"delete " + vyosBGPFamily(v6) + "network " + network}}
 }
 
-func (VyOSRouterDriver) BGPRedistribute(source string, v6 bool) [][]string {
-	return [][]string{{"set " + vyosBGPFamily(v6) + "redistribute " + vyosBGPSource(source, v6)}}
+func (VyOSRouterDriver) BGPRedistribute(r capabilities.Redistribution, v6 bool) [][]string {
+	return vyosRedistribute(vyosBGPFamily(v6)+"redistribute "+vyosBGPSource(r.Source, v6), r)
+}
+
+func (VyOSRouterDriver) BGPAddAggregate(prefix string, summaryOnly, v6 bool) [][]string {
+	node := vyosBGPFamily(v6) + "aggregate-address " + prefix
+	cmds := [][]string{{"delete " + node}, {"set " + node}}
+	if summaryOnly {
+		cmds = append(cmds, []string{"set " + node + " summary-only"})
+	}
+	return cmds
+}
+
+func (VyOSRouterDriver) BGPRemoveAggregate(prefix string, v6 bool) [][]string {
+	return [][]string{{"delete " + vyosBGPFamily(v6) + "aggregate-address " + prefix}}
 }
 
 func (VyOSRouterDriver) BGPRemoveRedistribute(source string, v6 bool) [][]string {
@@ -1139,8 +1213,10 @@ func vyosISISSource(source string, v6 bool) string {
 	return source
 }
 
-func (VyOSRouterDriver) ISISRedistribute(source, level string, v6 bool) [][]string {
-	return [][]string{{"set protocols isis redistribute " + vyosISISFamily(v6) + " " + vyosISISSource(source, v6) + " " + level}}
+// Written anew at the level, not at the source, which the other level may
+// share.
+func (VyOSRouterDriver) ISISRedistribute(r capabilities.Redistribution, level string, v6 bool) [][]string {
+	return vyosRedistribute("protocols isis redistribute "+vyosISISFamily(v6)+" "+vyosISISSource(r.Source, v6)+" "+level, r)
 }
 
 // The whole source node goes: a redistribute left without its level fails
@@ -1255,8 +1331,21 @@ func (VyOSRouterDriver) OSPFRemoveMTUIgnore(iface string) [][]string {
 	return [][]string{{"delete protocols ospf interface " + iface + " mtu-ignore"}}
 }
 
-func (VyOSRouterDriver) OSPFRedistribute(source string) [][]string {
-	return [][]string{{"set protocols ospf redistribute " + source}}
+// vyosRedistribute writes a redistribute node anew, so a metric left out of
+// a second call goes: a set would merge into the node.
+func vyosRedistribute(node string, r capabilities.Redistribution) [][]string {
+	cmds := [][]string{{"delete " + node}, {"set " + node}}
+	if r.Metric != nil {
+		cmds = append(cmds, []string{fmt.Sprintf("set %s metric %d", node, *r.Metric)})
+	}
+	if r.MetricType != 0 {
+		cmds = append(cmds, []string{fmt.Sprintf("set %s metric-type %d", node, r.MetricType)})
+	}
+	return cmds
+}
+
+func (VyOSRouterDriver) OSPFRedistribute(r capabilities.Redistribution) [][]string {
+	return vyosRedistribute("protocols ospf redistribute "+r.Source, r)
 }
 
 func (VyOSRouterDriver) OSPFRemoveRedistribute(source string) [][]string {

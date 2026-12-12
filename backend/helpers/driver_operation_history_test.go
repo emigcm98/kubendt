@@ -152,7 +152,7 @@ func TestRowsOnStatesClearedWith(t *testing.T) {
 		{ID: 7, ActionType: "ospf_add_network", Action: types.ActionEntry{Type: "ospf_add_network", CIDR: "10.2.0.0/24", OSPFArea: "0"}},
 	}
 	states, keyed := clearedWith(types.ActionEntry{Type: "bgp_remove_router"})
-	if len(states) != 6 || keyed {
+	if len(states) != 7 || keyed {
 		t.Fatalf("bgp_remove_router clears %v keyed=%v", states, keyed)
 	}
 	ids := func(rows []PersistedDriverOperation) []int64 {

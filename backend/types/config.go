@@ -128,6 +128,13 @@ type ActionEntry struct {
 	// RIP: the route source to redistribute and the protocol timers.
 	Redistribute string     `json:"redistribute,omitempty" example:"connected"`
 	Timers       *RIPTimers `json:"timers,omitempty"`
+	// The metric redistributed routes get, 0 being a value for some
+	// protocols, and OSPF's external type, 1 or 2.
+	Metric     *int `json:"metric,omitempty" example:"20"`
+	MetricType int  `json:"metric_type,omitempty" example:"1"`
+	// Distance ranks a static route against the others to its prefix, the
+	// lowest first: a backup route takes a higher one.
+	Distance int `json:"distance,omitempty" example:"200"`
 
 	// BGP: the local AS of bgp_set_router, a neighbour by address with its
 	// AS, the interface or address the session binds to, and the TTL an
@@ -152,6 +159,11 @@ type ActionEntry struct {
 	LocalPreference *int  `json:"local_preference,omitempty" example:"200"`
 	MED             *int  `json:"med,omitempty" example:"50"`
 	Prepend         []int `json:"prepend,omitempty"`
+	// The prefixes a policy lets through or stops, each with the more
+	// specific ones inside it, and an aggregate announced alone.
+	Permit      []string `json:"permit,omitempty"`
+	Deny        []string `json:"deny,omitempty"`
+	SummaryOnly bool     `json:"summary_only,omitempty"`
 
 	// IS-IS: the NET of the process and a level, which is the process type
 	// (level-1, level-2, level-1-2), an interface's circuit type, or the
