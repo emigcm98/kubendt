@@ -33,6 +33,9 @@ var _ capabilities.RIPCapable = (*VyOSRouterDriver)(nil)
 var _ capabilities.OSPF6Capable = (*VyOSRouterDriver)(nil)
 var _ capabilities.BGPCapable = (*VyOSRouterDriver)(nil)
 var _ capabilities.ISISCapable = (*VyOSRouterDriver)(nil)
+var _ capabilities.BFDCapable = (*VyOSRouterDriver)(nil)
+var _ capabilities.BFDInspector = (*VyOSRouterDriver)(nil)
+var _ capabilities.StaticRouteMonitor = (*VyOSRouterDriver)(nil)
 var _ capabilities.VtyshRunner = (*VyOSRouterDriver)(nil)
 var _ capabilities.RouteInspector = (*VyOSRouterDriver)(nil)
 var _ capabilities.NeighborInspector = (*VyOSRouterDriver)(nil)
@@ -491,6 +494,76 @@ func (VyOSRouterDriver) AddStaticRoute(dstCIDR, via, dev string, distance int) [
 		return vyosAnew(hop, distance, "interface "+dev)
 	}
 	return vyosAnew(hop, distance)
+}
+
+func (VyOSRouterDriver) AddMonitoredStaticRoute(dstCIDR, via, dev string, distance int, profile string) [][]string {
+	more := []string{"bfd"}
+	if profile != "" {
+		more = append(more, "bfd profile "+profile)
+	}
+	if dev != "" {
+		more = append(more, "interface "+dev)
+	}
+	return vyosAnew(vyosStaticRoute(dstCIDR)+dstCIDR+" next-hop "+via, distance, more...)
+}
+
+// vyosBFD writes the bfd node of an interface or a neighbour anew, so a
+// profile left out of a second call goes from the config. The FRR under
+// VyOS does not tell bfdd, and the session runs on that profile's timers
+// until the profile itself goes or the session is made again.
+func vyosBFD(node, profile string) [][]string {
+	cmds := [][]string{{"delete " + node + " bfd"}, {"set " + node + " bfd"}}
+	if profile != "" {
+		cmds = append(cmds, []string{"set " + node + " bfd profile " + profile})
+	}
+	return cmds
+}
+
+func (VyOSRouterDriver) OSPFSetBFD(iface, profile string) [][]string {
+	return vyosBFD("protocols ospf interface "+iface, profile)
+}
+
+func (VyOSRouterDriver) OSPFRemoveBFD(iface string) [][]string {
+	return [][]string{{"delete protocols ospf interface " + iface + " bfd"}}
+}
+
+func (VyOSRouterDriver) OSPF6SetBFD(iface, profile string) [][]string {
+	return vyosBFD("protocols ospfv3 interface "+iface, profile)
+}
+
+func (VyOSRouterDriver) OSPF6RemoveBFD(iface string) [][]string {
+	return [][]string{{"delete protocols ospfv3 interface " + iface + " bfd"}}
+}
+
+func (VyOSRouterDriver) ISISSetBFD(iface, profile string) [][]string {
+	return vyosBFD("protocols isis interface "+iface, profile)
+}
+
+func (VyOSRouterDriver) ISISRemoveBFD(iface string) [][]string {
+	return [][]string{{"delete protocols isis interface " + iface + " bfd"}}
+}
+
+// A profile is written anew: a set would keep the values of an earlier call.
+func (VyOSRouterDriver) BFDSetProfile(p capabilities.BFDProfile) [][]string {
+	node := "protocols bfd profile " + p.Name
+	cmds := [][]string{{"delete " + node}}
+	for _, v := range []struct {
+		name  string
+		value int
+	}{{"transmit", p.Transmit}, {"receive", p.Receive}, {"multiplier", p.Multiplier}} {
+		if v.value > 0 {
+			cmds = append(cmds, []string{fmt.Sprintf("set %s interval %s %d", node, v.name, v.value)})
+		}
+	}
+	return cmds
+}
+
+func (VyOSRouterDriver) BFDRemoveProfile(name string) [][]string {
+	return [][]string{{"delete protocols bfd profile " + name}}
+}
+
+func (d VyOSRouterDriver) BFDPeers(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRBFDPeers(d, namespace, pod)
 }
 
 func (VyOSRouterDriver) RemoveStaticRoute(dstCIDR, via, dev string) [][]string {
@@ -1047,7 +1120,7 @@ func vyosNeighborFamily(neighbor string, v6 bool) string {
 func (VyOSRouterDriver) BGPAddNeighbor(n capabilities.BGPNeighbor) [][]string {
 	x := "protocols bgp neighbor " + n.Address
 	af := vyosNeighborFamily(n.Address, n.V6)
-	return [][]string{
+	cmds := [][]string{
 		{fmt.Sprintf("set %s remote-as %d", x, n.RemoteAS)},
 		vyosOption(n.UpdateSource != "", x+" update-source", n.UpdateSource),
 		vyosOption(n.Multihop > 0, x+" ebgp-multihop", fmt.Sprint(n.Multihop)),
@@ -1057,6 +1130,10 @@ func (VyOSRouterDriver) BGPAddNeighbor(n capabilities.BGPNeighbor) [][]string {
 		vyosOption(n.RouteReflectorClient, af+" route-reflector-client", ""),
 		vyosOption(n.DefaultOriginate, af+" default-originate", ""),
 	}
+	if !n.BFD {
+		return append(cmds, []string{"delete " + x + " bfd"})
+	}
+	return append(cmds, vyosBFD(x, n.BFDProfile)...)
 }
 
 func vyosPrefixList(v6 bool) string {

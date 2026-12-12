@@ -138,6 +138,11 @@ var (
 	Metric        = Param{Name: "metric", Kind: KindNumber, Required: false}
 	MetricType    = Param{Name: "metric_type", Kind: KindNumber, Required: false}
 	Distance      = Param{Name: "distance", Kind: KindNumber, Required: false}
+	BFD           = Param{Name: "bfd", Kind: KindBool, Required: false}
+	BFDProfile    = Param{Name: "bfd_profile", Kind: KindText, Required: true}
+	TransmitIval  = Param{Name: "transmit_interval", Kind: KindNumber, Required: false}
+	ReceiveIval   = Param{Name: "receive_interval", Kind: KindNumber, Required: false}
+	DetectMult    = Param{Name: "detect_multiplier", Kind: KindNumber, Required: false}
 )
 
 // ProtectedInterface is the pod's cluster interface. An action on it would

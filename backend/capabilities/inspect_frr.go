@@ -424,3 +424,42 @@ func FRRISISNeighbors(r VtyshRunner, namespace, pod string) (Rows, error) {
 	}
 	return parseFRRISISNeighbors(out)
 }
+
+// FRRBFDPeers is the BFD sessions of the router. A daemon makes its session
+// when it finds the neighbour and drops it when it loses it, so one that is
+// down is a peer that never answered, or a static route's.
+func FRRBFDPeers(r VtyshRunner, namespace, pod string) (Rows, error) {
+	out, err := r.Vtysh(namespace, pod, "show bfd peers json")
+	if err != nil {
+		return nil, err
+	}
+	return parseFRRBFDPeers(out)
+}
+
+func parseFRRBFDPeers(data []byte) (Rows, error) {
+	var list []map[string]any
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return nil, nil
+	}
+	if err := json.Unmarshal(data, &list); err != nil {
+		return nil, err
+	}
+	rows := Rows{}
+	for _, p := range list {
+		uptime := ""
+		if p["status"] == "up" {
+			uptime = str(p["uptime"]) + "s"
+		}
+		rows = append(rows, map[string]string{
+			"peer": str(p["peer"]), "interface": str(p["interface"]), "state": str(p["status"]), "uptime": uptime,
+			"transmit": str(p["transmit-interval"]), "receive": str(p["receive-interval"]), "multiplier": str(p["detect-multiplier"]),
+		})
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i]["interface"] != rows[j]["interface"] {
+			return rows[i]["interface"] < rows[j]["interface"]
+		}
+		return rows[i]["peer"] < rows[j]["peer"]
+	})
+	return rows, nil
+}

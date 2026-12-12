@@ -25,6 +25,8 @@ type ISISCapable interface {
 	ISISSetNetworkType(iface, networkType string) [][]string
 	ISISRemoveNetworkType(iface string) [][]string
 	ISISRedistribute(r Redistribution, level string, v6 bool) [][]string
+	ISISSetBFD(iface, profile string) [][]string
+	ISISRemoveBFD(iface string) [][]string
 	ISISRemoveRedistribute(source, level string, v6 bool) [][]string
 	ISISOriginateDefault(level string, v6 bool) [][]string
 	ISISRemoveOriginateDefault(level string, v6 bool) [][]string
@@ -107,7 +109,7 @@ func isisOneOf(a types.ActionEntry, field, value string, allowed []string) (stri
 
 func init() {
 	// What is set on an interface in IS-IS and goes with it.
-	onInterface := []string{"isis_passive", "isis_metric", "isis_network_type", "isis_timers", "isis_auth"}
+	onInterface := []string{"isis_passive", "isis_metric", "isis_network_type", "isis_timers", "isis_auth", "isis_bfd"}
 	level12 := []string{"level-1", "level-2"}
 	actions.Register[ISISCapable](
 		actions.Capability{ID: "ISISCapable", Label: "IS-IS Routing", Description: "One IS-IS process per router: its NET and level, the interfaces that join it for IPv4, IPv6 or both, and what it redistributes."},
@@ -168,6 +170,16 @@ func init() {
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
 				return c.ISISRemoveNetworkType(a.Iface), nil
 			}},
+		actions.Action[ISISCapable]{Type: "isis_set_bfd", Label: "Watch neighbors with BFD", Params: actions.P(actions.Iface, actions.BFDProfile.Optional()), State: "isis_bfd", Key: keyIface,
+			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
+				profile, err := bfdProfileName(a)
+				if err != nil {
+					return nil, err
+				}
+				return c.ISISSetBFD(a.Iface, profile), nil
+			}},
+		actions.Action[ISISCapable]{Type: "isis_remove_bfd", Label: "Stop watching with BFD", Params: actions.P(actions.Iface), State: "isis_bfd", Key: keyIface, Clears: true,
+			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) { return c.ISISRemoveBFD(a.Iface), nil }},
 		actions.Action[ISISCapable]{Type: "isis_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute, actions.Family, actions.Level, actions.Metric), State: "isis_redistribute", Key: keyRedistributeFamilyLevel,
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
 				s, err := isisSource(a)

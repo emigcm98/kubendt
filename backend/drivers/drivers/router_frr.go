@@ -34,6 +34,9 @@ func NewFRRRouterDriver() *FRRRouterDriver {
 
 var _ capabilities.L2Capable = (*FRRRouterDriver)(nil)
 var _ capabilities.L3Capable = (*FRRRouterDriver)(nil)
+var _ capabilities.BFDCapable = (*FRRRouterDriver)(nil)
+var _ capabilities.BFDInspector = (*FRRRouterDriver)(nil)
+var _ capabilities.StaticRouteMonitor = (*FRRRouterDriver)(nil)
 var _ capabilities.SubinterfaceCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.LoopbackCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.SwitchCapable = (*FRRRouterDriver)(nil)
@@ -79,7 +82,7 @@ func (FRRRouterDriver) ReadinessProbeCommands() drivers_meta.ReadinessProbeSpec 
 
 // frrDaemons are the daemons behind the driver's capabilities, enabled by the
 // default startup command; an FRR image enables none out of the box.
-var frrDaemons = []string{"ospfd", "ospf6d", "ripd", "ripngd", "bgpd", "isisd"}
+var frrDaemons = []string{"ospfd", "ospf6d", "ripd", "ripngd", "bgpd", "isisd", "bfdd"}
 
 // StartupCommands prepares a stock FRR image: the daemons the capabilities
 // need, the two config files the image ships without, then the image's own
@@ -99,6 +102,10 @@ func (FRRRouterDriver) StartupCommands() []string {
 // never on the fly, so a capability that needs one is checked on the vty
 // socket before its actions run, with a message that says what to enable.
 func frrDaemonFor(capability string, a types.ActionEntry) string {
+	// A protocol takes its BFD line with bfdd down and nothing comes of it.
+	if capability == "BFDCapable" || a.BFD || strings.HasSuffix(a.Type, "_set_bfd") {
+		return "bfdd"
+	}
 	switch capability {
 	case "OSPFCapable":
 		return "ospfd"
@@ -122,8 +129,14 @@ func (FRRRouterDriver) CapabilityPrecondition(capability string, a types.ActionE
 	if daemon == "" {
 		return nil, "", false
 	}
+	hint := ", as the examples do from the node commands, and restart the node"
+	if daemon == "bfdd" {
+		// The driver starts it since KubeNDT has BFD; a node keeps the
+		// startup command it was deployed with.
+		hint = "; a node deployed before KubeNDT had BFD has to be deployed again"
+	}
 	return []string{"test", "-S", "/var/run/frr/" + daemon + ".vty"},
-		daemon + " is not running: enable it in /etc/frr/daemons before FRR starts (" + daemon + "=yes), as the examples do from the node commands, and restart the node",
+		daemon + " is not running: enable it in /etc/frr/daemons before FRR starts (" + daemon + "=yes)" + hint,
 		true
 }
 
@@ -205,8 +218,27 @@ func (FRRRouterDriver) RemoveDefaultRoute6() [][]string {
 // Gateways to one prefix stand together, sharing it when they share a
 // distance, as on VyOS. staticd keeps one line per gateway, so one sent
 // again with another distance moves, and the same line again changes nothing.
+// Sent again without bfd the line keeps it, and `no ... bfd` takes the whole
+// route, so a gateway whose line holds a bfd it should not is removed first.
+func frrStaticRoute(dstCIDR, via, dev, line string) [][]string {
+	hop := frrRouteLine(dstCIDR, frrHop(via, dev), 0)
+	return [][]string{{"sh", "-c", "vtysh -c 'show running-config' | " +
+		"awk -v h='" + hop + "' -v w='" + line + "' '(index($0, h \" \") == 1 || $0 == h) && / bfd( |$)/ && $0 != w' | " +
+		"while read -r l; do vtysh -c 'configure terminal' -c 'no " + hop + "'; done; " +
+		"vtysh -c 'configure terminal' -c '" + line + "'"}}
+}
+
 func (FRRRouterDriver) AddStaticRoute(dstCIDR, via, dev string, distance int) [][]string {
-	return [][]string{{"vtysh", "-c", "configure terminal", "-c", frrRouteLine(dstCIDR, frrHop(via, dev), distance)}}
+	return frrStaticRoute(dstCIDR, via, dev, frrRouteLine(dstCIDR, frrHop(via, dev), distance))
+}
+
+// The route stays in the table while the BFD session with its gateway is up.
+func (FRRRouterDriver) AddMonitoredStaticRoute(dstCIDR, via, dev string, distance int, profile string) [][]string {
+	line := frrRouteLine(dstCIDR, frrHop(via, dev), distance) + " bfd"
+	if profile != "" {
+		line += " profile " + profile
+	}
+	return frrStaticRoute(dstCIDR, via, dev, line)
 }
 
 // Removing a route that is not there is a notice from staticd, not an
@@ -304,6 +336,31 @@ func frrOSPFIface(iface string, lines ...string) [][]string {
 		cmd = append(cmd, "-c", l)
 	}
 	return [][]string{cmd}
+}
+
+// frrNoBFDProfile is a profile no action can make, its name has a dot. A
+// daemon that drops a session's profile does not tell bfdd, and the session
+// keeps the profile's timers; moved to a profile that is not there it goes
+// back to bfdd's own at once, and then the line can go.
+const frrNoBFDProfile = "kubendt.none"
+
+// frrBFD is the lines that put BFD on an interface or a neighbour: the bfd
+// line, which the profile one needs ahead of it, then the profile or, with
+// none, what takes the session off the one it held. bare is "no <base>
+// profile", which isisd wants with the profile's name.
+func frrBFD(base, profile, bare string) []string {
+	if profile != "" {
+		return []string{base, base + " profile " + profile}
+	}
+	return []string{base, base + " profile " + frrNoBFDProfile, bare}
+}
+
+func (FRRRouterDriver) OSPFSetBFD(iface, profile string) [][]string {
+	return frrOSPFIface(iface, frrBFD("ip ospf bfd", profile, "no ip ospf bfd profile")...)
+}
+
+func (FRRRouterDriver) OSPFRemoveBFD(iface string) [][]string {
+	return frrOSPFIface(iface, "no ip ospf bfd")
 }
 
 func (FRRRouterDriver) OSPFSetCost(iface string, cost int) [][]string {
@@ -454,6 +511,14 @@ func (FRRRouterDriver) OSPF6PassiveInterface(iface string) [][]string {
 
 func (FRRRouterDriver) OSPF6RemovePassiveInterface(iface string) [][]string {
 	return frrOSPF6Iface(iface, "no ipv6 ospf6 passive")
+}
+
+func (FRRRouterDriver) OSPF6SetBFD(iface, profile string) [][]string {
+	return frrOSPF6Iface(iface, frrBFD("ipv6 ospf6 bfd", profile, "no ipv6 ospf6 bfd profile")...)
+}
+
+func (FRRRouterDriver) OSPF6RemoveBFD(iface string) [][]string {
+	return frrOSPF6Iface(iface, "no ipv6 ospf6 bfd")
 }
 
 func (FRRRouterDriver) OSPF6Redistribute(r capabilities.Redistribution) [][]string {
@@ -689,6 +754,11 @@ func (FRRRouterDriver) BGPAddNeighbor(n capabilities.BGPNeighbor) [][]string {
 		frrOption(n.Multihop > 0, x+" ebgp-multihop", fmt.Sprint(n.Multihop)),
 		frrOption(n.Password != "", x+" password", n.Password),
 	)
+	if n.BFD {
+		lines = append(lines, frrBFD(x+" bfd", n.BFDProfile, "no "+x+" bfd profile")...)
+	} else {
+		lines = append(lines, "no "+x+" bfd")
+	}
 	if n.RouteReflectorClient {
 		return frrBGP(lines...)
 	}
@@ -927,6 +997,22 @@ func frrISISFamily(v6 bool) string {
 	return "ipv4"
 }
 
+// isisd takes `isis bfd` on an interface outside IS-IS with a note and does
+// nothing with it, where its other interface settings fail: so does this.
+func (FRRRouterDriver) ISISSetBFD(iface, profile string) [][]string {
+	set := "vtysh -c 'configure terminal' -c 'interface " + iface + "'"
+	for _, l := range frrBFD("isis bfd", profile, "no isis bfd profile "+frrNoBFDProfile) {
+		set += " -c '" + l + "'"
+	}
+	return [][]string{{"sh", "-c",
+		"vtysh -c 'show running-config' | awk -v i=" + iface + ` '$0=="interface "i{f=1;next} /^exit/{f=0} f && / router isis /{m=1} END{exit !m}' || ` +
+			"{ echo '" + iface + " is not in IS-IS'; exit 1; }; " + set}}
+}
+
+func (FRRRouterDriver) ISISRemoveBFD(iface string) [][]string {
+	return frrISISIface(iface, "no isis bfd")
+}
+
 func (FRRRouterDriver) ISISRedistribute(r capabilities.Redistribution, level string, v6 bool) [][]string {
 	return frrISIS(frrRedistribute(frrISISFamily(v6)+" "+frrV6Source(r.Source, v6)+" "+level, r))
 }
@@ -1027,6 +1113,25 @@ func (d FRRRouterDriver) BGPSummary(namespace, pod string) (capabilities.Rows, e
 
 func (d FRRRouterDriver) BGPRoutes(namespace, pod string) (capabilities.Rows, error) {
 	return capabilities.FRRBGPRoutes(d, namespace, pod)
+}
+
+// ─── BFDCapable ──────────────────────────────────────────────────────────────
+// A profile is written whole. One that is in use changes its sessions as
+// they run, and one that goes leaves them on bfdd's own timers.
+
+func (FRRRouterDriver) BFDSetProfile(p capabilities.BFDProfile) [][]string {
+	return [][]string{{"vtysh", "-c", "configure terminal", "-c", "bfd", "-c", "profile " + p.Name,
+		"-c", frrOption(p.Transmit > 0, "transmit-interval", fmt.Sprint(p.Transmit)),
+		"-c", frrOption(p.Receive > 0, "receive-interval", fmt.Sprint(p.Receive)),
+		"-c", frrOption(p.Multiplier > 0, "detect-multiplier", fmt.Sprint(p.Multiplier))}}
+}
+
+func (FRRRouterDriver) BFDRemoveProfile(name string) [][]string {
+	return [][]string{{"vtysh", "-c", "configure terminal", "-c", "bfd", "-c", "no profile " + name}}
+}
+
+func (d FRRRouterDriver) BFDPeers(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRBFDPeers(d, namespace, pod)
 }
 
 func (d FRRRouterDriver) ISISNeighbors(namespace, pod string) (capabilities.Rows, error) {

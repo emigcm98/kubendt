@@ -44,6 +44,8 @@ type BGPNeighbor struct {
 	NextHopSelf          bool
 	RouteReflectorClient bool
 	DefaultOriginate     bool
+	BFD                  bool
+	BFDProfile           string
 	V6                   bool
 }
 
@@ -155,9 +157,14 @@ func bgpNeighbor(a types.ActionEntry) (BGPNeighbor, error) {
 	if a.Password != "" && !bgpPasswordRe.MatchString(a.Password) {
 		return BGPNeighbor{}, fmt.Errorf("%s: password takes up to 80 letters, digits and . _ @ %% + = , : ~ -", a.Type)
 	}
+	profile, err := bfdOption(a)
+	if err != nil {
+		return BGPNeighbor{}, err
+	}
 	return BGPNeighbor{
 		Address: a.Neighbor, RemoteAS: a.RemoteAS, UpdateSource: a.UpdateSource, Multihop: a.Multihop, Password: a.Password,
-		NextHopSelf: a.NextHopSelf, RouteReflectorClient: a.RouteReflectorClient, DefaultOriginate: a.DefaultOriginate, V6: IsIPv6(a.Neighbor),
+		NextHopSelf: a.NextHopSelf, RouteReflectorClient: a.RouteReflectorClient, DefaultOriginate: a.DefaultOriginate,
+		BFD: a.BFD, BFDProfile: profile, V6: IsIPv6(a.Neighbor),
 	}, nil
 }
 
@@ -258,7 +265,7 @@ func init() {
 		actions.Action[BGPCapable]{Type: "bgp_remove_timers", Label: "Reset timers", State: "bgp_timers", Clears: true,
 			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) { return c.BGPRemoveTimers(), nil }},
 		actions.Action[BGPCapable]{Type: "bgp_add_neighbor", Label: "Add neighbor", State: "bgp_neighbor", Key: keyNeighbor, KeepsPlace: true,
-			Params: actions.P(actions.Neighbor, actions.RemoteAS, actions.UpdateSource, actions.Multihop, actions.Password, actions.NextHopSelf, actions.RRClient, actions.DefaultOrig),
+			Params: actions.P(actions.Neighbor, actions.RemoteAS, actions.UpdateSource, actions.Multihop, actions.Password, actions.NextHopSelf, actions.RRClient, actions.DefaultOrig, actions.BFD, actions.BFDProfile.Optional()),
 			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) {
 				n, err := bgpNeighbor(a)
 				if err != nil {

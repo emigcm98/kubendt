@@ -110,6 +110,15 @@ definitions:
       auth_type:
         example: md5
         type: string
+      bfd:
+        description: |-
+          BFD: a session for an interface's neighbours, a BGP neighbour or the
+          gateway of a static route, the profile its timers come from, and a
+          profile's own values, the intervals in milliseconds.
+        type: boolean
+      bfd_profile:
+        example: fast
+        type: string
       bridge:
         example: br0
         type: string
@@ -150,6 +159,9 @@ definitions:
         items:
           type: string
         type: array
+      detect_multiplier:
+        example: 3
+        type: integer
       device:
         example: /dev/net/tun
         type: string
@@ -352,6 +364,9 @@ definitions:
       protocols:
         example: OpenFlow13
         type: string
+      receive_interval:
+        example: 100
+        type: integer
       redistribute:
         description: 'RIP: the route source to redistribute and the protocol timers.'
         example: connected
@@ -389,6 +404,9 @@ definitions:
         description: TC / Qdisc
       timers:
         $ref: '#/definitions/types.RIPTimers'
+      transmit_interval:
+        example: 100
+        type: integer
       type:
         example: ip
         type: string

@@ -22,6 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Static routes take a `distance`, so a backup route waits behind another to its prefix, and `add_blackhole_route` and `remove_blackhole_route` set a null route.
 - BGP policies take `permit` and `deny`, lists of prefixes that filter what crosses a neighbour, and `bgp_add_aggregate` announces a summary.
 - Redistribution takes a `metric` on the FRR and VyOS routers, and a `metric_type` into OSPF and OSPFv3.
+- BFD on the FRR and VyOS routers, for the routing protocols and static routes, with timer profiles.
+- A `bfd_peers` inspection, with the state and the timers of every session.
 
 ### Changed
 
@@ -44,6 +46,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Example 9 ends with aggregates and prefix filters on its ring.
 - Example 7 ends with a link brought down and up.
 - On an FRR router a second static route to a prefix on the same distance no longer takes the place of the first: both stand and share the prefix, as on VyOS.
+- FRR routers start `bfdd`. A lab deployed before has to be deployed again to use BFD.
+- Example 8 ends with BFD on its OSPF backbone.
 
 ### Removed
 

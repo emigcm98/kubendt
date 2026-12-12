@@ -182,12 +182,12 @@ func TestVyOSBGP(t *testing.T) {
 			{"set protocols bgp neighbor 10.0.0.2 remote-as 65002"}, {"delete protocols bgp neighbor 10.0.0.2 update-source"}, {"delete protocols bgp neighbor 10.0.0.2 ebgp-multihop"},
 			{"delete protocols bgp neighbor 10.0.0.2 password"}, {"set protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast"},
 			{"delete protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast nexthop-self"}, {"delete protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast route-reflector-client"},
-			{"delete protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast default-originate"}}},
+			{"delete protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast default-originate"}, {"delete protocols bgp neighbor 10.0.0.2 bfd"}}},
 		{"neighbor v6 with options", d.BGPAddNeighbor(capabilities.BGPNeighbor{Address: "fd00::2", RemoteAS: 65001, UpdateSource: "eth1", Multihop: 2, Password: "s3cret", NextHopSelf: true, RouteReflectorClient: true, DefaultOriginate: true, V6: true}), [][]string{
 			{"set protocols bgp neighbor fd00::2 remote-as 65001"}, {"set protocols bgp neighbor fd00::2 update-source eth1"}, {"set protocols bgp neighbor fd00::2 ebgp-multihop 2"},
 			{"set protocols bgp neighbor fd00::2 password s3cret"}, {"set protocols bgp neighbor fd00::2 address-family ipv6-unicast"},
 			{"set protocols bgp neighbor fd00::2 address-family ipv6-unicast nexthop-self"}, {"set protocols bgp neighbor fd00::2 address-family ipv6-unicast route-reflector-client"},
-			{"set protocols bgp neighbor fd00::2 address-family ipv6-unicast default-originate"}}},
+			{"set protocols bgp neighbor fd00::2 address-family ipv6-unicast default-originate"}, {"delete protocols bgp neighbor fd00::2 bfd"}}},
 		{"no neighbor", d.BGPRemoveNeighbor("10.0.0.2"), [][]string{{"delete protocols bgp neighbor 10.0.0.2"}, {"delete policy route-map kubendt-10-0-0-2-in"}, {"delete policy route-map kubendt-10-0-0-2-out"},
 			{"delete policy prefix-list kubendt-10-0-0-2-in"}, {"delete policy prefix-list kubendt-10-0-0-2-out"}}},
 		{"timers", d.BGPSetTimers(3, 9), [][]string{{"set protocols bgp timers keepalive 3"}, {"set protocols bgp timers holdtime 9"}}},
@@ -613,5 +613,39 @@ func TestVyOSPolicyLeftovers(t *testing.T) {
 	var d VyOSRouterDriver
 	if got := d.LeftoverCommands("ns", "pod", types.ActionEntry{Type: "bgp_add_network", CIDR: "10.1.0.0/24"}); got != nil {
 		t.Errorf("an action that leaves nothing: got %v", got)
+	}
+}
+
+// A bfd node is written anew, so a profile left out of a second call goes.
+func TestVyOSBFD(t *testing.T) {
+	var d VyOSRouterDriver
+	cases := []struct {
+		name string
+		got  [][]string
+		want [][]string
+	}{
+		{"ospf on a profile", d.OSPFSetBFD("eth1", "fast"), [][]string{{"delete protocols ospf interface eth1 bfd"}, {"set protocols ospf interface eth1 bfd"}, {"set protocols ospf interface eth1 bfd profile fast"}}},
+		{"ospf with none", d.OSPFSetBFD("eth1", ""), [][]string{{"delete protocols ospf interface eth1 bfd"}, {"set protocols ospf interface eth1 bfd"}}},
+		{"no ospf bfd", d.OSPFRemoveBFD("eth1"), [][]string{{"delete protocols ospf interface eth1 bfd"}}},
+		{"ospfv3", d.OSPF6SetBFD("eth1", "fast"), [][]string{{"delete protocols ospfv3 interface eth1 bfd"}, {"set protocols ospfv3 interface eth1 bfd"}, {"set protocols ospfv3 interface eth1 bfd profile fast"}}},
+		{"no ospfv3 bfd", d.OSPF6RemoveBFD("eth1"), [][]string{{"delete protocols ospfv3 interface eth1 bfd"}}},
+		{"isis", d.ISISSetBFD("eth2", ""), [][]string{{"delete protocols isis interface eth2 bfd"}, {"set protocols isis interface eth2 bfd"}}},
+		{"no isis bfd", d.ISISRemoveBFD("eth2"), [][]string{{"delete protocols isis interface eth2 bfd"}}},
+		{"a profile, whole", d.BFDSetProfile(capabilities.BFDProfile{Name: "fast", Transmit: 100, Receive: 100, Multiplier: 3}), [][]string{{"delete protocols bfd profile fast"},
+			{"set protocols bfd profile fast interval transmit 100"}, {"set protocols bfd profile fast interval receive 100"}, {"set protocols bfd profile fast interval multiplier 3"}}},
+		{"a profile with one value", d.BFDSetProfile(capabilities.BFDProfile{Name: "fast", Multiplier: 5}), [][]string{{"delete protocols bfd profile fast"}, {"set protocols bfd profile fast interval multiplier 5"}}},
+		{"no profile", d.BFDRemoveProfile("fast"), [][]string{{"delete protocols bfd profile fast"}}},
+		{"a neighbour watched on a profile", d.BGPAddNeighbor(capabilities.BGPNeighbor{Address: "10.0.0.2", RemoteAS: 65002, BFD: true, BFDProfile: "fast"})[8:], [][]string{
+			{"delete protocols bgp neighbor 10.0.0.2 bfd"}, {"set protocols bgp neighbor 10.0.0.2 bfd"}, {"set protocols bgp neighbor 10.0.0.2 bfd profile fast"}}},
+		{"a static route watched by bfd", d.AddMonitoredStaticRoute("10.1.0.0/16", "10.0.0.254", "", 0, ""), [][]string{{"delete protocols static route 10.1.0.0/16 next-hop 10.0.0.254"}, {"set protocols static route 10.1.0.0/16 next-hop 10.0.0.254"},
+			{"set protocols static route 10.1.0.0/16 next-hop 10.0.0.254 bfd"}}},
+		{"a backup watched on a profile, with its interface", d.AddMonitoredStaticRoute("fd00:99::/64", "fd00:1::2", "eth2", 200, "fast"), [][]string{{"delete protocols static route6 fd00:99::/64 next-hop fd00:1::2"}, {"set protocols static route6 fd00:99::/64 next-hop fd00:1::2"},
+			{"set protocols static route6 fd00:99::/64 next-hop fd00:1::2 distance 200"}, {"set protocols static route6 fd00:99::/64 next-hop fd00:1::2 bfd"}, {"set protocols static route6 fd00:99::/64 next-hop fd00:1::2 bfd profile fast"},
+			{"set protocols static route6 fd00:99::/64 next-hop fd00:1::2 interface eth2"}}},
+	}
+	for _, c := range cases {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s:\n got  %q\n want %q", c.name, c.got, c.want)
+		}
 	}
 }
