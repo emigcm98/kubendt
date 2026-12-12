@@ -101,7 +101,17 @@ func TestFRROSPF6(t *testing.T) {
 		want [][]string
 	}{
 		{"router id", d.OSPF6SetRouterID("10.0.0.1"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "ospf6 router-id 10.0.0.1"}}},
-		{"interface area", d.OSPF6AddInterface("eth2", "0"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "interface eth2", "-c", "ipv6 ospf6 area 0"}}},
+		{"interface area", d.OSPF6AddInterface("eth2", "0"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "interface eth2", "-c", "no ipv6 ospf6 area", "-c", "ipv6 ospf6 area 0"}}},
+		{"cost", d.OSPF6SetCost("eth2", 50), [][]string{{"vtysh", "-c", "configure terminal", "-c", "interface eth2", "-c", "ipv6 ospf6 cost 50"}}},
+		{"no priority", d.OSPF6RemovePriority("eth2"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "interface eth2", "-c", "no ipv6 ospf6 priority"}}},
+		{"timers", d.OSPF6SetTimers("eth2", 5, 20), [][]string{{"vtysh", "-c", "configure terminal", "-c", "interface eth2", "-c", "ipv6 ospf6 hello-interval 5", "-c", "ipv6 ospf6 dead-interval 20"}}},
+		{"network type", d.OSPF6SetNetworkType("eth2", "point-to-point"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "interface eth2", "-c", "ipv6 ospf6 network point-to-point"}}},
+		{"mtu ignore", d.OSPF6MTUIgnore("eth2"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "interface eth2", "-c", "ipv6 ospf6 mtu-ignore"}}},
+		{"totally stub", d.OSPF6SetAreaType("1", "totally-stub"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "area 1 stub no-summary"}}},
+		{"nssa", d.OSPF6SetAreaType("1", "nssa"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "area 1 nssa"}}},
+		{"no totally nssa", d.OSPF6RemoveAreaType("1", "totally-nssa"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "no area 1 nssa"}}},
+		{"range", d.OSPF6AddAreaRange("1", "fd00:1::/32"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "area 1 range fd00:1::/32"}}},
+		{"no range", d.OSPF6RemoveAreaRange("1", "fd00:1::/32"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "no area 1 range fd00:1::/32"}}},
 		{"passive", d.OSPF6PassiveInterface("eth1"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "interface eth1", "-c", "ipv6 ospf6 passive"}}},
 		{"redistribute", d.OSPF6Redistribute("ripng"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "redistribute ripng"}}},
 		{"no originate", d.OSPF6RemoveOriginateDefault(), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "no default-information originate"}}},

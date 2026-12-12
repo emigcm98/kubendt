@@ -156,6 +156,32 @@ func parseFRROSPFInterfaces(data []byte) (Rows, error) {
 	return rows, nil
 }
 
+// `show ipv6 ospf6 interface json`: every interface of the node by name, the
+// ones in OSPFv3 with their area. `type` is the link's, broadcast even on an
+// interface set point-to-point, so the state is what tells.
+func parseFRROSPF6Interfaces(data []byte) (Rows, error) {
+	var doc map[string]map[string]any
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return nil, nil
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil, err
+	}
+	var rows Rows
+	for _, name := range sortedKeysOf(doc) {
+		i := doc[name]
+		if i["attachedToArea"] != true {
+			continue
+		}
+		rows = append(rows, map[string]string{
+			"interface": name, "area": str(i["areaId"]), "state": str(i["ospf6InterfaceState"]), "cost": str(i["cost"]),
+			"priority": str(i["priority"]), "hello": str(i["timerIntervalsConfigHello"]), "dead": str(i["timerIntervalsConfigDead"]),
+			"passive": str(i["timerPassiveIface"]),
+		})
+	}
+	return rows, nil
+}
+
 // frrBandwidth is an interface's bandwidth in Mbit/s, empty where zebra has
 // none to give, as on a guest's NIC that reports no speed.
 func frrBandwidth(v any) string {
@@ -337,6 +363,14 @@ func FRROSPF6Neighbors(r VtyshRunner, namespace, pod string) (Rows, error) {
 		return nil, err
 	}
 	return parseFRROSPF6Neighbors(out)
+}
+
+func FRROSPF6Interfaces(r VtyshRunner, namespace, pod string) (Rows, error) {
+	out, err := r.Vtysh(namespace, pod, "show ipv6 ospf6 interface json")
+	if err != nil {
+		return nil, err
+	}
+	return parseFRROSPF6Interfaces(out)
 }
 
 // RIP has no JSON of its own in FRR; the routes it put in zebra are the

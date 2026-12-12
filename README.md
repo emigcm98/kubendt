@@ -8,7 +8,7 @@
    <a href="https://doi.org/10.5281/zenodo.21276320"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.21276320.svg" alt="DOI" /></a>
 </p>
 
-> Last reviewed: 11 Dec 2026
+> Last reviewed: 12 Dec 2026
 
 **KubeNDT** is a platform for deploying and operating virtual network topologies on Kubernetes.
 
@@ -201,7 +201,7 @@ KubeNDT ships **11 reference deployments** in `deploy/examples/`, numbered in th
 | [4-test-medium-allfeatures](deploy/examples/4-test-medium-allfeatures/) | [4-README](deploy/examples/4-test-medium-allfeatures/README.md) | The common features together on 13 nodes: OSPF on three FRR routers, NAT, bridges, BIND9 DNS, mounted files, iperf3, traffic shaping, and a firewall at the edge with its DMZ and another before the services | An external uplink for the internet steps | ⭐⭐⭐ |
 | [5-test-full-open5gs](deploy/examples/5-test-full-open5gs/) | [5-README](deploy/examples/5-test-full-open5gs/README.md) | A full Open5GS 5G core with a UERANSIM gNB and three UEs on a wireless segment: each UE registers, gets a PDU session and reaches the internet through the routed core | `/dev/net/tun` on the worker, an external uplink for the gNB, KubeNDT Meshnet with link kinds | ⭐⭐⭐ |
 | [6-test-vyos](deploy/examples/6-test-vyos/) | [6-README](deploy/examples/6-test-vyos/README.md) | VyOS VM routers in OSPF with an external uplink, SNAT and a DNAT port forward, a mounted web page, IPv6 on two links, a firewall on the edge and loopbacks | The VyOS image, KVM, an external uplink | ⭐⭐⭐⭐ |
-| [7-test-dual-stack](deploy/examples/7-test-dual-stack/) | [7-README](deploy/examples/7-test-dual-stack/README.md) | Dual stack: FRR with OSPFv2 for IPv4 and OSPFv3 for IPv6, an IPv6-only host next to dual stack ones, and the trace and throughput tools over IPv6 | Nothing | ⭐⭐ |
+| [7-test-dual-stack](deploy/examples/7-test-dual-stack/) | [7-README](deploy/examples/7-test-dual-stack/README.md) | Dual stack: FRR with OSPFv2 for IPv4 and OSPFv3 for IPv6 with a stub area, an IPv6-only host next to dual stack ones, and the trace and throughput tools over IPv6 | Nothing | ⭐⭐ |
 | [8-test-two-orgs-rip-ospf](deploy/examples/8-test-two-orgs-rip-ospf/) | [8-README](deploy/examples/8-test-two-orgs-rip-ospf/README.md) | Two organizations on 27 nodes: A on RIPv2 over a six router mesh, B on OSPFv2 in four areas with DR and BDR, stub and totally stubby areas, summarization and MD5, and a border router redistributing between them | KubeNDT Meshnet with link kinds | ⭐⭐⭐ |
 | [9-test-four-orgs-bgp](deploy/examples/9-test-four-orgs-bgp/) | [9-README](deploy/examples/9-test-four-orgs-bgp/README.md) | Four organizations on 32 nodes joined in an eBGP ring: RIPv2, OSPFv2 in one area, IS-IS over IPv4, and an IPv6-only one on IS-IS that reaches the others through NAT64 at its border, with loopbacks in the OSPF one and a BGP policy on the ring | KubeNDT Meshnet with link kinds | ⭐⭐⭐⭐ |
 | [10-test-layer2-sdn](deploy/examples/10-test-layer2-sdn/) | [10-README](deploy/examples/10-test-layer2-sdn/README.md) | One site at layer 2: VLANs across OVS and Linux switches in a triangle, classic spanning tree with a chosen root, a router on a stick and an SVI, then the OVS pair handed to a Faucet controller with its VLANs from a YAML and an ACL applied live | Nothing | ⭐⭐⭐ |

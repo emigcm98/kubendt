@@ -523,6 +523,77 @@ func (VyOSRouterDriver) OSPF6RemoveOriginateDefault() [][]string {
 	return [][]string{{"delete protocols ospfv3 default-information originate"}}
 }
 
+func vyosOSPF6Iface(iface string) string { return "protocols ospfv3 interface " + iface + " " }
+
+func (VyOSRouterDriver) OSPF6MTUIgnore(iface string) [][]string {
+	return [][]string{{"set " + vyosOSPF6Iface(iface) + "mtu-ignore"}}
+}
+
+func (VyOSRouterDriver) OSPF6RemoveMTUIgnore(iface string) [][]string {
+	return [][]string{{"delete " + vyosOSPF6Iface(iface) + "mtu-ignore"}}
+}
+
+func (VyOSRouterDriver) OSPF6SetCost(iface string, cost int) [][]string {
+	return [][]string{{fmt.Sprintf("set %scost %d", vyosOSPF6Iface(iface), cost)}}
+}
+
+func (VyOSRouterDriver) OSPF6RemoveCost(iface string) [][]string {
+	return [][]string{{"delete " + vyosOSPF6Iface(iface) + "cost"}}
+}
+
+func (VyOSRouterDriver) OSPF6SetPriority(iface string, priority int) [][]string {
+	return [][]string{{fmt.Sprintf("set %spriority %d", vyosOSPF6Iface(iface), priority)}}
+}
+
+func (VyOSRouterDriver) OSPF6RemovePriority(iface string) [][]string {
+	return [][]string{{"delete " + vyosOSPF6Iface(iface) + "priority"}}
+}
+
+func (VyOSRouterDriver) OSPF6SetTimers(iface string, hello, dead int) [][]string {
+	return [][]string{
+		{fmt.Sprintf("set %shello-interval %d", vyosOSPF6Iface(iface), hello)},
+		{fmt.Sprintf("set %sdead-interval %d", vyosOSPF6Iface(iface), dead)},
+	}
+}
+
+func (VyOSRouterDriver) OSPF6RemoveTimers(iface string) [][]string {
+	return [][]string{
+		{"delete " + vyosOSPF6Iface(iface) + "hello-interval"},
+		{"delete " + vyosOSPF6Iface(iface) + "dead-interval"},
+	}
+}
+
+func (VyOSRouterDriver) OSPF6SetNetworkType(iface, networkType string) [][]string {
+	return [][]string{{"set " + vyosOSPF6Iface(iface) + "network " + networkType}}
+}
+
+func (VyOSRouterDriver) OSPF6RemoveNetworkType(iface string) [][]string {
+	return [][]string{{"delete " + vyosOSPF6Iface(iface) + "network"}}
+}
+
+// vyosSetAreaType writes an area's type anew: the type is a tree, and a set
+// alone would leave the other type or a no-summary next to the new one.
+func vyosSetAreaType(protocol, area, areaType string) [][]string {
+	node := "protocols " + protocol + " area " + area + " area-type"
+	return [][]string{{"delete " + node}, {"set " + node + " " + vyosAreaType(areaType)}}
+}
+
+func (VyOSRouterDriver) OSPF6SetAreaType(area, areaType string) [][]string {
+	return vyosSetAreaType("ospfv3", area, areaType)
+}
+
+func (VyOSRouterDriver) OSPF6RemoveAreaType(area, areaType string) [][]string {
+	return [][]string{{"delete protocols ospfv3 area " + area + " area-type"}}
+}
+
+func (VyOSRouterDriver) OSPF6AddAreaRange(area, cidr string) [][]string {
+	return [][]string{{"set protocols ospfv3 area " + area + " range " + cidr}}
+}
+
+func (VyOSRouterDriver) OSPF6RemoveAreaRange(area, cidr string) [][]string {
+	return [][]string{{"delete protocols ospfv3 area " + area + " range " + cidr}}
+}
+
 // ─── RIP ─────────────────────────────────────────────────────────────────────
 // `protocols rip` and `protocols ripng` carry the same nodes.
 
@@ -620,6 +691,10 @@ func (d VyOSRouterDriver) OSPFInterfaces(namespace, pod string) (capabilities.Ro
 
 func (d VyOSRouterDriver) OSPF6Neighbors(namespace, pod string) (capabilities.Rows, error) {
 	return capabilities.FRROSPF6Neighbors(d, namespace, pod)
+}
+
+func (d VyOSRouterDriver) OSPF6Interfaces(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRROSPF6Interfaces(d, namespace, pod)
 }
 
 func (d VyOSRouterDriver) RIPRoutes(namespace, pod string) (capabilities.Rows, error) {
@@ -1164,7 +1239,7 @@ func vyosAreaType(areaType string) string {
 }
 
 func (VyOSRouterDriver) OSPFSetAreaType(area, areaType string) [][]string {
-	return [][]string{{"set protocols ospf area " + area + " area-type " + vyosAreaType(areaType)}}
+	return vyosSetAreaType("ospf", area, areaType)
 }
 
 func (VyOSRouterDriver) OSPFRemoveAreaType(area, areaType string) [][]string {

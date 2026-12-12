@@ -1,0 +1,44 @@
+{
+  "targets": [
+    {
+      "pod": "office-router",
+      "actions": [
+        {
+          "type": "ospf6_add_interface",
+          "iface": "eth2",
+          "ospf_area": "1"
+        },
+        {
+          "type": "ospf6_set_area_type",
+          "ospf_area": "1",
+          "area_type": "totally-stub"
+        },
+        {
+          "type": "ospf6_set_cost",
+          "iface": "eth2",
+          "cost": 50
+        }
+      ]
+    },
+    {
+      "pod": "lab-router",
+      "actions": [
+        {
+          "type": "ospf6_add_interface",
+          "iface": "eth1",
+          "ospf_area": "1"
+        },
+        {
+          "type": "ospf6_add_interface",
+          "iface": "eth2",
+          "ospf_area": "1"
+        },
+        {
+          "type": "ospf6_set_area_type",
+          "ospf_area": "1",
+          "area_type": "stub"
+        }
+      ]
+    }
+  ]
+}

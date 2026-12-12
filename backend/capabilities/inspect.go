@@ -48,6 +48,7 @@ type OSPFInspector interface {
 
 type OSPF6Inspector interface {
 	OSPF6Neighbors(namespace, pod string) (Rows, error)
+	OSPF6Interfaces(namespace, pod string) (Rows, error)
 }
 
 type RIPInspector interface {
@@ -129,7 +130,9 @@ func init() {
 			Run: func(c OSPFInspector, ns, pod string) (Rows, error) { return c.OSPFInterfaces(ns, pod) }})
 	actions.RegisterInspections[OSPF6Inspector]("OSPF6Capable",
 		actions.Inspection[OSPF6Inspector]{ID: "ospf6_neighbors", Label: "OSPFv3 neighbors", Columns: cols("neighbor", "Neighbor", "interface", "Interface", "state", "State", "role", "Role", "priority", "Priority", "dead_time", "Dead time"),
-			Run: func(c OSPF6Inspector, ns, pod string) (Rows, error) { return c.OSPF6Neighbors(ns, pod) }})
+			Run: func(c OSPF6Inspector, ns, pod string) (Rows, error) { return c.OSPF6Neighbors(ns, pod) }},
+		actions.Inspection[OSPF6Inspector]{ID: "ospf6_interfaces", Label: "OSPFv3 interfaces", Columns: cols("interface", "Interface", "area", "Area", "state", "State", "cost", "Cost", "priority", "Priority", "hello", "Hello", "dead", "Dead", "passive", "Passive"),
+			Run: func(c OSPF6Inspector, ns, pod string) (Rows, error) { return c.OSPF6Interfaces(ns, pod) }})
 	actions.RegisterInspections[RIPInspector]("RIPCapable",
 		actions.Inspection[RIPInspector]{ID: "rip_routes", Label: "RIP routes", Columns: cols("destination", "Destination", "gateway", "Gateway", "interface", "Interface", "metric", "Metric"),
 			Run: func(c RIPInspector, ns, pod string) (Rows, error) { return c.RIPRoutes(ns, pod) }})

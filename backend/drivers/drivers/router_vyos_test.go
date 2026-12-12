@@ -98,6 +98,16 @@ func TestVyOSOSPF6(t *testing.T) {
 		{"passive", d.OSPF6PassiveInterface("eth1"), [][]string{{"set protocols ospfv3 interface eth1 passive"}}},
 		{"redistribute", d.OSPF6Redistribute("ripng"), [][]string{{"set protocols ospfv3 redistribute ripng"}}},
 		{"originate", d.OSPF6OriginateDefault(), [][]string{{"set protocols ospfv3 default-information originate always"}}},
+		{"cost", d.OSPF6SetCost("eth2", 50), [][]string{{"set protocols ospfv3 interface eth2 cost 50"}}},
+		{"no priority", d.OSPF6RemovePriority("eth2"), [][]string{{"delete protocols ospfv3 interface eth2 priority"}}},
+		{"timers", d.OSPF6SetTimers("eth2", 5, 20), [][]string{{"set protocols ospfv3 interface eth2 hello-interval 5"}, {"set protocols ospfv3 interface eth2 dead-interval 20"}}},
+		{"no timers", d.OSPF6RemoveTimers("eth2"), [][]string{{"delete protocols ospfv3 interface eth2 hello-interval"}, {"delete protocols ospfv3 interface eth2 dead-interval"}}},
+		{"network type", d.OSPF6SetNetworkType("eth2", "point-to-point"), [][]string{{"set protocols ospfv3 interface eth2 network point-to-point"}}},
+		{"mtu ignore", d.OSPF6MTUIgnore("eth2"), [][]string{{"set protocols ospfv3 interface eth2 mtu-ignore"}}},
+		{"totally stub", d.OSPF6SetAreaType("1", "totally-stub"), [][]string{{"delete protocols ospfv3 area 1 area-type"}, {"set protocols ospfv3 area 1 area-type stub no-summary"}}},
+		{"no area type", d.OSPF6RemoveAreaType("1", "nssa"), [][]string{{"delete protocols ospfv3 area 1 area-type"}}},
+		{"range", d.OSPF6AddAreaRange("1", "fd00:1::/32"), [][]string{{"set protocols ospfv3 area 1 range fd00:1::/32"}}},
+		{"no range", d.OSPF6RemoveAreaRange("1", "fd00:1::/32"), [][]string{{"delete protocols ospfv3 area 1 range fd00:1::/32"}}},
 	}
 	for _, c := range cases {
 		if !reflect.DeepEqual(c.got, c.want) {
@@ -134,8 +144,8 @@ func TestVyOSOSPFAreasAndAuth(t *testing.T) {
 		got  [][]string
 		want [][]string
 	}{
-		{"stub", d.OSPFSetAreaType("3", "stub"), [][]string{{"set protocols ospf area 3 area-type stub"}}},
-		{"totally stub", d.OSPFSetAreaType("2", "totally-stub"), [][]string{{"set protocols ospf area 2 area-type stub no-summary"}}},
+		{"stub", d.OSPFSetAreaType("3", "stub"), [][]string{{"delete protocols ospf area 3 area-type"}, {"set protocols ospf area 3 area-type stub"}}},
+		{"totally stub", d.OSPFSetAreaType("2", "totally-stub"), [][]string{{"delete protocols ospf area 2 area-type"}, {"set protocols ospf area 2 area-type stub no-summary"}}},
 		{"no area type", d.OSPFRemoveAreaType("2", "totally-stub"), [][]string{{"delete protocols ospf area 2 area-type"}}},
 		{"range", d.OSPFAddAreaRange("2", "172.22.16.64/26"), [][]string{{"set protocols ospf area 2 range 172.22.16.64/26"}}},
 		{"plain auth", d.OSPFSetAuthentication("eth1", "plain", "pass", 1), [][]string{{"set protocols ospf interface eth1 authentication plaintext-password pass"}}},

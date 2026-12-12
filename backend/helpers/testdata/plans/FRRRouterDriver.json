@@ -297,10 +297,22 @@
       ["sh","-c","pkill -9 -x tayga 2\u003e/dev/null; ip link del nat64 2\u003e/dev/null; printf 'tun-device nat64\\nipv4-addr 172.22.19.1\\nipv6-addr fd64:ac16:1300::1\\nprefix 64:ff9b::/96\\ndynamic-pool 172.22.19.0/24\\nwkpf-strict no\\n' \u003e /etc/tayga.conf; tayga --mktun -c /etc/tayga.conf; ip link set nat64 up; nohup tayga --nodetach --stdout -c /etc/tayga.conf \u003e/var/log/tayga.log 2\u003e\u00261 \u0026 i=0; while [ $i -lt 50 ] \u0026\u0026 ! grep -qx 1 /sys/class/net/nat64/carrier 2\u003e/dev/null; do sleep 0.1; i=$((i+1)); done; ip route replace 172.22.19.0/24 dev nat64; ip -6 route replace 64:ff9b::/96 dev nat64; for p in $(pgrep -x tayga); do grep -q '^State:.Z' /proc/$p/status || exit 0; done; exit 1"]
     ]
   },
+  "ospf6_add_area_range": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","router ospf6","-c","area 2 range fd00:2::/32"]
+    ]
+  },
   "ospf6_add_interface": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ipv6 ospf6 area 0"]
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","no ipv6 ospf6 area","-c","ipv6 ospf6 area 0"]
+    ]
+  },
+  "ospf6_mtu_ignore": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ipv6 ospf6 mtu-ignore"]
     ]
   },
   "ospf6_originate_default": {
@@ -321,10 +333,40 @@
       ["vtysh","-c","configure terminal","-c","router ospf6","-c","redistribute ripng"]
     ]
   },
+  "ospf6_remove_area_range": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","router ospf6","-c","no area 2 range fd00:2::/32"]
+    ]
+  },
+  "ospf6_remove_area_type": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","router ospf6","-c","no area 2 nssa"]
+    ]
+  },
+  "ospf6_remove_cost": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","no ipv6 ospf6 cost"]
+    ]
+  },
   "ospf6_remove_interface": {
     "executor": "kubectl",
     "commands": [
       ["vtysh","-c","configure terminal","-c","interface eth1","-c","no ipv6 ospf6 area 0"]
+    ]
+  },
+  "ospf6_remove_mtu_ignore": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","no ipv6 ospf6 mtu-ignore"]
+    ]
+  },
+  "ospf6_remove_network_type": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","no ipv6 ospf6 network"]
     ]
   },
   "ospf6_remove_originate_default": {
@@ -339,6 +381,12 @@
       ["vtysh","-c","configure terminal","-c","interface eth1","-c","no ipv6 ospf6 passive"]
     ]
   },
+  "ospf6_remove_priority": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","no ipv6 ospf6 priority"]
+    ]
+  },
   "ospf6_remove_redistribute": {
     "executor": "kubectl",
     "commands": [
@@ -351,10 +399,46 @@
       ["vtysh","-c","configure terminal","-c","router ospf6","-c","no ospf6 router-id"]
     ]
   },
+  "ospf6_remove_timers": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","no ipv6 ospf6 hello-interval","-c","no ipv6 ospf6 dead-interval"]
+    ]
+  },
+  "ospf6_set_area_type": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","router ospf6","-c","area 2 stub no-summary"]
+    ]
+  },
+  "ospf6_set_cost": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ipv6 ospf6 cost 50"]
+    ]
+  },
+  "ospf6_set_network_type": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ipv6 ospf6 network point-to-point"]
+    ]
+  },
+  "ospf6_set_priority": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ipv6 ospf6 priority 0"]
+    ]
+  },
   "ospf6_set_router_id": {
     "executor": "kubectl",
     "commands": [
       ["vtysh","-c","configure terminal","-c","router ospf6","-c","ospf6 router-id 10.255.0.1"]
+    ]
+  },
+  "ospf6_set_timers": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ipv6 ospf6 hello-interval 5","-c","ipv6 ospf6 dead-interval 20"]
     ]
   },
   "ospf_add_area_range": {

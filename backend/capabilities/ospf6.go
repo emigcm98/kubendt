@@ -21,6 +21,31 @@ type OSPF6Capable interface {
 	OSPF6RemoveRedistribute(source string) [][]string
 	OSPF6OriginateDefault() [][]string
 	OSPF6RemoveOriginateDefault() [][]string
+	OSPF6MTUIgnore(iface string) [][]string
+	OSPF6RemoveMTUIgnore(iface string) [][]string
+	OSPF6SetCost(iface string, cost int) [][]string
+	OSPF6RemoveCost(iface string) [][]string
+	OSPF6SetPriority(iface string, priority int) [][]string
+	OSPF6RemovePriority(iface string) [][]string
+	OSPF6SetTimers(iface string, hello, dead int) [][]string
+	OSPF6RemoveTimers(iface string) [][]string
+	OSPF6SetNetworkType(iface, networkType string) [][]string
+	OSPF6RemoveNetworkType(iface string) [][]string
+	OSPF6SetAreaType(area, areaType string) [][]string
+	OSPF6RemoveAreaType(area, areaType string) [][]string
+	OSPF6AddAreaRange(area, cidr string) [][]string
+	OSPF6RemoveAreaRange(area, cidr string) [][]string
+}
+
+// OSPF6NetworkTypes are the interface network types both FRR and VyOS take
+// for OSPFv3, fewer than OSPF's.
+var OSPF6NetworkTypes = []string{"broadcast", "point-to-point"}
+
+func ospf6Range(a types.ActionEntry) error {
+	if !IsIPv6(a.CIDR) {
+		return fmt.Errorf("%s: cidr must be an IPv6 prefix, got %q", a.Type, a.CIDR)
+	}
+	return nil
 }
 
 // OSPF6Sources are the route sources an OSPFv3 process may redistribute.
@@ -37,7 +62,7 @@ func ospf6Source(a types.ActionEntry) (string, error) {
 
 func init() {
 	actions.Register[OSPF6Capable](
-		actions.Capability{ID: "OSPF6Capable", Label: "OSPFv3 Routing", Description: "OSPF for IPv6, configured per interface."},
+		actions.Capability{ID: "OSPF6Capable", Label: "OSPFv3 Routing", Description: "OSPF for IPv6, configured per interface, with its areas."},
 		actions.Action[OSPF6Capable]{Type: "ospf6_set_router_id", Label: "Set router ID", Params: actions.P(actions.RouterID), State: "ospf6_router_id",
 			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) {
 				return c.OSPF6SetRouterID(a.RouterID), nil
@@ -81,6 +106,88 @@ func init() {
 		actions.Action[OSPF6Capable]{Type: "ospf6_remove_originate_default", Label: "Stop originating default route", State: "ospf6_originate_default", Clears: true,
 			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) {
 				return c.OSPF6RemoveOriginateDefault(), nil
+			}},
+		actions.Action[OSPF6Capable]{Type: "ospf6_mtu_ignore", Label: "Ignore MTU mismatch", Params: actions.P(actions.Iface), State: "ospf6_mtu_ignore", Key: keyIface,
+			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) { return c.OSPF6MTUIgnore(a.Iface), nil }},
+		actions.Action[OSPF6Capable]{Type: "ospf6_remove_mtu_ignore", Label: "Check MTU again", Params: actions.P(actions.Iface), State: "ospf6_mtu_ignore", Key: keyIface, Clears: true,
+			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) {
+				return c.OSPF6RemoveMTUIgnore(a.Iface), nil
+			}},
+		actions.Action[OSPF6Capable]{Type: "ospf6_set_cost", Label: "Set interface cost", Params: actions.P(actions.Iface, actions.Cost), State: "ospf6_cost", Key: keyIface,
+			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) {
+				if err := ospfRange(a.Type, "cost", a.Cost, 1, 65535); err != nil {
+					return nil, err
+				}
+				return c.OSPF6SetCost(a.Iface, a.Cost), nil
+			}},
+		actions.Action[OSPF6Capable]{Type: "ospf6_remove_cost", Label: "Reset interface cost", Params: actions.P(actions.Iface), State: "ospf6_cost", Key: keyIface, Clears: true,
+			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) { return c.OSPF6RemoveCost(a.Iface), nil }},
+		actions.Action[OSPF6Capable]{Type: "ospf6_set_priority", Label: "Set interface priority", Params: actions.P(actions.Iface, actions.Priority), State: "ospf6_priority", Key: keyIface,
+			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) {
+				if err := ospfRange(a.Type, "priority", *a.Priority, 0, 255); err != nil {
+					return nil, err
+				}
+				return c.OSPF6SetPriority(a.Iface, *a.Priority), nil
+			}},
+		actions.Action[OSPF6Capable]{Type: "ospf6_remove_priority", Label: "Reset interface priority", Params: actions.P(actions.Iface), State: "ospf6_priority", Key: keyIface, Clears: true,
+			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) {
+				return c.OSPF6RemovePriority(a.Iface), nil
+			}},
+		actions.Action[OSPF6Capable]{Type: "ospf6_set_timers", Label: "Set hello and dead intervals", Params: actions.P(actions.Iface, actions.HelloInterval, actions.DeadInterval), State: "ospf6_timers", Key: keyIface,
+			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) {
+				if err := ospfRange(a.Type, "hello_interval", a.HelloInterval, 1, 65535); err != nil {
+					return nil, err
+				}
+				if err := ospfRange(a.Type, "dead_interval", a.DeadInterval, 1, 65535); err != nil {
+					return nil, err
+				}
+				if a.DeadInterval <= a.HelloInterval {
+					return nil, fmt.Errorf("%s: dead_interval must be longer than hello_interval, got %d and %d", a.Type, a.DeadInterval, a.HelloInterval)
+				}
+				return c.OSPF6SetTimers(a.Iface, a.HelloInterval, a.DeadInterval), nil
+			}},
+		actions.Action[OSPF6Capable]{Type: "ospf6_remove_timers", Label: "Reset hello and dead intervals", Params: actions.P(actions.Iface), State: "ospf6_timers", Key: keyIface, Clears: true,
+			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) {
+				return c.OSPF6RemoveTimers(a.Iface), nil
+			}},
+		actions.Action[OSPF6Capable]{Type: "ospf6_set_network_type", Label: "Set interface network type", Params: actions.P(actions.Iface, actions.NetworkType), State: "ospf6_network_type", Key: keyIface,
+			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) {
+				if err := ospfOneOf(a, "network_type", a.NetworkType, OSPF6NetworkTypes); err != nil {
+					return nil, err
+				}
+				return c.OSPF6SetNetworkType(a.Iface, a.NetworkType), nil
+			}},
+		actions.Action[OSPF6Capable]{Type: "ospf6_remove_network_type", Label: "Reset interface network type", Params: actions.P(actions.Iface), State: "ospf6_network_type", Key: keyIface, Clears: true,
+			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) {
+				return c.OSPF6RemoveNetworkType(a.Iface), nil
+			}},
+		actions.Action[OSPF6Capable]{Type: "ospf6_set_area_type", Label: "Set area type", Params: actions.P(actions.OSPFArea, actions.AreaType), State: "ospf6_area_type", Key: keyArea,
+			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) {
+				if err := ospfOneOf(a, "area_type", a.AreaType, OSPFAreaTypes); err != nil {
+					return nil, err
+				}
+				return c.OSPF6SetAreaType(a.OSPFArea, a.AreaType), nil
+			}},
+		actions.Action[OSPF6Capable]{Type: "ospf6_remove_area_type", Label: "Make area normal again", Params: actions.P(actions.OSPFArea, actions.AreaType), State: "ospf6_area_type", Key: keyArea, Clears: true,
+			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) {
+				if err := ospfOneOf(a, "area_type", a.AreaType, OSPFAreaTypes); err != nil {
+					return nil, err
+				}
+				return c.OSPF6RemoveAreaType(a.OSPFArea, a.AreaType), nil
+			}},
+		actions.Action[OSPF6Capable]{Type: "ospf6_add_area_range", Label: "Summarize area", Params: actions.P(actions.OSPFArea, actions.CIDR), State: "ospf6_area_range", Key: keyNetworkArea,
+			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) {
+				if err := ospf6Range(a); err != nil {
+					return nil, err
+				}
+				return c.OSPF6AddAreaRange(a.OSPFArea, a.CIDR), nil
+			}},
+		actions.Action[OSPF6Capable]{Type: "ospf6_remove_area_range", Label: "Stop summarizing area", Params: actions.P(actions.OSPFArea, actions.CIDR), State: "ospf6_area_range", Key: keyNetworkArea, Clears: true,
+			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) {
+				if err := ospf6Range(a); err != nil {
+					return nil, err
+				}
+				return c.OSPF6RemoveAreaRange(a.OSPFArea, a.CIDR), nil
 			}},
 	)
 }
