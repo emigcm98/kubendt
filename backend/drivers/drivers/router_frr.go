@@ -166,18 +166,6 @@ func frrClearPrefix(prefix string) string {
 	return "vtysh -c 'show running-config' | grep '" + pattern + "' | while read -r l; do vtysh -c 'configure terminal' -c \"no $l\"; done"
 }
 
-// The gateways of the prefix on one distance removed, the ones on another
-// left: a backup route stands next to the one it backs. A line ends in its
-// distance when it is not 1. A blackhole stays, for staticd to refuse the
-// gateway that would share its distance.
-func frrClearDistance(prefix string, distance int) string {
-	if distance < 1 {
-		distance = 1
-	}
-	return fmt.Sprintf("vtysh -c 'show running-config' | awk -v p='%s %s ' -v d=%d 'index($0, p) == 1 && $4 != \"blackhole\" { n = ($NF ~ /^[0-9]+$/) ? $NF : 1; if (n == d) print }'", frrRouteWords(prefix), prefix, distance) +
-		" | while read -r l; do vtysh -c 'configure terminal' -c \"no $l\"; done"
-}
-
 // The line set unless it is already there as is, after clearing what it
 // replaces, so a replay does not blip.
 func frrEnsure(line, clear string) string {
@@ -214,10 +202,11 @@ func (FRRRouterDriver) RemoveDefaultRoute6() [][]string {
 	return [][]string{{"sh", "-c", frrDropPodDefault(true) + " && " + frrClearPrefix("::/0")}}
 }
 
-// A new gateway wins over the one on its distance, and staticd moves a
-// gateway sent again with another distance by itself.
+// Gateways to one prefix stand together, sharing it when they share a
+// distance, as on VyOS. staticd keeps one line per gateway, so one sent
+// again with another distance moves, and the same line again changes nothing.
 func (FRRRouterDriver) AddStaticRoute(dstCIDR, via, dev string, distance int) [][]string {
-	return [][]string{{"sh", "-c", frrEnsure(frrRouteLine(dstCIDR, frrHop(via, dev), distance), frrClearDistance(dstCIDR, distance))}}
+	return [][]string{{"vtysh", "-c", "configure terminal", "-c", frrRouteLine(dstCIDR, frrHop(via, dev), distance)}}
 }
 
 // Removing a route that is not there is a notice from staticd, not an
@@ -647,8 +636,14 @@ func (FRRRouterDriver) BGPSetRouter(as int, routerID string) [][]string {
 	return [][]string{argv}
 }
 
+// The process takes the bindings of its neighbours' policies with it and
+// would leave their route-maps and prefix lists behind, so they are swept
+// by their name.
 func (FRRRouterDriver) BGPRemoveRouter() [][]string {
-	return [][]string{{"vtysh", "-c", "configure terminal", "-c", "no router bgp"}}
+	return [][]string{{"sh", "-c", "vtysh -c 'configure terminal' -c 'no router bgp' && vtysh -c 'show running-config' | " +
+		`awk '$1 == "route-map" && $2 ~ /^kubendt-.*-(in|out)$/ {print "route-map " $2} ` +
+		`($1 == "ip" || $1 == "ipv6") && $2 == "prefix-list" && $3 ~ /^kubendt-.*-(in|out)$/ {print $1 " prefix-list " $3}' | sort -u | ` +
+		`while read -r l; do vtysh -c 'configure terminal' -c "no $l"; done`}}
 }
 
 func (FRRRouterDriver) BGPSetTimers(keepalive, holdtime int) [][]string {

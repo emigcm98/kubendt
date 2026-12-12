@@ -252,3 +252,29 @@ func TestRunPlannedActionsRetryAndAbort(t *testing.T) {
 		t.Errorf("ran: %q", got)
 	}
 }
+
+// sweepingRouter is a router whose node keeps something past an action.
+type sweepingRouter struct{ *drivers.LinuxRouterDriver }
+
+func (sweepingRouter) LeftoverCommands(namespace, pod string, a types.ActionEntry) [][]string {
+	if a.Type != "remove_ip" {
+		return nil
+	}
+	return [][]string{{"sweep", a.Iface, "of", namespace + "/" + pod}}
+}
+
+// What a node keeps past an action goes after the action's own commands.
+func TestPlanActionsSweepsTheLeftoversLast(t *testing.T) {
+	router := sweepingRouter{LinuxRouterDriver: drivers.NewLinuxRouterDriver()}
+	plans := helpers.PlanActions("ns", "pod", router, nil, []types.ActionEntry{
+		{Type: "remove_ip", Iface: "eth1", CIDR: "10.0.0.1/24"},
+		{Type: "set_ip", Iface: "eth1", CIDR: "10.0.0.1/24"},
+	})
+	got := plans[0].CommandStrings()
+	if plans[0].Err != nil || len(got) != 2 || got[1] != "sweep eth1 of ns/pod" || !strings.Contains(got[0], "ip addr del") {
+		t.Errorf("remove_ip: got %q (%v)", got, plans[0].Err)
+	}
+	if got := strings.Join(plans[1].CommandStrings(), ";"); got != "ip addr replace 10.0.0.1/24 dev eth1" {
+		t.Errorf("an action that leaves nothing: %q", got)
+	}
+}

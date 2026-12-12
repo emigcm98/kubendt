@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"kubendt/capabilities"
+	"kubendt/types"
 
 	"k8s.io/utils/ptr"
 )
@@ -588,5 +589,29 @@ table ip6 vyos_filter {
 	}
 	if got := parseVyOSFirewall(ruleset); !reflect.DeepEqual(got, want) {
 		t.Errorf("parseVyOSFirewall:\n got  %v\n want %v", got, want)
+	}
+}
+
+// The policies a stopped BGP process leaves are deleted by name, and only
+// those: a route-map or a list of the user's own stays.
+func TestVyOSPolicyLeftovers(t *testing.T) {
+	cfg := map[string]interface{}{"policy": map[string]interface{}{
+		"route-map":    map[string]interface{}{"kubendt-10-0-0-2-in": map[string]interface{}{}, "kubendt-fd00--2-out": map[string]interface{}{}, "MINE": map[string]interface{}{}, "kubendt-notes": map[string]interface{}{}},
+		"prefix-list":  map[string]interface{}{"kubendt-10-0-0-2-in": map[string]interface{}{}, "customers": map[string]interface{}{}},
+		"prefix-list6": map[string]interface{}{"kubendt-fd00--2-out": map[string]interface{}{}},
+	}}
+	want := [][]string{
+		{"delete policy route-map kubendt-10-0-0-2-in"}, {"delete policy route-map kubendt-fd00--2-out"},
+		{"delete policy prefix-list kubendt-10-0-0-2-in"}, {"delete policy prefix-list6 kubendt-fd00--2-out"},
+	}
+	if got := vyosPolicyLeftovers(cfg); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if got := vyosPolicyLeftovers(map[string]interface{}{}); got != nil {
+		t.Errorf("no policy node: got %v", got)
+	}
+	var d VyOSRouterDriver
+	if got := d.LeftoverCommands("ns", "pod", types.ActionEntry{Type: "bgp_add_network", CIDR: "10.1.0.0/24"}); got != nil {
+		t.Errorf("an action that leaves nothing: got %v", got)
 	}
 }

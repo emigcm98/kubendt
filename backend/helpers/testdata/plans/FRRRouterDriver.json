@@ -48,7 +48,7 @@
   "add_static_route": {
     "executor": "kubectl",
     "commands": [
-      ["sh","-c","{ vtysh -c 'show running-config' | grep -qxF 'ip route 10.1.0.0/16 10.0.0.254 eth1' || { vtysh -c 'show running-config' | awk -v p='ip route 10.1.0.0/16 ' -v d=1 'index($0, p) == 1 \u0026\u0026 $4 != \"blackhole\" { n = ($NF ~ /^[0-9]+$/) ? $NF : 1; if (n == d) print }' | while read -r l; do vtysh -c 'configure terminal' -c \"no $l\"; done \u0026\u0026 vtysh -c 'configure terminal' -c 'ip route 10.1.0.0/16 10.0.0.254 eth1'; }; }"]
+      ["vtysh","-c","configure terminal","-c","ip route 10.1.0.0/16 10.0.0.254 eth1"]
     ]
   },
   "add_vlan_subinterface": {
@@ -122,7 +122,7 @@
   "bgp_remove_router": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","no router bgp"]
+      ["sh","-c","vtysh -c 'configure terminal' -c 'no router bgp' \u0026\u0026 vtysh -c 'show running-config' | awk '$1 == \"route-map\" \u0026\u0026 $2 ~ /^kubendt-.*-(in|out)$/ {print \"route-map \" $2} ($1 == \"ip\" || $1 == \"ipv6\") \u0026\u0026 $2 == \"prefix-list\" \u0026\u0026 $3 ~ /^kubendt-.*-(in|out)$/ {print $1 \" prefix-list \" $3}' | sort -u | while read -r l; do vtysh -c 'configure terminal' -c \"no $l\"; done"]
     ]
   },
   "bgp_remove_timers": {
