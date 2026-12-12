@@ -1,4 +1,10 @@
 {
+  "add_blackhole_route": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","ip route 10.9.0.0/16 blackhole 250"]
+    ]
+  },
   "add_dns_nameserver": {
     "executor": "kubectl",
     "commands": [
@@ -42,7 +48,7 @@
   "add_static_route": {
     "executor": "kubectl",
     "commands": [
-      ["sh","-c","{ vtysh -c 'show running-config' | grep -qxF 'ip route 10.1.0.0/16 10.0.0.254 eth1' || { vtysh -c 'show running-config' | grep '^ip route 10\\.1\\.0\\.0/16 ' | while read -r l; do vtysh -c 'configure terminal' -c \"no $l\"; done \u0026\u0026 vtysh -c 'configure terminal' -c 'ip route 10.1.0.0/16 10.0.0.254 eth1'; }; }"]
+      ["sh","-c","{ vtysh -c 'show running-config' | grep -qxF 'ip route 10.1.0.0/16 10.0.0.254 eth1' || { vtysh -c 'show running-config' | awk -v p='ip route 10.1.0.0/16 ' -v d=1 'index($0, p) == 1 \u0026\u0026 $4 != \"blackhole\" { n = ($NF ~ /^[0-9]+$/) ? $NF : 1; if (n == d) print }' | while read -r l; do vtysh -c 'configure terminal' -c \"no $l\"; done \u0026\u0026 vtysh -c 'configure terminal' -c 'ip route 10.1.0.0/16 10.0.0.254 eth1'; }; }"]
     ]
   },
   "add_vlan_subinterface": {
@@ -51,6 +57,12 @@
       ["sh","-c","ip link show eth1.10 \u003e/dev/null 2\u003e\u00261 || ip link add link eth1 name eth1.10 type vlan id 10"],
       ["ip","link","set","eth1.10","up"],
       ["ip","addr","replace","10.0.10.1/24","dev","eth1.10"]
+    ]
+  },
+  "bgp_add_aggregate": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","router bgp","-c","address-family ipv4 unicast","-c","aggregate-address 10.1.0.0/16 summary-only"]
     ]
   },
   "bgp_add_neighbor": {
@@ -68,25 +80,31 @@
   "bgp_redistribute": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","router bgp","-c","address-family ipv6 unicast","-c","redistribute ospf6"]
+      ["vtysh","-c","configure terminal","-c","router bgp","-c","address-family ipv6 unicast","-c","redistribute ospf6 metric 20"]
+    ]
+  },
+  "bgp_remove_aggregate": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","vtysh -c 'configure terminal' -c 'router bgp' -c 'address-family ipv4 unicast' -c 'no aggregate-address 10.1.0.0/16' \u003e/dev/null 2\u003e\u00261 || true"]
     ]
   },
   "bgp_remove_export_policy": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","router bgp","-c","address-family ipv6 unicast","-c","no neighbor fd00::2 route-map kubendt-fd00--2-out out","-c","no route-map kubendt-fd00--2-out"]
+      ["vtysh","-c","configure terminal","-c","router bgp","-c","address-family ipv6 unicast","-c","no neighbor fd00::2 route-map kubendt-fd00--2-out out","-c","no route-map kubendt-fd00--2-out","-c","no ipv6 prefix-list kubendt-fd00--2-out"]
     ]
   },
   "bgp_remove_import_policy": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","router bgp","-c","address-family ipv4 unicast","-c","no neighbor 10.0.0.2 route-map kubendt-10-0-0-2-in in","-c","no route-map kubendt-10-0-0-2-in"]
+      ["vtysh","-c","configure terminal","-c","router bgp","-c","address-family ipv4 unicast","-c","no neighbor 10.0.0.2 route-map kubendt-10-0-0-2-in in","-c","no route-map kubendt-10-0-0-2-in","-c","no ip prefix-list kubendt-10-0-0-2-in"]
     ]
   },
   "bgp_remove_neighbor": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","router bgp","-c","no neighbor fd00::2","-c","no route-map kubendt-fd00--2-in","-c","no route-map kubendt-fd00--2-out"]
+      ["vtysh","-c","configure terminal","-c","router bgp","-c","no neighbor fd00::2","-c","no route-map kubendt-fd00--2-in","-c","no route-map kubendt-fd00--2-out","-c","no ipv6 prefix-list kubendt-fd00--2-in","-c","no ipv6 prefix-list kubendt-fd00--2-out"]
     ]
   },
   "bgp_remove_network": {
@@ -116,13 +134,13 @@
   "bgp_set_export_policy": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","router bgp","-c","address-family ipv6 unicast","-c","neighbor fd00::2 activate","-c","route-map kubendt-fd00--2-out permit 10","-c","no set as-path prepend","-c","no set local-preference","-c","set as-path prepend 65001 65001","-c","set metric 50","-c","router bgp","-c","address-family ipv6 unicast","-c","neighbor fd00::2 route-map kubendt-fd00--2-out out"]
+      ["vtysh","-c","configure terminal","-c","router bgp","-c","address-family ipv6 unicast","-c","neighbor fd00::2 activate","-c","route-map kubendt-fd00--2-out permit 10","-c","no match ipv6 address prefix-list","-c","no set as-path prepend","-c","no set local-preference","-c","set as-path prepend 65001 65001","-c","set metric 50","-c","router bgp","-c","address-family ipv6 unicast","-c","neighbor fd00::2 route-map kubendt-fd00--2-out out","-c","no ipv6 prefix-list kubendt-fd00--2-out"]
     ]
   },
   "bgp_set_import_policy": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","router bgp","-c","address-family ipv4 unicast","-c","neighbor 10.0.0.2 activate","-c","route-map kubendt-10-0-0-2-in permit 10","-c","no set as-path prepend","-c","set local-preference 200","-c","no set metric","-c","router bgp","-c","address-family ipv4 unicast","-c","neighbor 10.0.0.2 route-map kubendt-10-0-0-2-in in"]
+      ["vtysh","-c","configure terminal","-c","router bgp","-c","address-family ipv4 unicast","-c","neighbor 10.0.0.2 activate","-c","no ip prefix-list kubendt-10-0-0-2-in","-c","ip prefix-list kubendt-10-0-0-2-in seq 5 deny 10.9.0.0/16 le 32","-c","ip prefix-list kubendt-10-0-0-2-in seq 10 permit 0.0.0.0/0 le 32","-c","route-map kubendt-10-0-0-2-in permit 10","-c","match ip address prefix-list kubendt-10-0-0-2-in","-c","no set as-path prepend","-c","set local-preference 200","-c","no set metric","-c","router bgp","-c","address-family ipv4 unicast","-c","neighbor 10.0.0.2 route-map kubendt-10-0-0-2-in in"]
     ]
   },
   "bgp_set_router": {
@@ -540,7 +558,7 @@
   "ospf_redistribute": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","router ospf","-c","redistribute rip"]
+      ["vtysh","-c","configure terminal","-c","router ospf","-c","redistribute rip metric 50 metric-type 1"]
     ]
   },
   "ospf_remove_area_range": {
@@ -667,6 +685,12 @@
     "executor": "kubectl",
     "commands": [
       ["vtysh","-c","configure terminal","-c","interface eth2","-c","ip ospf hello-interval 5","-c","ip ospf dead-interval 20"]
+    ]
+  },
+  "remove_blackhole_route": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","no ip route 10.9.0.0/16 blackhole"]
     ]
   },
   "remove_controller": { "unsupported": true },

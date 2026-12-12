@@ -2,6 +2,7 @@ package capabilities
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"kubendt/actions"
@@ -64,6 +65,58 @@ func TestIsIPv6(t *testing.T) {
 	for addr, want := range cases {
 		if got := IsIPv6(addr); got != want {
 			t.Errorf("IsIPv6(%q) = %v, want %v", addr, got, want)
+		}
+	}
+}
+
+// redistStub answers the redistribute methods, so only the checks decide.
+type redistStub struct {
+	OSPFCapable
+	RIPCapable
+	ISISCapable
+}
+
+func (redistStub) OSPFRedistribute(r Redistribution) [][]string { return [][]string{{r.Source}} }
+func (redistStub) RIPRedistribute(r Redistribution, _ bool) [][]string {
+	return [][]string{{r.Source}}
+}
+func (redistStub) ISISRedistribute(r Redistribution, _ string, _ bool) [][]string {
+	return [][]string{{r.Source}}
+}
+
+func TestRouteAndMetricChecks(t *testing.T) {
+	one, zero, big := 1, 0, 17
+	for name, tc := range map[string]struct {
+		driver any
+		action types.ActionEntry
+		want   string
+	}{
+		"a distance":              {L3Base{}, types.ActionEntry{Type: "add_static_route", DstCIDR: "10.1.0.0/16", Gateway: "10.0.0.254", Distance: 200}, ""},
+		"a distance of 256":       {L3Base{}, types.ActionEntry{Type: "add_static_route", DstCIDR: "10.1.0.0/16", Gateway: "10.0.0.254", Distance: 256}, "between 1 and 255"},
+		"a blackhole":             {L3Base{}, types.ActionEntry{Type: "add_blackhole_route", DstCIDR: "10.9.0.0/16"}, ""},
+		"a blackhole too far":     {L3Base{}, types.ActionEntry{Type: "add_blackhole_route", DstCIDR: "10.9.0.0/16", Distance: 300}, "between 1 and 255"},
+		"a negative distance":     {L3Base{}, types.ActionEntry{Type: "add_static_route", DstCIDR: "10.1.0.0/16", Gateway: "10.0.0.254", Distance: -1}, "negative"},
+		"ospf, metric and type":   {redistStub{}, types.ActionEntry{Type: "ospf_redistribute", Redistribute: "rip", Metric: &zero, MetricType: 1}, ""},
+		"ospf, a type of 3":       {redistStub{}, types.ActionEntry{Type: "ospf_redistribute", Redistribute: "rip", MetricType: 3}, "metric_type must be 1 or 2"},
+		"rip, a metric of 1":      {redistStub{}, types.ActionEntry{Type: "rip_redistribute", Redistribute: "ospf", Metric: &one}, ""},
+		"rip, a metric of 0":      {redistStub{}, types.ActionEntry{Type: "rip_redistribute", Redistribute: "ospf", Metric: &zero}, "between 1 and 16"},
+		"rip, a metric of 17":     {redistStub{}, types.ActionEntry{Type: "rip_redistribute", Redistribute: "ospf", Metric: &big}, "between 1 and 16"},
+		"is-is, a metric of 0":    {redistStub{}, types.ActionEntry{Type: "isis_redistribute", Redistribute: "connected", Metric: &zero}, ""},
+		"is-is, a metric of 2^24": {redistStub{}, types.ActionEntry{Type: "isis_redistribute", Redistribute: "connected", Metric: func() *int { n := 1 << 24; return &n }()}, "metric must be"},
+	} {
+		d, ok := actions.Lookup(tc.action.Type)
+		if !ok {
+			t.Fatalf("%s: %s is not registered", name, tc.action.Type)
+		}
+		err := d.Validate(tc.action)
+		if err == nil {
+			_, err = d.Run(tc.driver, tc.action)
+		}
+		switch {
+		case tc.want == "" && err != nil:
+			t.Errorf("%s: %v", name, err)
+		case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
+			t.Errorf("%s: got %v, want an error with %q", name, err, tc.want)
 		}
 	}
 }

@@ -1,6 +1,7 @@
 package drivers
 
 import (
+	"fmt"
 	"kubendt/actions"
 	"reflect"
 	"strings"
@@ -18,7 +19,13 @@ func TestFRRRoutesGoThroughStaticd(t *testing.T) {
 	drop6 := "{ ! ip -6 -o route show default dev eth0 | grep -q . || ip -6 route del default dev eth0; }"
 	clear4 := `vtysh -c 'show running-config' | grep '^ip route 0\.0\.0\.0/0 ' | while read -r l; do vtysh -c 'configure terminal' -c "no $l"; done`
 	clear6 := `vtysh -c 'show running-config' | grep '^ipv6 route ::/0 ' | while read -r l; do vtysh -c 'configure terminal' -c "no $l"; done`
-	clearNet := `vtysh -c 'show running-config' | grep '^ip route 10\.1\.0\.0/16 ' | while read -r l; do vtysh -c 'configure terminal' -c "no $l"; done`
+	clearOn := func(words, prefix string, distance int) string {
+		return fmt.Sprintf(`vtysh -c 'show running-config' | awk -v p='%s %s ' -v d=%d 'index($0, p) == 1 && $4 != "blackhole" { n = ($NF ~ /^[0-9]+$/) ? $NF : 1; if (n == d) print }'`, words, prefix, distance) +
+			` | while read -r l; do vtysh -c 'configure terminal' -c "no $l"; done`
+	}
+	ensure := func(line, clear string) [][]string {
+		return [][]string{{"sh", "-c", "{ vtysh -c 'show running-config' | grep -qxF '" + line + "' || { " + clear + " && vtysh -c 'configure terminal' -c '" + line + "'; }; }"}}
+	}
 	cases := []struct {
 		name string
 		got  [][]string
@@ -30,8 +37,14 @@ func TestFRRRoutesGoThroughStaticd(t *testing.T) {
 			drop6 + " && { vtysh -c 'show running-config' | grep -qxF 'ipv6 route ::/0 fd00:1::2' || { " + clear6 + " && vtysh -c 'configure terminal' -c 'ipv6 route ::/0 fd00:1::2'; }; }"}}},
 		{"remove default v4", d.RemoveDefaultRoute(), [][]string{{"sh", "-c", drop4 + " && " + clear4}}},
 		{"remove default v6", d.RemoveDefaultRoute6(), [][]string{{"sh", "-c", drop6 + " && " + clear6}}},
-		{"static with device", d.AddStaticRoute("10.1.0.0/16", "10.0.0.254", "eth2"), [][]string{{"sh", "-c",
-			"{ vtysh -c 'show running-config' | grep -qxF 'ip route 10.1.0.0/16 10.0.0.254 eth2' || { " + clearNet + " && vtysh -c 'configure terminal' -c 'ip route 10.1.0.0/16 10.0.0.254 eth2'; }; }"}}},
+		{"static with device", d.AddStaticRoute("10.1.0.0/16", "10.0.0.254", "eth2", 0), ensure("ip route 10.1.0.0/16 10.0.0.254 eth2", clearOn("ip route", "10.1.0.0/16", 1))},
+		{"static, distance 1 is the default", d.AddStaticRoute("10.1.0.0/16", "10.0.0.254", "", 1), ensure("ip route 10.1.0.0/16 10.0.0.254", clearOn("ip route", "10.1.0.0/16", 1))},
+		{"static backup, only its distance cleared", d.AddStaticRoute("10.1.0.0/16", "10.0.1.254", "eth3", 200), ensure("ip route 10.1.0.0/16 10.0.1.254 eth3 200", clearOn("ip route", "10.1.0.0/16", 200))},
+		{"static v6 with a distance", d.AddStaticRoute("fd00:99::/64", "fd00:1::2", "", 200), ensure("ipv6 route fd00:99::/64 fd00:1::2 200", clearOn("ipv6 route", "fd00:99::/64", 200))},
+		{"remove static with device, whatever its distance", d.RemoveStaticRoute("10.1.0.0/16", "10.0.0.254", "eth2"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "no ip route 10.1.0.0/16 10.0.0.254 eth2"}}},
+		{"blackhole", d.AddBlackholeRoute("10.9.0.0/16", 0), [][]string{{"vtysh", "-c", "configure terminal", "-c", "ip route 10.9.0.0/16 blackhole"}}},
+		{"blackhole v6 with a distance", d.AddBlackholeRoute("fd00:9::/48", 250), [][]string{{"vtysh", "-c", "configure terminal", "-c", "ipv6 route fd00:9::/48 blackhole 250"}}},
+		{"remove blackhole", d.RemoveBlackholeRoute("10.9.0.0/16"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "no ip route 10.9.0.0/16 blackhole"}}},
 		{"remove static v6", d.RemoveStaticRoute("fd00:99::/64", "fd00:1::2", ""), [][]string{{"vtysh", "-c", "configure terminal", "-c", "no ipv6 route fd00:99::/64 fd00:1::2"}}},
 	}
 	for _, c := range cases {
@@ -81,12 +94,12 @@ func TestFRRRIPFamilies(t *testing.T) {
 	}{
 		{"network v4", d.RIPAddNetwork("10.0.0.0/24", false), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router rip", "-c", "network 10.0.0.0/24"}}},
 		{"network v6", d.RIPAddNetwork("fd00::/64", true), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ripng", "-c", "network fd00::/64"}}},
-		{"redistribute ospf v6", d.RIPRedistribute("ospf", true), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ripng", "-c", "redistribute ospf6"}}},
+		{"redistribute ospf v6", d.RIPRedistribute(capabilities.Redistribution{Source: "ospf"}, true), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ripng", "-c", "redistribute ospf6"}}},
 		{"timers", d.RIPSetTimers(10, 60, 40, false), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router rip", "-c", "timers basic 10 60 40"}}},
 		{"no timers v6", d.RIPRemoveTimers(true), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ripng", "-c", "no timers basic"}}},
 		{"default", d.RIPOriginateDefault(false), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router rip", "-c", "default-information originate"}}},
 		{"no default v6", d.RIPRemoveOriginateDefault(true), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ripng", "-c", "no default-information originate"}}},
-		{"ospf redistribute rip", d.OSPFRedistribute("rip"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf", "-c", "redistribute rip"}}},
+		{"ospf redistribute rip", d.OSPFRedistribute(capabilities.Redistribution{Source: "rip"}), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf", "-c", "redistribute rip"}}},
 	}
 	for _, c := range cases {
 		if !reflect.DeepEqual(c.got, c.want) {
@@ -115,7 +128,8 @@ func TestFRROSPF6(t *testing.T) {
 		{"range", d.OSPF6AddAreaRange("1", "fd00:1::/32"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "area 1 range fd00:1::/32"}}},
 		{"no range", d.OSPF6RemoveAreaRange("1", "fd00:1::/32"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "no area 1 range fd00:1::/32"}}},
 		{"passive", d.OSPF6PassiveInterface("eth1"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "interface eth1", "-c", "ipv6 ospf6 passive"}}},
-		{"redistribute", d.OSPF6Redistribute("ripng"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "redistribute ripng"}}},
+		{"redistribute", d.OSPF6Redistribute(capabilities.Redistribution{Source: "ripng"}), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "redistribute ripng"}}},
+		{"redistribute with a metric and its type", d.OSPF6Redistribute(capabilities.Redistribution{Source: "static", Metric: ptr.To(50), MetricType: 1}), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "redistribute static metric 50 metric-type 1"}}},
 		{"no originate", d.OSPF6RemoveOriginateDefault(), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "no default-information originate"}}},
 	}
 	for _, c := range cases {
@@ -269,22 +283,41 @@ func TestFRRBGP(t *testing.T) {
 		{"neighbor v6 with options", d.BGPAddNeighbor(capabilities.BGPNeighbor{Address: "fd00::2", RemoteAS: 65001, UpdateSource: "eth1", Multihop: 2, Password: "s3cret", NextHopSelf: true, RouteReflectorClient: true, DefaultOriginate: true, V6: true}),
 			bgp("neighbor fd00::2 remote-as 65001", "address-family ipv6 unicast", "neighbor fd00::2 activate", "neighbor fd00::2 route-reflector-client", "neighbor fd00::2 next-hop-self", "neighbor fd00::2 default-originate",
 				"neighbor fd00::2 update-source eth1", "neighbor fd00::2 ebgp-multihop 2", "neighbor fd00::2 password s3cret")},
-		{"no neighbor", d.BGPRemoveNeighbor("10.0.0.2"), bgp("no neighbor 10.0.0.2", "no route-map kubendt-10-0-0-2-in", "no route-map kubendt-10-0-0-2-out")},
+		{"no neighbor", d.BGPRemoveNeighbor("10.0.0.2"), bgp("no neighbor 10.0.0.2", "no route-map kubendt-10-0-0-2-in", "no route-map kubendt-10-0-0-2-out", "no ip prefix-list kubendt-10-0-0-2-in", "no ip prefix-list kubendt-10-0-0-2-out")},
 		{"timers", d.BGPSetTimers(3, 9), bgp("timers bgp 3 9")},
 		{"no timers", d.BGPRemoveTimers(), bgp("no timers bgp")},
 		{"import policy, preference alone", d.BGPSetPolicy(capabilities.BGPPolicy{Neighbor: "10.0.0.2", LocalPreference: ptr.To(200)}), [][]string{append(append([]string{}, conf...),
 			"-c", "router bgp", "-c", "address-family ipv4 unicast", "-c", "neighbor 10.0.0.2 activate",
-			"-c", "route-map kubendt-10-0-0-2-in permit 10", "-c", "no set as-path prepend", "-c", "set local-preference 200", "-c", "no set metric",
-			"-c", "router bgp", "-c", "address-family ipv4 unicast", "-c", "neighbor 10.0.0.2 route-map kubendt-10-0-0-2-in in")}},
+			"-c", "route-map kubendt-10-0-0-2-in permit 10", "-c", "no match ip address prefix-list", "-c", "no set as-path prepend", "-c", "set local-preference 200", "-c", "no set metric",
+			"-c", "router bgp", "-c", "address-family ipv4 unicast", "-c", "neighbor 10.0.0.2 route-map kubendt-10-0-0-2-in in", "-c", "no ip prefix-list kubendt-10-0-0-2-in")}},
 		{"export policy v6, prepend and a med of 0", d.BGPSetPolicy(capabilities.BGPPolicy{Neighbor: "fd00::2", Export: true, MED: ptr.To(0), Prepend: []int{65001, 65001}, V6: true}), [][]string{append(append([]string{}, conf...),
 			"-c", "router bgp", "-c", "address-family ipv6 unicast", "-c", "neighbor fd00::2 activate",
-			"-c", "route-map kubendt-fd00--2-out permit 10", "-c", "no set as-path prepend", "-c", "no set local-preference", "-c", "set as-path prepend 65001 65001", "-c", "set metric 0",
-			"-c", "router bgp", "-c", "address-family ipv6 unicast", "-c", "neighbor fd00::2 route-map kubendt-fd00--2-out out")}},
-		{"no export policy", d.BGPRemovePolicy("10.0.0.2", true, false), bgp("address-family ipv4 unicast", "no neighbor 10.0.0.2 route-map kubendt-10-0-0-2-out out", "no route-map kubendt-10-0-0-2-out")},
+			"-c", "route-map kubendt-fd00--2-out permit 10", "-c", "no match ipv6 address prefix-list", "-c", "no set as-path prepend", "-c", "no set local-preference", "-c", "set as-path prepend 65001 65001", "-c", "set metric 0",
+			"-c", "router bgp", "-c", "address-family ipv6 unicast", "-c", "neighbor fd00::2 route-map kubendt-fd00--2-out out", "-c", "no ipv6 prefix-list kubendt-fd00--2-out")}},
+		{"no export policy", d.BGPRemovePolicy("10.0.0.2", true, false), bgp("address-family ipv4 unicast", "no neighbor 10.0.0.2 route-map kubendt-10-0-0-2-out out", "no route-map kubendt-10-0-0-2-out", "no ip prefix-list kubendt-10-0-0-2-out")},
 		{"network v4", d.BGPAddNetwork("10.1.0.0/24", false), bgp("address-family ipv4 unicast", "network 10.1.0.0/24")},
 		{"no network v6", d.BGPRemoveNetwork("fd00:1::/64", true), bgp("address-family ipv6 unicast", "no network fd00:1::/64")},
-		{"redistribute ospf v6", d.BGPRedistribute("ospf", true), bgp("address-family ipv6 unicast", "redistribute ospf6")},
-		{"redistribute rip v6", d.BGPRedistribute("rip", true), bgp("address-family ipv6 unicast", "redistribute ripng")},
+		{"redistribute ospf v6 with a metric", d.BGPRedistribute(capabilities.Redistribution{Source: "ospf", Metric: ptr.To(0)}, true), bgp("address-family ipv6 unicast", "redistribute ospf6 metric 0")},
+		{"redistribute rip v6, a metric there taken out first", d.BGPRedistribute(capabilities.Redistribution{Source: "rip"}, true), [][]string{{"sh", "-c",
+			"if vtysh -c 'show running-config' | awk -v f=' address-family ipv6 unicast' -v l='  redistribute ripng metric ' " +
+				"'/^ address-family /{in_f = ($0 == f)} in_f && index($0, l) == 1 {m = 1} END{exit !m}'; then " +
+				"vtysh -c 'configure terminal' -c 'router bgp' -c 'address-family ipv6 unicast' -c 'no redistribute ripng'; fi; " +
+				"vtysh -c 'configure terminal' -c 'router bgp' -c 'address-family ipv6 unicast' -c 'redistribute ripng'"}}},
+		{"aggregate", d.BGPAddAggregate("10.1.0.0/16", false, false), bgp("address-family ipv4 unicast", "aggregate-address 10.1.0.0/16")},
+		{"aggregate alone v6", d.BGPAddAggregate("fd00:1::/32", true, true), bgp("address-family ipv6 unicast", "aggregate-address fd00:1::/32 summary-only")},
+		{"no aggregate, absent or not", d.BGPRemoveAggregate("10.1.0.0/16", false), [][]string{{"sh", "-c",
+			"vtysh -c 'configure terminal' -c 'router bgp' -c 'address-family ipv4 unicast' -c 'no aggregate-address 10.1.0.0/16' >/dev/null 2>&1 || true"}}},
+		{"import filter: what is denied, the rest let through", d.BGPSetPolicy(capabilities.BGPPolicy{Neighbor: "10.0.0.2", Deny: []string{"10.9.0.0/16", "0.0.0.0/0"}}), [][]string{append(append([]string{}, conf...),
+			"-c", "router bgp", "-c", "address-family ipv4 unicast", "-c", "neighbor 10.0.0.2 activate",
+			"-c", "no ip prefix-list kubendt-10-0-0-2-in", "-c", "ip prefix-list kubendt-10-0-0-2-in seq 5 deny 10.9.0.0/16 le 32", "-c", "ip prefix-list kubendt-10-0-0-2-in seq 10 deny 0.0.0.0/0",
+			"-c", "ip prefix-list kubendt-10-0-0-2-in seq 15 permit 0.0.0.0/0 le 32",
+			"-c", "route-map kubendt-10-0-0-2-in permit 10", "-c", "match ip address prefix-list kubendt-10-0-0-2-in", "-c", "no set as-path prepend", "-c", "no set local-preference", "-c", "no set metric",
+			"-c", "router bgp", "-c", "address-family ipv4 unicast", "-c", "neighbor 10.0.0.2 route-map kubendt-10-0-0-2-in in")}},
+		{"export filter v6: only what is permitted, less what is denied", d.BGPSetPolicy(capabilities.BGPPolicy{Neighbor: "fd00::2", Export: true, Permit: []string{"fd00:1::/32"}, Deny: []string{"fd00:1:9::/48"}, MED: ptr.To(5), V6: true}), [][]string{append(append([]string{}, conf...),
+			"-c", "router bgp", "-c", "address-family ipv6 unicast", "-c", "neighbor fd00::2 activate",
+			"-c", "no ipv6 prefix-list kubendt-fd00--2-out", "-c", "ipv6 prefix-list kubendt-fd00--2-out seq 5 deny fd00:1:9::/48 le 128", "-c", "ipv6 prefix-list kubendt-fd00--2-out seq 10 permit fd00:1::/32 le 128",
+			"-c", "route-map kubendt-fd00--2-out permit 10", "-c", "match ipv6 address prefix-list kubendt-fd00--2-out", "-c", "no set as-path prepend", "-c", "no set local-preference", "-c", "set metric 5",
+			"-c", "router bgp", "-c", "address-family ipv6 unicast", "-c", "neighbor fd00::2 route-map kubendt-fd00--2-out out")}},
 		{"no redistribute v4", d.BGPRemoveRedistribute("connected", false), bgp("address-family ipv4 unicast", "no redistribute connected")},
 	}
 	for _, c := range cases {
@@ -325,8 +358,9 @@ func TestFRRISIS(t *testing.T) {
 		{"no metric", d.ISISRemoveMetric("eth1"), iface("eth1", "no isis metric")},
 		{"point-to-point", d.ISISSetNetworkType("eth1", "point-to-point"), iface("eth1", "isis network point-to-point")},
 		{"broadcast is the default", d.ISISSetNetworkType("eth1", "broadcast"), iface("eth1", "no isis network point-to-point")},
-		{"redistribute v4", d.ISISRedistribute("connected", "level-2", false), isis("redistribute ipv4 connected level-2")},
-		{"redistribute ospf v6 level-1", d.ISISRedistribute("ospf", "level-1", true), isis("redistribute ipv6 ospf6 level-1")},
+		{"redistribute v4", d.ISISRedistribute(capabilities.Redistribution{Source: "connected"}, "level-2", false), isis("redistribute ipv4 connected level-2")},
+		{"redistribute v4 with a metric", d.ISISRedistribute(capabilities.Redistribution{Source: "static", Metric: ptr.To(30)}, "level-1", false), isis("redistribute ipv4 static level-1 metric 30")},
+		{"redistribute ospf v6 level-1", d.ISISRedistribute(capabilities.Redistribution{Source: "ospf"}, "level-1", true), isis("redistribute ipv6 ospf6 level-1")},
 		{"no redistribute rip v6", d.ISISRemoveRedistribute("rip", "level-2", true), isis("no redistribute ipv6 ripng level-2")},
 		{"default v6", d.ISISOriginateDefault("level-2", true), isis("default-information originate ipv6 level-2 always")},
 		{"no default v4 level-1", d.ISISRemoveOriginateDefault("level-1", false), isis("no default-information originate ipv4 level-1")},

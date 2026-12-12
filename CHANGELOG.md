@@ -19,6 +19,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The hops of a trace carry their `legs`, the link of each step, and mark as estimated the ones no hop answered for, which the graph draws dotted.
 - IS-IS on the FRR and VyOS routers gains a default route, the overload bit, hello timers and passwords.
 - `rip_originate_default`, for RIP and RIPng.
+- Static routes take a `distance`, so a backup route waits behind another to its prefix, and `add_blackhole_route` and `remove_blackhole_route` set a null route.
+- BGP policies take `permit` and `deny`, lists of prefixes that filter what crosses a neighbour, and `bgp_add_aggregate` announces a summary.
+- Redistribution takes a `metric` on the FRR and VyOS routers, and a `metric_type` into OSPF and OSPFv3.
 
 ### Changed
 
@@ -35,6 +38,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Example 9 ends with a BGP policy on its ring.
 - Example 7 moves its lab side to an OSPFv3 stub area and sets a cost on the transit link.
 - Example 9 ends with a default route from every border router and SNAT on them as the way out.
+- On VyOS `add_static_route` honours `device`.
+- Example 6 ends with a backup route behind OSPF and a null route for its block.
+- Example 8 ends with a metric on each redistribution and one organization summarized towards the other.
+- Example 9 ends with aggregates and prefix filters on its ring.
 
 ### Removed
 

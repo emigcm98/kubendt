@@ -30,3 +30,14 @@ func TestCheckKindMAC(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckKindPrefixList(t *testing.T) {
+	if err := checkKind(KindPrefixList, reflect.ValueOf([]string{"10.1.0.0/16", "0.0.0.0/0", "fd00:1::/32", "10.0.0.1/32"})); err != nil {
+		t.Errorf("networks: %v", err)
+	}
+	for _, bad := range []string{"10.1.2.3/16", "10.1.0.0", "fd00:1::1/32", "ten"} {
+		if err := checkKind(KindPrefixList, reflect.ValueOf([]string{"10.1.0.0/16", bad})); err == nil {
+			t.Errorf("prefix %q should be rejected", bad)
+		}
+	}
+}

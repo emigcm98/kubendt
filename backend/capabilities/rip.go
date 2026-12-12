@@ -15,7 +15,7 @@ type RIPCapable interface {
 	RIPRemoveNetwork(network string, v6 bool) [][]string
 	RIPPassiveInterface(iface string, v6 bool) [][]string
 	RIPRemovePassiveInterface(iface string, v6 bool) [][]string
-	RIPRedistribute(source string, v6 bool) [][]string
+	RIPRedistribute(r Redistribution, v6 bool) [][]string
 	RIPRemoveRedistribute(source string, v6 bool) [][]string
 	RIPSetTimers(update, timeout, garbage int, v6 bool) [][]string
 	RIPRemoveTimers(v6 bool) [][]string
@@ -69,13 +69,17 @@ func init() {
 			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
 				return c.RIPRemovePassiveInterface(a.Iface, a.Family == "6"), nil
 			}},
-		actions.Action[RIPCapable]{Type: "rip_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute, actions.Family), State: "rip_redistribute", Key: keyRedistributeFamily,
+		actions.Action[RIPCapable]{Type: "rip_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute, actions.Family, actions.Metric), State: "rip_redistribute", Key: keyRedistributeFamily,
 			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
 				s, err := ripSource(a)
 				if err != nil {
 					return nil, err
 				}
-				return c.RIPRedistribute(s, a.Family == "6"), nil
+				r, err := redistribution(a, s, 1, maxRIPMetric, false)
+				if err != nil {
+					return nil, err
+				}
+				return c.RIPRedistribute(r, a.Family == "6"), nil
 			}},
 		actions.Action[RIPCapable]{Type: "rip_remove_redistribute", Label: "Stop redistributing routes", Params: actions.P(actions.Redistribute, actions.Family), State: "rip_redistribute", Key: keyRedistributeFamily, Clears: true,
 			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {

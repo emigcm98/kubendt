@@ -11,6 +11,7 @@ VyOS + OSPF end-to-end scenario to validate QEMU-based router workflows in KubeN
 - L3 connectivity across multiple routed subnets
 - A firewall on the edge router: a guest LAN kept to the internet, only the web published
 - Loopbacks: an address on `lo` of each router and an added loopback with a network of its own, announced by OSPF
+- A backup static route behind OSPF and a null route for the site's block
 
 ## Prerequisites
 
@@ -52,6 +53,7 @@ Network segments:
 - `network_conf.json`: post-deploy actions (default routes of both families and DNS on the hosts, external IP and DNAT on `router-0 eth4`, SNAT on `router-0 eth0`, static routes including the IPv6 one on `router-1`, OSPF configuration)
 - `network_conf_firewall.json`: step 11, the firewall on `router-0`
 - `network_conf_loopbacks.json`: step 12, the loopbacks of both routers
+- `network_conf_backup_route.json`: step 13, the backup routes and the null route of `router-0`
 - `files/`: ready-to-use content for the file that must exist in the Namespace File Manager before importing the topology
 
 The `files/` directory has this structure:
@@ -271,6 +273,27 @@ Notes on the loopbacks:
 - `add_loopback` creates another one, named `dum<N>` (`dum0`, `dum1`), with an address if given, and `remove_loopback` deletes it with what was configured on it. VyOS has them under `interfaces dummy`, the FRR and Linux routers as dummy links (example 9 uses them on FRR). No link end can be named `dum<N>`.
 - A router ID is a number, not an address: `ospf_set_router_id` with the address on `lo` is the usual pairing, left as it was here so the adjacency of step 7 is not restarted.
 
+### 13. A backup route and a null route
+
+`router-0` knows LAN 2 and LAN 3 through OSPF alone. This step puts a static route behind each, on distance 200, which the router keeps aside while OSPF (distance 110) has the prefix and uses when OSPF loses it, and a null route for the whole `10.0.0.0/16`, so a packet for a LAN the site does not have dies on the edge router and does not leave through its SNAT.
+
+- Load `network_conf_backup_route.json`.
+- Panel of `router-0`, tab **State**, **Routes**: `10.0.2.0/24` and `10.0.3.0/24` still by OSPF, each with a static twin that is not installed, and `10.0.0.0/16` static with no gateway.
+- Silence OSPF on the transit link: load a network conf with `ospf_remove_no_passive` and `iface: eth1` on `router-0`. After the dead interval, 40 s, the neighbour is gone and **Routes** shows the two prefixes as static, distance 200. From `host-0`:
+
+  ```bash
+  ping -c 3 10.0.2.10    # still answers, over the backup route
+  ```
+
+- `ospf_no_passive` with `iface: eth1` brings the adjacency back, and OSPF takes the two prefixes again.
+- From `router-0`'s console, `show ip route 10.0.77.1`, a LAN nobody has: it matches `10.0.0.0/16` and is `unreachable (blackhole)`. Before this step it followed the default route out of the topology.
+
+Notes on the routes:
+
+- `add_static_route` takes a `distance`, 1 to 255. Routes to one prefix on different distances stand side by side and the lowest is the one in use; sent again, a route takes the distance of the last call. On a plain Linux node, which has no distance, it is the route's metric.
+- Both backups name their `device`, which ties each to its cable: when the cable goes down the route goes with it, and the next one to the prefix takes over.
+- `add_blackhole_route` and `remove_blackhole_route` take a prefix, and a `distance` too. VyOS and FRR refuse a blackhole on the distance of a gateway to the same prefix: behind it, on a higher one, it is the last resort when the gateway goes.
+
 ## Troubleshooting
 
 - QEMU-based pods boot slower than regular pods. If `router-0` or `router-1` appear `Running` but are not yet Ready or reachable via serial shell, wait a few more seconds for the VyOS VM to finish booting.
@@ -282,4 +305,4 @@ Notes on the loopbacks:
 - If `wget` to `web-server` returns a default nginx page instead of your content, verify the `web-server/index.html` file was created in the namespace file manager before importing the topology.
 - If a path stops after step 11, **Firewall rules** on `router-0` shows each rule with its counter; a rule that should match and stays at zero has its interfaces swapped (`in_iface` is where the packet came in) or names the address the packet had before the DNAT. Setting the policies back to `accept` opens the router while looking.
 
-> Last reviewed: 11 Dec 2026
+> Last reviewed: 12 Dec 2026

@@ -1,4 +1,10 @@
 {
+  "add_blackhole_route": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","ip route replace blackhole 10.9.0.0/16 metric 250 \u0026\u0026 ip route show 10.9.0.0/16 | while read -r a rest; do case \"$a $rest\" in \"blackhole \"*) ;; *) continue;; esac; case \"$rest\" in *\"metric \"*) m=${rest##*metric }; m=${m%% *};; *) m=0;; esac; [ \"$m\" = 250 ] || ip route del blackhole 10.9.0.0/16 metric \"$m\"; done"]
+    ]
+  },
   "add_dns_nameserver": {
     "executor": "kubectl",
     "commands": [
@@ -42,7 +48,7 @@
   "add_static_route": {
     "executor": "kubectl",
     "commands": [
-      ["ip","route","replace","10.1.0.0/16","via","10.0.0.254","dev","eth1"]
+      ["sh","-c","ip route replace 10.1.0.0/16 via 10.0.0.254 dev eth1 \u0026\u0026 ip route show 10.1.0.0/16 | while read -r a rest; do case \"$a $rest\" in *\" via 10.0.0.254 \"*|*\" via 10.0.0.254\") ;; *) continue;; esac; case \"$rest\" in *\"metric \"*) m=${rest##*metric }; m=${m%% *};; *) m=0;; esac; [ \"$m\" = 0 ] || ip route del 10.1.0.0/16 via 10.0.0.254 dev eth1 metric \"$m\"; done"]
     ]
   },
   "add_vlan_subinterface": {
@@ -53,9 +59,11 @@
       ["ip","addr","replace","10.0.10.1/24","dev","eth1.10"]
     ]
   },
+  "bgp_add_aggregate": { "unsupported": true },
   "bgp_add_neighbor": { "unsupported": true },
   "bgp_add_network": { "unsupported": true },
   "bgp_redistribute": { "unsupported": true },
+  "bgp_remove_aggregate": { "unsupported": true },
   "bgp_remove_export_policy": { "unsupported": true },
   "bgp_remove_import_policy": { "unsupported": true },
   "bgp_remove_neighbor": { "unsupported": true },
@@ -229,6 +237,12 @@
   "ospf_set_priority": { "unsupported": true },
   "ospf_set_router_id": { "unsupported": true },
   "ospf_set_timers": { "unsupported": true },
+  "remove_blackhole_route": {
+    "executor": "kubectl",
+    "commands": [
+      ["ip","route","del","blackhole","10.9.0.0/16"]
+    ]
+  },
   "remove_controller": { "unsupported": true },
   "remove_default_route": {
     "executor": "kubectl",

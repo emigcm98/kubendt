@@ -146,9 +146,19 @@ definitions:
         type: integer
       default_originate:
         type: boolean
+      deny:
+        items:
+          type: string
+        type: array
       device:
         example: /dev/net/tun
         type: string
+      distance:
+        description: |-
+          Distance ranks a static route against the others to its prefix, the
+          lowest first: a backup route takes a higher one.
+        example: 200
+        type: integer
       dns_domain:
         example: example.local
         type: string
@@ -259,6 +269,15 @@ definitions:
       med:
         example: 50
         type: integer
+      metric:
+        description: |-
+          The metric redistributed routes get, 0 being a value for some
+          protocols, and OSPF's external type, 1 or 2.
+        example: 20
+        type: integer
+      metric_type:
+        example: 1
+        type: integer
       mode:
         example: rstp
         type: string
@@ -299,6 +318,13 @@ definitions:
       password:
         example: s3cret
         type: string
+      permit:
+        description: |-
+          The prefixes a policy lets through or stops, each with the more
+          specific ones inside it, and an aggregate announced alone.
+        items:
+          type: string
+        type: array
       pool:
         example: 172.22.19.0/24
         type: string
@@ -348,6 +374,8 @@ definitions:
         items:
           type: string
         type: array
+      summary_only:
+        type: boolean
       table:
         description: |-
           P4: a table, one of its actions, the match fields and the action's

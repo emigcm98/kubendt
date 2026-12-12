@@ -4051,9 +4051,20 @@
                 "default_originate": {
                     "type": "boolean"
                 },
+                "deny": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "device": {
                     "type": "string",
                     "example": "/dev/net/tun"
+                },
+                "distance": {
+                    "description": "Distance ranks a static route against the others to its prefix, the\nlowest first: a backup route takes a higher one.",
+                    "type": "integer",
+                    "example": 200
                 },
                 "dns_domain": {
                     "type": "string",
@@ -4179,6 +4190,15 @@
                     "type": "integer",
                     "example": 50
                 },
+                "metric": {
+                    "description": "The metric redistributed routes get, 0 being a value for some\nprotocols, and OSPF's external type, 1 or 2.",
+                    "type": "integer",
+                    "example": 20
+                },
+                "metric_type": {
+                    "type": "integer",
+                    "example": 1
+                },
                 "mode": {
                     "type": "string",
                     "example": "rstp"
@@ -4227,6 +4247,13 @@
                 "password": {
                     "type": "string",
                     "example": "s3cret"
+                },
+                "permit": {
+                    "description": "The prefixes a policy lets through or stops, each with the more\nspecific ones inside it, and an aggregate announced alone.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "pool": {
                     "type": "string",
@@ -4290,6 +4317,9 @@
                     "items": {
                         "type": "string"
                     }
+                },
+                "summary_only": {
+                    "type": "boolean"
                 },
                 "table": {
                     "description": "P4: a table, one of its actions, the match fields and the action's\nparameters as simple_switch_CLI takes them, values separated by spaces.\nAction is also a firewall rule's verdict or a chain's policy.",

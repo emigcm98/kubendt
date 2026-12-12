@@ -24,7 +24,7 @@ type ISISCapable interface {
 	ISISRemoveMetric(iface string) [][]string
 	ISISSetNetworkType(iface, networkType string) [][]string
 	ISISRemoveNetworkType(iface string) [][]string
-	ISISRedistribute(source, level string, v6 bool) [][]string
+	ISISRedistribute(r Redistribution, level string, v6 bool) [][]string
 	ISISRemoveRedistribute(source, level string, v6 bool) [][]string
 	ISISOriginateDefault(level string, v6 bool) [][]string
 	ISISRemoveOriginateDefault(level string, v6 bool) [][]string
@@ -168,7 +168,7 @@ func init() {
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
 				return c.ISISRemoveNetworkType(a.Iface), nil
 			}},
-		actions.Action[ISISCapable]{Type: "isis_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute, actions.Family, actions.Level), State: "isis_redistribute", Key: keyRedistributeFamilyLevel,
+		actions.Action[ISISCapable]{Type: "isis_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute, actions.Family, actions.Level, actions.Metric), State: "isis_redistribute", Key: keyRedistributeFamilyLevel,
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
 				s, err := isisSource(a)
 				if err != nil {
@@ -177,7 +177,11 @@ func init() {
 				if _, err := isisLevel(a, []string{"level-1", "level-2"}); err != nil {
 					return nil, err
 				}
-				return c.ISISRedistribute(s, isisRedistributeLevel(a), a.Family == "6"), nil
+				r, err := redistribution(a, s, 0, maxISISMetric, false)
+				if err != nil {
+					return nil, err
+				}
+				return c.ISISRedistribute(r, isisRedistributeLevel(a), a.Family == "6"), nil
 			}},
 		actions.Action[ISISCapable]{Type: "isis_remove_redistribute", Label: "Stop redistributing routes", Params: actions.P(actions.Redistribute, actions.Family, actions.Level), State: "isis_redistribute", Key: keyRedistributeFamilyLevel, Clears: true,
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {

@@ -3,7 +3,7 @@
 Two organizations, each with its own interior routing, joined by a border router that redistributes between them: organization A runs RIPv2 over a mesh of six routers, organization B runs OSPFv2 in four areas, and the example walks through the classic exercises on such a network (routing tables, DR and BDR, stub and totally stubby areas, summarization, redistribution, LSA types). It exercises:
 
 - The whole RIP and OSPF surface of KubeNDT on FRR: networks, passive interfaces, point-to-point links, priority, cost, area types, area ranges, authentication, redistribution
-- A 27 pod, 32 link topology deployed and configured from four files
+- A 27 pod, 32 link topology deployed and configured from five files
 - Routing tables, neighbours and traceroutes read from the routers' consoles, link failures and captures from the UI
 - Every link between two routers is a serial line (`kind: serial`, 1.544 Mbit/s each way) and the rest FastEthernet (`kind: fastethernet`). FRR is told each speed, so OSPF's costs in B follow the cables: 50000 for a serial, 1000 for a LAN. It needs KubeNDT Meshnet with link kinds (`supported` in `GET /network/link-kinds`); on another Meshnet drop the `kind` fields of the topology file.
 
@@ -67,8 +67,9 @@ The OSPF router IDs are `172.22.19.1` to `172.22.19.6` for RB1 to RB6, taken fro
 - `network_conf_ospf.json`: organization B: hosts, switches and OSPF with its four areas on the six routers, the ABRs summarizing their areas included
 - `network_conf_ospf_advanced.json`: the OSPF features on top of the base: DR and BDR on LAN B3, stub and totally stubby areas, a cost that moves a path, MD5 on the backbone links
 - `network_conf_redistribute.json`: RIP on the A-B link and the two redistribution lines on `rb-0`, the step that joins the organizations
+- `network_conf_metrics.json`: step 8, a metric on each redistribution and B as one route towards A
 
-Apply them in that order. After the first two each organization routes within itself and knows nothing of the other; the third changes how B routes inside; the fourth joins them.
+Apply them in that order. After the first two each organization routes within itself and knows nothing of the other; the third changes how B routes inside; the fourth joins them; the fifth is step 8.
 
 ## Notable Characteristics
 
@@ -79,7 +80,7 @@ Apply them in that order. After the first two each organization routes within it
 - The path from RB4 to LAN B5 is moved onto RB6 with cost alone: `ospf_set_cost` 100 on both ends of the RB3-RB6 and RB6-RB5 links, 200 together against the 50000 of the serial RB3-RB5.
 - Each ABR summarizes its areas with `ospf_add_area_range`, which is what the addressing was designed for; `rb-1` (RB2) sees two inter-area prefixes for areas 2 and 3 instead of six. The ranges sit in the base OSPF file, before the network statements, on purpose: FRR's ospfd crashes when a range summary arrives at an ABR that already announced the subnets it covers (see Troubleshooting), so on FRR the ranges go in with the networks, never on a converged network.
 - The backbone links carry MD5 authentication (`ospf_set_authentication`, key `area0key`).
-- `rb-0` (RB1) is the ASBR: it speaks RIP on the A-B link and redistributes each protocol into the other. A's prefixes reach B as `E2` routes, B's aggregates reach A as RIP routes.
+- `rb-0` (RB1) is the ASBR: it speaks RIP on the A-B link and redistributes each protocol into the other. A's prefixes reach B as `E2` routes, B's aggregates reach A as RIP routes, until step 8 gives each side a metric and A one route for all of B.
 - The RIP side has no router IDs and no areas: its identity is the set of networks each router announces.
 
 ## Step-By-Step (UI)
@@ -205,6 +206,18 @@ Create a namespace (e.g. `two-orgs` or any name you prefer).
 
 Capture on the RB1-RB3 link (`rb-0 eth3`) from the link's menu and filter `ospf`: router LSAs (type 1) and network LSAs (type 2, from the DR of LAN B3 flooded into area 2 only, so look at `rb-2 eth3` for those), summary LSAs (type 3, the aggregates from the ABRs), ASBR summary LSAs (type 4, `rb-2` telling area 3 where the ASBR is) and AS external LSAs (type 5, A's prefixes from `rb-0`). A link down and up on a backbone link makes them all reflood.
 
+### 8. A metric and a summary at the border
+
+`rb-0` joined the organizations with its two redistribution lines bare: A's prefixes entered OSPF as `E2` at a flat 20, and B's entered RIP one by one, a hop away. Here each redistribution gets a metric, and RIP gets B as one route.
+
+- Load `network_conf_metrics.json`.
+- On `rb-1` (RB2), `vtysh -c "show ip ospf route"`: A's prefixes are `N E1` now. A type 2 metric stays what the border gave it wherever the route is seen; a type 1 starts at the 100 of `rb-0` and adds the way to it, so a router between two borders would pick the nearer.
+- On `ra-3` (RA4), `vtysh -c "show ip rip"`: one route for all of B, `172.22.16.0/22`, at metric 8, the 5 `rb-0` gives it and the three hops to it. The four routes of step 6 are gone.
+- The summary is a blackhole route on `rb-0`, which RIP redistributes as `static`: RIP has no summary for what it redistributes, so the border holds the block as a route of its own. What A sends to a network B does not have stops there. On `rb-0`, `vtysh -c "show ip route 172.22.18.1"` matches the /22 and is `unreachable (blackhole)`, while every network B does have is a longer prefix from OSPF.
+- `ping -c 3 172.22.16.170` from `ha-1` still reaches `hb-3`.
+
+`ospf_redistribute`, `ospf6_redistribute`, `rip_redistribute`, `isis_redistribute` and `bgp_redistribute` take a `metric`, and the two of OSPF a `metric_type`, 1 or 2. Sent again without them, the redistribution goes back to the router's own values. `add_blackhole_route` takes a prefix, and a `distance` as `add_static_route` does.
+
 ## Experiments
 
 - **RIP convergence.** Take `ra-3 eth1` (the link to RA1) down from the link menu and watch `show ip rip` on `ra-3`: the routes through RA1 age out after the timeout (180 s) or are replaced earlier by RA3's updates; `rip_set_timers` with `timers: {"update": 5, "timeout": 30, "garbage": 20}` on the six routers turns that into seconds. Poison reverse is off by default in FRR; `show running-config` shows no `split-horizon poisoned-reverse`.
@@ -218,4 +231,4 @@ Capture on the RB1-RB3 link (`rb-0 eth3`) from the link's menu and filter `ospf`
 - The range summaries carry the last address of their block as Link State ID in `show ip ospf database summary` (`172.22.16.127` for `172.22.16.64/26`): the driver sets them that way on purpose, see the troubleshooting guide. Do not add a range to this network once it has converged: the other ABR already announced the covered subnets and FRR's ospfd crashes when it re-summarizes them (FRR 9.1 to 10.7.1). Ranges go with the network statements, as here.
 - If RIP on `ra-3` never shows B's prefixes, check `rb-0` has `rip_add_network 172.22.50.196/30` and `rip_redistribute ospf` applied (`show running-config` under `router rip`) and wait one update.
 
-> Last reviewed: 3 Dec 2026
+> Last reviewed: 12 Dec 2026

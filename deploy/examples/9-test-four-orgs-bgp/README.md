@@ -7,7 +7,8 @@ Four organizations, each with its own interior routing, joined in a ring by eBGP
 - Loopbacks in organization B: its router IDs become addresses on `lo` that the other organizations reach
 - BGP policy on the ring: one organization prefers a transit with a local preference, another prepends its AS toward a neighbour
 - A default route from every border router, each in its organization's protocol, and SNAT on the borders as the way out
-- A 32 pod, 36 link topology deployed and configured from ten files, read back from the State tab of the node panel (BGP and IS-IS neighbours, BGP and kernel routes) and the routers' consoles
+- Aggregates and prefix filters on the ring: three organizations announce one prefix each, and two say what they will not carry
+- A 32 pod, 36 link topology deployed and configured from eleven files, read back from the State tab of the node panel (BGP and IS-IS neighbours, BGP and kernel routes) and the routers' consoles
 
 ## Topology Overview
 
@@ -73,14 +74,15 @@ The ring, `172.31.0.0/28`, one /30 per border link, each a serial line between t
 - `network_conf_b_loopbacks.json`: step 9, the loopbacks of organization B
 - `network_conf_bgp_policy.json`: step 10, a local preference on `ra-0` and a prepend on `rd-0`
 - `network_conf_defaults.json`: step 11, a default route from each border and SNAT on its cluster interface
+- `network_conf_bgp_filters.json`: step 12, an aggregate on three borders and prefix filters on two
 
-Apply them in that order. After the first four each organization routes within itself and knows nothing of the others; the fifth gives D a way out; the sixth joins the four; the last three are steps 9, 10 and 11.
+Apply them in that order. After the first four each organization routes within itself and knows nothing of the others; the fifth gives D a way out; the sixth joins the four; the last four are steps 9 to 12.
 
 ## Notable Characteristics
 
 - Four interior protocols, each kept quiet towards the hosts in its own way: RIP with `rip_passive_interface` on the LAN, OSPF with `ospf_passive_default` and `ospf_no_passive` on the router links, IS-IS with `isis_passive_interface`. OSPF and IS-IS make every router link `point-to-point`, so no DR or DIS is elected on them.
 - IS-IS runs level 2 only, one area per organization, and carries one address family per organization: `isis_add_interface` without `family` puts an interface in IS-IS for IPv4 (C), with `family: "6"` for IPv6 (D). The NET of each router ends in its replica number.
-- Only the border routers speak BGP. Each one redistributes its IGP into BGP (`bgp_redistribute`) and BGP back into its IGP (`rip_redistribute`, `ospf_redistribute`, `isis_redistribute` with `bgp`), so the interior routers of A learn C's LANs as RIP routes, B's as OSPF `E2` routes, C's as IS-IS routes, with no idea the ring exists. The border's own links are not redistributed (`connected` would carry the pods' management network along), so a border's /30s stay private to its organization, as in example 8. `rd-0` announces its pool with `bgp_add_network` instead, since D has no IPv4 IGP to redistribute.
+- Only the border routers speak BGP. Each one redistributes its IGP into BGP (`bgp_redistribute`) and BGP back into its IGP (`rip_redistribute`, `ospf_redistribute`, `isis_redistribute` with `bgp`), so the interior routers of A learn C's LANs as RIP routes, B's as OSPF `E2` routes, C's as IS-IS routes, with no idea the ring exists; from step 12 an organization is one /16 to the others. The border's own links are not redistributed (`connected` would carry the pods' management network along), so a border's /30s stay private to its organization, as in example 8. `rd-0` announces its pool with `bgp_add_network` instead, since D has no IPv4 IGP to redistribute.
 - NAT64 is tayga from the toolbox: `nat64_enable` with the pool creates the `nat64` tun device, starts the translator, which takes the first pool address as its own, and routes the pool and the prefix into the device once the translator holds it. The prefix reaches `rd-1` to `rd-3` by `isis_redistribute` of the `kernel` routes for IPv6, so the hosts of D route `64:ff9b::/96` to the border like any other prefix. A host of A answers to a pool address, which the ring carries back to `rd-0`.
 - The ring gives every pair of organizations two paths. BGP prefers the shorter AS path, so A reaches B and D directly and C through one of them; which one is the tie-break between two equal paths, visible in `show ip bgp` on `ra-0`, until step 10 settles it with a policy.
 - Nothing in D but `rd-0` has an IPv4 address on the topology (the pods keep their IPv4 `eth0` for Kubernetes). The hosts ping, trace and fetch over IPv6 only.
@@ -264,9 +266,22 @@ So far an organization knows the prefixes of the other three and nothing else: a
 
 IS-IS takes three more things this example does not use: `isis_set_overload_bit`, for a router that stays in the topology and carries nobody's traffic, `isis_set_timers` with the hello interval and multiplier of an interface, and passwords, `isis_set_authentication` on an interface and `isis_set_area_authentication` for the LSPs of a level.
 
+### 12. Summaries and filters on the ring
+
+Every border has announced its organization network by network, and taken whatever its neighbours offered. Here A, B and C announce one prefix each, their /16, and two of them say what they will not carry: A stops offering B a way to D's pool, and C takes from D nothing but the pool, so D is no transit for it.
+
+- Load `network_conf_bgp_filters.json`.
+- Panel of `rb-0`, **State**, **BGP routes**: A is `172.16.0.0/16` and C `172.18.0.0/16`, with none of their LANs. `172.19.0.0/24` has one path left, through C: the one through A of step 10 is gone, since `ra-0` denies the pool in what it exports to `rb-0`.
+- Panel of `rc-0`, **BGP routes**: from `172.31.0.10` (`rd-0`) only `172.19.0.0/24`. A's /16 comes through B alone, where D offered a path too.
+- Panel of `ra-2`, **Routes**: B and C are one RIP route each, `172.17.0.0/16` and `172.18.0.0/16`.
+- The pings of step 8 still answer. `ha-0` reaches `hc-1` through D, as step 10 left it, and the replies come back through B: C no longer hears of A from D.
+- On `ra-0`, `vtysh -c "show ip route 172.16.77.1"`, a network A does not have: it matches `172.16.0.0/16` and is `unreachable (blackhole)`. A router holds a null route for the aggregate it announces, so what no LAN matches dies at the border and does not follow the default of step 11 out of the topology.
+
+`bgp_add_aggregate` takes a `cidr` and announces it while the router has a more specific prefix in its BGP table, next to them or, with `summary_only`, in their place; `bgp_remove_aggregate` takes it back. A policy takes `permit` and `deny`, lists of prefixes, next to what it sets. A prefix stands for itself and what is inside it (`0.0.0.0/0` for the default route alone), what is denied is looked at first, and with a `permit` list nothing else passes.
+
 ## Experiments
 
-- **Break the ring.** Disable `ra-0 eth1` (the D-A link) from the interface menu: `ra-0` loses its session with `rd-0` and the routes it preferred with it, so C's LANs come back through B and D's pool is three ASes away. Enable the interface again and the preferred paths return.
+- **Break the ring.** Disable `ra-0 eth1` (the D-A link) from the interface menu: `ra-0` loses its session with `rd-0` and the routes it preferred with it, so C comes back through B and D's pool is three ASes away. Enable the interface again and the preferred paths return.
 - **Restart the NAT64.** Restart `rd-0` from its menu: IS-IS, BGP and the translator are replayed, the two sessions come back and `hd-0` reaches `ha-0` again within a minute.
 - **An IPv6 island.** Remove the NAT64 (`nat64_disable` on `rd-0` through **Load network conf**): D keeps routing inside and loses the other three, since nothing in D has an IPv4 address to send from.
 

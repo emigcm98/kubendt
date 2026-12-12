@@ -1,4 +1,5 @@
 {
+  "add_blackhole_route": { "unsupported": true },
   "add_dns_nameserver": { "unsupported": true },
   "add_dns_search": { "unsupported": true },
   "add_flow": {
@@ -24,9 +25,11 @@
   "add_static_neighbor": { "unsupported": true },
   "add_static_route": { "unsupported": true },
   "add_vlan_subinterface": { "unsupported": true },
+  "bgp_add_aggregate": { "unsupported": true },
   "bgp_add_neighbor": { "unsupported": true },
   "bgp_add_network": { "unsupported": true },
   "bgp_redistribute": { "unsupported": true },
+  "bgp_remove_aggregate": { "unsupported": true },
   "bgp_remove_export_policy": { "unsupported": true },
   "bgp_remove_import_policy": { "unsupported": true },
   "bgp_remove_neighbor": { "unsupported": true },
@@ -155,6 +158,7 @@
   "ospf_set_priority": { "unsupported": true },
   "ospf_set_router_id": { "unsupported": true },
   "ospf_set_timers": { "unsupported": true },
+  "remove_blackhole_route": { "unsupported": true },
   "remove_controller": {
     "executor": "kubectl",
     "commands": [

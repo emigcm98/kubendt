@@ -1,0 +1,27 @@
+{
+    "targets": [
+        {
+            "pod": "router-0",
+            "actions": [
+                {
+                    "type": "add_static_route",
+                    "dst_cidr": "10.0.2.0/24",
+                    "gateway": "10.0.10.2",
+                    "device": "eth1",
+                    "distance": 200
+                },
+                {
+                    "type": "add_static_route",
+                    "dst_cidr": "10.0.3.0/24",
+                    "gateway": "10.0.10.2",
+                    "device": "eth1",
+                    "distance": 200
+                },
+                {
+                    "type": "add_blackhole_route",
+                    "dst_cidr": "10.0.0.0/16"
+                }
+            ]
+        }
+    ]
+}

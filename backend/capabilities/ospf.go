@@ -20,7 +20,7 @@ type OSPFCapable interface {
 	OSPFRemoveOriginateDefault() [][]string
 	OSPFMTUIgnore(iface string) [][]string
 	OSPFRemoveMTUIgnore(iface string) [][]string
-	OSPFRedistribute(source string) [][]string
+	OSPFRedistribute(r Redistribution) [][]string
 	OSPFRemoveRedistribute(source string) [][]string
 	OSPFSetCost(iface string, cost int) [][]string
 	OSPFRemoveCost(iface string) [][]string
@@ -151,13 +151,17 @@ func init() {
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
 				return c.OSPFRemoveMTUIgnore(a.Iface), nil
 			}},
-		actions.Action[OSPFCapable]{Type: "ospf_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute), State: "ospf_redistribute", Key: keyRedistribute,
+		actions.Action[OSPFCapable]{Type: "ospf_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute, actions.Metric, actions.MetricType), State: "ospf_redistribute", Key: keyRedistribute,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
 				s, err := ospfSource(a)
 				if err != nil {
 					return nil, err
 				}
-				return c.OSPFRedistribute(s), nil
+				r, err := redistribution(a, s, 0, maxOSPFMetric, true)
+				if err != nil {
+					return nil, err
+				}
+				return c.OSPFRedistribute(r), nil
 			}},
 		actions.Action[OSPFCapable]{Type: "ospf_remove_redistribute", Label: "Stop redistributing routes", Params: actions.P(actions.Redistribute), State: "ospf_redistribute", Key: keyRedistribute, Clears: true,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {

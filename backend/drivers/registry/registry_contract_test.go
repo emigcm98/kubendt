@@ -14,21 +14,23 @@ func (l2stub) LinkDown(string) [][]string { return nil }
 
 type l3stub struct{}
 
-func (l3stub) SetIP(string, string) [][]string                     { return nil }
-func (l3stub) ReplaceIP(string, string) [][]string                 { return nil }
-func (l3stub) RemoveIP(string, string) [][]string                  { return nil }
-func (l3stub) SetDefaultRoute(string) [][]string                   { return nil }
-func (l3stub) RemoveDefaultRoute() [][]string                      { return nil }
-func (l3stub) AddStaticRoute(string, string, string) [][]string    { return nil }
-func (l3stub) RemoveStaticRoute(string, string, string) [][]string { return nil }
-func (l3stub) AddStaticNeighbor(string, string, string) [][]string { return nil }
-func (l3stub) RemoveStaticNeighbor(string, string) [][]string      { return nil }
-func (l3stub) AddDNSNameserver(string) [][]string                  { return nil }
-func (l3stub) RemoveDNSNameserver(string) [][]string               { return nil }
-func (l3stub) AddDNSSearch(string) [][]string                      { return nil }
-func (l3stub) RemoveDNSSearch(string) [][]string                   { return nil }
-func (l3stub) SetDNS([]string, []string) [][]string                { return nil }
-func (l3stub) ClearDNS() [][]string                                { return nil }
+func (l3stub) SetIP(string, string) [][]string                       { return nil }
+func (l3stub) ReplaceIP(string, string) [][]string                   { return nil }
+func (l3stub) RemoveIP(string, string) [][]string                    { return nil }
+func (l3stub) SetDefaultRoute(string) [][]string                     { return nil }
+func (l3stub) RemoveDefaultRoute() [][]string                        { return nil }
+func (l3stub) AddStaticRoute(string, string, string, int) [][]string { return nil }
+func (l3stub) RemoveStaticRoute(string, string, string) [][]string   { return nil }
+func (l3stub) AddBlackholeRoute(string, int) [][]string              { return nil }
+func (l3stub) RemoveBlackholeRoute(string) [][]string                { return nil }
+func (l3stub) AddStaticNeighbor(string, string, string) [][]string   { return nil }
+func (l3stub) RemoveStaticNeighbor(string, string) [][]string        { return nil }
+func (l3stub) AddDNSNameserver(string) [][]string                    { return nil }
+func (l3stub) RemoveDNSNameserver(string) [][]string                 { return nil }
+func (l3stub) AddDNSSearch(string) [][]string                        { return nil }
+func (l3stub) RemoveDNSSearch(string) [][]string                     { return nil }
+func (l3stub) SetDNS([]string, []string) [][]string                  { return nil }
+func (l3stub) ClearDNS() [][]string                                  { return nil }
 
 type switchstub struct{}
 

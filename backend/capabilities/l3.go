@@ -20,8 +20,13 @@ type L3Capable interface {
 	RemoveIP(iface, cidr string) [][]string
 	SetDefaultRoute(gateway string) [][]string
 	RemoveDefaultRoute() [][]string
-	AddStaticRoute(dstCIDR, via, dev string) [][]string
+	// Routes to one prefix on different distances stand side by side, the
+	// lowest in use, so a backup takes a higher one. 0 is the node's default.
+	AddStaticRoute(dstCIDR, via, dev string, distance int) [][]string
 	RemoveStaticRoute(dstCIDR, via, dev string) [][]string
+	// A blackhole route drops what it matches.
+	AddBlackholeRoute(dstCIDR string, distance int) [][]string
+	RemoveBlackholeRoute(dstCIDR string) [][]string
 	// A static neighbor maps an address on the interface to a MAC, for a
 	// next hop that answers no ARP or NDP.
 	AddStaticNeighbor(iface, address, mac string) [][]string
@@ -34,6 +39,13 @@ type L3Capable interface {
 	// ClearDNS puts back what the node started with.
 	SetDNS(servers, search []string) [][]string
 	ClearDNS() [][]string
+}
+
+func routeDistance(a types.ActionEntry) error {
+	if a.Distance > 255 {
+		return fmt.Errorf("%s: distance must be between 1 and 255, got %d", a.Type, a.Distance)
+	}
+	return nil
 }
 
 func init() {
@@ -58,13 +70,27 @@ func init() {
 				}
 				return r.RemoveDefaultRoute6(), nil
 			}},
-		actions.Action[L3Capable]{Type: "add_static_route", Label: "Add static route", Params: actions.P(actions.DstCIDR, actions.Gateway, actions.Device.Optional()), State: "static_route", Key: keyStaticRoute,
+		actions.Action[L3Capable]{Type: "add_static_route", Label: "Add static route", Params: actions.P(actions.DstCIDR, actions.Gateway, actions.Device.Optional(), actions.Distance), State: "static_route", Key: keyStaticRoute,
 			Run: func(c L3Capable, a types.ActionEntry) ([][]string, error) {
-				return c.AddStaticRoute(a.DstCIDR, a.Gateway, a.Device), nil
+				if err := routeDistance(a); err != nil {
+					return nil, err
+				}
+				return c.AddStaticRoute(a.DstCIDR, a.Gateway, a.Device, a.Distance), nil
 			}},
 		actions.Action[L3Capable]{Type: "remove_static_route", Label: "Remove static route", Params: actions.P(actions.DstCIDR, actions.Gateway, actions.Device.Optional()), State: "static_route", Key: keyStaticRoute, Clears: true,
 			Run: func(c L3Capable, a types.ActionEntry) ([][]string, error) {
 				return c.RemoveStaticRoute(a.DstCIDR, a.Gateway, a.Device), nil
+			}},
+		actions.Action[L3Capable]{Type: "add_blackhole_route", Label: "Add blackhole route", Params: actions.P(actions.DstCIDR, actions.Distance), State: "blackhole_route", Key: keyDstCIDR,
+			Run: func(c L3Capable, a types.ActionEntry) ([][]string, error) {
+				if err := routeDistance(a); err != nil {
+					return nil, err
+				}
+				return c.AddBlackholeRoute(a.DstCIDR, a.Distance), nil
+			}},
+		actions.Action[L3Capable]{Type: "remove_blackhole_route", Label: "Remove blackhole route", Params: actions.P(actions.DstCIDR), State: "blackhole_route", Key: keyDstCIDR, Clears: true,
+			Run: func(c L3Capable, a types.ActionEntry) ([][]string, error) {
+				return c.RemoveBlackholeRoute(a.DstCIDR), nil
 			}},
 		actions.Action[L3Capable]{Type: "add_static_neighbor", Label: "Add static neighbor", Params: actions.P(actions.Iface, actions.Neighbor, actions.MAC), State: "static_neighbor", Key: keyStaticNeighbor,
 			Run: func(c L3Capable, a types.ActionEntry) ([][]string, error) {

@@ -103,6 +103,16 @@ def inspect_row(ns, pod, what, **want):
         return bool(hit), hit[:1] if hit else (near or rows[:3])
     return f
 
+def inspect_no_row(ns, pod, what, **row):
+    """No row with every given column at the given value; an inspection that does not answer is not a pass."""
+    def f():
+        rows = inspect(ns, pod, what)
+        if rows is None:
+            return False, f"{what}: no answer"
+        hit = [r for r in rows if all(str(r.get(k, "")) == v for k, v in row.items())]
+        return not hit, hit[:2]
+    return f
+
 def lacks(ns, pod, cmd, needle):
     def f():
         rc, out = kexec(ns, pod, cmd)
@@ -753,6 +763,16 @@ def ex6():
         ok, det, w = retry(inspect_has(ex.ns, "router-0", "routes", "destination", "10.255.0.2/32"), 90); ex.check("router-0 learns router-1's loopback by OSPF", ok, det, w)
         for pod, ip, what in (("host-0", "10.255.0.2", "router-1's lo"), ("host-0", "10.0.50.1", "the loopback added on router-1"), ("host-2", "10.255.0.1", "router-0's lo")):
             ok, det, w = retry(ping(ex.ns, pod, ip), 90); ex.check(f"{pod} ping {ip} ({what})", ok, det, w)
+        # A static route behind OSPF on distance 200, used once OSPF loses the prefix, and a null route for the site's /16.
+        configure(ex, f"{d}/network_conf_backup_route.json", label="configure (backup routes and a null route on router-0)")
+        ok, det, w = retry(inspect_row(ex.ns, "router-0", "routes", destination="10.0.2.0/24", protocol="ospf", status=""), 60); ex.check("router-0 still follows OSPF to LAN 2, the backup route behind it", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "router-0", "routes", destination="10.0.2.0/24", protocol="static", distance="200", status="not installed"), 30); ex.check("the backup waits on distance 200", ok, det, w)
+        ok, det, w = retry(vyos_op(ex.ns, "router-0", "show ip route 10.0.77.1", "blackhole"), 30); ex.check("router-0 drops what no LAN of the site matches (null route)", ok, det, w)
+        configure(ex, label="configure (router-0 eth1 passive in ospf)", body={"targets": [{"pod": "router-0", "actions": [{"type": "ospf_remove_no_passive", "iface": "eth1"}]}]})
+        ok, det, w = retry(inspect_row(ex.ns, "router-0", "routes", destination="10.0.2.0/24", protocol="static", distance="200", status=""), 150); ex.check("with OSPF silent the backup route takes over", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "host-0", "10.0.2.10"), 60); ex.check("host-0 still pings host-2, over the backup", ok, det, w)
+        configure(ex, label="configure (router-0 eth1 active in ospf again)", body={"targets": [{"pod": "router-0", "actions": [{"type": "ospf_no_passive", "iface": "eth1"}]}]})
+        ok, det, w = retry(inspect_row(ex.ns, "router-0", "routes", destination="10.0.2.0/24", protocol="ospf", status=""), 150); ex.check("and OSPF takes the prefix back", ok, det, w)
         if restart(ex, "router-1"):
             ok, det, w = retry(ping(ex.ns, "host-0", "10.0.2.10"), 300); ex.check("host-0 ping 10.0.2.10 after router-1 restart (VyOS replay)", ok, det, w)
             ok, det, w = retry(inspect_has(ex.ns, "router-0", "ospf_neighbors", "state", "Full"), 120); ex.check("router-0 OSPF Full again after router-1 restart", ok, det, w)
@@ -843,6 +863,13 @@ def ex8():
         for pod, ip, what in (("hb-0", "172.22.48.10", "LAN B2 to LAN A1"), ("ha-1", "172.22.16.170", "LAN A5 to LAN B6")):
             ok, det, w = retry(ping(ex.ns, pod, ip), 90); ex.check(f"{pod} ping {ip} ({what})", ok, det, w)
         iperf_check(ex, "ha-0 iperf3 to hb-3 across both organizations (managed server)", f"/iperf/run/{ex.ns}/ha-0?dest=172.22.16.170&duration=3", server_pod="hb-3")
+        # A metric on each redistribution, and B as one RIP route behind a blackhole on the border.
+        configure(ex, f"{d}/network_conf_metrics.json", label="configure (metrics and a summary on rb-0)")
+        ok, det, w = retry(contains(ex.ns, "rb-1", 'vtysh -c "show ip ospf route"', "E1 172.22.48.0/23"), 120); ex.check("rb-1 (RB2) holds LAN A1 as an E1 route now (metric type 1)", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "ra-3", "rip_routes", destination="172.22.16.0/22", metric="8"), 150); ex.check("ra-3 (RA4) holds B as one RIP route at metric 8 (5 at the border)", ok, det, w)
+        ok, det, w = retry(inspect_no_row(ex.ns, "ra-3", "rip_routes", destination="172.22.16.64/26"), 150); ex.check("and B's aggregates one by one no longer", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "rb-0", 'vtysh -c "show ip route 172.22.18.1"', "blackhole"), 30); ex.check("rb-0 drops what no network of B matches (blackhole route)", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "ha-1", "172.22.16.170"), 90); ex.check("ha-1 ping hb-3 through the summary", ok, det, w)
         if restart(ex, "rb-2"):
             ok, det, w = retry(inspect_count(ex.ns, "rb-2", "ospf_neighbors", "state", "Full", 5), 180); ex.check("rb-2 Full with its five neighbours after the restart (replay)", ok, det, w)
             ok, det, w = retry(lambda: ("IA 172.22.16.64/26" in ia("rb-1")[1] and tstub()[0], ia("rb-1")[1][-200:]), 150); ex.check("ranges and area types back after the replay", ok, det, w)
@@ -912,13 +939,29 @@ def ex9():
             ok, det, w = retry(ping(ex.ns, "hd-0", "64:ff9b::8.8.8.8"), 60); ex.check("hd-0 (IPv6 only) reaches the IPv4 internet through NAT64 and the border's SNAT", ok, det, w)
         else:
             ex.note("ha-0 does not reach 8.8.8.8 through ra-0's snat, the internet rows are not checked")
+        # One /16 from A, B and C; A offers B no way to D's pool, C takes nothing but the pool from D.
+        configure(ex, f"{d}/network_conf_bgp_filters.json", label="configure (bgp aggregates and filters)")
+        ok, det, w = retry(inspect_row(ex.ns, "rb-0", "bgp_routes", prefix="172.16.0.0/16", next_hop="172.31.0.1", as_path="65001", best="yes"), 90); ex.check("rb-0 holds A as one /16", ok, det, w)
+        ok, det, w = retry(inspect_no_row(ex.ns, "rb-0", "bgp_routes", prefix="172.16.1.0/24"), 90); ex.check("and none of A's LANs (summary only)", ok, det, w)
+        ok, det, w = retry(inspect_no_row(ex.ns, "rb-0", "bgp_routes", prefix="172.19.0.0/24", next_hop="172.31.0.1"), 90); ex.check("rb-0 has no path to D's pool through A any more (export filter on ra-0)", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "rb-0", "bgp_routes", prefix="172.19.0.0/24", next_hop="172.31.0.6", as_path="65003 65004", best="yes"), 90); ex.check("only the one through C", ok, det, w)
+        ok, det, w = retry(inspect_no_row(ex.ns, "rc-0", "bgp_routes", prefix="172.16.0.0/16", next_hop="172.31.0.10"), 90); ex.check("rc-0 takes no path to A from D (import filter)", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "rc-0", "bgp_routes", prefix="172.19.0.0/24", next_hop="172.31.0.10", best="yes"), 90); ex.check("and still D's pool", ok, det, w)
+        ok, det, w = retry(inspect_has(ex.ns, "ra-2", "rip_routes", "destination", "172.18.0.0/16"), 150); ex.check("ra-2 learns C as one /16 by RIP", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "ra-0", 'vtysh -c "show ip route 172.16.77.1"', "blackhole"), 30); ex.check("ra-0 drops what no network of A matches (the aggregate's null route)", ok, det, w)
+        for pod, ip, what in (("ha-0", "172.18.2.10", "A to C, out through D"), ("hc-0", "172.16.2.10", "C to A, through B alone"), ("hb-0", "172.16.1.10", "B to A")):
+            ok, det, w = retry(ping(ex.ns, pod, ip), 120); ex.check(f"{pod} ping {ip} with the summaries ({what})", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "hd-0", "64:ff9b::172.17.1.10"), 120); ex.check("hd-0 ping hb-0 through NAT64, the replies to the pool through C", ok, det, w)
         if restart(ex, "rd-0"):
             ok, det, w = retry(inspect_count(ex.ns, "rd-0", "bgp_summary", "state", "Established", 2), 180); ex.check("rd-0 Established again after the restart (replay)", ok, det, w)
             ok, det, w = retry(inspect_row(ex.ns, "rd-2", "routes", destination="::/0", protocol="isis"), 150); ex.check("rd-2 has the IPv6 default again after the restart (replay)", ok, det, w)
             ok, det, w = retry(ping(ex.ns, "hd-0", "64:ff9b::172.16.1.10"), 150); ex.check("hd-0 ping ha-0 through NAT64 after the restart", ok, det, w)
-            ok, det, w = retry(inspect_row(ex.ns, "rb-0", "bgp_routes", prefix="172.19.0.0/24", next_hop="172.31.0.1", as_path="65001 65004 65004 65004"), 150); ex.check("rd-0 prepends toward A again after the restart (replay)", ok, det, w)
+            ok, det, w = retry(inspect_row(ex.ns, "ra-0", "bgp_routes", prefix="172.19.0.0/24", next_hop="172.31.0.13", as_path="65004 65004 65004"), 150); ex.check("rd-0 prepends toward A again after the restart (replay)", ok, det, w)
         if restart(ex, "ra-0"):
-            ok, det, w = retry(inspect_row(ex.ns, "ra-0", "bgp_routes", prefix="172.18.2.0/24", next_hop="172.31.0.13", local_pref="200", best="yes"), 180); ex.check("ra-0 prefers D's path again after the restart (replay)", ok, det, w)
+            ok, det, w = retry(inspect_row(ex.ns, "ra-0", "bgp_routes", prefix="172.18.0.0/16", next_hop="172.31.0.13", local_pref="200", best="yes"), 180); ex.check("ra-0 prefers D's path again after the restart (replay)", ok, det, w)
+            ok, det, w = retry(inspect_row(ex.ns, "rb-0", "bgp_routes", prefix="172.16.0.0/16", next_hop="172.31.0.1", best="yes"), 150); ex.check("ra-0 announces its /16 again after the restart (replay)", ok, det, w)
+            ok, det, w = retry(inspect_no_row(ex.ns, "rb-0", "bgp_routes", prefix="172.16.1.0/24"), 60); ex.check("and it alone", ok, det, w)
+            ok, det, w = retry(inspect_no_row(ex.ns, "rb-0", "bgp_routes", prefix="172.19.0.0/24", next_hop="172.31.0.1"), 60); ex.check("and filters D's pool toward B again", ok, det, w)
             ok, det, w = retry(ping(ex.ns, "ha-0", "172.18.2.10"), 120); ex.check("ha-0 ping hc-1 after the restart", ok, det, w)
             ok, det, w = retry(inspect_row(ex.ns, "ra-2", "routes", destination="0.0.0.0/0", protocol="rip"), 150); ex.check("ra-2 has the RIP default again after the restart (replay)", ok, det, w)
     teardown(ex); return ex

@@ -134,34 +134,59 @@ func (FRRRouterDriver) CapabilityPrecondition(capability string, a types.ActionE
 // (metric 0) would beat a staticd one (metric 20), so it is dropped when a
 // default route is set or removed, as `ip route replace` did implicitly.
 
-func frrRouteLine(prefix, via, dev string) string {
-	words := "ip route"
+func frrRouteWords(prefix string) string {
 	if capabilities.IsIPv6(prefix) {
-		words = "ipv6 route"
+		return "ipv6 route"
 	}
-	line := words + " " + prefix + " " + via
-	if dev != "" {
-		line += " " + dev
+	return "ip route"
+}
+
+// frrRouteLine is a static route as the running-config prints it. The hop is
+// a gateway, with its interface or not, or blackhole. Distance 1 is the
+// default and is not printed.
+func frrRouteLine(prefix, hop string, distance int) string {
+	line := frrRouteWords(prefix) + " " + prefix + " " + hop
+	if distance > 1 {
+		line += fmt.Sprintf(" %d", distance)
 	}
 	return line
+}
+
+func frrHop(via, dev string) string {
+	if dev != "" {
+		return via + " " + dev
+	}
+	return via
 }
 
 // Every static route of the prefix removed, whatever its next hop: `no ip
 // route` needs the next hop, so it is read back from the running-config.
 func frrClearPrefix(prefix string) string {
-	words := "ip route"
-	if capabilities.IsIPv6(prefix) {
-		words = "ipv6 route"
-	}
-	pattern := "^" + strings.ReplaceAll(words+" "+prefix, ".", "\\.") + " "
+	pattern := "^" + strings.ReplaceAll(frrRouteWords(prefix)+" "+prefix, ".", "\\.") + " "
 	return "vtysh -c 'show running-config' | grep '" + pattern + "' | while read -r l; do vtysh -c 'configure terminal' -c \"no $l\"; done"
 }
 
-// The route set unless it is already there as is, replacing any other next
-// hop for the prefix, so a replay does not blip and a new gateway wins.
-func frrEnsureRoute(prefix, via, dev string) string {
-	line := frrRouteLine(prefix, via, dev)
-	return "{ vtysh -c 'show running-config' | grep -qxF '" + line + "' || { " + frrClearPrefix(prefix) + " && vtysh -c 'configure terminal' -c '" + line + "'; }; }"
+// The gateways of the prefix on one distance removed, the ones on another
+// left: a backup route stands next to the one it backs. A line ends in its
+// distance when it is not 1. A blackhole stays, for staticd to refuse the
+// gateway that would share its distance.
+func frrClearDistance(prefix string, distance int) string {
+	if distance < 1 {
+		distance = 1
+	}
+	return fmt.Sprintf("vtysh -c 'show running-config' | awk -v p='%s %s ' -v d=%d 'index($0, p) == 1 && $4 != \"blackhole\" { n = ($NF ~ /^[0-9]+$/) ? $NF : 1; if (n == d) print }'", frrRouteWords(prefix), prefix, distance) +
+		" | while read -r l; do vtysh -c 'configure terminal' -c \"no $l\"; done"
+}
+
+// The line set unless it is already there as is, after clearing what it
+// replaces, so a replay does not blip.
+func frrEnsure(line, clear string) string {
+	return "{ vtysh -c 'show running-config' | grep -qxF '" + line + "' || { " + clear + " && vtysh -c 'configure terminal' -c '" + line + "'; }; }"
+}
+
+// The default route replaces any other next hop of its prefix.
+func frrEnsureDefault(prefix, gateway string) string {
+	return frrEnsure(frrRouteLine(prefix, gateway, 0), frrClearPrefix(prefix))
 }
 
 func frrDropPodDefault(v6 bool) string {
@@ -178,7 +203,7 @@ func (FRRRouterDriver) SetDefaultRoute(gateway string) [][]string {
 	if v6 {
 		prefix = "::/0"
 	}
-	return [][]string{{"sh", "-c", frrDropPodDefault(v6) + " && " + frrEnsureRoute(prefix, gateway, "")}}
+	return [][]string{{"sh", "-c", frrDropPodDefault(v6) + " && " + frrEnsureDefault(prefix, gateway)}}
 }
 
 func (FRRRouterDriver) RemoveDefaultRoute() [][]string {
@@ -189,13 +214,26 @@ func (FRRRouterDriver) RemoveDefaultRoute6() [][]string {
 	return [][]string{{"sh", "-c", frrDropPodDefault(true) + " && " + frrClearPrefix("::/0")}}
 }
 
-func (FRRRouterDriver) AddStaticRoute(dstCIDR, via, dev string) [][]string {
-	return [][]string{{"sh", "-c", frrEnsureRoute(dstCIDR, via, dev)}}
+// A new gateway wins over the one on its distance, and staticd moves a
+// gateway sent again with another distance by itself.
+func (FRRRouterDriver) AddStaticRoute(dstCIDR, via, dev string, distance int) [][]string {
+	return [][]string{{"sh", "-c", frrEnsure(frrRouteLine(dstCIDR, frrHop(via, dev), distance), frrClearDistance(dstCIDR, distance))}}
 }
 
-// Removing a route that is not there is a notice from staticd, not an error.
+// Removing a route that is not there is a notice from staticd, not an
+// error, and the line without a distance removes it on whichever it has.
 func (FRRRouterDriver) RemoveStaticRoute(dstCIDR, via, dev string) [][]string {
-	return [][]string{{"vtysh", "-c", "configure terminal", "-c", "no " + frrRouteLine(dstCIDR, via, dev)}}
+	return [][]string{{"vtysh", "-c", "configure terminal", "-c", "no " + frrRouteLine(dstCIDR, frrHop(via, dev), 0)}}
+}
+
+// staticd moves a blackhole sent again with another distance, and refuses
+// one on the distance of a gateway.
+func (FRRRouterDriver) AddBlackholeRoute(dstCIDR string, distance int) [][]string {
+	return [][]string{{"vtysh", "-c", "configure terminal", "-c", frrRouteLine(dstCIDR, "blackhole", distance)}}
+}
+
+func (FRRRouterDriver) RemoveBlackholeRoute(dstCIDR string) [][]string {
+	return [][]string{{"vtysh", "-c", "configure terminal", "-c", "no " + frrRouteLine(dstCIDR, "blackhole", 0)}}
 }
 
 // ─── OSPFCapable ─────────────────────────────────────────────────────────────
@@ -249,8 +287,21 @@ func (FRRRouterDriver) OSPFRemoveMTUIgnore(iface string) [][]string {
 	return [][]string{{"vtysh", "-c", "configure terminal", "-c", fmt.Sprintf("interface %s", iface), "-c", "no ip ospf mtu-ignore"}}
 }
 
-func (FRRRouterDriver) OSPFRedistribute(source string) [][]string {
-	return [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf", "-c", "redistribute " + source}}
+// frrRedistribute is a redistribute line with its metric. Sent again it
+// replaces the one there, metric and type included, on every daemon but bgpd.
+func frrRedistribute(what string, r capabilities.Redistribution) string {
+	line := "redistribute " + what
+	if r.Metric != nil {
+		line += fmt.Sprintf(" metric %d", *r.Metric)
+	}
+	if r.MetricType != 0 {
+		line += fmt.Sprintf(" metric-type %d", r.MetricType)
+	}
+	return line
+}
+
+func (FRRRouterDriver) OSPFRedistribute(r capabilities.Redistribution) [][]string {
+	return [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf", "-c", frrRedistribute(r.Source, r)}}
 }
 
 func (FRRRouterDriver) OSPFRemoveRedistribute(source string) [][]string {
@@ -416,8 +467,8 @@ func (FRRRouterDriver) OSPF6RemovePassiveInterface(iface string) [][]string {
 	return frrOSPF6Iface(iface, "no ipv6 ospf6 passive")
 }
 
-func (FRRRouterDriver) OSPF6Redistribute(source string) [][]string {
-	return frrOSPF6("redistribute " + source)
+func (FRRRouterDriver) OSPF6Redistribute(r capabilities.Redistribution) [][]string {
+	return frrOSPF6(frrRedistribute(r.Source, r))
 }
 
 func (FRRRouterDriver) OSPF6RemoveRedistribute(source string) [][]string {
@@ -529,8 +580,8 @@ func (FRRRouterDriver) RIPRemovePassiveInterface(iface string, v6 bool) [][]stri
 	return frrRIP(v6, "no passive-interface "+iface)
 }
 
-func (FRRRouterDriver) RIPRedistribute(source string, v6 bool) [][]string {
-	return frrRIP(v6, "redistribute "+frrRIPSource(source, v6))
+func (FRRRouterDriver) RIPRedistribute(r capabilities.Redistribution, v6 bool) [][]string {
+	return frrRIP(v6, frrRedistribute(frrRIPSource(r.Source, v6), r))
 }
 
 func (FRRRouterDriver) RIPRemoveRedistribute(source string, v6 bool) [][]string {
@@ -650,12 +701,19 @@ func (FRRRouterDriver) BGPAddNeighbor(n capabilities.BGPNeighbor) [][]string {
 	return append(frrBGP(lines...), []string{"sh", "-c", clear})
 }
 
+func frrPrefixList(v6 bool) string {
+	if v6 {
+		return "ipv6 prefix-list "
+	}
+	return "ip prefix-list "
+}
+
 // The neighbour takes its policies with it: FRR drops the bindings and
-// would leave the route-maps behind.
+// would leave the route-maps and their prefix lists behind.
 func (FRRRouterDriver) BGPRemoveNeighbor(neighbor string) [][]string {
-	return frrBGP("no neighbor "+neighbor,
-		"no route-map "+capabilities.BGPRouteMap(neighbor, false),
-		"no route-map "+capabilities.BGPRouteMap(neighbor, true))
+	in, out := capabilities.BGPRouteMap(neighbor, false), capabilities.BGPRouteMap(neighbor, true)
+	list := "no " + frrPrefixList(capabilities.IsIPv6(neighbor))
+	return frrBGP("no neighbor "+neighbor, "no route-map "+in, "no route-map "+out, list+in, list+out)
 }
 
 func frrDirection(export bool) string {
@@ -669,10 +727,30 @@ func frrDirection(export bool) string {
 // the binding in the neighbour's family. The route-map is never deleted on
 // the way: a neighbour bound to a missing one drops every route. The first
 // line changes nothing and fails on a neighbour that is not there.
+// A filter is a prefix list the entry matches, not one bound to the
+// neighbour, which bgpd would not read again when its lines change.
 func (FRRRouterDriver) BGPSetPolicy(p capabilities.BGPPolicy) [][]string {
 	name := p.RouteMap()
-	argv := []string{"vtysh", "-c", "configure terminal", "-c", "router bgp", "-c", frrFamily(p.V6), "-c", "neighbor " + p.Neighbor + " activate",
-		"-c", "route-map " + name + " permit 10", "-c", "no set as-path prepend"}
+	list, match := frrPrefixList(p.V6)+name, "match ip address prefix-list"
+	if p.V6 {
+		match = "match ipv6 address prefix-list"
+	}
+	argv := []string{"vtysh", "-c", "configure terminal", "-c", "router bgp", "-c", frrFamily(p.V6), "-c", "neighbor " + p.Neighbor + " activate"}
+	rules := p.PrefixRules()
+	if len(rules) > 0 {
+		argv = append(argv, "-c", "no "+list)
+	}
+	for i, r := range rules {
+		line := fmt.Sprintf("%s seq %d deny %s", list, (i+1)*5, r.Prefix)
+		if r.Permit {
+			line = fmt.Sprintf("%s seq %d permit %s", list, (i+1)*5, r.Prefix)
+		}
+		if r.Le > 0 {
+			line += fmt.Sprintf(" le %d", r.Le)
+		}
+		argv = append(argv, "-c", line)
+	}
+	argv = append(argv, "-c", "route-map "+name+" permit 10", "-c", frrOption(len(rules) > 0, match, name), "-c", "no set as-path prepend")
 	if p.LocalPreference != nil {
 		argv = append(argv, "-c", fmt.Sprintf("set local-preference %d", *p.LocalPreference))
 	} else {
@@ -687,12 +765,15 @@ func (FRRRouterDriver) BGPSetPolicy(p capabilities.BGPPolicy) [][]string {
 		argv = append(argv, "-c", "no set metric")
 	}
 	argv = append(argv, "-c", "router bgp", "-c", frrFamily(p.V6), "-c", fmt.Sprintf("neighbor %s route-map %s %s", p.Neighbor, name, frrDirection(p.Export)))
+	if len(rules) == 0 {
+		argv = append(argv, "-c", "no "+list)
+	}
 	return [][]string{argv}
 }
 
 func (FRRRouterDriver) BGPRemovePolicy(neighbor string, export, v6 bool) [][]string {
 	name := capabilities.BGPRouteMap(neighbor, export)
-	return frrBGP(frrFamily(v6), fmt.Sprintf("no neighbor %s route-map %s %s", neighbor, name, frrDirection(export)), "no route-map "+name)
+	return frrBGP(frrFamily(v6), fmt.Sprintf("no neighbor %s route-map %s %s", neighbor, name, frrDirection(export)), "no route-map "+name, "no "+frrPrefixList(v6)+name)
 }
 
 func (FRRRouterDriver) BGPAddNetwork(network string, v6 bool) [][]string {
@@ -703,8 +784,31 @@ func (FRRRouterDriver) BGPRemoveNetwork(network string, v6 bool) [][]string {
 	return frrBGPFamily(v6, "no network "+network)
 }
 
-func (FRRRouterDriver) BGPRedistribute(source string, v6 bool) [][]string {
-	return frrBGPFamily(v6, "redistribute "+frrV6Source(source, v6))
+// bgpd keeps the metric of a redistribute line sent again without one, and
+// has no line that clears it alone: the redistribution is taken out first,
+// only when it holds a metric, so a replay withdraws nothing.
+func (FRRRouterDriver) BGPAddAggregate(prefix string, summaryOnly, v6 bool) [][]string {
+	if summaryOnly {
+		return frrBGPFamily(v6, "aggregate-address "+prefix+" summary-only")
+	}
+	return frrBGPFamily(v6, "aggregate-address "+prefix)
+}
+
+// bgpd fails on an aggregate that is not there, which is nothing to remove.
+func (FRRRouterDriver) BGPRemoveAggregate(prefix string, v6 bool) [][]string {
+	return [][]string{{"sh", "-c", "vtysh -c 'configure terminal' -c 'router bgp' -c '" + frrFamily(v6) + "' -c 'no aggregate-address " + prefix + "' >/dev/null 2>&1 || true"}}
+}
+
+func (FRRRouterDriver) BGPRedistribute(r capabilities.Redistribution, v6 bool) [][]string {
+	what := frrV6Source(r.Source, v6)
+	if r.Metric != nil {
+		return frrBGPFamily(v6, frrRedistribute(what, r))
+	}
+	family := "vtysh -c 'configure terminal' -c 'router bgp' -c '" + frrFamily(v6) + "' -c '"
+	return [][]string{{"sh", "-c",
+		"if vtysh -c 'show running-config' | awk -v f=' " + frrFamily(v6) + "' -v l='  redistribute " + what + " metric ' " +
+			"'/^ address-family /{in_f = ($0 == f)} in_f && index($0, l) == 1 {m = 1} END{exit !m}'; then " +
+			family + "no redistribute " + what + "'; fi; " + family + "redistribute " + what + "'"}}
 }
 
 func (FRRRouterDriver) BGPRemoveRedistribute(source string, v6 bool) [][]string {
@@ -828,8 +932,8 @@ func frrISISFamily(v6 bool) string {
 	return "ipv4"
 }
 
-func (FRRRouterDriver) ISISRedistribute(source, level string, v6 bool) [][]string {
-	return frrISIS("redistribute " + frrISISFamily(v6) + " " + frrV6Source(source, v6) + " " + level)
+func (FRRRouterDriver) ISISRedistribute(r capabilities.Redistribution, level string, v6 bool) [][]string {
+	return frrISIS(frrRedistribute(frrISISFamily(v6)+" "+frrV6Source(r.Source, v6)+" "+level, r))
 }
 
 func (FRRRouterDriver) ISISRemoveRedistribute(source, level string, v6 bool) [][]string {

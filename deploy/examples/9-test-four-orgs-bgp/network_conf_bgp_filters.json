@@ -1,0 +1,48 @@
+{
+  "targets": [
+    {
+      "pod": "ra-0",
+      "actions": [
+        {
+          "type": "bgp_add_aggregate",
+          "cidr": "172.16.0.0/16",
+          "summary_only": true
+        },
+        {
+          "type": "bgp_set_export_policy",
+          "neighbor": "172.31.0.2",
+          "deny": [
+            "172.19.0.0/24"
+          ]
+        }
+      ]
+    },
+    {
+      "pod": "rb-0",
+      "actions": [
+        {
+          "type": "bgp_add_aggregate",
+          "cidr": "172.17.0.0/16",
+          "summary_only": true
+        }
+      ]
+    },
+    {
+      "pod": "rc-0",
+      "actions": [
+        {
+          "type": "bgp_add_aggregate",
+          "cidr": "172.18.0.0/16",
+          "summary_only": true
+        },
+        {
+          "type": "bgp_set_import_policy",
+          "neighbor": "172.31.0.10",
+          "permit": [
+            "172.19.0.0/24"
+          ]
+        }
+      ]
+    }
+  ]
+}

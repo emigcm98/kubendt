@@ -2,6 +2,7 @@ package capabilities
 
 import (
 	"fmt"
+	"net"
 	"strings"
 )
 
@@ -49,15 +50,47 @@ func (L3Base) RemoveDefaultRoute6() [][]string {
 	return [][]string{{"ip", "-6", "route", "del", "default"}}
 }
 
-// replace rather than add: a replayed or repeated action must not fail with
-// "File exists" when the route is already there, and a new next hop for the
-// same prefix wins, as it does for the default route.
-func (L3Base) AddStaticRoute(dstCIDR, via, dev string) [][]string {
-	cmd := []string{"ip", "route", "replace", dstCIDR, "via", via}
-	if dev != "" {
-		cmd = append(cmd, "dev", dev)
+// A plain Linux node has no distance, so it goes in as the route's metric,
+// which orders the routes to a prefix the same way. IPv6 routes start at
+// 1024 where IPv4 ones start at 0, and the distance goes on top of that.
+func linuxMetric(dstCIDR string, distance int) int {
+	if IsIPv6(dstCIDR) {
+		return 1024 + distance
 	}
-	return [][]string{cmd}
+	return distance
+}
+
+// linuxRoute sets a route with replace, so a repeated action does not fail
+// with "File exists" and a new next hop on the same metric wins, then
+// deletes its twins on another metric, which a distance sent again with
+// another value would leave. mine is the pattern its lines of `ip route
+// show` match.
+func linuxRoute(dstCIDR, route, mine string, distance int) [][]string {
+	ip := "ip"
+	if IsIPv6(dstCIDR) {
+		ip = "ip -6"
+	}
+	metric := linuxMetric(dstCIDR, distance)
+	set := ip + " route replace " + route
+	if distance > 0 {
+		set += fmt.Sprintf(" metric %d", metric)
+	}
+	return [][]string{{"sh", "-c", set + " && " + ip + " route show " + dstCIDR + ` | while read -r a rest; do ` +
+		`case "$a $rest" in ` + mine + `) ;; *) continue;; esac; ` +
+		`case "$rest" in *"metric "*) m=${rest##*metric }; m=${m%% *};; *) m=0;; esac; ` +
+		fmt.Sprintf(`[ "$m" = %d ] || %s route del %s metric "$m"; done`, metric, ip, route)}}
+}
+
+func (L3Base) AddStaticRoute(dstCIDR, via, dev string, distance int) [][]string {
+	route := dstCIDR + " via " + via
+	if dev != "" {
+		route += " dev " + dev
+	}
+	shown := via
+	if ip := net.ParseIP(via); ip != nil {
+		shown = ip.String()
+	}
+	return linuxRoute(dstCIDR, route, `*" via `+shown+` "*|*" via `+shown+`"`, distance)
 }
 
 func (L3Base) RemoveStaticRoute(dstCIDR, via, dev string) [][]string {
@@ -66,6 +99,17 @@ func (L3Base) RemoveStaticRoute(dstCIDR, via, dev string) [][]string {
 		cmd = append(cmd, "dev", dev)
 	}
 	return [][]string{cmd}
+}
+
+func (L3Base) AddBlackholeRoute(dstCIDR string, distance int) [][]string {
+	return linuxRoute(dstCIDR, "blackhole "+dstCIDR, `"blackhole "*`, distance)
+}
+
+func (L3Base) RemoveBlackholeRoute(dstCIDR string) [][]string {
+	if IsIPv6(dstCIDR) {
+		return [][]string{{"ip", "-6", "route", "del", "blackhole", dstCIDR}}
+	}
+	return [][]string{{"ip", "route", "del", "blackhole", dstCIDR}}
 }
 
 // replace, so a replay does not fail on an entry already there, and

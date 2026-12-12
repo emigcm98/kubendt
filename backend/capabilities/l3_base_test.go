@@ -2,6 +2,7 @@ package capabilities
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -58,19 +59,22 @@ func TestL3BaseCommands(t *testing.T) {
 			[][]string{{"ip", "-6", "route", "del", "default"}},
 		},
 		{
-			"AddStaticRoute IPv6",
-			l3.AddStaticRoute("fd00:99::/64", "fd00:1::2", ""),
-			[][]string{{"ip", "route", "replace", "fd00:99::/64", "via", "fd00:1::2"}},
-		},
-		{
-			"AddStaticRoute with dev",
-			l3.AddStaticRoute("192.168.1.0/24", "10.0.0.254", "eth1"),
-			[][]string{{"ip", "route", "replace", "192.168.1.0/24", "via", "10.0.0.254", "dev", "eth1"}},
-		},
-		{
 			"AddStaticRoute without dev",
-			l3.AddStaticRoute("192.168.1.0/24", "10.0.0.254", ""),
-			[][]string{{"ip", "route", "replace", "192.168.1.0/24", "via", "10.0.0.254"}},
+			l3.AddStaticRoute("192.168.1.0/24", "10.0.0.254", "", 0),
+			[][]string{{"sh", "-c", `ip route replace 192.168.1.0/24 via 10.0.0.254 && ip route show 192.168.1.0/24 | while read -r a rest; do ` +
+				`case "$a $rest" in *" via 10.0.0.254 "*|*" via 10.0.0.254") ;; *) continue;; esac; ` +
+				`case "$rest" in *"metric "*) m=${rest##*metric }; m=${m%% *};; *) m=0;; esac; ` +
+				`[ "$m" = 0 ] || ip route del 192.168.1.0/24 via 10.0.0.254 metric "$m"; done`}},
+		},
+		{
+			"RemoveBlackholeRoute",
+			l3.RemoveBlackholeRoute("10.9.0.0/16"),
+			[][]string{{"ip", "route", "del", "blackhole", "10.9.0.0/16"}},
+		},
+		{
+			"RemoveBlackholeRoute IPv6",
+			l3.RemoveBlackholeRoute("fd00:9::/48"),
+			[][]string{{"ip", "-6", "route", "del", "blackhole", "fd00:9::/48"}},
 		},
 		{
 			"RemoveStaticRoute without dev",
@@ -92,6 +96,44 @@ func TestL3BaseCommands(t *testing.T) {
 	for _, c := range cases {
 		if !reflect.DeepEqual(c.got, c.want) {
 			t.Errorf("%s:\n got  %v\n want %v", c.name, c.got, c.want)
+		}
+	}
+}
+
+// A distance is the route's metric, on top of the 1024 an IPv6 route starts
+// at, and the twins on another metric are the ones deleted.
+func TestL3BaseRouteDistance(t *testing.T) {
+	l3 := L3Base{}
+	cases := []struct {
+		name  string
+		got   [][]string
+		parts []string
+	}{
+		{"with dev and a distance", l3.AddStaticRoute("192.168.1.0/24", "10.0.0.254", "eth1", 200), []string{
+			"ip route replace 192.168.1.0/24 via 10.0.0.254 dev eth1 metric 200 && ip route show 192.168.1.0/24 | ",
+			`[ "$m" = 200 ] || ip route del 192.168.1.0/24 via 10.0.0.254 dev eth1 metric "$m"`}},
+		{"IPv6, no distance", l3.AddStaticRoute("fd00:99::/64", "FD00:1::2", "", 0), []string{
+			"ip -6 route replace fd00:99::/64 via FD00:1::2 && ip -6 route show fd00:99::/64 | ",
+			`*" via fd00:1::2 "*|*" via fd00:1::2")`,
+			`[ "$m" = 1024 ] || ip -6 route del fd00:99::/64 via FD00:1::2 metric "$m"`}},
+		{"IPv6 with a distance", l3.AddStaticRoute("fd00:99::/64", "fd00:1::2", "", 200), []string{
+			"ip -6 route replace fd00:99::/64 via fd00:1::2 metric 1224 && ", `[ "$m" = 1224 ] || `}},
+		{"blackhole", l3.AddBlackholeRoute("10.9.0.0/16", 250), []string{
+			"ip route replace blackhole 10.9.0.0/16 metric 250 && ip route show 10.9.0.0/16 | ",
+			`case "$a $rest" in "blackhole "*) ;;`,
+			`[ "$m" = 250 ] || ip route del blackhole 10.9.0.0/16 metric "$m"`}},
+		{"IPv6 blackhole", l3.AddBlackholeRoute("fd00:9::/48", 0), []string{
+			"ip -6 route replace blackhole fd00:9::/48 && ", `[ "$m" = 1024 ] || ip -6 route del blackhole fd00:9::/48 metric "$m"`}},
+	}
+	for _, c := range cases {
+		if len(c.got) != 1 || len(c.got[0]) != 3 || c.got[0][0] != "sh" {
+			t.Errorf("%s: want one sh -c, got %q", c.name, c.got)
+			continue
+		}
+		for _, part := range c.parts {
+			if !strings.Contains(c.got[0][2], part) {
+				t.Errorf("%s: %q lacks %q", c.name, c.got[0][2], part)
+			}
 		}
 	}
 }
