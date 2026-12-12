@@ -1,0 +1,125 @@
+{
+  "targets": [
+    {
+      "pod": "ra-0",
+      "actions": [
+        {
+          "type": "rip_originate_default"
+        },
+        {
+          "type": "enable_snat",
+          "iface": "eth0"
+        }
+      ]
+    },
+    {
+      "pod": "rb-0",
+      "actions": [
+        {
+          "type": "ospf_originate_default"
+        },
+        {
+          "type": "enable_snat",
+          "iface": "eth0"
+        }
+      ]
+    },
+    {
+      "pod": "rc-0",
+      "actions": [
+        {
+          "type": "isis_originate_default"
+        },
+        {
+          "type": "enable_snat",
+          "iface": "eth0"
+        }
+      ]
+    },
+    {
+      "pod": "rd-0",
+      "actions": [
+        {
+          "type": "isis_originate_default",
+          "family": "6"
+        },
+        {
+          "type": "enable_snat",
+          "iface": "eth0"
+        }
+      ]
+    },
+    {
+      "pod": "ra-1",
+      "actions": [
+        {
+          "type": "remove_default_route"
+        }
+      ]
+    },
+    {
+      "pod": "ra-2",
+      "actions": [
+        {
+          "type": "remove_default_route"
+        }
+      ]
+    },
+    {
+      "pod": "ra-3",
+      "actions": [
+        {
+          "type": "remove_default_route"
+        }
+      ]
+    },
+    {
+      "pod": "rb-1",
+      "actions": [
+        {
+          "type": "remove_default_route"
+        }
+      ]
+    },
+    {
+      "pod": "rb-2",
+      "actions": [
+        {
+          "type": "remove_default_route"
+        }
+      ]
+    },
+    {
+      "pod": "rb-3",
+      "actions": [
+        {
+          "type": "remove_default_route"
+        }
+      ]
+    },
+    {
+      "pod": "rc-1",
+      "actions": [
+        {
+          "type": "remove_default_route"
+        }
+      ]
+    },
+    {
+      "pod": "rc-2",
+      "actions": [
+        {
+          "type": "remove_default_route"
+        }
+      ]
+    },
+    {
+      "pod": "rc-3",
+      "actions": [
+        {
+          "type": "remove_default_route"
+        }
+      ]
+    }
+  ]
+}

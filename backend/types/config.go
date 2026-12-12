@@ -158,6 +158,9 @@ type ActionEntry struct {
 	// level routes are redistributed into (level-1 or level-2).
 	NET   string `json:"net,omitempty" example:"49.0001.0000.0000.0001.00"`
 	Level string `json:"level,omitempty" example:"level-2"`
+	// The hellos an IS-IS interface lets pass before its neighbour is down,
+	// next to hello_interval.
+	HelloMultiplier int `json:"hello_multiplier,omitempty" example:"3"`
 
 	// NAT64: the IPv6 prefix that stands for the IPv4 internet (the well
 	// known 64:ff9b::/96 by default) and the IPv4 pool the translator maps

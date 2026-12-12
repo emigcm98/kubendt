@@ -467,3 +467,46 @@ func TestHistoryKeepsAProcessAndANeighbourInPlace(t *testing.T) {
 		t.Errorf("stopping BGP takes its neighbours, policies and timers, left %q", got)
 	}
 }
+
+// What is set on an IS-IS interface is refused by FRR until the interface is
+// in IS-IS, so the interface sent again stays ahead of it, and leaving IS-IS
+// takes all of it.
+func TestHistoryKeepsAnISISInterfaceInPlace(t *testing.T) {
+	fakeHistoryStore(t)
+	h, _ := OpenPodHistory("lab", "r1-0")
+	list := func() []string {
+		var got []string
+		for _, op := range h.Operations() {
+			got = append(got, strings.TrimSpace(op.ActionType+" "+op.Action.Iface+" "+op.Action.Level))
+		}
+		return got
+	}
+	h.Save("frr", types.ActionEntry{Type: "isis_set_router", NET: "49.0001.0000.0000.0001.00"})
+	h.Save("frr", types.ActionEntry{Type: "isis_add_interface", Iface: "eth1"})
+	h.Save("frr", types.ActionEntry{Type: "isis_set_metric", Iface: "eth1", Cost: 50})
+	h.Save("frr", types.ActionEntry{Type: "isis_set_timers", Iface: "eth1", HelloInterval: 1, HelloMultiplier: 3})
+	h.Save("frr", types.ActionEntry{Type: "isis_set_authentication", Iface: "eth1", AuthType: "md5", AuthKey: "k"})
+	h.Save("frr", types.ActionEntry{Type: "isis_add_interface", Iface: "eth2"})
+	h.Save("frr", types.ActionEntry{Type: "isis_set_timers", Iface: "eth2", HelloInterval: 2, HelloMultiplier: 4})
+	h.Save("frr", types.ActionEntry{Type: "isis_originate_default"})
+
+	h.Save("frr", types.ActionEntry{Type: "isis_add_interface", Iface: "eth1", Level: "level-2"})
+	h.Save("frr", types.ActionEntry{Type: "isis_set_router", NET: "49.0001.0000.0000.0001.00", Level: "level-2"})
+	want := []string{"isis_set_router  level-2", "isis_add_interface eth1 level-2", "isis_set_metric eth1", "isis_set_timers eth1", "isis_set_authentication eth1",
+		"isis_add_interface eth2", "isis_set_timers eth2", "isis_originate_default"}
+	if got := list(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("sent again: got %q, want %q", got, want)
+	}
+
+	h.Save("frr", types.ActionEntry{Type: "isis_remove_interface", Iface: "eth1"})
+	want = []string{"isis_set_router  level-2", "isis_add_interface eth2", "isis_set_timers eth2", "isis_originate_default"}
+	if got := list(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("an interface out of IS-IS: got %q, want %q", got, want)
+	}
+	h.Save("frr", types.ActionEntry{Type: "isis_set_overload_bit"})
+	h.Save("frr", types.ActionEntry{Type: "isis_set_area_authentication", AuthType: "md5", AuthKey: "k"})
+	h.Save("frr", types.ActionEntry{Type: "isis_remove_router"})
+	if got := list(); len(got) != 0 {
+		t.Errorf("stopping IS-IS takes everything under it, left %q", got)
+	}
+}

@@ -12,6 +12,7 @@ import (
 // and what it redistributes. IS-IS carries IPv4 and IPv6 in one protocol,
 // so an interface joins for both families unless `family` says one, and
 // redistribute takes `family` (4 by default) and the level routes go into.
+// A password is the area's for level-1 and the domain's for level-2.
 type ISISCapable interface {
 	ISISSetRouter(net, level string) [][]string
 	ISISRemoveRouter() [][]string
@@ -25,6 +26,16 @@ type ISISCapable interface {
 	ISISRemoveNetworkType(iface string) [][]string
 	ISISRedistribute(source, level string, v6 bool) [][]string
 	ISISRemoveRedistribute(source, level string, v6 bool) [][]string
+	ISISOriginateDefault(level string, v6 bool) [][]string
+	ISISRemoveOriginateDefault(level string, v6 bool) [][]string
+	ISISSetOverloadBit() [][]string
+	ISISRemoveOverloadBit() [][]string
+	ISISSetTimers(iface string, hello, multiplier int) [][]string
+	ISISRemoveTimers(iface string) [][]string
+	ISISSetAuthentication(iface, authType, key string) [][]string
+	ISISRemoveAuthentication(iface string) [][]string
+	ISISSetAreaAuthentication(level, authType, key string) [][]string
+	ISISRemoveAreaAuthentication(level string) [][]string
 }
 
 // ISISSources are the route sources an IS-IS process may redistribute; the
@@ -69,6 +80,18 @@ func isisRedistributeLevel(a types.ActionEntry) string {
 	return "level-2"
 }
 
+// isisAuth checks a key and its kind: plain goes in the clear, md5 signs
+// with it. The key is a word of the router's CLI.
+func isisAuth(a types.ActionEntry) error {
+	if _, err := isisOneOf(a, "auth_type", a.AuthType, OSPFAuthTypes); err != nil {
+		return err
+	}
+	if !bgpPasswordRe.MatchString(a.AuthKey) {
+		return fmt.Errorf("%s: auth_key takes up to 80 letters, digits and . _ @ %% + = , : ~ -", a.Type)
+	}
+	return nil
+}
+
 func isisSource(a types.ActionEntry) (string, error) {
 	return isisOneOf(a, "redistribute", a.Redistribute, ISISSources)
 }
@@ -83,9 +106,12 @@ func isisOneOf(a types.ActionEntry, field, value string, allowed []string) (stri
 }
 
 func init() {
+	// What is set on an interface in IS-IS and goes with it.
+	onInterface := []string{"isis_passive", "isis_metric", "isis_network_type", "isis_timers", "isis_auth"}
+	level12 := []string{"level-1", "level-2"}
 	actions.Register[ISISCapable](
 		actions.Capability{ID: "ISISCapable", Label: "IS-IS Routing", Description: "One IS-IS process per router: its NET and level, the interfaces that join it for IPv4, IPv6 or both, and what it redistributes."},
-		actions.Action[ISISCapable]{Type: "isis_set_router", Label: "Run IS-IS", Params: actions.P(actions.NET, actions.Level), State: "isis_router",
+		actions.Action[ISISCapable]{Type: "isis_set_router", Label: "Run IS-IS", Params: actions.P(actions.NET, actions.Level), State: "isis_router", KeepsPlace: true,
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
 				net, err := isisNET(a)
 				if err != nil {
@@ -97,9 +123,9 @@ func init() {
 				}
 				return c.ISISSetRouter(net, level), nil
 			}},
-		actions.Action[ISISCapable]{Type: "isis_remove_router", Label: "Stop IS-IS", State: "isis_router", Clears: true, ClearsAlso: []string{"isis_interface", "isis_passive", "isis_metric", "isis_network_type", "isis_redistribute"},
+		actions.Action[ISISCapable]{Type: "isis_remove_router", Label: "Stop IS-IS", State: "isis_router", Clears: true, ClearsAlso: append([]string{"isis_interface", "isis_redistribute", "isis_originate_default", "isis_overload", "isis_area_auth"}, onInterface...),
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) { return c.ISISRemoveRouter(), nil }},
-		actions.Action[ISISCapable]{Type: "isis_add_interface", Label: "Add interface", Params: actions.P(actions.Iface, actions.Level, actions.Family), State: "isis_interface", Key: keyIface,
+		actions.Action[ISISCapable]{Type: "isis_add_interface", Label: "Add interface", Params: actions.P(actions.Iface, actions.Level, actions.Family), State: "isis_interface", Key: keyIface, KeepsPlace: true,
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
 				level, err := isisLevel(a, ISISLevels)
 				if err != nil {
@@ -107,7 +133,7 @@ func init() {
 				}
 				return c.ISISAddInterface(a.Iface, level, a.Family != "6", a.Family != "4"), nil
 			}},
-		actions.Action[ISISCapable]{Type: "isis_remove_interface", Label: "Remove interface", Params: actions.P(actions.Iface), State: "isis_interface", Key: keyIface, Clears: true, ClearsAlso: []string{"isis_passive", "isis_metric", "isis_network_type"},
+		actions.Action[ISISCapable]{Type: "isis_remove_interface", Label: "Remove interface", Params: actions.P(actions.Iface), State: "isis_interface", Key: keyIface, Clears: true, ClearsAlso: onInterface,
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
 				return c.ISISRemoveInterface(a.Iface), nil
 			}},
@@ -163,6 +189,64 @@ func init() {
 					return nil, err
 				}
 				return c.ISISRemoveRedistribute(s, isisRedistributeLevel(a), a.Family == "6"), nil
+			}},
+		actions.Action[ISISCapable]{Type: "isis_originate_default", Label: "Originate default route", Params: actions.P(actions.Family, actions.Level), State: "isis_originate_default", Key: keyFamilyLevel,
+			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
+				if _, err := isisLevel(a, level12); err != nil {
+					return nil, err
+				}
+				return c.ISISOriginateDefault(isisRedistributeLevel(a), a.Family == "6"), nil
+			}},
+		actions.Action[ISISCapable]{Type: "isis_remove_originate_default", Label: "Stop originating default route", Params: actions.P(actions.Family, actions.Level), State: "isis_originate_default", Key: keyFamilyLevel, Clears: true,
+			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
+				if _, err := isisLevel(a, level12); err != nil {
+					return nil, err
+				}
+				return c.ISISRemoveOriginateDefault(isisRedistributeLevel(a), a.Family == "6"), nil
+			}},
+		actions.Action[ISISCapable]{Type: "isis_set_overload_bit", Label: "Set overload bit", State: "isis_overload",
+			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) { return c.ISISSetOverloadBit(), nil }},
+		actions.Action[ISISCapable]{Type: "isis_remove_overload_bit", Label: "Clear overload bit", State: "isis_overload", Clears: true,
+			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) { return c.ISISRemoveOverloadBit(), nil }},
+		actions.Action[ISISCapable]{Type: "isis_set_timers", Label: "Set hello interval and multiplier", Params: actions.P(actions.Iface, actions.HelloInterval, actions.HelloMult), State: "isis_timers", Key: keyIface,
+			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
+				if err := ospfRange(a.Type, "hello_interval", a.HelloInterval, 1, 600); err != nil {
+					return nil, err
+				}
+				if err := ospfRange(a.Type, "hello_multiplier", a.HelloMultiplier, 2, 100); err != nil {
+					return nil, err
+				}
+				return c.ISISSetTimers(a.Iface, a.HelloInterval, a.HelloMultiplier), nil
+			}},
+		actions.Action[ISISCapable]{Type: "isis_remove_timers", Label: "Default hello interval and multiplier", Params: actions.P(actions.Iface), State: "isis_timers", Key: keyIface, Clears: true,
+			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) { return c.ISISRemoveTimers(a.Iface), nil }},
+		actions.Action[ISISCapable]{Type: "isis_set_authentication", Label: "Authenticate interface", Params: actions.P(actions.Iface, actions.AuthType, actions.AuthKey), State: "isis_auth", Key: keyIface,
+			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
+				if err := isisAuth(a); err != nil {
+					return nil, err
+				}
+				return c.ISISSetAuthentication(a.Iface, a.AuthType, a.AuthKey), nil
+			}},
+		actions.Action[ISISCapable]{Type: "isis_remove_authentication", Label: "Stop authenticating interface", Params: actions.P(actions.Iface), State: "isis_auth", Key: keyIface, Clears: true,
+			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
+				return c.ISISRemoveAuthentication(a.Iface), nil
+			}},
+		actions.Action[ISISCapable]{Type: "isis_set_area_authentication", Label: "Authenticate a level's LSPs", Params: actions.P(actions.Level, actions.AuthType, actions.AuthKey), State: "isis_area_auth", Key: keyLevel,
+			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
+				if _, err := isisLevel(a, level12); err != nil {
+					return nil, err
+				}
+				if err := isisAuth(a); err != nil {
+					return nil, err
+				}
+				return c.ISISSetAreaAuthentication(isisRedistributeLevel(a), a.AuthType, a.AuthKey), nil
+			}},
+		actions.Action[ISISCapable]{Type: "isis_remove_area_authentication", Label: "Stop authenticating a level's LSPs", Params: actions.P(actions.Level), State: "isis_area_auth", Key: keyLevel, Clears: true,
+			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
+				if _, err := isisLevel(a, level12); err != nil {
+					return nil, err
+				}
+				return c.ISISRemoveAreaAuthentication(isisRedistributeLevel(a)), nil
 			}},
 	)
 }

@@ -76,6 +76,8 @@ func TestVyOSRIPFamilies(t *testing.T) {
 		{"remove redistribute v4", d.RIPRemoveRedistribute("connected", false), [][]string{{"delete protocols rip redistribute connected"}}},
 		{"timers", d.RIPSetTimers(10, 60, 40, false), [][]string{{"set protocols rip timers update 10"}, {"set protocols rip timers timeout 60"}, {"set protocols rip timers garbage-collection 40"}}},
 		{"no timers v6", d.RIPRemoveTimers(true), [][]string{{"delete protocols ripng timers"}}},
+		{"default", d.RIPOriginateDefault(false), [][]string{{"set protocols rip default-information originate"}}},
+		{"no default v6", d.RIPRemoveOriginateDefault(true), [][]string{{"delete protocols ripng default-information"}}},
 		{"ospf redistribute rip", d.OSPFRedistribute("rip"), [][]string{{"set protocols ospf redistribute rip"}}},
 	}
 	for _, c := range cases {
@@ -210,9 +212,9 @@ func TestVyOSISIS(t *testing.T) {
 		want [][]string
 	}{
 		{"router level-2", d.ISISSetRouter("49.0001.0000.0000.0001.00", "level-2"), [][]string{{"set protocols isis net 49.0001.0000.0000.0001.00"}, {"set protocols isis lsp-mtu 1277"}, {"set protocols isis level level-2"}}},
-		{"router default level", d.ISISSetRouter("49.0001.0000.0000.0001.00", ""), [][]string{{"set protocols isis net 49.0001.0000.0000.0001.00"}, {"set protocols isis lsp-mtu 1277"}}},
+		{"router default level", d.ISISSetRouter("49.0001.0000.0000.0001.00", ""), [][]string{{"set protocols isis net 49.0001.0000.0000.0001.00"}, {"set protocols isis lsp-mtu 1277"}, {"delete protocols isis level"}}},
 		{"no router", d.ISISRemoveRouter(), [][]string{{"delete protocols isis"}}},
-		{"interface", d.ISISAddInterface("eth1", "", true, true), [][]string{{"set protocols isis interface eth1"}}},
+		{"interface", d.ISISAddInterface("eth1", "", true, true), [][]string{{"set protocols isis interface eth1"}, {"delete protocols isis interface eth1 circuit-type"}}},
 		{"interface level-1, family ignored", d.ISISAddInterface("eth1", "level-1", false, true), [][]string{{"set protocols isis interface eth1"}, {"set protocols isis interface eth1 circuit-type level-1"}}},
 		{"interface level-2 is level-2-only", d.ISISAddInterface("eth1", "level-2", true, true), [][]string{{"set protocols isis interface eth1"}, {"set protocols isis interface eth1 circuit-type level-2-only"}}},
 		{"no interface", d.ISISRemoveInterface("eth1"), [][]string{{"delete protocols isis interface eth1"}}},
@@ -221,7 +223,21 @@ func TestVyOSISIS(t *testing.T) {
 		{"point-to-point", d.ISISSetNetworkType("eth1", "point-to-point"), [][]string{{"set protocols isis interface eth1 network point-to-point"}}},
 		{"no network type", d.ISISRemoveNetworkType("eth1"), [][]string{{"delete protocols isis interface eth1 network"}}},
 		{"redistribute v4", d.ISISRedistribute("connected", "level-2", false), [][]string{{"set protocols isis redistribute ipv4 connected level-2"}}},
-		{"no redistribute ospf v6 drops the source node", d.ISISRemoveRedistribute("ospf", "level-1", true), [][]string{{"delete protocols isis redistribute ipv6 ospfv3"}}},
+		{"redistribute ospf v6, by the name IS-IS gives it", d.ISISRedistribute("ospf", "level-2", true), [][]string{{"set protocols isis redistribute ipv6 ospf6 level-2"}}},
+		{"redistribute rip v6", d.ISISRedistribute("rip", "level-1", true), [][]string{{"set protocols isis redistribute ipv6 ripng level-1"}}},
+		{"no redistribute ospf v6 drops the source node", d.ISISRemoveRedistribute("ospf", "level-1", true), [][]string{{"delete protocols isis redistribute ipv6 ospf6"}}},
+		{"default v6", d.ISISOriginateDefault("level-2", true), [][]string{{"set protocols isis default-information originate ipv6 level-2 always"}}},
+		{"no default v4 level-1", d.ISISRemoveOriginateDefault("level-1", false), [][]string{{"delete protocols isis default-information originate ipv4 level-1"}}},
+		{"overload", d.ISISSetOverloadBit(), [][]string{{"set protocols isis set-overload-bit"}}},
+		{"no overload", d.ISISRemoveOverloadBit(), [][]string{{"delete protocols isis set-overload-bit"}}},
+		{"timers", d.ISISSetTimers("eth1", 1, 3), [][]string{{"set protocols isis interface eth1 hello-interval 1"}, {"set protocols isis interface eth1 hello-multiplier 3"}}},
+		{"no timers", d.ISISRemoveTimers("eth1"), [][]string{{"delete protocols isis interface eth1 hello-interval"}, {"delete protocols isis interface eth1 hello-multiplier"}}},
+		{"interface md5", d.ISISSetAuthentication("eth1", "md5", "s3cret"), [][]string{{"delete protocols isis interface eth1 password"}, {"set protocols isis interface eth1 password md5 s3cret"}}},
+		{"interface plain", d.ISISSetAuthentication("eth1", "plain", "s3cret"), [][]string{{"delete protocols isis interface eth1 password"}, {"set protocols isis interface eth1 password plaintext-password s3cret"}}},
+		{"no interface key", d.ISISRemoveAuthentication("eth1"), [][]string{{"delete protocols isis interface eth1 password"}}},
+		{"level-1 is the area's", d.ISISSetAreaAuthentication("level-1", "md5", "s3cret"), [][]string{{"delete protocols isis area-password"}, {"set protocols isis area-password md5 s3cret"}}},
+		{"level-2 is the domain's", d.ISISSetAreaAuthentication("level-2", "plain", "s3cret"), [][]string{{"delete protocols isis domain-password"}, {"set protocols isis domain-password plaintext-password s3cret"}}},
+		{"no domain key", d.ISISRemoveAreaAuthentication("level-2"), [][]string{{"delete protocols isis domain-password"}}},
 	}
 	for _, c := range cases {
 		if !reflect.DeepEqual(c.got, c.want) {

@@ -900,13 +900,27 @@ def ex9():
         ok, det, w = retry(inspect_row(ex.ns, "rb-0", "bgp_routes", prefix="172.19.0.0/24", next_hop="172.31.0.6", as_path="65003 65004", best="yes"), 90); ex.check("and prefers the path through C", ok, det, w)
         ok, det, w = retry(contains(ex.ns, "ha-0", "traceroute -n -m 8 -w 1 172.18.2.10", " 172.31.0.13 "), 90); ex.check("ha-0's trace to hc-1 leaves A through D", ok, det, w)
         ok, det, w = retry(ping(ex.ns, "ha-0", "172.18.2.10"), 60); ex.check("ha-0 ping hc-1 with the policy", ok, det, w)
+        # A default route from every border, in its organization's protocol, and SNAT as the way out.
+        configure(ex, f"{d}/network_conf_defaults.json", label="configure (defaults and snat at the borders)")
+        for pod, dest, proto in (("ra-2", "0.0.0.0/0", "rip"), ("rb-2", "0.0.0.0/0", "ospf"), ("rc-2", "0.0.0.0/0", "isis"), ("rd-2", "::/0", "isis")):
+            ok, det, w = retry(inspect_row(ex.ns, pod, "routes", destination=dest, protocol=proto), 120); ex.check(f"{pod} follows a default route by {proto}", ok, det, w)
+        ok, det, w = retry(lacks(ex.ns, "ra-2", "ip -4 route show default", "eth0"), 30); ex.check("ra-2 no longer follows its pod's default", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "ha-0", "172.18.2.10"), 60); ex.check("ha-0 ping hc-1 with the defaults in place", ok, det, w)
+        if ping(ex.ns, "ha-0", "8.8.8.8")()[0]:
+            for pod in ("hb-0", "hc-0"):
+                ok, det, w = retry(ping(ex.ns, pod, "8.8.8.8"), 60); ex.check(f"{pod} reaches the internet through its border", ok, det, w)
+            ok, det, w = retry(ping(ex.ns, "hd-0", "64:ff9b::8.8.8.8"), 60); ex.check("hd-0 (IPv6 only) reaches the IPv4 internet through NAT64 and the border's SNAT", ok, det, w)
+        else:
+            ex.note("ha-0 does not reach 8.8.8.8 through ra-0's snat, the internet rows are not checked")
         if restart(ex, "rd-0"):
             ok, det, w = retry(inspect_count(ex.ns, "rd-0", "bgp_summary", "state", "Established", 2), 180); ex.check("rd-0 Established again after the restart (replay)", ok, det, w)
+            ok, det, w = retry(inspect_row(ex.ns, "rd-2", "routes", destination="::/0", protocol="isis"), 150); ex.check("rd-2 has the IPv6 default again after the restart (replay)", ok, det, w)
             ok, det, w = retry(ping(ex.ns, "hd-0", "64:ff9b::172.16.1.10"), 150); ex.check("hd-0 ping ha-0 through NAT64 after the restart", ok, det, w)
             ok, det, w = retry(inspect_row(ex.ns, "rb-0", "bgp_routes", prefix="172.19.0.0/24", next_hop="172.31.0.1", as_path="65001 65004 65004 65004"), 150); ex.check("rd-0 prepends toward A again after the restart (replay)", ok, det, w)
         if restart(ex, "ra-0"):
             ok, det, w = retry(inspect_row(ex.ns, "ra-0", "bgp_routes", prefix="172.18.2.0/24", next_hop="172.31.0.13", local_pref="200", best="yes"), 180); ex.check("ra-0 prefers D's path again after the restart (replay)", ok, det, w)
             ok, det, w = retry(ping(ex.ns, "ha-0", "172.18.2.10"), 120); ex.check("ha-0 ping hc-1 after the restart", ok, det, w)
+            ok, det, w = retry(inspect_row(ex.ns, "ra-2", "routes", destination="0.0.0.0/0", protocol="rip"), 150); ex.check("ra-2 has the RIP default again after the restart (replay)", ok, det, w)
     teardown(ex); return ex
 
 def ex10():

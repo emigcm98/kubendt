@@ -545,6 +545,14 @@ func (FRRRouterDriver) RIPRemoveTimers(v6 bool) [][]string {
 	return frrRIP(v6, "no timers basic")
 }
 
+func (FRRRouterDriver) RIPOriginateDefault(v6 bool) [][]string {
+	return frrRIP(v6, "default-information originate")
+}
+
+func (FRRRouterDriver) RIPRemoveOriginateDefault(v6 bool) [][]string {
+	return frrRIP(v6, "no default-information originate")
+}
+
 // ─── BGPCapable ──────────────────────────────────────────────────────────────
 // One process per router. `router bgp` with no AS enters the one configured
 // and fails with "No BGP process is configured" otherwise, so only
@@ -781,6 +789,7 @@ func (FRRRouterDriver) ISISRemoveInterface(iface string) [][]string {
 	return [][]string{{"sh", "-c",
 		"if vtysh -c 'show running-config' | awk -v i=" + iface + " '$0==\"interface \"i{f=1;next} /^exit/{f=0} f && / router isis /{m=1} END{exit !m}'; then " +
 			"vtysh -c 'configure terminal' -c 'interface " + iface + "' -c 'no isis passive' -c 'no isis metric' -c 'no isis circuit-type' -c 'no isis network point-to-point' " +
+			"-c 'no isis hello-interval' -c 'no isis hello-multiplier' -c 'no isis password' " +
 			"-c 'no ip router isis " + frrISISTag + "' -c 'no ipv6 router isis " + frrISISTag + "'; fi"}}
 }
 
@@ -825,6 +834,59 @@ func (FRRRouterDriver) ISISRedistribute(source, level string, v6 bool) [][]strin
 
 func (FRRRouterDriver) ISISRemoveRedistribute(source, level string, v6 bool) [][]string {
 	return frrISIS("no redistribute " + frrISISFamily(v6) + " " + frrV6Source(source, v6) + " " + level)
+}
+
+// Always, as with OSPF: the default goes out whether the router has one or not.
+func (FRRRouterDriver) ISISOriginateDefault(level string, v6 bool) [][]string {
+	return frrISIS("default-information originate " + frrISISFamily(v6) + " " + level + " always")
+}
+
+func (FRRRouterDriver) ISISRemoveOriginateDefault(level string, v6 bool) [][]string {
+	return frrISIS("no default-information originate " + frrISISFamily(v6) + " " + level)
+}
+
+func (FRRRouterDriver) ISISSetOverloadBit() [][]string { return frrISIS("set-overload-bit") }
+
+func (FRRRouterDriver) ISISRemoveOverloadBit() [][]string { return frrISIS("no set-overload-bit") }
+
+func (FRRRouterDriver) ISISSetTimers(iface string, hello, multiplier int) [][]string {
+	return frrISISIface(iface, fmt.Sprintf("isis hello-interval %d", hello), fmt.Sprintf("isis hello-multiplier %d", multiplier))
+}
+
+func (FRRRouterDriver) ISISRemoveTimers(iface string) [][]string {
+	return frrISISIface(iface, "no isis hello-interval", "no isis hello-multiplier")
+}
+
+// FRR says clear where the actions say plain.
+func frrISISKey(authType, key string) string {
+	if authType == "md5" {
+		return "md5 " + key
+	}
+	return "clear " + key
+}
+
+func (FRRRouterDriver) ISISSetAuthentication(iface, authType, key string) [][]string {
+	return frrISISIface(iface, "isis password "+frrISISKey(authType, key))
+}
+
+func (FRRRouterDriver) ISISRemoveAuthentication(iface string) [][]string {
+	return frrISISIface(iface, "no isis password")
+}
+
+// Level-1 LSPs carry the area's password and level-2 ones the domain's.
+func isisAreaPassword(level string) string {
+	if level == "level-1" {
+		return "area-password"
+	}
+	return "domain-password"
+}
+
+func (FRRRouterDriver) ISISSetAreaAuthentication(level, authType, key string) [][]string {
+	return frrISIS(isisAreaPassword(level) + " " + frrISISKey(authType, key))
+}
+
+func (FRRRouterDriver) ISISRemoveAreaAuthentication(level string) [][]string {
+	return frrISIS("no " + isisAreaPassword(level))
 }
 
 // ─── Inspections ─────────────────────────────────────────────────────────────

@@ -84,6 +84,8 @@ func TestFRRRIPFamilies(t *testing.T) {
 		{"redistribute ospf v6", d.RIPRedistribute("ospf", true), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ripng", "-c", "redistribute ospf6"}}},
 		{"timers", d.RIPSetTimers(10, 60, 40, false), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router rip", "-c", "timers basic 10 60 40"}}},
 		{"no timers v6", d.RIPRemoveTimers(true), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ripng", "-c", "no timers basic"}}},
+		{"default", d.RIPOriginateDefault(false), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router rip", "-c", "default-information originate"}}},
+		{"no default v6", d.RIPRemoveOriginateDefault(true), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ripng", "-c", "no default-information originate"}}},
 		{"ospf redistribute rip", d.OSPFRedistribute("rip"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf", "-c", "redistribute rip"}}},
 	}
 	for _, c := range cases {
@@ -326,6 +328,18 @@ func TestFRRISIS(t *testing.T) {
 		{"redistribute v4", d.ISISRedistribute("connected", "level-2", false), isis("redistribute ipv4 connected level-2")},
 		{"redistribute ospf v6 level-1", d.ISISRedistribute("ospf", "level-1", true), isis("redistribute ipv6 ospf6 level-1")},
 		{"no redistribute rip v6", d.ISISRemoveRedistribute("rip", "level-2", true), isis("no redistribute ipv6 ripng level-2")},
+		{"default v6", d.ISISOriginateDefault("level-2", true), isis("default-information originate ipv6 level-2 always")},
+		{"no default v4 level-1", d.ISISRemoveOriginateDefault("level-1", false), isis("no default-information originate ipv4 level-1")},
+		{"overload", d.ISISSetOverloadBit(), isis("set-overload-bit")},
+		{"no overload", d.ISISRemoveOverloadBit(), isis("no set-overload-bit")},
+		{"timers", d.ISISSetTimers("eth1", 1, 3), iface("eth1", "isis hello-interval 1", "isis hello-multiplier 3")},
+		{"no timers", d.ISISRemoveTimers("eth1"), iface("eth1", "no isis hello-interval", "no isis hello-multiplier")},
+		{"interface md5", d.ISISSetAuthentication("eth1", "md5", "s3cret"), iface("eth1", "isis password md5 s3cret")},
+		{"interface plain is clear", d.ISISSetAuthentication("eth1", "plain", "s3cret"), iface("eth1", "isis password clear s3cret")},
+		{"no interface key", d.ISISRemoveAuthentication("eth1"), iface("eth1", "no isis password")},
+		{"level-1 is the area's", d.ISISSetAreaAuthentication("level-1", "md5", "s3cret"), isis("area-password md5 s3cret")},
+		{"level-2 is the domain's", d.ISISSetAreaAuthentication("level-2", "plain", "s3cret"), isis("domain-password clear s3cret")},
+		{"no area key", d.ISISRemoveAreaAuthentication("level-1"), isis("no area-password")},
 	}
 	for _, c := range cases {
 		if !reflect.DeepEqual(c.got, c.want) {
@@ -337,7 +351,7 @@ func TestFRRISIS(t *testing.T) {
 		t.Errorf("stop must drop the process and sweep the interfaces, parameters first: %v", stop)
 	}
 	leave := d.ISISRemoveInterface("eth1")[0]
-	if leave[0] != "sh" || !strings.Contains(leave[2], "if vtysh") || !strings.Contains(leave[2], "-c 'no isis passive'") || !strings.HasSuffix(leave[2], "-c 'no ipv6 router isis kubendt'; fi") {
+	if leave[0] != "sh" || !strings.Contains(leave[2], "if vtysh") || !strings.Contains(leave[2], "-c 'no isis passive'") || !strings.Contains(leave[2], "-c 'no isis hello-interval' -c 'no isis hello-multiplier' -c 'no isis password'") || !strings.HasSuffix(leave[2], "-c 'no ipv6 router isis kubendt'; fi") {
 		t.Errorf("leaving must be guarded and end with the membership: %v", leave)
 	}
 }

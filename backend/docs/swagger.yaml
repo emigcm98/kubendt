@@ -207,6 +207,12 @@ definitions:
       hello_interval:
         example: 10
         type: integer
+      hello_multiplier:
+        description: |-
+          The hellos an IS-IS interface lets pass before its neighbour is down,
+          next to hello_interval.
+        example: 3
+        type: integer
       holdtime:
         example: 9
         type: integer
