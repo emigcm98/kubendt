@@ -114,6 +114,10 @@ On a cluster running KubeNDT Meshnet a modify that removes a link leaves its pod
 
 `interface_not_attached` is the other way round: a link added to a running VyOS router whose guest did not get a NIC for it. The backend's log has what `kubendt-hotplug` said in the pod. The pod's interface keeps its address and the rest of the node is untouched; a Restart of the node boots the guest with every link. What else in the guest's config names an interface that went, an OSPF network or a NAT rule, stays there as it does in an FRR router's.
 
+## A `link_up` warns `interface_not_restored` or `link_address_not_set`
+
+The interface is up. An interface set down loses its IPv6 addresses, its static neighbours and the routes through it, and `link_up` puts them back from the topology and the node's history; the warning names the one it could not, with what the node answered. The usual cause is a route whose gateway is on a network the interface no longer has, an address replaced or removed since. Send the action again, or remove it.
+
 ## A deploy warns `meshnet_unsupported`
 
 The cluster runs a Meshnet this KubeNDT was not made for: KubeNDT Meshnet older than 1.0.0, a newer major of it, or an image that is neither the stock Meshnet (`networkop/meshnet`) nor KubeNDT Meshnet (`emigcm98/meshnet`). The deploy goes on. The cluster page names what runs. A mirror keeps its name as long as the image keeps the repository's path.

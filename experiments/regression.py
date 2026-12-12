@@ -816,6 +816,14 @@ def ex7():
         ok, det, w = retry(lacks(ex.ns, "lab-router-0", 'vtysh -c "show ipv6 route ospf6"', "fd00:10::/64"), 60); ex.check("and no longer carries the office prefix", ok, det, w)
         ok, det, w = retry(contains(ex.ns, "office-router-0", 'vtysh -c "show ipv6 route fd00:20::/64"', "metric 60"), 90); ex.check("office-router reaches the lab prefix at metric 60 (50 and 10)", ok, det, w)
         ok, det, w = retry(ping(ex.ns, "laptop-0", "fd00:20::50"), 60); ex.check("laptop-0 ping sensor with the lab in its stub area", ok, det, w)
+        # An interface set down and up again keeps what the kernel drops with it: IPv6 addresses and the routes through it.
+        for pod, iface, addr in (("lab-router-0", "eth2", "fd00:1::2/64"), ("sensor-0", "eth1", "fd00:20::50/64")):
+            for action in ("link_down", "link_up"):
+                configure(ex, label=f"configure ({pod} {iface} {action})", body={"targets": [{"pod": pod, "actions": [{"type": action, "iface": iface}]}]})
+            ok, det, w = retry(contains(ex.ns, pod, f"ip -o addr show dev {iface}", addr), 30); ex.check(f"{pod} {iface} carries {addr} again after down and up", ok, det, w)
+        ok, det, w = retry(inspect_has(ex.ns, "office-router-0", "ospf6_neighbors", "state", "Full"), 150); ex.check("office-router OSPFv3 Full again after the transit link went down and up", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "laptop-0", "fd00:20::50"), 120); ex.check("laptop-0 ping sensor after both (its address and default route are back)", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "laptop-0", "wget -qO- http://[fd00:1::2]:8080 2>&1", "dual stack"), 120); ex.check("laptop-0 wget through the IPv6 port forward again (it listens on the address that was dropped)", ok, det, w)
         if restart(ex, "lab-router-0"):
             ok, det, w = retry(ping(ex.ns, "laptop-0", "fd00:20::50"), 120); ex.check("laptop-0 ping sensor over IPv6 after lab-router restart (replay)", ok, det, w)
             ok, det, w = retry(contains(ex.ns, "lab-router-0", 'vtysh -c "show ipv6 route ospf6"', "::/0"), 150); ex.check("lab-router has its default route again after the restart (stub area replayed)", ok, det, w)

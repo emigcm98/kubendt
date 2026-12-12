@@ -46,7 +46,7 @@ func TestL3BaseCommands(t *testing.T) {
 		{
 			"RemoveDefaultRoute",
 			l3.RemoveDefaultRoute(),
-			[][]string{{"ip", "route", "del", "default"}},
+			[][]string{{"sh", "-c", "ip route show | grep -q '^default ' || exit 0; ip route del default"}},
 		},
 		{
 			"SetDefaultRoute IPv6",
@@ -56,7 +56,7 @@ func TestL3BaseCommands(t *testing.T) {
 		{
 			"RemoveDefaultRoute6",
 			l3.RemoveDefaultRoute6(),
-			[][]string{{"ip", "-6", "route", "del", "default"}},
+			[][]string{{"sh", "-c", "ip -6 route show | grep -q '^default ' || exit 0; ip -6 route del default"}},
 		},
 		{
 			"AddStaticRoute without dev",
@@ -67,19 +67,24 @@ func TestL3BaseCommands(t *testing.T) {
 				`[ "$m" = 0 ] || ip route del 192.168.1.0/24 via 10.0.0.254 metric "$m"; done`}},
 		},
 		{
+			"RemoveStaticRoute IPv6 with dev, the gateway as the kernel prints it",
+			l3.RemoveStaticRoute("fd00:99::/64", "FD00:1::2", "eth1"),
+			[][]string{{"sh", "-c", "ip -6 route show fd00:99::/64 | grep -qF ' via fd00:1::2 ' || exit 0; ip -6 route del fd00:99::/64 via FD00:1::2 dev eth1"}},
+		},
+		{
 			"RemoveBlackholeRoute",
 			l3.RemoveBlackholeRoute("10.9.0.0/16"),
-			[][]string{{"ip", "route", "del", "blackhole", "10.9.0.0/16"}},
+			[][]string{{"sh", "-c", "ip route show 10.9.0.0/16 | grep -q '^blackhole ' || exit 0; ip route del blackhole 10.9.0.0/16"}},
 		},
 		{
 			"RemoveBlackholeRoute IPv6",
 			l3.RemoveBlackholeRoute("fd00:9::/48"),
-			[][]string{{"ip", "-6", "route", "del", "blackhole", "fd00:9::/48"}},
+			[][]string{{"sh", "-c", "ip -6 route show fd00:9::/48 | grep -q '^blackhole ' || exit 0; ip -6 route del blackhole fd00:9::/48"}},
 		},
 		{
 			"RemoveStaticRoute without dev",
 			l3.RemoveStaticRoute("192.168.1.0/24", "10.0.0.254", ""),
-			[][]string{{"ip", "route", "del", "192.168.1.0/24", "via", "10.0.0.254"}},
+			[][]string{{"sh", "-c", "ip route show 192.168.1.0/24 | grep -qF ' via 10.0.0.254 ' || exit 0; ip route del 192.168.1.0/24 via 10.0.0.254"}},
 		},
 		{
 			"AddStaticNeighbor",
@@ -89,7 +94,7 @@ func TestL3BaseCommands(t *testing.T) {
 		{
 			"RemoveStaticNeighbor",
 			l3.RemoveStaticNeighbor("eth1", "10.0.1.254"),
-			[][]string{{"ip", "neigh", "del", "10.0.1.254", "dev", "eth1"}},
+			[][]string{{"sh", "-c", "ip neigh show 10.0.1.254 dev eth1 | grep -q PERMANENT || exit 0; ip neigh del 10.0.1.254 dev eth1"}},
 		},
 	}
 

@@ -188,14 +188,14 @@
   "remove_blackhole_route": {
     "executor": "kubectl",
     "commands": [
-      ["ip","route","del","blackhole","10.9.0.0/16"]
+      ["sh","-c","ip route show 10.9.0.0/16 | grep -q '^blackhole ' || exit 0; ip route del blackhole 10.9.0.0/16"]
     ]
   },
   "remove_controller": { "unsupported": true },
   "remove_default_route": {
     "executor": "kubectl",
     "commands": [
-      ["ip","route","del","default"]
+      ["sh","-c","ip route show | grep -q '^default ' || exit 0; ip route del default"]
     ]
   },
   "remove_dns_nameserver": {
@@ -222,13 +222,13 @@
   "remove_static_neighbor": {
     "executor": "kubectl",
     "commands": [
-      ["ip","neigh","del","10.0.1.254","dev","eth1"]
+      ["sh","-c","ip neigh show 10.0.1.254 dev eth1 | grep -q PERMANENT || exit 0; ip neigh del 10.0.1.254 dev eth1"]
     ]
   },
   "remove_static_route": {
     "executor": "kubectl",
     "commands": [
-      ["ip","route","del","10.1.0.0/16","via","10.0.0.254","dev","eth1"]
+      ["sh","-c","ip route show 10.1.0.0/16 | grep -qF ' via 10.0.0.254 ' || exit 0; ip route del 10.1.0.0/16 via 10.0.0.254 dev eth1"]
     ]
   },
   "remove_vlan_subinterface": {

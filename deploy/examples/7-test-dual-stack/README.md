@@ -147,6 +147,12 @@ OSPFv3 takes the interface and area settings OSPF does: `ospf6_set_cost`, `ospf6
 - Right-click `lab-router-0` and choose **Restart pod**. The pod comes back with both addresses on every link end (the first from the link, the second from the platform) and its persisted operations replayed, OSPFv3 included: both adjacencies come back, in area 1 for IPv6, with the default route of the stub area. The NAT66 rules come back with them: the `wget` through the forward works again.
 - Repeat the IPv6 ping from `laptop-0` to `sensor-0`.
 
+### 11. A link down and up
+
+- Disable `lab-router-0 eth2`, the transit link, from the interface menu: the lab is cut off from the office in both families. Enable it again.
+- `ip -o addr show dev eth2` on `lab-router-0` lists `10.0.0.2/30` and `fd00:1::2/64` again. The kernel drops the IPv6 addresses, the neighbour entries and the routes of an interface that is set down, and enabling it puts them back; the OSPFv3 adjacency returns and the `wget` through the forward of step 8, which listens on `fd00:1::2`, works again.
+- The same on `sensor-0 eth1`, IPv6 only: it comes back with its one address and its default route, and answers `laptop-0`.
+
 ## Troubleshooting
 
 - If `show ip ospf neighbor` is empty, verify both routers have the OSPF actions applied and that the `10.0.0.0/30` link is up.
