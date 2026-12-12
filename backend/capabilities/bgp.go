@@ -95,7 +95,7 @@ func bgpSource(a types.ActionEntry) (string, error) {
 }
 
 // A password ends up in a line of the router's CLI, so nothing a shell or
-// the CLI would read as more than a word.
+// the CLI would read as more than a word. IS-IS keys go by the same rule.
 var bgpPasswordRe = regexp.MustCompile(`^[A-Za-z0-9._@%+=,:~-]{1,80}$`)
 
 func bgpNeighbor(a types.ActionEntry) (BGPNeighbor, error) {

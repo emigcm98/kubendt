@@ -4128,6 +4128,11 @@ const docTemplate = `{
                     "type": "integer",
                     "example": 10
                 },
+                "hello_multiplier": {
+                    "description": "The hellos an IS-IS interface lets pass before its neighbour is down,\nnext to hello_interval.",
+                    "type": "integer",
+                    "example": 3
+                },
                 "holdtime": {
                     "type": "integer",
                     "example": 9

@@ -19,6 +19,8 @@ type RIPCapable interface {
 	RIPRemoveRedistribute(source string, v6 bool) [][]string
 	RIPSetTimers(update, timeout, garbage int, v6 bool) [][]string
 	RIPRemoveTimers(v6 bool) [][]string
+	RIPOriginateDefault(v6 bool) [][]string
+	RIPRemoveOriginateDefault(v6 bool) [][]string
 }
 
 // RIPSources are the route sources a RIP process may redistribute; the
@@ -94,6 +96,14 @@ func init() {
 		actions.Action[RIPCapable]{Type: "rip_remove_timers", Label: "Default timers", Params: actions.P(actions.Family), State: "rip_timers", Key: keyFamily, Clears: true,
 			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
 				return c.RIPRemoveTimers(a.Family == "6"), nil
+			}},
+		actions.Action[RIPCapable]{Type: "rip_originate_default", Label: "Originate default route", Params: actions.P(actions.Family), State: "rip_originate_default", Key: keyFamily,
+			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
+				return c.RIPOriginateDefault(a.Family == "6"), nil
+			}},
+		actions.Action[RIPCapable]{Type: "rip_remove_originate_default", Label: "Stop originating default route", Params: actions.P(actions.Family), State: "rip_originate_default", Key: keyFamily, Clears: true,
+			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
+				return c.RIPRemoveOriginateDefault(a.Family == "6"), nil
 			}},
 	)
 }

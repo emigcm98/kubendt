@@ -17,6 +17,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - OSPFv3 on the FRR and VyOS routers takes the interface and area settings OSPF has, as `ospf6_` actions.
 - An `ospf6_interfaces` inspection, with the area, state and cost of each interface in OSPFv3.
 - The hops of a trace carry their `legs`, the link of each step, and mark as estimated the ones no hop answered for, which the graph draws dotted.
+- IS-IS on the FRR and VyOS routers gains a default route, the overload bit, hello timers and passwords.
+- `rip_originate_default`, for RIP and RIPng.
 
 ### Changed
 
@@ -29,8 +31,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Examples 6 and 9 end with loopbacks announced by OSPF.
 - The `kubendt-internal-iface-counts` ConfigMap only exists while the lab has a VM node.
 - On VyOS `bgp_set_router` and `bgp_add_neighbor` clear what the request does not set, as on FRR.
+- On VyOS `isis_set_router` and `isis_add_interface` clear a level the request does not set, as on FRR.
 - Example 9 ends with a BGP policy on its ring.
 - Example 7 moves its lab side to an OSPFv3 stub area and sets a cost on the transit link.
+- Example 9 ends with a default route from every border router and SNAT on them as the way out.
 
 ### Removed
 
@@ -49,6 +53,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `ospf6_add_interface` sent again with another area moves the interface on FRR, which answered without doing it.
 - On VyOS `ospf_set_area_type` sent again replaces the area's type, where it left the earlier one next to the new.
 - A trace between two nodes joined by several links runs on the link each hop used, where it was drawn between them.
+- `isis_redistribute` of OSPFv3 or RIPng on a VyOS router, which failed on the source's name.
+- `isis_add_interface` and `isis_set_router` sent again keep their place in the history, so an FRR router no longer loses the metric of the interface at its next restart.
 
 ## [1.16.0] - 2026-12-04
 

@@ -649,6 +649,16 @@ func (VyOSRouterDriver) RIPRemoveTimers(v6 bool) [][]string {
 	return [][]string{{"delete " + vyosRIP(v6) + "timers"}}
 }
 
+func (VyOSRouterDriver) RIPOriginateDefault(v6 bool) [][]string {
+	return [][]string{{"set " + vyosRIP(v6) + "default-information originate"}}
+}
+
+// The whole node goes: VyOS keeps originating while an empty
+// default-information is left.
+func (VyOSRouterDriver) RIPRemoveOriginateDefault(v6 bool) [][]string {
+	return [][]string{{"delete " + vyosRIP(v6) + "default-information"}}
+}
+
 // ─── Inspections ─────────────────────────────────────────────────────────────
 // VyOS runs FRR, so the routing reads are the same vtysh commands inside
 // the guest; the neighbour table comes from the guest's ip, and the NAT
@@ -1044,8 +1054,8 @@ func (VyOSRouterDriver) BGPRemoveRedistribute(source string, v6 bool) [][]string
 
 // ─── IS-IS ───────────────────────────────────────────────────────────────────
 // One process under `protocols isis`. An interface joins for both families,
-// VyOS has no per-family switch, so `family` is accepted and ignored. Only
-// set lines: an option dropped means removing and adding again.
+// VyOS has no per-family switch, so `family` is accepted and ignored. A level
+// not given is deleted, so a second set or add replaces the first.
 // VyOS commits the process only with a NET and an interface together, so
 // isis_set_router and the first isis_add_interface go in one configure
 // (one batch), and the last interface leaves by stopping IS-IS.
@@ -1069,11 +1079,11 @@ func vyosISISFamily(v6 bool) string {
 // default) and the cross-worker links are 1450, so the LSP MTU is the one
 // that fits any link of 1280 or more, as on FRR.
 func (VyOSRouterDriver) ISISSetRouter(net, level string) [][]string {
-	cmds := [][]string{{"set protocols isis net " + net}, {fmt.Sprintf("set protocols isis lsp-mtu %d", capabilities.ISISLSPMTU)}}
-	if level != "" {
-		cmds = append(cmds, []string{"set protocols isis level " + level})
+	return [][]string{
+		{"set protocols isis net " + net},
+		{fmt.Sprintf("set protocols isis lsp-mtu %d", capabilities.ISISLSPMTU)},
+		vyosOption(level != "", "protocols isis level", level),
 	}
-	return cmds
 }
 
 func (VyOSRouterDriver) ISISRemoveRouter() [][]string {
@@ -1081,11 +1091,10 @@ func (VyOSRouterDriver) ISISRemoveRouter() [][]string {
 }
 
 func (VyOSRouterDriver) ISISAddInterface(iface, level string, v4, v6 bool) [][]string {
-	cmds := [][]string{{"set protocols isis interface " + iface}}
-	if level != "" {
-		cmds = append(cmds, []string{"set protocols isis interface " + iface + " circuit-type " + vyosISISCircuitType(level)})
+	return [][]string{
+		{"set protocols isis interface " + iface},
+		vyosOption(level != "", "protocols isis interface "+iface+" circuit-type", vyosISISCircuitType(level)),
 	}
-	return cmds
 }
 
 func (VyOSRouterDriver) ISISRemoveInterface(iface string) [][]string {
@@ -1116,14 +1125,80 @@ func (VyOSRouterDriver) ISISRemoveNetworkType(iface string) [][]string {
 	return [][]string{{"delete protocols isis interface " + iface + " network"}}
 }
 
+// Under IS-IS VyOS names the v6 OSPF and RIP ospf6 and ripng, as FRR does,
+// not the ospfv3 it uses under BGP and RIPng.
+func vyosISISSource(source string, v6 bool) string {
+	if v6 {
+		switch source {
+		case "ospf":
+			return "ospf6"
+		case "rip":
+			return "ripng"
+		}
+	}
+	return source
+}
+
 func (VyOSRouterDriver) ISISRedistribute(source, level string, v6 bool) [][]string {
-	return [][]string{{"set protocols isis redistribute " + vyosISISFamily(v6) + " " + vyosBGPSource(source, v6) + " " + level}}
+	return [][]string{{"set protocols isis redistribute " + vyosISISFamily(v6) + " " + vyosISISSource(source, v6) + " " + level}}
 }
 
 // The whole source node goes: a redistribute left without its level fails
 // the commit.
 func (VyOSRouterDriver) ISISRemoveRedistribute(source, level string, v6 bool) [][]string {
-	return [][]string{{"delete protocols isis redistribute " + vyosISISFamily(v6) + " " + vyosBGPSource(source, v6)}}
+	return [][]string{{"delete protocols isis redistribute " + vyosISISFamily(v6) + " " + vyosISISSource(source, v6)}}
+}
+
+func (VyOSRouterDriver) ISISOriginateDefault(level string, v6 bool) [][]string {
+	return [][]string{{"set protocols isis default-information originate " + vyosISISFamily(v6) + " " + level + " always"}}
+}
+
+func (VyOSRouterDriver) ISISRemoveOriginateDefault(level string, v6 bool) [][]string {
+	return [][]string{{"delete protocols isis default-information originate " + vyosISISFamily(v6) + " " + level}}
+}
+
+func (VyOSRouterDriver) ISISSetOverloadBit() [][]string {
+	return [][]string{{"set protocols isis set-overload-bit"}}
+}
+
+func (VyOSRouterDriver) ISISRemoveOverloadBit() [][]string {
+	return [][]string{{"delete protocols isis set-overload-bit"}}
+}
+
+func (VyOSRouterDriver) ISISSetTimers(iface string, hello, multiplier int) [][]string {
+	x := "protocols isis interface " + iface
+	return [][]string{{fmt.Sprintf("set %s hello-interval %d", x, hello)}, {fmt.Sprintf("set %s hello-multiplier %d", x, multiplier)}}
+}
+
+func (VyOSRouterDriver) ISISRemoveTimers(iface string) [][]string {
+	x := "protocols isis interface " + iface
+	return [][]string{{"delete " + x + " hello-interval"}, {"delete " + x + " hello-multiplier"}}
+}
+
+// vyosISISPassword writes a password node anew: it holds a key per kind, and
+// a set alone would leave the plain one next to the md5.
+func vyosISISPassword(node, authType, key string) [][]string {
+	kind := "plaintext-password"
+	if authType == "md5" {
+		kind = "md5"
+	}
+	return [][]string{{"delete " + node}, {"set " + node + " " + kind + " " + key}}
+}
+
+func (VyOSRouterDriver) ISISSetAuthentication(iface, authType, key string) [][]string {
+	return vyosISISPassword("protocols isis interface "+iface+" password", authType, key)
+}
+
+func (VyOSRouterDriver) ISISRemoveAuthentication(iface string) [][]string {
+	return [][]string{{"delete protocols isis interface " + iface + " password"}}
+}
+
+func (VyOSRouterDriver) ISISSetAreaAuthentication(level, authType, key string) [][]string {
+	return vyosISISPassword("protocols isis "+isisAreaPassword(level), authType, key)
+}
+
+func (VyOSRouterDriver) ISISRemoveAreaAuthentication(level string) [][]string {
+	return [][]string{{"delete protocols isis " + isisAreaPassword(level)}}
 }
 
 // ─── OSPF ────────────────────────────────────────────────────────────────────

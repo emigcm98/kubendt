@@ -121,6 +121,7 @@ var (
 	SrcCIDR       = Param{Name: "src_cidr", Kind: KindCIDR, Required: false}
 	DstPort       = Param{Name: "dst_port", Kind: KindPort, Required: false}
 	ConnState     = Param{Name: "state", Kind: KindWordList, Required: false}
+	HelloMult     = Param{Name: "hello_multiplier", Kind: KindNumber, Required: true}
 	Keepalive     = Param{Name: "keepalive", Kind: KindNumber, Required: true}
 	Holdtime      = Param{Name: "holdtime", Kind: KindNumber, Required: true}
 	LocalPref     = Param{Name: "local_preference", Kind: KindNumber, Required: false}

@@ -65,6 +65,10 @@ func keyRedistributeFamilyLevel(a types.ActionEntry) string {
 	return keyRedistributeFamily(a) + " " + isisRedistributeLevel(a)
 }
 
+func keyFamilyLevel(a types.ActionEntry) string { return keyFamily(a) + " " + isisRedistributeLevel(a) }
+
+func keyLevel(a types.ActionEntry) string { return isisRedistributeLevel(a) }
+
 func itoa(n int) string {
 	if n == 0 {
 		return "0"

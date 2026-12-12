@@ -6,7 +6,8 @@ Four organizations, each with its own interior routing, joined in a ring by eBGP
 - An IPv6-only organization whose hosts talk to IPv4 ones through the well known prefix `64:ff9b::/96`
 - Loopbacks in organization B: its router IDs become addresses on `lo` that the other organizations reach
 - BGP policy on the ring: one organization prefers a transit with a local preference, another prepends its AS toward a neighbour
-- A 32 pod, 36 link topology deployed and configured from nine files, read back from the State tab of the node panel (BGP and IS-IS neighbours, BGP and kernel routes) and the routers' consoles
+- A default route from every border router, each in its organization's protocol, and SNAT on the borders as the way out
+- A 32 pod, 36 link topology deployed and configured from ten files, read back from the State tab of the node panel (BGP and IS-IS neighbours, BGP and kernel routes) and the routers' consoles
 
 ## Topology Overview
 
@@ -71,8 +72,9 @@ The ring, `172.31.0.0/28`, one /30 per border link, each a serial line between t
 - `network_conf_bgp.json`: eBGP on the four border routers, each trading its IGP for what the ring sends
 - `network_conf_b_loopbacks.json`: step 9, the loopbacks of organization B
 - `network_conf_bgp_policy.json`: step 10, a local preference on `ra-0` and a prepend on `rd-0`
+- `network_conf_defaults.json`: step 11, a default route from each border and SNAT on its cluster interface
 
-Apply them in that order. After the first four each organization routes within itself and knows nothing of the others; the fifth gives D a way out; the sixth joins the four; the seventh and the eighth are steps 9 and 10.
+Apply them in that order. After the first four each organization routes within itself and knows nothing of the others; the fifth gives D a way out; the sixth joins the four; the last three are steps 9, 10 and 11.
 
 ## Notable Characteristics
 
@@ -240,6 +242,28 @@ So far the ring ran on BGP's defaults, and between two paths of the same length 
 
 `bgp_set_import_policy` and `bgp_set_export_policy` take a neighbour and what to set on its routes (`local_preference`, `med`, `prepend` with the AS numbers to put ahead), and write the whole policy each time; the `remove` of each takes it away. Sessions that are up pick the change by themselves. `bgp_add_neighbor` also takes `next_hop_self`, `route_reflector_client`, `default_originate` and `password`, and `bgp_set_timers` the keepalive and holdtime of the sessions made after it.
 
+### 11. A default route from every border, and a way out
+
+So far an organization knows the prefixes of the other three and nothing else: a packet for any other address dies at the first router. Here each border gives its organization a default route, in the organization's own protocol, and takes SNAT on its cluster interface, so the default leads somewhere.
+
+- Load `network_conf_defaults.json`. The borders originate the default: `rip_originate_default` on `ra-0`, `ospf_originate_default` on `rb-0`, `isis_originate_default` on `rc-0` and, with `family: "6"`, on `rd-0`. Each one also takes `enable_snat` on `eth0`. The other routers of A, B and C drop the default route their pod came with (`remove_default_route`), which they would otherwise keep ahead of the one they learn; D's routers have none for IPv6.
+- Panel of `ra-2`, **State**, **Routes**: `0.0.0.0/0` by RIP. On `rb-2` it comes by OSPF, on `rc-2` by IS-IS, and on `rd-2` it is `::/0` by IS-IS.
+- From `ha-0`, `hb-0` or `hc-0`, where the cluster reaches the internet:
+
+  ```bash
+  ping -c 3 8.8.8.8
+  ```
+
+  A trace from the **Tools** menu shows the routers of the organization up to its border and the packet leaving the topology there.
+
+- From `hd-0`, IPv6 only, the same internet is `64:ff9b::8.8.8.8`: the NAT64 of `rd-0` turns the packet into IPv4 from its pool and the SNAT sends it out.
+
+  ```bash
+  ping -c 3 64:ff9b::8.8.8.8
+  ```
+
+IS-IS takes three more things this example does not use: `isis_set_overload_bit`, for a router that stays in the topology and carries nobody's traffic, `isis_set_timers` with the hello interval and multiplier of an interface, and passwords, `isis_set_authentication` on an interface and `isis_set_area_authentication` for the LSPs of a level.
+
 ## Experiments
 
 - **Break the ring.** Disable `ra-0 eth1` (the D-A link) from the interface menu: `ra-0` loses its session with `rd-0` and the routes it preferred with it, so C's LANs come back through B and D's pool is three ASes away. Enable the interface again and the preferred paths return.
@@ -253,4 +277,4 @@ So far the ring ran on BGP's defaults, and between two paths of the same length 
 - If `hd-0` cannot reach `64:ff9b::172.16.1.10`, check in this order: `ip -6 route` on `rd-2` holds `64:ff9b::/96` by IS-IS (the `kernel` redistribution on `rd-0`), `show ip bgp 172.19.0.0/24` on `ra-0` has the pool, and `tayga` is running on `rd-0` (`pgrep tayga` in its toolbox). The platform starts tayga with `wkpf-strict no`, so private IPv4 addresses behind the well known prefix are translated, which a stock tayga refuses.
 - The hosts of D resolve nothing: no DNS64 here. Use addresses, `64:ff9b::` followed by the IPv4 one.
 
-> Last reviewed: 11 Dec 2026
+> Last reviewed: 12 Dec 2026
