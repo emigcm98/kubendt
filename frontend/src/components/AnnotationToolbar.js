@@ -6,7 +6,7 @@ import { ReactComponent as SquareIcon } from '../assets/images/icons/square.svg'
 import { ReactComponent as CircleIcon } from '../assets/images/icons/circle.svg';
 import { ReactComponent as LinkIcon } from '../assets/images/icons/link.svg';
 
-// The tools, a strip of their own beside the graph's controls. Select is
+// The tools, a row of their own beside the graph's controls. Select is
 // the resting state. A drawing tool stays lit while it is picked, and
 // drawing a shape, Esc or clicking it again goes back to select. The delete
 // tool stays until Esc or a second click, to take several shapes in a row.

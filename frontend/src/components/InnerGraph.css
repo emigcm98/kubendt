@@ -24,12 +24,18 @@
   z-index: 1001;
 }
 
-/* The control strip: the drawing tools above the zoom and lock controls,
-   the same panel in a tinted shade so the two groups read apart. */
+/* The control strips: the zoom and lock controls in a column and the drawing
+   tools in a row from its foot, tinted so the two groups read apart. A row
+   stays under the node panel whatever its tools. The bar of minimized
+   windows starts past its end (.shell-taskbar in NetworkGraph.css). */
 .graph-controls-stack {
   display: flex;
   align-items: flex-end;
   gap: 8px;
+}
+
+.graph-controls.graph-tools {
+  flex-direction: row;
 }
 
 .graph-tools .graph-control-btn {

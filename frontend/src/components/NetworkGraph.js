@@ -1691,6 +1691,20 @@ const NetworkGraph = ({
 
   const closeTC = (id) => setOpenTCs((prev) => prev.filter((t) => t.id !== id));
 
+  // The bar's Close all: every minimized window goes, the open ones stay.
+  const closeMinimized = () => {
+    const keepOpen = (prev) => prev.filter((w) => !w.minimized);
+    setOpenShells(keepOpen);
+    setOpenLogs(keepOpen);
+    setOpenCaptures(keepOpen);
+    setOpenTCs(keepOpen);
+    setOpenIperfs(keepOpen);
+  };
+  const minimizedCount = [openShells, openLogs, openCaptures, openTCs, openIperfs].reduce(
+    (n, windows) => n + windows.filter((w) => w.minimized).length,
+    0
+  );
+
   const bringTCToFront = (id) => {
     setMaxZIndex((prev) => prev + 1);
     setOpenTCs((prev) => prev.map((t) => (t.id === id ? { ...t, zIndex: maxZIndex + 1 } : t)));
@@ -4576,140 +4590,148 @@ const NetworkGraph = ({
       )}
 
       {/* Bottom-centered taskbar with chips for minimized shells and captures */}
-      {(openShells.some((s) => s.minimized) ||
-        openLogs.some((l) => l.minimized) ||
-        openCaptures.some((c) => c.minimized) ||
-        openTCs.some((t) => t.minimized) ||
-        openIperfs.some((t) => t.minimized)) && (
+      {minimizedCount > 0 && (
         <div className="shell-taskbar" role="toolbar" aria-label="Minimized windows">
-          {openShells
-            .filter((s) => s.minimized)
-            .map((shell) => (
-              <div key={shell.id} className="shell-taskbar-chip">
-                <button
-                  type="button"
-                  className="shell-taskbar-chip-restore"
-                  onClick={() => restoreShell(shell.id)}
-                  title={`Restore shell: ${shell.podName} (${shell.shellMode})`}
-                >
-                  <span className="shell-taskbar-chip-icon">▶</span>
-                  <span className="shell-taskbar-chip-name">{shell.podName}</span>
-                  <span className="shell-taskbar-chip-mode">{shell.shellMode}</span>
-                </button>
-                <button
-                  type="button"
-                  className="shell-taskbar-chip-close"
-                  onClick={() => closeInteractiveShell(shell.id)}
-                  title="Close shell"
-                >
-                  <CloseIcon className="app-icon" />
-                </button>
-              </div>
-            ))}
-          {openLogs
-            .filter((l) => l.minimized)
-            .map((win) => (
-              <div key={win.id} className="shell-taskbar-chip">
-                <button
-                  type="button"
-                  className="shell-taskbar-chip-restore"
-                  onClick={() => restorePodLogs(win.id)}
-                  title={`Restore logs: ${win.podName}`}
-                >
-                  <span className="shell-taskbar-chip-icon">
-                    <LogsIcon className="app-icon" />
-                  </span>
-                  <span className="shell-taskbar-chip-name">{win.podName}</span>
-                  <span className="shell-taskbar-chip-mode">logs</span>
-                </button>
-                <button
-                  type="button"
-                  className="shell-taskbar-chip-close"
-                  onClick={() => closePodLogs(win.id)}
-                  title="Close logs"
-                >
-                  <CloseIcon className="app-icon" />
-                </button>
-              </div>
-            ))}
-          {openCaptures
-            .filter((c) => c.minimized)
-            .map((cap) => (
-              <div key={cap.id} className="shell-taskbar-chip">
-                <button
-                  type="button"
-                  className="shell-taskbar-chip-restore"
-                  onClick={() => restoreCapture(cap.id)}
-                  title={`Restore capture: ${cap.pod} · ${cap.iface}`}
-                >
-                  <span className="shell-taskbar-chip-icon">
-                    <PcapIcon />
-                  </span>
-                  <span className="shell-taskbar-chip-name">{cap.pod}</span>
-                  <span className="shell-taskbar-chip-mode">{cap.iface}</span>
-                </button>
-                <button
-                  type="button"
-                  className="shell-taskbar-chip-close"
-                  onClick={() => closeCapture(cap.id)}
-                  title="Close capture"
-                >
-                  <CloseIcon className="app-icon" />
-                </button>
-              </div>
-            ))}
-          {openTCs
-            .filter((t) => t.minimized)
-            .map((tc) => (
-              <div key={tc.id} className="shell-taskbar-chip">
-                <button
-                  type="button"
-                  className="shell-taskbar-chip-restore"
-                  onClick={() => restoreTC(tc.id)}
-                  title={`Restore traffic control: ${tc.pod}`}
-                >
-                  <span className="shell-taskbar-chip-icon">
-                    <SlidersIcon />
-                  </span>
-                  <span className="shell-taskbar-chip-name">{tc.pod}</span>
-                  <span className="shell-taskbar-chip-mode">tc</span>
-                </button>
-                <button
-                  type="button"
-                  className="shell-taskbar-chip-close"
-                  onClick={() => closeTC(tc.id)}
-                  title="Close traffic control"
-                >
-                  <CloseIcon className="app-icon" />
-                </button>
-              </div>
-            ))}
-          {openIperfs
-            .filter((t) => t.minimized)
-            .map((t) => (
-              <div key={t.id} className="shell-taskbar-chip">
-                <button
-                  type="button"
-                  className="shell-taskbar-chip-restore"
-                  onClick={() => restoreIperf(t.id)}
-                  title={`Restore throughput test: ${t.source}`}
-                >
-                  <span className="shell-taskbar-chip-icon">
-                    <GaugeIcon className="app-icon" />
-                  </span>
-                  <span className="shell-taskbar-chip-name">{t.source}</span>
-                  <span className="shell-taskbar-chip-mode">iperf</span>
-                </button>
-                <button
-                  type="button"
-                  className="shell-taskbar-chip-close"
-                  onClick={() => closeIperf(t.id)}
-                  title="Close throughput test"
-                >
-                  <CloseIcon className="app-icon" />
-                </button>
-              </div>
-            ))}
+          <div className="shell-taskbar-chips">
+            {openShells
+              .filter((s) => s.minimized)
+              .map((shell) => (
+                <div key={shell.id} className="shell-taskbar-chip">
+                  <button
+                    type="button"
+                    className="shell-taskbar-chip-restore"
+                    onClick={() => restoreShell(shell.id)}
+                    title={`Restore shell: ${shell.podName} (${shell.shellMode})`}
+                  >
+                    <span className="shell-taskbar-chip-icon">▶</span>
+                    <span className="shell-taskbar-chip-name">{shell.podName}</span>
+                    <span className="shell-taskbar-chip-mode">{shell.shellMode}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="shell-taskbar-chip-close"
+                    onClick={() => closeInteractiveShell(shell.id)}
+                    title="Close shell"
+                  >
+                    <CloseIcon className="app-icon" />
+                  </button>
+                </div>
+              ))}
+            {openLogs
+              .filter((l) => l.minimized)
+              .map((win) => (
+                <div key={win.id} className="shell-taskbar-chip">
+                  <button
+                    type="button"
+                    className="shell-taskbar-chip-restore"
+                    onClick={() => restorePodLogs(win.id)}
+                    title={`Restore logs: ${win.podName}`}
+                  >
+                    <span className="shell-taskbar-chip-icon">
+                      <LogsIcon className="app-icon" />
+                    </span>
+                    <span className="shell-taskbar-chip-name">{win.podName}</span>
+                    <span className="shell-taskbar-chip-mode">logs</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="shell-taskbar-chip-close"
+                    onClick={() => closePodLogs(win.id)}
+                    title="Close logs"
+                  >
+                    <CloseIcon className="app-icon" />
+                  </button>
+                </div>
+              ))}
+            {openCaptures
+              .filter((c) => c.minimized)
+              .map((cap) => (
+                <div key={cap.id} className="shell-taskbar-chip">
+                  <button
+                    type="button"
+                    className="shell-taskbar-chip-restore"
+                    onClick={() => restoreCapture(cap.id)}
+                    title={`Restore capture: ${cap.pod} · ${cap.iface}`}
+                  >
+                    <span className="shell-taskbar-chip-icon">
+                      <PcapIcon />
+                    </span>
+                    <span className="shell-taskbar-chip-name">{cap.pod}</span>
+                    <span className="shell-taskbar-chip-mode">{cap.iface}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="shell-taskbar-chip-close"
+                    onClick={() => closeCapture(cap.id)}
+                    title="Close capture"
+                  >
+                    <CloseIcon className="app-icon" />
+                  </button>
+                </div>
+              ))}
+            {openTCs
+              .filter((t) => t.minimized)
+              .map((tc) => (
+                <div key={tc.id} className="shell-taskbar-chip">
+                  <button
+                    type="button"
+                    className="shell-taskbar-chip-restore"
+                    onClick={() => restoreTC(tc.id)}
+                    title={`Restore traffic control: ${tc.pod}`}
+                  >
+                    <span className="shell-taskbar-chip-icon">
+                      <SlidersIcon />
+                    </span>
+                    <span className="shell-taskbar-chip-name">{tc.pod}</span>
+                    <span className="shell-taskbar-chip-mode">tc</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="shell-taskbar-chip-close"
+                    onClick={() => closeTC(tc.id)}
+                    title="Close traffic control"
+                  >
+                    <CloseIcon className="app-icon" />
+                  </button>
+                </div>
+              ))}
+            {openIperfs
+              .filter((t) => t.minimized)
+              .map((t) => (
+                <div key={t.id} className="shell-taskbar-chip">
+                  <button
+                    type="button"
+                    className="shell-taskbar-chip-restore"
+                    onClick={() => restoreIperf(t.id)}
+                    title={`Restore throughput test: ${t.source}`}
+                  >
+                    <span className="shell-taskbar-chip-icon">
+                      <GaugeIcon className="app-icon" />
+                    </span>
+                    <span className="shell-taskbar-chip-name">{t.source}</span>
+                    <span className="shell-taskbar-chip-mode">iperf</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="shell-taskbar-chip-close"
+                    onClick={() => closeIperf(t.id)}
+                    title="Close throughput test"
+                  >
+                    <CloseIcon className="app-icon" />
+                  </button>
+                </div>
+              ))}
+          </div>
+          {minimizedCount > 1 && (
+            <button
+              type="button"
+              className="shell-taskbar-close-all"
+              onClick={closeMinimized}
+              title="Close every minimized window"
+            >
+              Close all ({minimizedCount})
+            </button>
+          )}
         </div>
       )}
       <ResultDialog open={resultOpen} onClose={() => setResultOpen(false)} result={applyResult} />

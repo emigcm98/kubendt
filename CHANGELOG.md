@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-13
+
 ### Added
 
 - Firewall on the FRR, Linux and VyOS routers: numbered filter rules and a policy per chain, and a `firewall_rules` inspection with what each rule matched.
@@ -59,6 +61,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `add_static_route` to `0.0.0.0/0` or `::/0` needs a `distance` of 2 or more, which makes it a backup: without one it is the default route, which `set_default_route` sets.
 - FRR routers start `vrrpd`. A lab deployed before has to be deployed again to use VRRP.
 - Example 3 gains a phase: its VyOS router gets a link to the other LAN, and both routers share that LAN's gateway over VRRP.
+- The bar of minimized windows stops at the drawing tools and the minimap, and unfolds under the pointer to show the chips that did not fit. It has a Close all button.
 
 ### Removed
 
@@ -93,6 +96,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A route through the subnet of a subinterface, a loopback or a bridge removed by its action leaves the history and the router with it.
 - A trace to an address more than one node carries ends on the node that has it up, where it ended on any of them.
 - On the stock Meshnet a neighbour's restart puts back what was set on the subinterfaces of the interface facing it, which came back bare.
+- The graph's drawing tools lie in a row, where their strip ran under the node panel.
 
 ## [1.16.0] - 2026-12-04
 
@@ -624,7 +628,8 @@ Initial public release. KubeNDT deploys and operates virtual network topologies 
 - Health, readiness and version endpoints, and Swagger docs at `/swagger`.
 - Container images published to GHCR and a Docker Compose deployment.
 
-[Unreleased]: https://github.com/emigcm98/kubendt/compare/v1.16.0...HEAD
+[Unreleased]: https://github.com/emigcm98/kubendt/compare/v1.17.0...HEAD
+[1.17.0]: https://github.com/emigcm98/kubendt/compare/v1.16.0...v1.17.0
 [1.16.0]: https://github.com/emigcm98/kubendt/compare/v1.15.0...v1.16.0
 [1.15.0]: https://github.com/emigcm98/kubendt/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/emigcm98/kubendt/compare/v1.13.0...v1.14.0

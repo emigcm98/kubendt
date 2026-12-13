@@ -40,8 +40,8 @@
 
   width: 18vw;
   min-width: 288px;
-  /* Room for the summary card, but it stops short of the strips in the
-     bottom corner (166px tall, 15px off the edge), which never move. */
+  /* Room for the summary card, but it stops short of the zoom strip in the
+     bottom corner (166px tall, 15px off the edge), which never moves. */
   --pod-panel-height: min(max(58vh, 560px), 79vh - 200px);
   height: var(--pod-panel-height);
 
