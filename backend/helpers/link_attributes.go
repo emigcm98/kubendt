@@ -381,6 +381,34 @@ func attrsOfTopologies(items []unstructured.Unstructured) map[string]LinkAttrs {
 	return out
 }
 
+// LinksWithEveryAddress is the links of the namespace with every address of
+// each end: the Topology objects hold the first, the attributes the rest.
+// When the attributes cannot be read the links come with the first alone.
+func LinksWithEveryAddress(namespace string) ([]types.LinkSpec, error) {
+	links, err := BuildLinksFromTopologyCRDs(namespace)
+	if err != nil {
+		return nil, err
+	}
+	attrs, err := LoadLinkAttributes(namespace)
+	if err != nil {
+		applog.Warnf("Links of %s: could not load the link attributes, only the first address of each end is known: %v", namespace, err)
+		return links, nil
+	}
+	return withExtraAddresses(links, attrs), nil
+}
+
+func withExtraAddresses(links []types.LinkSpec, attrs map[string]LinkAttrs) []types.LinkSpec {
+	for i, l := range links {
+		la, ok := attrs[l.Node+"/"+l.LocalIntf]
+		if !ok {
+			la = attrs[l.PeerNode+"/"+l.PeerIntf].swapped()
+		}
+		links[i].LocalIP = append(append(types.Addrs{}, l.LocalIP...), la.LocalAddrs...)
+		links[i].PeerIP = append(append(types.Addrs{}, l.PeerIP...), la.PeerAddrs...)
+	}
+	return links
+}
+
 // DeleteLinkAttributesForLinks drops the entries of links removed by a
 // modify, whichever end named them.
 func DeleteLinkAttributesForLinks(namespace string, links []types.LinkSpec, nodes []types.NodeSpec) error {

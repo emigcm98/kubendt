@@ -78,6 +78,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `bgp_remove_router` takes the route-maps and prefix lists of its neighbours' policies off the router, where they stayed unbound.
 - `remove_default_route` with `family: "6"` on a Linux node leaves the default route it learned from a router's advertisements.
 - An FRR router lets go of what was set on an interface removed with its link or by an action, which one of the same name took again.
+- A route through the second address of a removed link's end, its IPv6 one, leaves the history with the link, where it stayed and could not be set again.
+- An FRR or VyOS router that keeps running lets go of the routes that went with a removed link or a deleted subinterface, which came back with the next one.
 
 ## [1.16.0] - 2026-12-04
 

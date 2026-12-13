@@ -60,6 +60,21 @@ type InterfaceReleaser interface {
 	ReleaseInterface(iface string) [][]string
 }
 
+// StaticRouteKeeper is implemented by a driver whose node holds its static
+// routes beyond the kernel's table, in a routing daemon or a guest's config,
+// where they outlive the link they went through. A route the history forgets
+// with a removed link is then taken out of a node that keeps running.
+type StaticRouteKeeper interface {
+	KeepsStaticRoutes() bool
+}
+
+// KeepsStaticRoutes says whether a node of the driver holds static routes
+// that do not go with their interface.
+func KeepsStaticRoutes(driver any) bool {
+	k, ok := driver.(StaticRouteKeeper)
+	return ok && k.KeepsStaticRoutes()
+}
+
 // LeftoverSweeper is implemented by a driver whose node keeps, past an
 // action, what the action's own commands cannot name and only the node
 // can tell: a guest's config with the policies of the neighbours a BGP

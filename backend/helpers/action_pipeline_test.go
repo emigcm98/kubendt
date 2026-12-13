@@ -278,3 +278,45 @@ func TestPlanActionsSweepsTheLeftoversLast(t *testing.T) {
 		t.Errorf("an action that leaves nothing: %q", got)
 	}
 }
+
+// A route that names an interface an action deletes leaves the history with
+// it: on a node that keeps its routes beyond the kernel it is taken out
+// first, by its gateway.
+func TestRoutesLeaveWithInterfaces(t *testing.T) {
+	op := func(id int64, a types.ActionEntry) helpers.PersistedDriverOperation {
+		return helpers.PersistedDriverOperation{ID: id, ActionType: a.Type, Action: a}
+	}
+	ops := []helpers.PersistedDriverOperation{
+		op(1, types.ActionEntry{Type: "add_static_route", DstCIDR: "10.9.0.0/16", Gateway: "10.0.10.2", Device: "eth1.10"}),
+		op(2, types.ActionEntry{Type: "add_static_route", DstCIDR: "10.8.0.0/16", Gateway: "10.0.1.2", Device: "eth1"}),
+		op(3, types.ActionEntry{Type: "add_static_route", DstCIDR: "10.7.0.0/16", Gateway: "10.0.10.3"}),
+		op(4, types.ActionEntry{Type: "replace_ip", Iface: "eth1.10", CIDR: "10.0.10.1/24"}),
+	}
+	acts := []types.ActionEntry{{Type: "remove_vlan_subinterface", Iface: "eth1", VLAN: 10}, {Type: "set_ip", Iface: "eth1", CIDR: "10.0.0.1/24"}}
+
+	frr := loadDriver(t, "FRRRouterDriver")
+	plans := helpers.PlanActions("ns", "pod", frr, nil, acts)
+	if plans[0].Err != nil {
+		t.Fatal(plans[0].Err)
+	}
+	own := len(plans[0].Commands)
+	helpers.RoutesLeaveWithInterfaces("ns", "pod", frr, plans, ops)
+	if got := strings.Join(plans[0].Commands[0], " "); len(plans[0].Commands) != own+1 || got != "vtysh -c configure terminal -c no ip route 10.9.0.0/16 10.0.10.2 eth1.10" {
+		t.Errorf("FRR: %d commands where %d were its own, the first %q", len(plans[0].Commands), own, got)
+	}
+	if got := strings.Join(plans[0].Commands[1], " "); got != "ip link del eth1.10" {
+		t.Errorf("FRR: the interface should go after its routes, got %q", got)
+	}
+	if len(plans[1].Commands) != 1 {
+		t.Errorf("an action that deletes no interface was touched: %v", plans[1].Commands)
+	}
+
+	// The kernel of a Linux router drops the route with the interface.
+	linux := loadDriver(t, "LinuxRouterDriver")
+	plans = helpers.PlanActions("ns", "pod", linux, nil, acts)
+	own = len(plans[0].Commands)
+	helpers.RoutesLeaveWithInterfaces("ns", "pod", linux, plans, ops)
+	if len(plans[0].Commands) != own {
+		t.Errorf("Linux router: %v", plans[0].Commands)
+	}
+}

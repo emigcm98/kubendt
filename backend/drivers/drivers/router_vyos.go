@@ -56,6 +56,7 @@ var _ drivers_meta.GuestToolProvider = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.GuestMTUSetter = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.InterfaceForgetter = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.LeftoverSweeper = (*VyOSRouterDriver)(nil)
+var _ drivers_meta.StaticRouteKeeper = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.DeviceProvider = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.ShellProvider = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.InterfaceNameConstrainer = (*VyOSRouterDriver)(nil)
@@ -471,6 +472,9 @@ func (VyOSRouterDriver) RemoveDefaultRoute() [][]string {
 func (VyOSRouterDriver) RemoveDefaultRoute6() [][]string {
 	return [][]string{{"delete protocols static route6 ::/0"}}
 }
+
+// KeepsStaticRoutes: the guest's config holds a route whose link is gone.
+func (VyOSRouterDriver) KeepsStaticRoutes() bool { return true }
 
 // vyosStaticRoute is the static route node of a prefix's family.
 func vyosStaticRoute(dstCIDR string) string {
