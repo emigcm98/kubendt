@@ -41,20 +41,30 @@ func (L3Base) SetDefaultRoute(gateway string) [][]string {
 	return [][]string{{"ip", "route", "replace", "default", "via", gateway}}
 }
 
-// Removing a route that is not there is nothing to do, not an error: the
-// kernel drops the routes of an interface that goes down, and a remove that
-// failed then would keep its row for link_up to bring the route back.
-func (L3Base) RemoveDefaultRoute() [][]string {
-	return [][]string{{"sh", "-c", "ip route show | grep -q '^default ' || exit 0; ip route del default"}}
+// linuxRemoveDefault deletes, each by its gateway, the default routes that
+// sit where set_default_route puts one, at the family's own metric: the one
+// it set or, with none, the pod's own through its cluster interface. A
+// backup, a route to everything with a distance, has another metric and
+// stays. Nothing there is nothing to do, not an error: the kernel drops the
+// routes of an interface that goes down, and a remove that failed then would
+// keep its row for link_up to bring the route back.
+func linuxRemoveDefault(ip, main string) [][]string {
+	return [][]string{{"sh", "-c", ip + " route show default | grep '^default ' | " + main + " | " +
+		`while read -r _ line; do set -- $line; hop=; while [ $# -gt 1 ]; do case $1 in via|dev|metric) hop="$hop $1 $2";; esac; shift; done; ` +
+		ip + ` route del default $hop || exit 1; done`}}
 }
 
-// The IPv6 default routes the node was given, each deleted by its gateway.
-// One it heard from a router stays: it would be back with the next
-// advertisement, and a replay at a restart would cut the node off until then.
-// iproute2 marks those "proto ra", BusyBox only shows that they expire.
+// An IPv4 route at the kernel's own metric shows none.
+func (L3Base) RemoveDefaultRoute() [][]string {
+	return linuxRemoveDefault("ip", "grep -v ' metric '")
+}
+
+// An IPv6 one shows it. A default route heard from a router stays too: it
+// would be back with the next advertisement, and a replay at a restart would
+// cut the node off until then. iproute2 marks those "proto ra", BusyBox only
+// shows that they expire.
 func (L3Base) RemoveDefaultRoute6() [][]string {
-	return [][]string{{"sh", "-c", "ip -6 route show default | grep '^default ' | grep -v -e ' proto ra ' -e ' expires ' | " +
-		`while read -r _ line; do set -- $line; hop=; while [ $# -gt 1 ]; do case $1 in via|dev) hop="$hop $1 $2";; esac; shift; done; ip -6 route del default $hop || exit 1; done`}}
+	return linuxRemoveDefault("ip -6", fmt.Sprintf("grep -E ' metric %d( |$)' | grep -v -e ' proto ra ' -e ' expires '", linuxMetric("::/0", 0)))
 }
 
 // A plain Linux node has no distance, so it goes in as the route's metric,

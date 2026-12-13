@@ -32,6 +32,10 @@ type PlannedAction struct {
 	// Declared marks a qdisc action whose shaping the link's Topology
 	// declares: it succeeds with nothing to run, and is persisted as usual.
 	Declared bool
+	// Leftovers is what the driver adds to the commands from what only the
+	// node can tell, read when the action's turn comes and not when it is
+	// planned: what ran ahead of it is then in what the node shows.
+	Leftovers func() [][]string
 }
 
 // Precondition is what the action's capability needs on the pod, checked
@@ -86,8 +90,8 @@ func PlanActions(namespace, podName string, driver any, driverErr error, acts []
 			err = fmt.Errorf("action %q produced no commands", a.Type)
 		}
 		if err == nil {
-			if sweeper, ok := driver.(drivers_meta.LeftoverSweeper); ok {
-				commands = append(commands, sweeper.LeftoverCommands(namespace, podName, a)...)
+			if sweeper, ok := driver.(drivers_meta.LeftoverSweeper); ok && sweeper.LeavesLeftovers(a) {
+				p.Leftovers = func() [][]string { return sweeper.LeftoverCommands(namespace, podName, a) }
 			}
 		}
 		if err == nil {
@@ -224,13 +228,20 @@ func RunPlannedActions(namespace, podName string, plans []PlannedAction, opts Ru
 			i++
 			continue
 		}
+		// Its turn has come: what ran ahead of it is in what the node shows.
+		// No group below takes in a later action that still has to read it.
+		if p.Leftovers != nil {
+			plans[i].Commands = append(plans[i].Commands, p.Leftovers()...)
+			plans[i].Leftovers = nil
+			p = plans[i]
+		}
 
 		if executor.BatchableExecutors[p.Executor] && !p.Flags.Get {
 			j := i
 			var allArgs []string
 			for j < len(plans) {
 				gp := plans[j]
-				if gp.Skip != "" || gp.Err != nil || gp.Executor != p.Executor || gp.Flags.Get {
+				if gp.Skip != "" || gp.Err != nil || gp.Executor != p.Executor || gp.Flags.Get || gp.Leftovers != nil {
 					break
 				}
 				for _, row := range gp.Commands {
@@ -294,7 +305,7 @@ func RunPlannedActions(namespace, podName string, plans []PlannedAction, opts Ru
 			j := i
 			for j < len(plans) {
 				gp := plans[j]
-				if gp.Skip != "" || gp.Err != nil || gp.Executor != p.Executor || gp.Flags.Get || gp.Container != p.Container {
+				if gp.Skip != "" || gp.Err != nil || gp.Executor != p.Executor || gp.Flags.Get || gp.Container != p.Container || gp.Leftovers != nil {
 					break
 				}
 				j++
@@ -409,7 +420,7 @@ func tcGroupEnd(plans []PlannedAction, i int) int {
 	j := i
 	for j < len(plans) {
 		p := plans[j]
-		if p.Executor != executor.TCUniversalExecutorName || p.Skip != "" || p.Err != nil || p.Declared || p.Flags.Get {
+		if p.Executor != executor.TCUniversalExecutorName || p.Skip != "" || p.Err != nil || p.Declared || p.Flags.Get || p.Leftovers != nil {
 			break
 		}
 		j++

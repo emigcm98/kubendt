@@ -256,26 +256,30 @@ func TestRunPlannedActionsRetryAndAbort(t *testing.T) {
 // sweepingRouter is a router whose node keeps something past an action.
 type sweepingRouter struct{ *drivers.LinuxRouterDriver }
 
+func (sweepingRouter) LeavesLeftovers(a types.ActionEntry) bool { return a.Type == "remove_ip" }
+
 func (sweepingRouter) LeftoverCommands(namespace, pod string, a types.ActionEntry) [][]string {
-	if a.Type != "remove_ip" {
-		return nil
-	}
 	return [][]string{{"sweep", a.Iface, "of", namespace + "/" + pod}}
 }
 
-// What a node keeps past an action goes after the action's own commands.
-func TestPlanActionsSweepsTheLeftoversLast(t *testing.T) {
+// What a node keeps past an action is not asked of it when the action is
+// planned: the plan carries the question for its turn, and an action that
+// leaves nothing carries none.
+func TestPlanActionsLeavesTheLeftoversForTheRun(t *testing.T) {
 	router := sweepingRouter{LinuxRouterDriver: drivers.NewLinuxRouterDriver()}
 	plans := helpers.PlanActions("ns", "pod", router, nil, []types.ActionEntry{
 		{Type: "remove_ip", Iface: "eth1", CIDR: "10.0.0.1/24"},
 		{Type: "set_ip", Iface: "eth1", CIDR: "10.0.0.1/24"},
 	})
 	got := plans[0].CommandStrings()
-	if plans[0].Err != nil || len(got) != 2 || got[1] != "sweep eth1 of ns/pod" || !strings.Contains(got[0], "ip addr del") {
-		t.Errorf("remove_ip: got %q (%v)", got, plans[0].Err)
+	if plans[0].Err != nil || len(got) != 1 || !strings.Contains(got[0], "ip addr del") || plans[0].Leftovers == nil {
+		t.Fatalf("remove_ip: got %q (%v), leftovers to read: %v", got, plans[0].Err, plans[0].Leftovers != nil)
 	}
-	if got := strings.Join(plans[1].CommandStrings(), ";"); got != "ip addr replace 10.0.0.1/24 dev eth1" {
-		t.Errorf("an action that leaves nothing: %q", got)
+	if late := plans[0].Leftovers(); len(late) != 1 || strings.Join(late[0], " ") != "sweep eth1 of ns/pod" {
+		t.Errorf("its leftovers: %q", late)
+	}
+	if got := strings.Join(plans[1].CommandStrings(), ";"); got != "ip addr replace 10.0.0.1/24 dev eth1" || plans[1].Leftovers != nil {
+		t.Errorf("an action that leaves nothing: %q, leftovers to read: %v", got, plans[1].Leftovers != nil)
 	}
 }
 
@@ -318,5 +322,57 @@ func TestRoutesLeaveWithInterfaces(t *testing.T) {
 	helpers.RoutesLeaveWithInterfaces("ns", "pod", linux, plans, ops)
 	if len(plans[0].Commands) != own {
 		t.Errorf("Linux router: %v", plans[0].Commands)
+	}
+}
+
+// lateSweeper is a driver whose "late" actions leave what only the node can
+// tell: here, what the batch executor had run when it was asked.
+type lateSweeper struct{ asked int }
+
+func (*lateSweeper) LeavesLeftovers(a types.ActionEntry) bool {
+	return strings.Contains(string(a.Command), "late")
+}
+
+func (s *lateSweeper) LeftoverCommands(namespace, pod string, a types.ActionEntry) [][]string {
+	s.asked++
+	return [][]string{{fmt.Sprintf("saw %d", len(batchExec.ran))}}
+}
+
+// What only the node can tell is read when the action's turn comes, after
+// what runs ahead of it: the action starts a batch of its own, and the ones
+// behind it join that batch.
+func TestLeftoversAreReadAtTheActionsTurn(t *testing.T) {
+	batchExec.reset()
+	driver := &lateSweeper{}
+	plans := helpers.PlanActions("ns", "pod", driver, nil, []types.ActionEntry{
+		customOn("test_batch", "set a", false),
+		customOn("test_batch", "set b", false),
+		customOn("test_batch", "late c", false),
+		customOn("test_batch", "set d", false),
+		customOn("test_batch", "late e", false),
+	})
+	if driver.asked != 0 {
+		t.Fatalf("the node was read %d times while planning", driver.asked)
+	}
+	if plans[0].Leftovers != nil || plans[2].Leftovers == nil {
+		t.Fatalf("which plans read the node late: %v %v", plans[0].Leftovers != nil, plans[2].Leftovers != nil)
+	}
+	outcomes, abortErr := helpers.RunPlannedActions("ns", "pod", plans, helpers.RunOptions{})
+	if abortErr != nil {
+		t.Fatalf("unexpected abort: %v", abortErr)
+	}
+	// c saw the batch of a and b, e the one of c and d.
+	want := "sh -c set a sh -c set b | sh -c late c saw 1 sh -c set d | sh -c late e saw 2"
+	if got := strings.Join(batchExec.ran, " | "); got != want {
+		t.Errorf("batch executor ran:\n got  %q\n want %q", got, want)
+	}
+	for i, o := range outcomes {
+		if !o.Ran || o.Err != nil {
+			t.Errorf("action %d: %+v", i, o)
+		}
+	}
+	// The caller reports what ran, the late part with it.
+	if got := strings.Join(plans[2].CommandStrings(), ";"); !strings.Contains(got, "saw 1") {
+		t.Errorf("the plan does not show what was added at its turn: %q", got)
 	}
 }

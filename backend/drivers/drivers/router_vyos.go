@@ -204,19 +204,97 @@ var vyosInterfaceNodes = [][]string{
 	{"service", "router-advert", "interface"},
 }
 
-// LeftoverCommands deletes, when BGP stops, the route-maps and prefix lists
-// the policies of its neighbours left in the guest's config, read from the
-// guest: `delete protocols bgp` takes the bindings and leaves them. In the
-// same commit, so nothing is ever bound to a policy that is gone.
-func (VyOSRouterDriver) LeftoverCommands(namespace, pod string, a types.ActionEntry) [][]string {
-	if a.Type != "bgp_remove_router" {
+// LeftoverCommands is what an action leaves to do that only the guest's
+// config can tell, in the same commit. When BGP stops, the route-maps and
+// prefix lists the policies of its neighbours left: `delete protocols bgp`
+// takes the bindings and leaves them, and nothing is ever bound to a policy
+// that is gone. And the default route kept to its own place.
+func (VyOSRouterDriver) LeavesLeftovers(a types.ActionEntry) bool {
+	return a.Type == "bgp_remove_router" || a.Type == "set_default_route" || a.Type == "remove_default_route"
+}
+
+func (d VyOSRouterDriver) LeftoverCommands(namespace, pod string, a types.ActionEntry) [][]string {
+	if !d.LeavesLeftovers(a) {
 		return nil
 	}
 	cfg, err := vyosFetchConfig(namespace, pod)
 	if err != nil {
 		return nil
 	}
-	return vyosPolicyLeftovers(cfg)
+	if a.Type == "bgp_remove_router" {
+		return vyosPolicyLeftovers(cfg)
+	}
+	return vyosDefaultRouteLeftovers(cfg, a)
+}
+
+// vyosDefaultRouteLeftovers keeps set_default_route and remove_default_route
+// to the default route's own place: the next hops of the route to everything
+// that carry no distance. A set takes out the others of them, which it
+// would leave next to the new one. A remove has deleted the whole route by
+// then, and what carries a distance, a backup, or is no next hop is put
+// back as it read.
+func vyosDefaultRouteLeftovers(cfg map[string]interface{}, a types.ActionEntry) [][]string {
+	prefix := "0.0.0.0/0"
+	if a.Family == "6" || capabilities.IsIPv6(a.Gateway) {
+		prefix = "::/0"
+	}
+	node := vyosStaticRoute(prefix) + prefix
+	route, _ := cfgChild(cfg, strings.Fields(node)...)
+	hops, _ := route["next-hop"].(map[string]interface{})
+	backup := func(gw string) (map[string]interface{}, bool) {
+		hop, _ := hops[gw].(map[string]interface{})
+		_, has := hop["distance"]
+		return hop, has
+	}
+	var lines [][]string
+	if a.Type == "set_default_route" {
+		for _, gw := range slices.Sorted(maps.Keys(hops)) {
+			if _, stays := backup(gw); !stays && gw != a.Gateway {
+				lines = append(lines, []string{"delete " + node + " next-hop " + gw})
+			}
+		}
+		return lines
+	}
+	for _, key := range slices.Sorted(maps.Keys(route)) {
+		if key != "next-hop" {
+			lines = append(lines, vyosSetLines(node+" "+key, route[key])...)
+			continue
+		}
+		for _, gw := range slices.Sorted(maps.Keys(hops)) {
+			if hop, stays := backup(gw); stays {
+				lines = append(lines, vyosSetLines(node+" next-hop "+gw, hop)...)
+			}
+		}
+	}
+	return lines
+}
+
+// vyosSetLines is the set lines that write a piece of the guest's config as
+// it reads: a node with nothing under it, a value, or a list of them.
+func vyosSetLines(path string, node interface{}) [][]string {
+	switch v := node.(type) {
+	case map[string]interface{}:
+		if len(v) == 0 {
+			return [][]string{{"set " + path}}
+		}
+		var out [][]string
+		for _, key := range slices.Sorted(maps.Keys(v)) {
+			out = append(out, vyosSetLines(path+" "+key, v[key])...)
+		}
+		return out
+	case []interface{}:
+		var out [][]string
+		for _, item := range v {
+			out = append(out, vyosSetLines(path, item)...)
+		}
+		return out
+	case string:
+		if strings.ContainsAny(v, " \t") {
+			v = `"` + v + `"`
+		}
+		return [][]string{{"set " + path + " " + v}}
+	}
+	return nil
 }
 
 var vyosPolicyNameRe = regexp.MustCompile(`^kubendt-.*-(in|out)$`)

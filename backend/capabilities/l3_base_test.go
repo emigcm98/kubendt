@@ -1,6 +1,9 @@
 package capabilities
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -46,7 +49,8 @@ func TestL3BaseCommands(t *testing.T) {
 		{
 			"RemoveDefaultRoute",
 			l3.RemoveDefaultRoute(),
-			[][]string{{"sh", "-c", "ip route show | grep -q '^default ' || exit 0; ip route del default"}},
+			[][]string{{"sh", "-c", "ip route show default | grep '^default ' | grep -v ' metric ' | " +
+				`while read -r _ line; do set -- $line; hop=; while [ $# -gt 1 ]; do case $1 in via|dev|metric) hop="$hop $1 $2";; esac; shift; done; ip route del default $hop || exit 1; done`}},
 		},
 		{
 			"SetDefaultRoute IPv6",
@@ -56,8 +60,8 @@ func TestL3BaseCommands(t *testing.T) {
 		{
 			"RemoveDefaultRoute6",
 			l3.RemoveDefaultRoute6(),
-			[][]string{{"sh", "-c", "ip -6 route show default | grep '^default ' | grep -v -e ' proto ra ' -e ' expires ' | " +
-				`while read -r _ line; do set -- $line; hop=; while [ $# -gt 1 ]; do case $1 in via|dev) hop="$hop $1 $2";; esac; shift; done; ip -6 route del default $hop || exit 1; done`}},
+			[][]string{{"sh", "-c", "ip -6 route show default | grep '^default ' | grep -E ' metric 1024( |$)' | grep -v -e ' proto ra ' -e ' expires ' | " +
+				`while read -r _ line; do set -- $line; hop=; while [ $# -gt 1 ]; do case $1 in via|dev|metric) hop="$hop $1 $2";; esac; shift; done; ip -6 route del default $hop || exit 1; done`}},
 		},
 		{
 			"AddStaticRoute without dev",
@@ -140,6 +144,50 @@ func TestL3BaseRouteDistance(t *testing.T) {
 			if !strings.Contains(c.got[0][2], part) {
 				t.Errorf("%s: %q lacks %q", c.name, c.got[0][2], part)
 			}
+		}
+	}
+}
+
+// The removal run for real against an ip that prints what a node would show
+// and notes what it is asked to delete: the default route at the family's own
+// metric goes by its gateway, and a backup or a route heard from a router stay.
+func TestRemoveDefaultRouteTakesOnlyTheMainOne(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("no sh here")
+	}
+	stub := "#!/bin/sh\ncase \"$*\" in *'route show default') cat \"$STUB/routes\";; *) echo \"$*\" >> \"$STUB/deleted\";; esac\n"
+	run := func(t *testing.T, script, routes string) string {
+		dir := t.TempDir()
+		for name, content := range map[string]string{"ip": stub, "routes": routes, "deleted": ""} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := exec.Command("sh", "-c", script)
+		cmd.Env = append(os.Environ(), "STUB="+dir, "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		deleted, _ := os.ReadFile(filepath.Join(dir, "deleted"))
+		return string(deleted)
+	}
+	v4, v6 := L3Base{}.RemoveDefaultRoute()[0][2], L3Base{}.RemoveDefaultRoute6()[0][2]
+	for _, c := range []struct{ name, script, routes, want string }{
+		{"IPv4, BusyBox: the default goes, its backup stays", v4,
+			"default via 10.0.1.1 dev eth1 \ndefault via 10.0.2.1 dev eth2  metric 200 \n", "route del default via 10.0.1.1 dev eth1\n"},
+		{"IPv4, iproute2: only a backup there, nothing to do", v4, "default via 10.0.2.1 dev eth2 metric 200 \n", ""},
+		{"IPv4: the pod's own when none was set", v4, "default via 10.244.1.1 dev eth0 \n", "route del default via 10.244.1.1 dev eth0\n"},
+		{"IPv4: nothing there", v4, "", ""},
+		{"IPv6, BusyBox: the default goes, the backup and the one heard from a router stay", v6,
+			"default via fd00:1::1 dev eth1  metric 1024 \ndefault via fd00:2::1 dev eth2  metric 1224 \ndefault via fe80::1 dev eth1  metric 1024  expires 0sec\n",
+			"-6 route del default via fd00:1::1 dev eth1 metric 1024\n"},
+		{"IPv6, iproute2", v6,
+			"default via fd00:1::1 dev eth1 metric 1024 pref medium\ndefault via fd00:2::1 dev eth2 metric 1224 pref medium\ndefault via fe80::1 dev eth1 proto ra metric 1024 expires 27sec hoplimit 64 pref medium\n",
+			"-6 route del default via fd00:1::1 dev eth1 metric 1024\n"},
+		{"IPv6: a backup alone", v6, "default via fd00:2::1 dev eth2  metric 1224 \n", ""},
+	} {
+		if got := run(t, c.script, c.routes); got != c.want {
+			t.Errorf("%s:\n got  %q\n want %q", c.name, got, c.want)
 		}
 	}
 }

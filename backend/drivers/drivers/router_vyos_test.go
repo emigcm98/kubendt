@@ -697,3 +697,55 @@ func TestVyOSRouterAdvert(t *testing.T) {
 		t.Errorf("forgetting eth2: %v, kept %v", lines, kept)
 	}
 }
+
+// The default route on VyOS is the next hops of the route to everything that
+// carry no distance: a set leaves one of them, a remove none, and a backup,
+// a blackhole or anything else under the route stays as it read.
+func TestVyOSDefaultRouteLeavesTheBackups(t *testing.T) {
+	var cfg map[string]interface{}
+	raw := `{"protocols":{"static":{
+		"route":{"0.0.0.0/0":{"next-hop":{"10.0.1.1":{},"10.0.1.5":{"interface":"eth1"},"10.0.2.1":{"distance":"200","bfd":{"profile":"fast"}},"10.0.3.1":{"distance":"210","interface":"eth3"}},
+			"blackhole":{"distance":"250"},"description":"the way out"},
+			"10.9.0.0/16":{"next-hop":{"10.0.1.1":{}}}},
+		"route6":{"::/0":{"next-hop":{"fd00:1::1":{}}}}}}}`
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	lines := func(a types.ActionEntry) []string {
+		var out []string
+		for _, l := range vyosDefaultRouteLeftovers(cfg, a) {
+			out = append(out, strings.Join(l, " "))
+		}
+		return out
+	}
+	route := "protocols static route 0.0.0.0/0"
+	for _, c := range []struct {
+		name string
+		a    types.ActionEntry
+		want []string
+	}{
+		{"a set takes the other hops with no distance out", types.ActionEntry{Type: "set_default_route", Gateway: "10.0.1.9"},
+			[]string{"delete " + route + " next-hop 10.0.1.1", "delete " + route + " next-hop 10.0.1.5"}},
+		{"and leaves its own gateway when it is already there", types.ActionEntry{Type: "set_default_route", Gateway: "10.0.1.1"},
+			[]string{"delete " + route + " next-hop 10.0.1.5"}},
+		{"a remove puts back what carries a distance or is no next hop", types.ActionEntry{Type: "remove_default_route"}, []string{
+			"set " + route + " blackhole distance 250",
+			`set ` + route + ` description "the way out"`,
+			"set " + route + " next-hop 10.0.2.1 bfd profile fast", "set " + route + " next-hop 10.0.2.1 distance 200",
+			"set " + route + " next-hop 10.0.3.1 distance 210", "set " + route + " next-hop 10.0.3.1 interface eth3"}},
+		{"IPv6 by its gateway", types.ActionEntry{Type: "set_default_route", Gateway: "fd00:1::9"}, []string{"delete protocols static route6 ::/0 next-hop fd00:1::1"}},
+		{"IPv6 by its family, with nothing to put back", types.ActionEntry{Type: "remove_default_route", Family: "6"}, nil},
+	} {
+		if got := lines(c.a); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s:\n got  %q\n want %q", c.name, got, c.want)
+		}
+	}
+	if got := vyosDefaultRouteLeftovers(map[string]interface{}{}, types.ActionEntry{Type: "remove_default_route"}); len(got) != 0 {
+		t.Errorf("a config with no static routes: %v", got)
+	}
+	// A node with nothing under it and a list of values.
+	got := vyosSetLines("x", map[string]interface{}{"bfd": map[string]interface{}{}, "address": []interface{}{"10.0.0.1/24", "fd00::1/64"}})
+	if want := [][]string{{"set x address 10.0.0.1/24"}, {"set x address fd00::1/64"}, {"set x bfd"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("set lines: %q", got)
+	}
+}

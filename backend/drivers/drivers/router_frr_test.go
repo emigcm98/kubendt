@@ -20,8 +20,12 @@ func TestFRRRoutesGoThroughStaticd(t *testing.T) {
 	var d FRRRouterDriver
 	drop4 := "{ ! ip -o route show default dev eth0 | grep -q . || ip route del default dev eth0; }"
 	drop6 := "{ ! ip -6 -o route show default dev eth0 | grep -q . || ip -6 route del default dev eth0; }"
-	clear4 := `vtysh -c 'show running-config' | grep '^ip route 0\.0\.0\.0/0 ' | while read -r l; do vtysh -c 'configure terminal' -c "no $l"; done`
-	clear6 := `vtysh -c 'show running-config' | grep '^ipv6 route ::/0 ' | while read -r l; do vtysh -c 'configure terminal' -c "no $l"; done`
+	// Only the lines of the prefix with no distance: a backup and a blackhole stay.
+	clear := func(prefix string) string {
+		return `vtysh -c 'show running-config' | awk -v p='` + prefix + `' 'index($0, p " ") == 1 && $4 != "blackhole" && $5 !~ /^[0-9]+$/ && ($5 == "bfd" || $6 !~ /^[0-9]+$/)' | ` +
+			`while read -r l; do vtysh -c 'configure terminal' -c "no $l"; done`
+	}
+	clear4, clear6 := clear("ip route 0.0.0.0/0"), clear("ipv6 route ::/0")
 	// A gateway's line that holds a bfd it should not goes first, then the line.
 	route := func(hop, line string) [][]string {
 		return [][]string{{"sh", "-c", "vtysh -c 'show running-config' | awk -v h='" + hop + "' -v w='" + line + `' '(index($0, h " ") == 1 || $0 == h) && / bfd( |$)/ && $0 != w' | ` +
@@ -683,5 +687,48 @@ func TestWhoKeepsStaticRoutes(t *testing.T) {
 		if got := drivers_meta.KeepsStaticRoutes(c.driver); got != c.keeps {
 			t.Errorf("%s keeps its static routes: %v, want %v", name, got, c.keeps)
 		}
+	}
+}
+
+// The default route's clearing run against a vtysh that shows every form
+// staticd writes a line in: what carries no distance goes, a backup and a
+// blackhole stay.
+func TestFRRDefaultRouteLeavesTheBackups(t *testing.T) {
+	for _, tool := range []string{"sh", "awk"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s here", tool)
+		}
+	}
+	config := `ip route 0.0.0.0/0 10.71.1.2
+ip route 0.0.0.0/0 10.71.1.3 bfd
+ip route 0.0.0.0/0 10.71.1.4 bfd profile 100
+ip route 0.0.0.0/0 10.71.1.5 eth1
+ip route 0.0.0.0/0 10.71.2.2 200
+ip route 0.0.0.0/0 10.71.2.5 eth2 210
+ip route 0.0.0.0/0 10.71.2.3 eth2 220 bfd profile 100
+ip route 0.0.0.0/0 blackhole 250
+ip route 10.9.0.0/16 10.71.1.2
+ipv6 route ::/0 fd00:71:1::2
+ipv6 route ::/0 fd00:71:2::2 200
+ipv6 route ::/0 blackhole
+`
+	dir := t.TempDir()
+	stub := "#!/bin/sh\n[ \"$2\" != 'show running-config' ] || { cat \"$STUB/running.conf\"; exit 0; }\necho \"$4\" >> \"$STUB/undone\"\n"
+	for name, content := range map[string]string{"vtysh": stub, "running.conf": config, "undone": ""} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, prefix := range []string{"0.0.0.0/0", "::/0"} {
+		cmd := exec.Command("sh", "-c", frrClearMain(prefix))
+		cmd.Env = append(os.Environ(), "STUB="+dir, "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v: %s", prefix, err, out)
+		}
+	}
+	undone, _ := os.ReadFile(filepath.Join(dir, "undone"))
+	want := "no ip route 0.0.0.0/0 10.71.1.2\nno ip route 0.0.0.0/0 10.71.1.3 bfd\nno ip route 0.0.0.0/0 10.71.1.4 bfd profile 100\nno ip route 0.0.0.0/0 10.71.1.5 eth1\nno ipv6 route ::/0 fd00:71:1::2\n"
+	if string(undone) != want {
+		t.Errorf("undone:\n%s\nwant:\n%s", undone, want)
 	}
 }
