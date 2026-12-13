@@ -438,26 +438,56 @@
   cursor: not-allowed;
 }
 
-/* The bar of minimized tool windows, one chip each, bottom center. */
+/* The bar of minimized tool windows, one chip each, at the bottom. It lies
+   in the gap between the drawing tools, whose row ends 256px from the left,
+   and the minimap, 318px from the right, centred in it and no wider. */
 .shell-taskbar {
+  --taskbar-chip-h: 26px;
+  --taskbar-pad: 6px;
   position: fixed;
   bottom: 14px;
-  left: 50%;
+  left: 272px;
+  right: 334px;
   z-index: 9000;
   display: flex;
+  align-items: flex-end;
   gap: 6px;
-  padding: 6px;
+  width: fit-content;
+  margin: 0 auto;
+  box-sizing: border-box;
+  padding: var(--taskbar-pad);
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   border: 1px solid var(--panel-border);
-  border-radius: var(--radius-pill);
+  /* a pill with one row of chips, the same corners with more */
+  border-radius: calc(var(--taskbar-chip-h) / 2 + var(--taskbar-pad));
   box-shadow: 0 8px 24px color-mix(in srgb, var(--shadow-color) 18%, transparent);
-  transform: translateX(-50%);
   backdrop-filter: blur(4px);
+}
+
+/* The chips that do not fit wait in rows above the first, out of sight until
+   the pointer or the focus is on the bar. The first row stays where it is,
+   so a click on a chip lands on the same one. */
+.shell-taskbar-chips {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-content: flex-start;
+  gap: 6px;
+  min-width: 0;
+  max-height: var(--taskbar-chip-h);
+  overflow: hidden;
+}
+
+.shell-taskbar:hover .shell-taskbar-chips,
+.shell-taskbar:focus-within .shell-taskbar-chips {
+  max-height: none;
 }
 
 .shell-taskbar-chip {
   display: inline-flex;
   align-items: stretch;
+  box-sizing: border-box;
+  height: var(--taskbar-chip-h);
+  min-width: 0;
   overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -473,6 +503,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   padding: 4px 10px 4px 10px;
   font-family: inherit;
   font-size: 12px;
@@ -488,6 +519,7 @@
 }
 
 .shell-taskbar-chip-name {
+  min-width: 0;
   max-width: 160px;
   overflow: hidden;
   font-family: var(--font-mono);
@@ -499,10 +531,12 @@
 
 .shell-taskbar-chip-mode {
   font-size: 11px;
+  white-space: nowrap;
   color: var(--text-muted);
 }
 
 .shell-taskbar-chip-close {
+  flex: none;
   padding: 0 9px;
   font-size: 12px;
   color: var(--text-subtle);
@@ -516,6 +550,30 @@
 }
 
 .shell-taskbar-chip-close:hover {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
+/* Close all, after the chips and never among the hidden ones. */
+.shell-taskbar-close-all {
+  flex: none;
+  height: var(--taskbar-chip-h);
+  padding: 0 10px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.shell-taskbar-close-all:hover {
   color: var(--danger);
   background: var(--danger-bg);
 }
