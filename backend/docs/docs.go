@@ -4182,6 +4182,10 @@ const docTemplate = `{
                     "type": "integer",
                     "example": 80
                 },
+                "interval": {
+                    "type": "integer",
+                    "example": 10
+                },
                 "keepalive": {
                     "description": "The timers of the BGP process, in seconds.",
                     "type": "integer",
@@ -4190,6 +4194,10 @@ const docTemplate = `{
                 "level": {
                     "type": "string",
                     "example": "level-2"
+                },
+                "lifetime": {
+                    "type": "integer",
+                    "example": 3600
                 },
                 "local_preference": {
                     "description": "What a neighbour's import or export policy sets on its routes. 0 is a\nvalue for the preference and the MED, so pointers tell it from unset.\nPrepend is the AS numbers put ahead of the path, the same one repeated\nas a rule.",
@@ -4288,6 +4296,13 @@ const docTemplate = `{
                     "description": "NAT64: the IPv6 prefix that stands for the IPv4 internet (the well\nknown 64:ff9b::/96 by default) and the IPv4 pool the translator maps\nthe IPv6 hosts onto.",
                     "type": "string",
                     "example": "64:ff9b::/96"
+                },
+                "prefixes": {
+                    "description": "Router advertisements: the IPv6 prefixes an interface advertises, for\nthe hosts to make an address in each, the seconds between two\nadvertisements at most and the seconds those addresses last.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "prepend": {
                     "type": "array",

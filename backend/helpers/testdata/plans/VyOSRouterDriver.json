@@ -813,6 +813,22 @@
       ["set protocols ospf interface eth2 dead-interval 20"]
     ]
   },
+  "ra_add_interface": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete service router-advert interface eth1"],
+      ["set service router-advert interface eth1"],
+      ["set service router-advert interface eth1 prefix fd00:10::/64 valid-lifetime 3600"],
+      ["set service router-advert interface eth1 prefix fd00:10::/64 preferred-lifetime 3600"],
+      ["set service router-advert interface eth1 interval max 10"]
+    ]
+  },
+  "ra_remove_interface": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete service router-advert interface eth1"]
+    ]
+  },
   "remove_blackhole_route": {
     "executor": "vyos_api_apply",
     "commands": [

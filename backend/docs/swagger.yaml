@@ -254,6 +254,9 @@ definitions:
       internalPort:
         example: 80
         type: integer
+      interval:
+        example: 10
+        type: integer
       keepalive:
         description: The timers of the BGP process, in seconds.
         example: 3
@@ -261,6 +264,9 @@ definitions:
       level:
         example: level-2
         type: string
+      lifetime:
+        example: 3600
+        type: integer
       local_preference:
         description: |-
           What a neighbour's import or export policy sets on its routes. 0 is a
@@ -351,6 +357,14 @@ definitions:
           the IPv6 hosts onto.
         example: 64:ff9b::/96
         type: string
+      prefixes:
+        description: |-
+          Router advertisements: the IPv6 prefixes an interface advertises, for
+          the hosts to make an address in each, the seconds between two
+          advertisements at most and the seconds those addresses last.
+        items:
+          type: string
+        type: array
       prepend:
         items:
           type: integer

@@ -816,19 +816,29 @@ def ex7():
         ok, det, w = retry(lacks(ex.ns, "lab-router-0", 'vtysh -c "show ipv6 route ospf6"', "fd00:10::/64"), 60); ex.check("and no longer carries the office prefix", ok, det, w)
         ok, det, w = retry(contains(ex.ns, "office-router-0", 'vtysh -c "show ipv6 route fd00:20::/64"', "metric 60"), 90); ex.check("office-router reaches the lab prefix at metric 60 (50 and 10)", ok, det, w)
         ok, det, w = retry(ping(ex.ns, "laptop-0", "fd00:20::50"), 60); ex.check("laptop-0 ping sensor with the lab in its stub area", ok, det, w)
+        # Router advertisements: the sensor loses the gateway it was told and hears of it from lab-router.
+        configure(ex, f"{d}/network_conf_ra.json", label="configure (router advertisements on lab-router)")
+        ok, det, w = retry(inspect_row(ex.ns, "lab-router-0", "router_adverts", interface="eth1", prefixes="fd00:20::/64", interval="10"), 30); ex.check("lab-router advertises the lab prefix on eth1", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "sensor-0", "ip -6 route show default", "via fe80:"), 30); ex.check("sensor-0 takes lab-router as its gateway from the advertisements", ok, det, w)
+        rc, out = kexec(ex.ns, "sensor-0", "ip -6 route show default"); ex.check("and no longer holds the one it was told", rc == 0 and "via fd00:20::1" not in out, out)
+        ok, det, w = retry(contains(ex.ns, "sensor-0", "ip -6 -o addr show dev eth1 scope global", "dynamic"), 30); ex.check("sensor-0 makes an address in the advertised prefix", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "sensor-0", "fd00:10::11"), 60); ex.check("sensor-0 ping laptop-0 through the gateway it found", ok, det, w)
         # An interface set down and up again keeps what the kernel drops with it: IPv6 addresses and the routes through it.
         for pod, iface, addr in (("lab-router-0", "eth2", "fd00:1::2/64"), ("sensor-0", "eth1", "fd00:20::50/64")):
             for action in ("link_down", "link_up"):
                 configure(ex, label=f"configure ({pod} {iface} {action})", body={"targets": [{"pod": pod, "actions": [{"type": action, "iface": iface}]}]})
             ok, det, w = retry(contains(ex.ns, pod, f"ip -o addr show dev {iface}", addr), 30); ex.check(f"{pod} {iface} carries {addr} again after down and up", ok, det, w)
         ok, det, w = retry(inspect_has(ex.ns, "office-router-0", "ospf6_neighbors", "state", "Full"), 150); ex.check("office-router OSPFv3 Full again after the transit link went down and up", ok, det, w)
-        ok, det, w = retry(ping(ex.ns, "laptop-0", "fd00:20::50"), 120); ex.check("laptop-0 ping sensor after both (its address and default route are back)", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "sensor-0", "ip -6 route show default", "via fe80:"), 30); ex.check("sensor-0 hears of its gateway again after its interface went down and up", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "laptop-0", "fd00:20::50"), 120); ex.check("laptop-0 ping sensor after both (its address and its gateway are back)", ok, det, w)
         ok, det, w = retry(contains(ex.ns, "laptop-0", "wget -qO- http://[fd00:1::2]:8080 2>&1", "dual stack"), 120); ex.check("laptop-0 wget through the IPv6 port forward again (it listens on the address that was dropped)", ok, det, w)
         if restart(ex, "lab-router-0"):
             ok, det, w = retry(ping(ex.ns, "laptop-0", "fd00:20::50"), 120); ex.check("laptop-0 ping sensor over IPv6 after lab-router restart (replay)", ok, det, w)
             ok, det, w = retry(contains(ex.ns, "lab-router-0", 'vtysh -c "show ipv6 route ospf6"', "::/0"), 150); ex.check("lab-router has its default route again after the restart (stub area replayed)", ok, det, w)
             ok, det, w = retry(inspect_row(ex.ns, "lab-router-0", "ospf6_interfaces", interface="eth2", area="0.0.0.1"), 60); ex.check("lab-router eth2 is in area 1 after the restart", ok, det, w)
             ok, det, w = retry(contains(ex.ns, "laptop-0", "wget -qO- http://[fd00:1::2]:8080 2>&1", "dual stack"), 120); ex.check("laptop-0 wget through the IPv6 port forward again after the restart (NAT66 replayed)", ok, det, w)
+            ok, det, w = retry(inspect_row(ex.ns, "lab-router-0", "router_adverts", interface="eth1", prefixes="fd00:20::/64", interval="10"), 60); ex.check("lab-router advertises again after the restart (replayed)", ok, det, w)
+            ok, det, w = retry(ping(ex.ns, "sensor-0", "fd00:10::11"), 60); ex.check("sensor-0 ping laptop-0 through the advertised gateway after the restart", ok, det, w)
             ok, det, w = retry(inspect_has(ex.ns, "office-router-0", "ospf_neighbors", "state", "Full"), 150); ex.check("office-router OSPFv2 Full again after lab-router restart", ok, det, w)
             ok, det, w = retry(inspect_has(ex.ns, "office-router-0", "ospf6_neighbors", "state", "Full"), 150); ex.check("office-router OSPFv3 Full again after lab-router restart", ok, det, w)
     teardown(ex); return ex

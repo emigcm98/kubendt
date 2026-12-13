@@ -174,6 +174,13 @@ type ActionEntry struct {
 	ReceiveInterval  int    `json:"receive_interval,omitempty" example:"100"`
 	DetectMultiplier int    `json:"detect_multiplier,omitempty" example:"3"`
 
+	// Router advertisements: the IPv6 prefixes an interface advertises, for
+	// the hosts to make an address in each, the seconds between two
+	// advertisements at most and the seconds those addresses last.
+	Prefixes []string `json:"prefixes,omitempty"`
+	Interval int      `json:"interval,omitempty" example:"10"`
+	Lifetime int      `json:"lifetime,omitempty" example:"3600"`
+
 	// IS-IS: the NET of the process and a level, which is the process type
 	// (level-1, level-2, level-1-2), an interface's circuit type, or the
 	// level routes are redistributed into (level-1 or level-2).

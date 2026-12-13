@@ -125,6 +125,8 @@
   {"type": "ospf_set_priority", "iface": "eth1", "priority": 255},
   {"type": "ospf_set_router_id", "router_id": "10.255.0.1"},
   {"type": "ospf_set_timers", "iface": "eth2", "hello_interval": 5, "dead_interval": 20},
+  {"type": "ra_add_interface", "iface": "eth1", "prefixes": ["fd00:10::/64"], "interval": 10, "lifetime": 3600},
+  {"type": "ra_remove_interface", "iface": "eth1"},
   {"type": "remove_blackhole_route", "dst_cidr": "10.9.0.0/16"},
   {"type": "remove_controller", "bridge": "br0"},
   {"type": "remove_default_route"},

@@ -3,6 +3,7 @@ package drivers
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -35,6 +36,8 @@ var _ capabilities.BGPCapable = (*VyOSRouterDriver)(nil)
 var _ capabilities.ISISCapable = (*VyOSRouterDriver)(nil)
 var _ capabilities.BFDCapable = (*VyOSRouterDriver)(nil)
 var _ capabilities.BFDInspector = (*VyOSRouterDriver)(nil)
+var _ capabilities.RouterAdvertCapable = (*VyOSRouterDriver)(nil)
+var _ capabilities.RouterAdvertInspector = (*VyOSRouterDriver)(nil)
 var _ capabilities.StaticRouteMonitor = (*VyOSRouterDriver)(nil)
 var _ capabilities.VtyshRunner = (*VyOSRouterDriver)(nil)
 var _ capabilities.RouteInspector = (*VyOSRouterDriver)(nil)
@@ -190,12 +193,14 @@ func (VyOSRouterDriver) ReleaseInterface(iface string) [][]string {
 
 // The per-interface nodes this driver's actions write outside the interface's
 // own. With the interface gone VyOS refuses every later commit of OSPF,
-// OSPFv3 or IS-IS while one of theirs still names it.
+// OSPFv3 or IS-IS while one of theirs still names it, and radvd would
+// advertise again on one that came back under the name.
 var vyosInterfaceNodes = [][]string{
 	{"protocols", "ospf", "interface"},
 	{"protocols", "ospfv3", "interface"},
 	{"protocols", "isis", "interface"},
 	{"protocols", "static", "arp", "interface"},
+	{"service", "router-advert", "interface"},
 }
 
 // LeftoverCommands deletes, when BGP stops, the route-maps and prefix lists
@@ -892,6 +897,64 @@ func (d *VyOSRouterDriver) NATRules(namespace, pod string) (capabilities.Rows, e
 		}
 	}
 	return rows, nil
+}
+
+// ─── RouterAdvertCapable ─────────────────────────────────────────────────────
+// radvd advertises, under `service router-advert`, and tells the hosts of a
+// change at every commit. It says goodbye only when its last interface goes:
+// one that stops while another goes on leaves its hosts the router as their
+// gateway until three intervals have passed.
+
+const vyosRA = "service router-advert interface "
+
+// The node is written anew, so what a second call leaves out is gone. VyOS
+// refuses a valid lifetime below the preferred one, hence both.
+func (VyOSRouterDriver) RAAddInterface(ra capabilities.RouterAdvert) [][]string {
+	node := vyosRA + ra.Iface
+	cmds := [][]string{{"delete " + node}, {"set " + node}}
+	for _, p := range ra.Prefixes {
+		if ra.Lifetime == 0 {
+			cmds = append(cmds, []string{"set " + node + " prefix " + p})
+			continue
+		}
+		for _, kind := range []string{"valid", "preferred"} {
+			cmds = append(cmds, []string{fmt.Sprintf("set %s prefix %s %s-lifetime %d", node, p, kind, ra.Lifetime)})
+		}
+	}
+	if ra.Interval > 0 {
+		cmds = append(cmds, []string{fmt.Sprintf("set %s interval max %d", node, ra.Interval)})
+	}
+	return cmds
+}
+
+func (VyOSRouterDriver) RARemoveInterface(iface string) [][]string {
+	return [][]string{{"delete " + vyosRA + iface}}
+}
+
+// RouterAdverts reads the configuration, which is what radvd is given.
+func (d *VyOSRouterDriver) RouterAdverts(namespace, pod string) (capabilities.Rows, error) {
+	cfg, err := vyosRetrieveConfig(namespace, pod)
+	if err != nil {
+		return nil, err
+	}
+	return vyosRouterAdverts(cfg), nil
+}
+
+func vyosRouterAdverts(cfg map[string]interface{}) capabilities.Rows {
+	ifaces, _ := cfgChild(cfg, strings.Fields(vyosRA)...)
+	rows := capabilities.Rows{}
+	for _, name := range slices.Sorted(maps.Keys(ifaces)) {
+		iface, _ := ifaces[name].(map[string]interface{})
+		held, _ := cfgChild(iface, "prefix")
+		prefixes := slices.Sorted(maps.Keys(held))
+		lifetimes := make([]string, len(prefixes))
+		for i, p := range prefixes {
+			lifetimes[i], _ = cfgLeaf(held, p, "valid-lifetime")
+		}
+		interval, _ := cfgLeaf(iface, "interval", "max")
+		rows = append(rows, capabilities.RouterAdvertRow(name, prefixes, lifetimes, interval))
+	}
+	return rows
 }
 
 // ─── NAT64 ───────────────────────────────────────────────────────────────────

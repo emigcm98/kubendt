@@ -193,6 +193,8 @@
   "ospf_set_priority": { "unsupported": true },
   "ospf_set_router_id": { "unsupported": true },
   "ospf_set_timers": { "unsupported": true },
+  "ra_add_interface": { "unsupported": true },
+  "ra_remove_interface": { "unsupported": true },
   "remove_blackhole_route": {
     "executor": "kubectl",
     "commands": [

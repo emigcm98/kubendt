@@ -1,0 +1,26 @@
+{
+    "targets": [
+        {
+            "pod": "sensor",
+            "actions": [
+                {
+                    "type": "remove_default_route",
+                    "family": "6"
+                }
+            ]
+        },
+        {
+            "pod": "lab-router",
+            "actions": [
+                {
+                    "type": "ra_add_interface",
+                    "iface": "eth1",
+                    "prefixes": [
+                        "fd00:20::/64"
+                    ],
+                    "interval": 10
+                }
+            ]
+        }
+    ]
+}

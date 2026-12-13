@@ -463,3 +463,63 @@ func parseFRRBFDPeers(data []byte) (Rows, error) {
 	})
 	return rows, nil
 }
+
+// FRRRouterAdverts is the interfaces zebra advertises on, as it lists them,
+// each with what its running-config says: no show command gives the
+// prefixes, and the config alone still names an interface that is gone.
+func FRRRouterAdverts(r VtyshRunner, namespace, pod string) (Rows, error) {
+	live, err := r.Vtysh(namespace, pod, "show ipv6 nd ra-interfaces")
+	if err != nil {
+		return nil, err
+	}
+	config, err := r.Vtysh(namespace, pod, "show running-config")
+	if err != nil {
+		return nil, err
+	}
+	return parseFRRRouterAdverts(string(live), string(config)), nil
+}
+
+func parseFRRRouterAdverts(live, config string) Rows {
+	// A name per line under each VRF's headings, which end in a colon.
+	advertises := map[string]bool{}
+	for _, line := range strings.Split(live, "\n") {
+		if f := strings.Fields(line); len(f) == 1 && !strings.HasSuffix(f[0], ":") {
+			advertises[f[0]] = true
+		}
+	}
+	rows := Rows{}
+	var iface, interval string
+	var prefixes, lifetimes []string
+	end := func() {
+		if advertises[iface] {
+			rows = append(rows, RouterAdvertRow(iface, prefixes, lifetimes, interval))
+			delete(advertises, iface)
+		}
+		iface, interval, prefixes, lifetimes = "", "", nil, nil
+	}
+	for _, line := range strings.Split(config, "\n") {
+		f := strings.Fields(line)
+		switch {
+		case len(f) >= 2 && f[0] == "interface" && !strings.HasPrefix(line, " "):
+			end()
+			iface = f[1]
+		case strings.TrimSpace(line) == "exit" && !strings.HasPrefix(line, " "):
+			end()
+		case iface == "" || len(f) < 4:
+		case strings.Join(f[:3], " ") == "ipv6 nd prefix":
+			lifetime := ""
+			if len(f) > 4 {
+				lifetime = f[4]
+			}
+			prefixes, lifetimes = append(prefixes, f[3]), append(lifetimes, lifetime)
+		case strings.Join(f[:3], " ") == "ipv6 nd ra-interval":
+			interval = f[len(f)-1]
+			if f[3] == "msec" {
+				interval += " ms"
+			}
+		}
+	}
+	end()
+	sort.Slice(rows, func(i, j int) bool { return rows[i]["interface"] < rows[j]["interface"] })
+	return rows
+}

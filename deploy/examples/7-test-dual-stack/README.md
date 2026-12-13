@@ -8,6 +8,7 @@ IPv6 end-to-end scenario, dual stack where it makes sense and IPv6 only where a 
 - Traceroute, mtr and iperf3 toward IPv6 targets from the dashboard
 - NAT66 on the lab router: the lab masqueraded behind its transit address and a port forwarded to the web server over IPv6
 - OSPFv3 areas: the lab side becomes a stub area of its own and the transit link gets a cost
+- Router advertisements on the lab router: a host finds its gateway and makes an address with nothing set on it
 - A router restart that brings back its addresses and its IPv6 routes
 
 ## Topology Overview
@@ -41,6 +42,7 @@ Network segments:
 - `network_conf.json`: post-deploy actions (bridges, default routes of both families on the hosts, OSPFv2 and OSPFv3 on the routers)
 - `network_conf_nat66.json`: NAT66 on `lab-router`, SNAT on its transit interface and a port forward to `web`
 - `network_conf_ospf6_area.json`: step 9, the lab side of OSPFv3 moved to area 1, a stub, and a cost on the transit link
+- `network_conf_ra.json`: step 10, `lab-router` advertising on its LAN and `sensor` without the gateway it was told
 - `files/web/index.html`: the page `web` serves, mounted into the nginx image
 
 ## Notable Characteristics
@@ -142,21 +144,40 @@ Up to here both routers are in area 0 for IPv6. This step puts the lab side in a
 
 OSPFv3 takes the interface and area settings OSPF does: `ospf6_set_cost`, `ospf6_set_priority`, `ospf6_set_timers`, `ospf6_set_network_type` and `ospf6_mtu_ignore` on an interface, `ospf6_set_area_type` (`stub`, `totally-stub`, `nssa`, `totally-nssa`) and `ospf6_add_area_range` on an area, each with its `remove`.
 
-### 10. Restart a router
+### 10. Router advertisements: the sensor finds its gateway
 
-- Right-click `lab-router-0` and choose **Restart pod**. The pod comes back with both addresses on every link end (the first from the link, the second from the platform) and its persisted operations replayed, OSPFv3 included: both adjacencies come back, in area 1 for IPv6, with the default route of the stub area. The NAT66 rules come back with them: the `wget` through the forward works again.
+Up to here every host was told its IPv6 gateway with `set_default_route`. In this step the hosts of the lab hear it from their router, as on a real LAN.
+
+- Load `network_conf_ra.json`. It takes the IPv6 default route off `sensor` (`remove_default_route` with `family: "6"`) and has `lab-router` advertise on `eth1` the prefix of the LAN every 10 seconds (`ra_add_interface`).
+- On `sensor-0`:
+
+  ```bash
+  ip -6 route show default
+  ip -6 addr show dev eth1
+  ```
+
+  Expected: a default route through the link-local address of the router (`fe80::...`) and, next to `fd00:20::50`, a second address in `fd00:20::/64` marked `dynamic`, which the sensor made from the advertised prefix and its MAC. `web` hears the same advertisements and makes one too.
+
+- Panel of `lab-router`, **State**, **Router advertisements**: `eth1` with its prefix and its interval.
+- `ping -c 3 fd00:10::11` from `sensor-0` works again, through the gateway it found.
+
+A host keeps the router for three intervals after its last advertisement, and the address it made for the `lifetime` of the prefix, 30 days unless the action gives one. An interface's advertisement is written whole: `ra_add_interface` sent again replaces its prefixes and times, and the hosts hear of it at once. `ra_remove_interface` stops it, and the hosts lose the gateway at once and keep the address until its lifetime ends. On a VyOS router an interface that stops while another still advertises says nothing to its hosts, which keep the gateway until those three intervals have passed.
+
+### 11. Restart a router
+
+- Right-click `lab-router-0` and choose **Restart pod**. The pod comes back with both addresses on every link end (the first from the link, the second from the platform) and its persisted operations replayed, OSPFv3 included: both adjacencies come back, in area 1 for IPv6, with the default route of the stub area. The NAT66 rules come back with them: the `wget` through the forward works again. So do the advertisements, and `sensor-0` has its gateway from them.
 - Repeat the IPv6 ping from `laptop-0` to `sensor-0`.
 
-### 11. A link down and up
+### 12. A link down and up
 
 - Disable `lab-router-0 eth2`, the transit link, from the interface menu: the lab is cut off from the office in both families. Enable it again.
 - `ip -o addr show dev eth2` on `lab-router-0` lists `10.0.0.2/30` and `fd00:1::2/64` again. The kernel drops the IPv6 addresses, the neighbour entries and the routes of an interface that is set down, and enabling it puts them back; the OSPFv3 adjacency returns and the `wget` through the forward of step 8, which listens on `fd00:1::2`, works again.
-- The same on `sensor-0 eth1`, IPv6 only: it comes back with its one address and its default route, and answers `laptop-0`.
+- The same on `sensor-0 eth1`, IPv6 only: it comes back with its address, makes the other again and hears of its gateway from the router, and answers `laptop-0`.
 
 ## Troubleshooting
 
 - If `show ip ospf neighbor` is empty, verify both routers have the OSPF actions applied and that the `10.0.0.0/30` link is up.
-- If the IPv6 pings fail but the IPv4 ones work, check the OSPFv3 adjacency on both routers (`vtysh -c "show ipv6 ospf6 neighbor"`) and the IPv6 default route on the host (`ip -6 route show default`). An OSPFv3 action failing with "ospf6d is not running" means the router was started without that daemon.
+- If the IPv6 pings fail but the IPv4 ones work, check the OSPFv3 adjacency on both routers (`vtysh -c "show ipv6 ospf6 neighbor"`) and the IPv6 default route on the host (`ip -6 route show default`), which `sensor` gets from `lab-router`'s advertisements after step 10 (**Router advertisements** in the router's **State** says whether it sends them). An OSPFv3 action failing with "ospf6d is not running" means the router was started without that daemon.
 - If an end shows only its first address, look at the `warnings` of the deploy or restart response: the platform reports an address it could not set as `link_address_not_set`.
 - If a router pod stays in `SysctlForbidden`, the kubelet does not allow `net.ipv6.conf.all.forwarding`; the cluster guide has the `allowedUnsafeSysctls` list.
 - If `wget http://[fd00:20::10]` fails while the ping works, make sure the mounted page is in place and that `web-0` has its IPv6 default route; the nginx image listens on `[::]:80` by default.
