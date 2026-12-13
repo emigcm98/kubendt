@@ -37,6 +37,7 @@ var _ capabilities.L3Capable = (*FRRRouterDriver)(nil)
 var _ capabilities.BFDCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.BFDInspector = (*FRRRouterDriver)(nil)
 var _ capabilities.StaticRouteMonitor = (*FRRRouterDriver)(nil)
+var _ capabilities.DefaultRouteMonitor = (*FRRRouterDriver)(nil)
 var _ capabilities.SubinterfaceCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.LoopbackCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.SwitchCapable = (*FRRRouterDriver)(nil)
@@ -175,13 +176,18 @@ func (FRRRouterDriver) ReleaseInterface(iface string) [][]string {
 	return [][]string{{"sh", "-c", frrForgetInterface(iface)}}
 }
 
-// A subinterface or a loopback that an action deletes goes the same way.
+// A subinterface, a loopback or a bridge that an action deletes goes the
+// same way.
 func (d FRRRouterDriver) RemoveVLANSubinterface(parent string, vlan int) [][]string {
 	return append(d.SubinterfaceBase.RemoveVLANSubinterface(parent, vlan), d.ReleaseInterface(capabilities.SubinterfaceName(parent, vlan))...)
 }
 
 func (d FRRRouterDriver) RemoveLoopback(iface string) [][]string {
 	return append(d.LoopbackBase.RemoveLoopback(iface), d.ReleaseInterface(iface)...)
+}
+
+func (d FRRRouterDriver) TeardownBridge(bridge string) [][]string {
+	return append(d.SwitchBase.TeardownBridge(bridge), d.ReleaseInterface(bridge)...)
 }
 
 // ─── L3Capable, routes ───────────────────────────────────────────────────────
@@ -234,12 +240,6 @@ func frrEnsure(line, clear string) string {
 	return "{ vtysh -c 'show running-config' | grep -qxF '" + line + "' || { " + clear + " && vtysh -c 'configure terminal' -c '" + line + "'; }; }"
 }
 
-// The default route takes the place of whatever held it, and leaves the
-// backups of its prefix.
-func frrEnsureDefault(prefix, gateway string) string {
-	return frrEnsure(frrRouteLine(prefix, gateway, 0), frrClearMain(prefix))
-}
-
 func frrDropPodDefault(v6 bool) string {
 	ip := "ip"
 	if v6 {
@@ -248,13 +248,28 @@ func frrDropPodDefault(v6 bool) string {
 	return "{ ! " + ip + " -o route show default dev eth0 | grep -q . || " + ip + " route del default dev eth0; }"
 }
 
-func (FRRRouterDriver) SetDefaultRoute(gateway string) [][]string {
+// frrDefaultRoute sets the default route's line, plain or with what watches
+// it: sent again in another form, the one it had goes with the rest of its
+// place.
+func frrDefaultRoute(gateway, watched string) [][]string {
 	v6 := capabilities.IsIPv6(gateway)
 	prefix := "0.0.0.0/0"
 	if v6 {
 		prefix = "::/0"
 	}
-	return [][]string{{"sh", "-c", frrDropPodDefault(v6) + " && " + frrEnsureDefault(prefix, gateway)}}
+	return [][]string{{"sh", "-c", frrDropPodDefault(v6) + " && " + frrEnsure(frrRouteLine(prefix, gateway, 0)+watched, frrClearMain(prefix))}}
+}
+
+func (FRRRouterDriver) SetDefaultRoute(gateway string) [][]string {
+	return frrDefaultRoute(gateway, "")
+}
+
+func (FRRRouterDriver) SetMonitoredDefaultRoute(gateway, profile string) [][]string {
+	watched := " bfd"
+	if profile != "" {
+		watched += " profile " + profile
+	}
+	return frrDefaultRoute(gateway, watched)
 }
 
 func (FRRRouterDriver) RemoveDefaultRoute() [][]string {

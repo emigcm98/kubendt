@@ -961,6 +961,7 @@
   "set_default_route": {
     "executor": "vyos_api_apply",
     "commands": [
+      ["delete protocols static route 0.0.0.0/0 next-hop 10.0.0.254"],
       ["set protocols static route 0.0.0.0/0 next-hop 10.0.0.254"]
     ]
   },

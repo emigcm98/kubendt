@@ -51,7 +51,7 @@ func init() {
 				}
 				return c.STPSetBridgePriority(a.Bridge, *a.Priority), nil
 			}},
-		actions.Action[STPCapable]{Type: "stp_set_port", Label: "Set port cost and priority", Params: actions.P(actions.Iface, actions.Cost.Optional(), actions.Priority.Optional()), State: "stp_port", Key: keyIface,
+		actions.Action[STPCapable]{Type: "stp_set_port", Label: "Set port cost and priority", Params: actions.P(actions.Iface, actions.Cost.Optional(), actions.Priority.Optional()), State: "stp_port", Key: keyIface, BridgePort: true,
 			Run: func(c STPCapable, a types.ActionEntry) ([][]string, error) {
 				priority := -1
 				if a.Priority != nil {

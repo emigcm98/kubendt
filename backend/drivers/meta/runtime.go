@@ -75,6 +75,20 @@ func KeepsStaticRoutes(driver any) bool {
 	return ok && k.KeepsStaticRoutes()
 }
 
+// PortSettingsKeeper is implemented by a driver whose ports hold their VLANs
+// and spanning tree settings themselves, not as ports of a bridge. They stay
+// when the port leaves a bridge or the bridge goes, and the history with them.
+type PortSettingsKeeper interface {
+	KeepsPortSettings() bool
+}
+
+// KeepsPortSettings says whether a port of the driver keeps its settings out
+// of a bridge.
+func KeepsPortSettings(driver any) bool {
+	k, ok := driver.(PortSettingsKeeper)
+	return ok && k.KeepsPortSettings()
+}
+
 // LeftoverSweeper is implemented by a driver whose node keeps, past an
 // action, what the action's own commands cannot name and only the node
 // can tell: a guest's config with the policies of the neighbours a BGP

@@ -19,8 +19,12 @@ func TestVyOSRouteFamilies(t *testing.T) {
 		got  [][]string
 		want [][]string
 	}{
-		{"default v4", d.SetDefaultRoute("10.0.0.254"), [][]string{{"set protocols static route 0.0.0.0/0 next-hop 10.0.0.254"}}},
-		{"default v6", d.SetDefaultRoute("fd00:1::2"), [][]string{{"set protocols static route6 ::/0 next-hop fd00:1::2"}}},
+		{"default v4, its next hop written anew", d.SetDefaultRoute("10.0.0.254"), [][]string{{"delete protocols static route 0.0.0.0/0 next-hop 10.0.0.254"}, {"set protocols static route 0.0.0.0/0 next-hop 10.0.0.254"}}},
+		{"default v6", d.SetDefaultRoute("fd00:1::2"), [][]string{{"delete protocols static route6 ::/0 next-hop fd00:1::2"}, {"set protocols static route6 ::/0 next-hop fd00:1::2"}}},
+		{"default watched by bfd", d.SetMonitoredDefaultRoute("10.0.0.254", ""), [][]string{{"delete protocols static route 0.0.0.0/0 next-hop 10.0.0.254"}, {"set protocols static route 0.0.0.0/0 next-hop 10.0.0.254"},
+			{"set protocols static route 0.0.0.0/0 next-hop 10.0.0.254 bfd"}}},
+		{"default v6 watched on a profile", d.SetMonitoredDefaultRoute("fd00:1::2", "fast"), [][]string{{"delete protocols static route6 ::/0 next-hop fd00:1::2"}, {"set protocols static route6 ::/0 next-hop fd00:1::2"},
+			{"set protocols static route6 ::/0 next-hop fd00:1::2 bfd"}, {"set protocols static route6 ::/0 next-hop fd00:1::2 bfd profile fast"}}},
 		{"remove default v4", d.RemoveDefaultRoute(), [][]string{{"delete protocols static route 0.0.0.0/0"}}},
 		{"remove default v6", d.RemoveDefaultRoute6(), [][]string{{"delete protocols static route6 ::/0"}}},
 		{"static v4, the next hop written anew", d.AddStaticRoute("10.1.0.0/16", "10.0.0.254", "", 0), [][]string{{"delete protocols static route 10.1.0.0/16 next-hop 10.0.0.254"}, {"set protocols static route 10.1.0.0/16 next-hop 10.0.0.254"}}},

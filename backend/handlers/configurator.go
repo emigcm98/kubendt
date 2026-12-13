@@ -199,6 +199,7 @@ func ConfigureNetwork(c *gin.Context) {
 
 		plans := helpers.PlanActions(namespace, podName, driver, driverErr, podConfig.Actions)
 		if historyErr == nil {
+			history.Of(driver)
 			helpers.RoutesLeaveWithInterfaces(namespace, podName, driver, plans, history.Operations())
 		}
 		// Earlier actions of this request that will run: one of them may take
@@ -218,7 +219,7 @@ func ConfigureNetwork(c *gin.Context) {
 			if p.Desc != nil && p.Desc.Repeatable {
 				continue
 			}
-			if history.AppliedSince(driverType, p.Action, podCreated) && !slices.ContainsFunc(earlier, func(e types.ActionEntry) bool { return helpers.ClearsStateOf(e, p.Action) }) {
+			if history.AppliedSince(driverType, p.Action, podCreated) && !slices.ContainsFunc(earlier, func(e types.ActionEntry) bool { return helpers.ClearsStateOf(e, p.Action, history.Operations()) }) {
 				p.Skip = "duplicate operation: already applied to this pod with the same payload"
 				continue
 			}

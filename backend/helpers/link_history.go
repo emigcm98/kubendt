@@ -6,17 +6,21 @@ import (
 	"sort"
 	"strings"
 
+	"kubendt/actions"
 	"kubendt/applog"
 	"kubendt/types"
 )
 
-// RemovedEnds is what a pod lost with the links taken from it: the interfaces
-// and the subnets of the addresses they carried. Kept is the link ends it
-// still has.
+// RemovedEnds is what a pod lost with the links taken from it, or with an
+// interface an action deleted: the interfaces and the subnets of the
+// addresses they carried. Kept is the link ends it still has. Ports is the
+// interfaces that were ports of a bridge that went, which stay themselves
+// and lose what they held as its ports.
 type RemovedEnds struct {
 	Ifaces  map[string]bool
 	Subnets []netip.Prefix
 	Kept    map[string]bool
+	Ports   map[string]bool
 }
 
 // has says whether iface went: one of the interfaces, or a subinterface of
@@ -203,9 +207,17 @@ func forgottenDetail(list []Forgotten) string {
 }
 
 // forgets says what a removal does to one operation: nothing, drop it, or cut
-// the interfaces that went from its list.
+// the interfaces that went from its list. An operation goes with the
+// interface it is on, with the bridge it names, with the bridge its
+// interface was a port of when it is a port's own, and as a route. A list
+// cut to nothing takes its row only where the action needs one: a bridge
+// with no port left is still a bridge.
 func forgets(action types.ActionEntry, gone *RemovedEnds, remaining []netip.Prefix) (drop bool, cut []string) {
-	if (action.Iface != "" && gone.has(action.Iface)) || routeLost(action, gone, remaining) {
+	d, _ := actions.Lookup(action.Type)
+	switch {
+	case action.Iface != "" && gone.has(action.Iface), action.Bridge != "" && gone.has(action.Bridge), routeLost(action, gone, remaining):
+		return true, nil
+	case d != nil && d.BridgePort && gone.Ports[action.Iface]:
 		return true, nil
 	}
 	for _, i := range action.Ifaces {
@@ -213,7 +225,21 @@ func forgets(action types.ActionEntry, gone *RemovedEnds, remaining []netip.Pref
 			cut = append(cut, i)
 		}
 	}
-	return len(cut) > 0 && len(cut) == len(action.Ifaces), cut
+	return len(cut) > 0 && len(cut) == len(action.Ifaces) && listRequired(d), cut
+}
+
+// listRequired says whether the action cannot go without its list of
+// interfaces. One unknown to this build is taken to need it.
+func listRequired(d *actions.Descriptor) bool {
+	if d == nil {
+		return true
+	}
+	for _, p := range d.Params {
+		if p.Kind == actions.KindIfaceList {
+			return p.Required
+		}
+	}
+	return true
 }
 
 // ForgetRemoved takes what is gone out of the history: an operation on one of

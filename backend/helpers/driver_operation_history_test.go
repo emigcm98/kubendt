@@ -216,7 +216,55 @@ func TestClearsStateOf(t *testing.T) {
 		{"nor another VLAN of it", types.ActionEntry{Type: "remove_vlan_subinterface", Iface: "eth1", VLAN: 10}, types.ActionEntry{Type: "add_vlan_subinterface", Iface: "eth1", VLAN: 20}, false},
 	}
 	for _, c := range cases {
-		if got := ClearsStateOf(c.prior, c.action); got != c.want {
+		if got := ClearsStateOf(c.prior, c.action, nil); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// What goes with a bridge, with a port that leaves it and with the subnets
+// of a deleted interface is read from the pod's history.
+func TestClearsStateOfReadsTheHistory(t *testing.T) {
+	op := func(a types.ActionEntry) PersistedDriverOperation {
+		return PersistedDriverOperation{ActionType: a.Type, Action: a}
+	}
+	ops := []PersistedDriverOperation{
+		op(types.ActionEntry{Type: "setup_bridge", Bridge: "br0", Ifaces: []string{"eth1", "eth2"}}),
+		op(types.ActionEntry{Type: "add_interface_to_bridge", Iface: "eth3", Bridge: "br0"}),
+		op(types.ActionEntry{Type: "setup_bridge", Bridge: "br1", Ifaces: []string{"eth4"}}),
+		op(types.ActionEntry{Type: "add_vlan_subinterface", Iface: "eth5", VLAN: 30, CIDR: "10.80.30.1/29"}),
+		op(types.ActionEntry{Type: "set_ip", Iface: "eth6", CIDR: "10.80.40.1/29"}),
+	}
+	down := types.ActionEntry{Type: "teardown_bridge", Bridge: "br0"}
+	out := types.ActionEntry{Type: "remove_interface_from_bridge", Iface: "eth1", Bridge: "br0"}
+	sub := types.ActionEntry{Type: "remove_vlan_subinterface", Iface: "eth5", VLAN: 30}
+	route := func(gw string) types.ActionEntry {
+		return types.ActionEntry{Type: "add_static_route", DstCIDR: "10.9.0.0/16", Gateway: gw}
+	}
+	cases := []struct {
+		name          string
+		prior, action types.ActionEntry
+		want          bool
+	}{
+		{"a bridge torn down takes its spanning tree", down, types.ActionEntry{Type: "stp_enable", Bridge: "br0", Mode: "stp"}, true},
+		{"its flows", down, types.ActionEntry{Type: "add_flow", Bridge: "br0", Flow: "priority=1,actions=normal"}, true},
+		{"the address on it", down, types.ActionEntry{Type: "set_ip", Iface: "br0", CIDR: "10.0.0.254/24"}, true},
+		{"what sits on its VLAN interface", down, types.ActionEntry{Type: "add_vlan_subinterface", Iface: "br0", VLAN: 10}, true},
+		{"the VLAN of a port its row lists", down, types.ActionEntry{Type: "vlan_set_access", Iface: "eth2", VLAN: 10}, true},
+		{"the cost of one added later", down, types.ActionEntry{Type: "stp_set_port", Iface: "eth3", Cost: 50}, true},
+		{"not the address of a port, which stays an interface", down, types.ActionEntry{Type: "set_ip", Iface: "eth1", CIDR: "10.0.0.1/24"}, false},
+		{"not another bridge's", down, types.ActionEntry{Type: "stp_enable", Bridge: "br1", Mode: "stp"}, false},
+		{"nor its port's", down, types.ActionEntry{Type: "vlan_set_access", Iface: "eth4", VLAN: 10}, false},
+		{"a port taken out loses what it held as one", out, types.ActionEntry{Type: "vlan_set_access", Iface: "eth1", VLAN: 10}, true},
+		{"and its place in the bridge's list", out, types.ActionEntry{Type: "setup_bridge", Bridge: "br0", Ifaces: []string{"eth1", "eth2"}}, true},
+		{"not its address", out, types.ActionEntry{Type: "set_ip", Iface: "eth1", CIDR: "10.0.0.1/24"}, false},
+		{"nor another port's VLAN", out, types.ActionEntry{Type: "vlan_set_access", Iface: "eth2", VLAN: 10}, false},
+		{"nor a list of another bridge", out, types.ActionEntry{Type: "setup_bridge", Bridge: "br1", Ifaces: []string{"eth1"}}, false},
+		{"a subinterface removed takes the routes through its subnet", sub, route("10.80.30.2"), true},
+		{"not one through a subnet that stays", sub, route("10.80.40.2"), false},
+	}
+	for _, c := range cases {
+		if got := ClearsStateOf(c.prior, c.action, ops); got != c.want {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
 	}

@@ -27,14 +27,14 @@ func checkVLAN(name string, id int) error {
 func init() {
 	actions.Register[VLANCapable](
 		actions.Capability{ID: "VLANCapable", Label: "VLANs", Description: "Access and trunk ports on a bridge."},
-		actions.Action[VLANCapable]{Type: "vlan_set_access", Label: "Set access port", Params: actions.P(actions.Iface, actions.VLAN), State: "vlan_port", Key: keyIface,
+		actions.Action[VLANCapable]{Type: "vlan_set_access", Label: "Set access port", Params: actions.P(actions.Iface, actions.VLAN), State: "vlan_port", Key: keyIface, BridgePort: true,
 			Run: func(c VLANCapable, a types.ActionEntry) ([][]string, error) {
 				if err := checkVLAN("vlan", a.VLAN); err != nil {
 					return nil, err
 				}
 				return c.VLANSetAccess(a.Iface, a.VLAN), nil
 			}},
-		actions.Action[VLANCapable]{Type: "vlan_set_trunk", Label: "Set trunk port", Params: actions.P(actions.Iface, actions.VLANs, actions.NativeVLAN), State: "vlan_port", Key: keyIface,
+		actions.Action[VLANCapable]{Type: "vlan_set_trunk", Label: "Set trunk port", Params: actions.P(actions.Iface, actions.VLANs, actions.NativeVLAN), State: "vlan_port", Key: keyIface, BridgePort: true,
 			Run: func(c VLANCapable, a types.ActionEntry) ([][]string, error) {
 				for _, v := range a.VLANs {
 					if err := checkVLAN("vlans", v); err != nil {

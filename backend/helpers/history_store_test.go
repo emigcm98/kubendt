@@ -510,3 +510,165 @@ func TestHistoryKeepsAnISISInterfaceInPlace(t *testing.T) {
 		t.Errorf("stopping IS-IS takes everything under it, left %q", got)
 	}
 }
+
+// rowsOf is the history as short lines, in its order.
+func rowsOf(h *PodHistory) []string {
+	var out []string
+	for _, op := range h.Operations() {
+		a := op.Action
+		line := op.ActionType
+		for _, part := range []string{a.Bridge, a.Iface, strings.Join(a.Ifaces, ","), a.DstCIDR, a.Gateway} {
+			if part != "" {
+				line += " " + part
+			}
+		}
+		if a.VLAN != 0 {
+			line += " vlan " + strconv.Itoa(a.VLAN)
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+// A bridge set up again adds its ports on the node, so the history keeps
+// each call, the first where it was: a replay makes the bridge before what
+// was set on it.
+func TestHistoryKeepsEveryCallOfABridge(t *testing.T) {
+	fakeHistoryStore(t)
+	h, _ := OpenPodHistory("lab", "sw-0")
+	h.Save("linux", types.ActionEntry{Type: "setup_bridge", Bridge: "br0", Ifaces: []string{"eth1", "eth2"}})
+	h.Save("linux", types.ActionEntry{Type: "stp_enable", Bridge: "br0", Mode: "stp"})
+	h.Save("linux", types.ActionEntry{Type: "setup_bridge", Bridge: "br0", Ifaces: []string{"eth3"}})
+	h.Save("linux", types.ActionEntry{Type: "setup_bridge", Bridge: "br0", Ifaces: []string{"eth1", "eth2"}})
+	want := []string{"setup_bridge br0 eth1,eth2", "stp_enable br0", "setup_bridge br0 eth3"}
+	if got := rowsOf(h); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// Tearing a bridge down takes what hung from it: what names it, what sits on
+// it and on its VLAN interfaces, the routes through their subnets, and what
+// its ports held as ports. A port stays an interface, and another bridge is
+// not touched.
+func TestHistoryForgetsWhatHungFromABridge(t *testing.T) {
+	fakeHistoryStore(t)
+	h, _ := OpenPodHistory("lab", "sw-0")
+	for _, a := range []types.ActionEntry{
+		{Type: "set_ip", Iface: "eth1", CIDR: "10.0.1.1/24"},
+		{Type: "setup_bridge", Bridge: "br0", Ifaces: []string{"eth1", "eth2"}},
+		{Type: "setup_bridge", Bridge: "br1", Ifaces: []string{"eth4"}},
+		{Type: "stp_enable", Bridge: "br0", Mode: "stp"},
+		{Type: "stp_set_bridge_priority", Bridge: "br0", Priority: intPtr(4096)},
+		{Type: "stp_set_port", Iface: "eth1", Cost: 50},
+		{Type: "vlan_set_access", Iface: "eth2", VLAN: 10},
+		{Type: "add_interface_to_bridge", Iface: "eth3", Bridge: "br0"},
+		{Type: "vlan_set_access", Iface: "eth3", VLAN: 20},
+		{Type: "vlan_set_trunk", Iface: "br0", VLANs: []int{10, 20}},
+		{Type: "add_vlan_subinterface", Iface: "br0", VLAN: 10, CIDR: "10.80.10.254/24"},
+		{Type: "set_ip", Iface: "br0", CIDR: "10.80.1.254/24"},
+		{Type: "add_flow", Bridge: "br0", Flow: "priority=100,in_port=1,actions=normal"},
+		{Type: "set_fail_mode", Bridge: "br0", Mode: "standalone"},
+		{Type: "add_static_route", DstCIDR: "10.9.0.0/16", Gateway: "10.80.10.1"},
+		{Type: "add_static_route", DstCIDR: "10.8.0.0/16", Gateway: "192.0.2.1", Device: "br0"},
+		{Type: "add_static_route", DstCIDR: "10.7.0.0/16", Gateway: "10.0.1.254"},
+		{Type: "stp_enable", Bridge: "br1", Mode: "stp"},
+		{Type: "vlan_set_access", Iface: "eth4", VLAN: 30},
+	} {
+		h.Save("linux", a)
+	}
+	h.Save("linux", types.ActionEntry{Type: "teardown_bridge", Bridge: "br0"})
+	want := []string{"set_ip eth1", "setup_bridge br1 eth4", "add_static_route 10.7.0.0/16 10.0.1.254", "stp_enable br1", "vlan_set_access eth4 vlan 30"}
+	if got := rowsOf(h); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}
+
+// A port taken out of its bridge leaves the bridge's lists and loses what it
+// held as a port. It stays an interface, and a bridge with no port left
+// stays a bridge.
+func TestHistoryTakesAPortOutOfItsBridge(t *testing.T) {
+	fakeHistoryStore(t)
+	h, _ := OpenPodHistory("lab", "sw-0")
+	for _, a := range []types.ActionEntry{
+		{Type: "setup_bridge", Bridge: "br0", Ifaces: []string{"eth1", "eth2"}},
+		{Type: "setup_bridge", Bridge: "br0", Ifaces: []string{"eth1"}},
+		{Type: "setup_bridge", Bridge: "br1", Ifaces: []string{"eth5"}},
+		{Type: "stp_set_port", Iface: "eth1", Cost: 50},
+		{Type: "vlan_set_access", Iface: "eth1", VLAN: 10},
+		{Type: "vlan_set_access", Iface: "eth2", VLAN: 10},
+		{Type: "set_ip", Iface: "eth1", CIDR: "10.0.1.1/24"},
+		{Type: "add_interface_to_bridge", Iface: "eth3", Bridge: "br0"},
+	} {
+		h.Save("linux", a)
+	}
+	h.Save("linux", types.ActionEntry{Type: "remove_interface_from_bridge", Iface: "eth1", Bridge: "br0"})
+	h.Save("linux", types.ActionEntry{Type: "remove_interface_from_bridge", Iface: "eth3", Bridge: "br0"})
+	h.Save("linux", types.ActionEntry{Type: "remove_interface_from_bridge", Iface: "eth5", Bridge: "br1"})
+	want := []string{"setup_bridge br0 eth2", "setup_bridge br0", "setup_bridge br1", "vlan_set_access eth2 vlan 10", "set_ip eth1"}
+	if got := rowsOf(h); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}
+
+// Where a port's VLANs and cost are its own, they outlive the bridge.
+func TestHistoryKeepsWhatAPortHoldsOnItsOwn(t *testing.T) {
+	fakeHistoryStore(t)
+	h, _ := OpenPodHistory("lab", "sw-0")
+	h.Of(portKeeper{})
+	for _, a := range []types.ActionEntry{
+		{Type: "setup_bridge", Bridge: "br0", Ifaces: []string{"eth1", "eth2"}},
+		{Type: "vlan_set_access", Iface: "eth1", VLAN: 10},
+		{Type: "stp_set_port", Iface: "eth2", Cost: 50},
+	} {
+		h.Save("exos", a)
+	}
+	h.Save("exos", types.ActionEntry{Type: "remove_interface_from_bridge", Iface: "eth1", Bridge: "br0"})
+	want := []string{"setup_bridge br0 eth2", "vlan_set_access eth1 vlan 10", "stp_set_port eth2"}
+	if got := rowsOf(h); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after the port left\ngot  %q\nwant %q", got, want)
+	}
+	h.Save("exos", types.ActionEntry{Type: "teardown_bridge", Bridge: "br0"})
+	if got, want := rowsOf(h), want[1:]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("after the bridge went\ngot  %q\nwant %q", got, want)
+	}
+}
+
+type portKeeper struct{}
+
+func (portKeeper) KeepsPortSettings() bool { return true }
+
+// A subinterface or a loopback an action deletes takes the routes through
+// the subnets of its addresses, whatever put them on it, and not one whose
+// gateway another interface still reaches.
+func TestHistoryForgetsRoutesThroughARemovedInterface(t *testing.T) {
+	fakeHistoryStore(t)
+	h, _ := OpenPodHistory("lab", "r1-0")
+	route := func(dst, gw string) types.ActionEntry {
+		return types.ActionEntry{Type: "add_static_route", DstCIDR: dst, Gateway: gw}
+	}
+	for _, a := range []types.ActionEntry{
+		{Type: "add_vlan_subinterface", Iface: "eth1", VLAN: 30, CIDR: "10.80.30.1/29"},
+		{Type: "set_ip", Iface: "eth1.30", CIDR: "fd00:80:30::1/64"},
+		{Type: "set_ip", Iface: "eth2", CIDR: "10.80.40.1/29"},
+		{Type: "add_loopback", Iface: "dum0", CIDR: "10.80.50.1/24"},
+		{Type: "set_ip", Iface: "eth3", CIDR: "10.80.50.9/24"},
+		route("10.1.0.0/16", "10.80.30.2"),
+		route("fd00:1::/64", "fd00:80:30::2"),
+		route("10.2.0.0/16", "10.80.40.2"),
+		route("10.3.0.0/16", "10.80.50.2"),
+		{Type: "set_default_route", Gateway: "10.80.30.2"},
+	} {
+		h.Save("linux", a)
+	}
+	h.Save("linux", types.ActionEntry{Type: "remove_vlan_subinterface", Iface: "eth1", VLAN: 30})
+	want := []string{"set_ip eth2", "add_loopback dum0", "set_ip eth3", "add_static_route 10.2.0.0/16 10.80.40.2", "add_static_route 10.3.0.0/16 10.80.50.2"}
+	if got := rowsOf(h); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after the subinterface went:\n got  %q\n want %q", got, want)
+	}
+	// eth3 still has the loopback's subnet, so the route through it stands.
+	h.Save("linux", types.ActionEntry{Type: "remove_loopback", Iface: "dum0"})
+	want = []string{"set_ip eth2", "set_ip eth3", "add_static_route 10.2.0.0/16 10.80.40.2", "add_static_route 10.3.0.0/16 10.80.50.2"}
+	if got := rowsOf(h); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after the loopback went:\n got  %q\n want %q", got, want)
+	}
+}

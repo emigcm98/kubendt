@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A view by capability next to the drivers page: who implements each one, and the commands of every driver side by side.
 - IPv6 router advertisements on the FRR and VyOS routers: `ra_add_interface` and `ra_remove_interface`, so hosts find their gateway and make their address by themselves.
 - A `router_adverts` inspection, with what each interface advertises.
+- `set_default_route` takes `bfd` and `bfd_profile` on the FRR and VyOS routers, for a default route watched by BFD. A node that runs none refuses them, where they were taken and ignored.
 
 ### Changed
 
@@ -83,6 +84,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An FRR or VyOS router that keeps running lets go of the routes that went with a removed link or a deleted subinterface, which came back with the next one.
 - `set_default_route` and `remove_default_route` leave a backup, a route to `0.0.0.0/0` or `::/0` with a `distance`, which they took with them on FRR and VyOS.
 - On VyOS `set_default_route` with another gateway takes the place of the old one, which stayed next to it.
+- `setup_bridge` sent again with other ports keeps its place in the history, so a restart no longer loses what was set on the bridge.
+- `teardown_bridge` takes what hung from the bridge out of the history, and `remove_interface_from_bridge` what the port held as one and its place in the bridge.
+- A route through the subnet of a subinterface, a loopback or a bridge removed by its action leaves the history and the router with it.
 
 ## [1.16.0] - 2026-12-04
 
