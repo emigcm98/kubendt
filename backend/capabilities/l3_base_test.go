@@ -56,7 +56,8 @@ func TestL3BaseCommands(t *testing.T) {
 		{
 			"RemoveDefaultRoute6",
 			l3.RemoveDefaultRoute6(),
-			[][]string{{"sh", "-c", "ip -6 route show | grep -q '^default ' || exit 0; ip -6 route del default"}},
+			[][]string{{"sh", "-c", "ip -6 route show default | grep '^default ' | grep -v -e ' proto ra ' -e ' expires ' | " +
+				`while read -r _ line; do set -- $line; hop=; while [ $# -gt 1 ]; do case $1 in via|dev) hop="$hop $1 $2";; esac; shift; done; ip -6 route del default $hop || exit 1; done`}},
 		},
 		{
 			"AddStaticRoute without dev",

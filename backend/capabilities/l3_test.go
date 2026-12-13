@@ -27,7 +27,8 @@ func TestRemoveDefaultRouteFamily(t *testing.T) {
 	}{
 		{"v4 by default", L3Base{}, "", [][]string{{"sh", "-c", "ip route show | grep -q '^default ' || exit 0; ip route del default"}}, false},
 		{"v4 explicit", L3Base{}, "4", [][]string{{"sh", "-c", "ip route show | grep -q '^default ' || exit 0; ip route del default"}}, false},
-		{"v6", L3Base{}, "6", [][]string{{"sh", "-c", "ip -6 route show | grep -q '^default ' || exit 0; ip -6 route del default"}}, false},
+		{"v6", L3Base{}, "6", [][]string{{"sh", "-c", "ip -6 route show default | grep '^default ' | grep -v -e ' proto ra ' -e ' expires ' | " +
+			`while read -r _ line; do set -- $line; hop=; while [ $# -gt 1 ]; do case $1 in via|dev) hop="$hop $1 $2";; esac; shift; done; ip -6 route del default $hop || exit 1; done`}}, false},
 		{"v6 on a driver without it", v4Only{L3Base{}}, "6", nil, true},
 	}
 	if err := d.Validate(types.ActionEntry{Type: "remove_default_route", Family: "5"}); err == nil {

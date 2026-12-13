@@ -48,9 +48,13 @@ func (L3Base) RemoveDefaultRoute() [][]string {
 	return [][]string{{"sh", "-c", "ip route show | grep -q '^default ' || exit 0; ip route del default"}}
 }
 
-// `ip route del default` only reaches the IPv4 table.
+// The IPv6 default routes the node was given, each deleted by its gateway.
+// One it heard from a router stays: it would be back with the next
+// advertisement, and a replay at a restart would cut the node off until then.
+// iproute2 marks those "proto ra", BusyBox only shows that they expire.
 func (L3Base) RemoveDefaultRoute6() [][]string {
-	return [][]string{{"sh", "-c", "ip -6 route show | grep -q '^default ' || exit 0; ip -6 route del default"}}
+	return [][]string{{"sh", "-c", "ip -6 route show default | grep '^default ' | grep -v -e ' proto ra ' -e ' expires ' | " +
+		`while read -r _ line; do set -- $line; hop=; while [ $# -gt 1 ]; do case $1 in via|dev) hop="$hop $1 $2";; esac; shift; done; ip -6 route del default $hop || exit 1; done`}}
 }
 
 // A plain Linux node has no distance, so it goes in as the route's metric,

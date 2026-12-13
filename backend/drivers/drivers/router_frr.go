@@ -58,11 +58,14 @@ var _ capabilities.OSPF6Inspector = (*FRRRouterDriver)(nil)
 var _ capabilities.RIPInspector = (*FRRRouterDriver)(nil)
 var _ capabilities.BGPInspector = (*FRRRouterDriver)(nil)
 var _ capabilities.ISISInspector = (*FRRRouterDriver)(nil)
+var _ capabilities.RouterAdvertCapable = (*FRRRouterDriver)(nil)
+var _ capabilities.RouterAdvertInspector = (*FRRRouterDriver)(nil)
 var _ drivers_meta.ReadinessProbeProvider = (*FRRRouterDriver)(nil)
 var _ drivers_meta.LinkBandwidthSetter = (*FRRRouterDriver)(nil)
 var _ drivers_meta.ShellProvider = (*FRRRouterDriver)(nil)
 var _ drivers_meta.CapabilityPrecondition = (*FRRRouterDriver)(nil)
 var _ drivers_meta.StartupCommandsProvider = (*FRRRouterDriver)(nil)
+var _ drivers_meta.InterfaceReleaser = (*FRRRouterDriver)(nil)
 
 // ReadinessProbeCommands makes the pod Ready only when zebra, and every
 // daemon enabled in /etc/frr/daemons, answer on their vty socket; the
@@ -138,6 +141,46 @@ func (FRRRouterDriver) CapabilityPrecondition(capability string, a types.ActionE
 	return []string{"test", "-S", "/var/run/frr/" + daemon + ".vty"},
 		daemon + " is not running: enable it in /etc/frr/daemons before FRR starts (" + daemon + "=yes)" + hint,
 		true
+}
+
+// ─── Interfaces that go ──────────────────────────────────────────────────────
+// FRR keeps what was set on an interface that is gone, and one that comes
+// back under the name takes it all again, which the history no longer has.
+
+// frrForgetInterface takes an interface, and the subinterfaces named after
+// it, out of FRR's configuration: every line of their blocks undone, the
+// last first since a profile hangs from its bfd line, and with fewer words
+// when FRR wants its no shorter, as for a description; then the blocks,
+// which FRR only drops once it has seen the kernel lose the interface, a
+// moment after it does, and RIP's passive lines, which hang from its
+// process. It works on an interface that is there, gone or made again, and
+// fails with what it could not undo.
+func frrForgetInterface(iface string) string {
+	names := `($2 == i || index($2, i ".") == 1)`
+	return "i=" + iface + `; ` +
+		`held() { vtysh -c 'show running-config' | awk -v i="$i" '$1 == "interface" { name = $2; on = ` + names + `; next } $0 == "exit" { on = 0 } on { sub(/^ /, ""); l[++n] = name " " $0 } END { while (n > 0) print l[n--] }'; }; ` +
+		`passive() { vtysh -c 'show running-config' | awk -v i="$i" '$1 == "router" { r = $2 } $0 == "exit" { r = "" } (r == "rip" || r == "ripng") && $1 == "passive-interface" && ` + names + ` { print r " " $2 }'; }; ` +
+		`drop() { vtysh -c 'show running-config' | awk -v i="$i" '$1 == "interface" && ` + names + ` { print $2 }' | while read -r name; do vtysh -c 'configure terminal' -c "no interface $name" >/dev/null 2>&1; done; }; ` +
+		`undo() { vtysh -c 'configure terminal' -c "interface $1" -c "$2" >/dev/null 2>&1; }; ` +
+		`for pass in 1 2 3; do held | while read -r name line; do case $line in "no "*) undo "$name" "${line#no }";; ` +
+		`*) line="no $line"; until undo "$name" "$line"; do case $line in *" "*" "*) line=${line% *};; *) break;; esac; done;; esac; done; [ -n "$(held)" ] || break; done; ` +
+		`drop; tries=0; while [ -n "$(held)" ] && [ $tries -lt 4 ]; do sleep 0.5; drop; tries=$((tries + 1)); done; ` +
+		`passive | while read -r r name; do vtysh -c 'configure terminal' -c "router $r" -c "no passive-interface $name" >/dev/null 2>&1; done; ` +
+		`left=$(held; passive); [ -z "$left" ] || { echo "FRR still holds of $i: $left"; exit 1; }`
+}
+
+// ReleaseInterface is for an interface whose link went while the router runs.
+func (FRRRouterDriver) ReleaseInterface(iface string) [][]string {
+	return [][]string{{"sh", "-c", frrForgetInterface(iface)}}
+}
+
+// A subinterface or a loopback that an action deletes goes the same way.
+func (d FRRRouterDriver) RemoveVLANSubinterface(parent string, vlan int) [][]string {
+	return append(d.SubinterfaceBase.RemoveVLANSubinterface(parent, vlan), d.ReleaseInterface(capabilities.SubinterfaceName(parent, vlan))...)
+}
+
+func (d FRRRouterDriver) RemoveLoopback(iface string) [][]string {
+	return append(d.LoopbackBase.RemoveLoopback(iface), d.ReleaseInterface(iface)...)
 }
 
 // ─── L3Capable, routes ───────────────────────────────────────────────────────
@@ -1136,6 +1179,45 @@ func (d FRRRouterDriver) BFDPeers(namespace, pod string) (capabilities.Rows, err
 
 func (d FRRRouterDriver) ISISNeighbors(namespace, pod string) (capabilities.Rows, error) {
 	return capabilities.FRRISISNeighbors(d, namespace, pod)
+}
+
+// ─── RouterAdvertCapable ─────────────────────────────────────────────────────
+// zebra advertises, with no daemon of its own, and says nothing of a change
+// until its next turn, up to ten minutes away. An interface is written with
+// its advertising stopped and started again in the same run, so the hosts
+// hear the new one at once, with no gap in their default route.
+
+// frrRA stops the advertising of an interface, takes out the prefixes its
+// running-config holds, there being no line that clears them all, and
+// applies lines.
+func frrRA(iface string, lines ...string) [][]string {
+	script := "set -- vtysh -c 'configure terminal' -c 'interface " + iface + "' -c 'ipv6 nd suppress-ra'; " +
+		"for p in $(vtysh -c 'show running-config' | awk -v i=" + iface + ` '$1 == "interface" { on = ($2 == i) } $0 == "exit" { on = 0 } on && $2 == "nd" && $3 == "prefix" { print $4 }'); do ` +
+		`set -- "$@" -c "no ipv6 nd prefix $p"; done; "$@"`
+	for _, l := range lines {
+		script += " -c '" + l + "'"
+	}
+	return [][]string{{"sh", "-c", script}}
+}
+
+func (FRRRouterDriver) RAAddInterface(ra capabilities.RouterAdvert) [][]string {
+	var lines []string
+	for _, p := range ra.Prefixes {
+		if ra.Lifetime > 0 {
+			p += fmt.Sprintf(" %d %d", ra.Lifetime, ra.Lifetime)
+		}
+		lines = append(lines, "ipv6 nd prefix "+p)
+	}
+	lines = append(lines, frrOption(ra.Interval > 0, "ipv6 nd ra-interval", fmt.Sprint(ra.Interval)), "no ipv6 nd suppress-ra")
+	return frrRA(ra.Iface, lines...)
+}
+
+func (FRRRouterDriver) RARemoveInterface(iface string) [][]string {
+	return frrRA(iface, "no ipv6 nd ra-interval")
+}
+
+func (d FRRRouterDriver) RouterAdverts(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRRouterAdverts(d, namespace, pod)
 }
 
 // LinkBandwidthCommands tells zebra each interface's bandwidth in one vtysh

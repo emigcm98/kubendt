@@ -2,6 +2,9 @@ package drivers
 
 import (
 	"kubendt/actions"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -494,5 +497,174 @@ func TestFRRBFDNeedsItsDaemon(t *testing.T) {
 		if c.want == "bfdd" && !strings.Contains(failure, "deployed again") {
 			t.Errorf("%s: the message does not say the node has to be deployed again: %q", name, failure)
 		}
+	}
+}
+
+func TestFRRRouterAdvert(t *testing.T) {
+	var d FRRRouterDriver
+	// The advertising stops, the prefixes the interface held go, the new
+	// lines come and it starts again, all in one vtysh run.
+	script := func(iface string, lines ...string) [][]string {
+		s := "set -- vtysh -c 'configure terminal' -c 'interface " + iface + "' -c 'ipv6 nd suppress-ra'; " +
+			"for p in $(vtysh -c 'show running-config' | awk -v i=" + iface + ` '$1 == "interface" { on = ($2 == i) } $0 == "exit" { on = 0 } on && $2 == "nd" && $3 == "prefix" { print $4 }'); do ` +
+			`set -- "$@" -c "no ipv6 nd prefix $p"; done; "$@"`
+		for _, l := range lines {
+			s += " -c '" + l + "'"
+		}
+		return [][]string{{"sh", "-c", s}}
+	}
+	cases := []struct {
+		name string
+		got  [][]string
+		want [][]string
+	}{
+		{"a router and no prefix, at zebra's own interval", d.RAAddInterface(capabilities.RouterAdvert{Iface: "eth1"}),
+			script("eth1", "no ipv6 nd ra-interval", "no ipv6 nd suppress-ra")},
+		{"prefixes and an interval", d.RAAddInterface(capabilities.RouterAdvert{Iface: "eth1", Prefixes: []string{"fd00:10::/64", "fd00:11::/64"}, Interval: 10}),
+			script("eth1", "ipv6 nd prefix fd00:10::/64", "ipv6 nd prefix fd00:11::/64", "ipv6 nd ra-interval 10", "no ipv6 nd suppress-ra")},
+		{"a lifetime is both of a prefix's", d.RAAddInterface(capabilities.RouterAdvert{Iface: "eth1.10", Prefixes: []string{"fd00:10::/64"}, Lifetime: 3600}),
+			script("eth1.10", "ipv6 nd prefix fd00:10::/64 3600 3600", "no ipv6 nd ra-interval", "no ipv6 nd suppress-ra")},
+		{"stopping leaves nothing behind", d.RARemoveInterface("eth1"), script("eth1", "no ipv6 nd ra-interval")},
+	}
+	for _, c := range cases {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s:\n got  %q\n want %q", c.name, c.got, c.want)
+		}
+	}
+	// zebra advertises, so there is no daemon to ask for.
+	if _, _, has := d.CapabilityPrecondition("RouterAdvertCapable", types.ActionEntry{Type: "ra_add_interface", Iface: "eth1"}); has {
+		t.Error("router advertisements should need no daemon")
+	}
+}
+
+// A vtysh that keeps a configuration in a file: it shows it, drops the line
+// a negation undoes, and lets an interface's block go only when the
+// interface is not among the live ones, as FRR does. A description goes
+// with "no description" and nothing after it, and a line with "stuck" in it
+// stays whatever it is told.
+const stubVtysh = `#!/bin/sh
+conf="$STUB/running.conf"
+echo "$*" >> "$STUB/calls.log"
+[ "$2" != "show running-config" ] || { cat "$conf"; exit 0; }
+ctx="$4"; line="$6"
+case "$ctx" in
+"no interface "*)
+	name=${ctx#no interface }
+	! grep -qx "$name" "$STUB/live" || exit 1
+	awk -v i="$name" '$1 == "interface" && $2 == i { skip = 1; next } skip && $0 == "exit" { skip = 0; next } !skip' "$conf" > "$conf.new" && mv "$conf.new" "$conf"
+	exit 0;;
+esac
+case "$line" in
+*stuck*|"no description "*) exit 1;;
+"no description") awk -v c="$ctx" '$0 == c { on = 1 } $0 == "exit" { on = 0 } !(on && $1 == "description")' "$conf" > "$conf.new" && mv "$conf.new" "$conf"; exit 0;;
+"no "*) undo=${line#no };;
+*) undo="no $line";;
+esac
+grep -qxF " $undo" "$conf" || exit 1
+awk -v c="$ctx" -v u=" $undo" '$0 == c { on = 1 } $0 == "exit" { on = 0 } !(on && $0 == u)' "$conf" > "$conf.new" && mv "$conf.new" "$conf"
+`
+
+func TestFRRForgetsAnInterface(t *testing.T) {
+	for _, tool := range []string{"sh", "awk"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s here", tool)
+		}
+	}
+	config := `!
+interface eth1
+ description to the office LAN
+ ip ospf bfd
+ ip ospf bfd profile fast
+ ip ospf cost 30
+ ipv6 nd prefix fd00:10::/64 3600 3600
+ ipv6 ospf6 area 0
+ no ipv6 nd suppress-ra
+exit
+!
+interface eth1.10
+ ipv6 ospf6 area 0
+exit
+!
+interface eth10
+ ip ospf cost 10
+exit
+!
+`
+	rip := `router rip
+ passive-interface eth1
+ passive-interface eth1.10
+ passive-interface eth10
+exit
+!
+`
+	run := func(t *testing.T, config, live, iface string) (left, calls, out string, err error) {
+		dir := t.TempDir()
+		for name, content := range map[string]string{"vtysh": stubVtysh, "running.conf": config, "live": live, "calls.log": ""} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := exec.Command("sh", "-c", FRRRouterDriver{}.ReleaseInterface(iface)[0][2])
+		cmd.Env = append(os.Environ(), "STUB="+dir, "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		b, err := cmd.CombinedOutput()
+		conf, _ := os.ReadFile(filepath.Join(dir, "running.conf"))
+		log, _ := os.ReadFile(filepath.Join(dir, "calls.log"))
+		return string(conf), string(log), string(b), err
+	}
+
+	t.Run("an interface that is gone, with its subinterface and RIP's lines", func(t *testing.T) {
+		left, _, out, err := run(t, config+rip, "eth10\n", "eth1")
+		want := "!\n!\n!\ninterface eth10\n ip ospf cost 10\nexit\n!\nrouter rip\n passive-interface eth10\nexit\n!\n"
+		if err != nil || left != want {
+			t.Errorf("%v %s\nleft:\n%s", err, out, left)
+		}
+	})
+	t.Run("one made again under its name keeps its block and none of its lines", func(t *testing.T) {
+		left, calls, out, err := run(t, config, "eth1\neth10\n", "eth1")
+		want := "!\ninterface eth1\nexit\n!\n!\ninterface eth10\n ip ospf cost 10\nexit\n!\n"
+		if err != nil || left != want {
+			t.Errorf("%v %s\nleft:\n%s", err, out, left)
+		}
+		// The profile goes ahead of the bfd line it hangs from.
+		if profile, bfd := strings.Index(calls, "no ip ospf bfd profile fast"), strings.Index(calls, "-c no ip ospf bfd\n"); profile < 0 || bfd < profile {
+			t.Errorf("the lines were not undone last first:\n%s", calls)
+		}
+		// With no RIP in the config its process is not entered, which would make it.
+		if strings.Contains(calls, "router rip") {
+			t.Errorf("RIP was entered on a router without it:\n%s", calls)
+		}
+	})
+	t.Run("a subinterface alone", func(t *testing.T) {
+		left, _, out, err := run(t, config+rip, "eth1\neth10\n", "eth1.10")
+		if err != nil || strings.Contains(left, "eth1.10") || !strings.Contains(left, " ip ospf cost 30") || !strings.Contains(left, " passive-interface eth1\n") {
+			t.Errorf("%v %s\nleft:\n%s", err, out, left)
+		}
+	})
+	t.Run("what cannot be undone is said", func(t *testing.T) {
+		_, _, out, err := run(t, "interface eth1\n ip ospf cost 30\n stuck line\nexit\n", "eth1\n", "eth1")
+		if err == nil || !strings.Contains(out, "FRR still holds of eth1: eth1 stuck line") {
+			t.Errorf("got %v %q", err, out)
+		}
+	})
+	t.Run("nothing held, nothing done", func(t *testing.T) {
+		left, calls, out, err := run(t, "!\ninterface eth10\n ip ospf cost 10\nexit\n", "eth10\n", "eth1")
+		if err != nil || !strings.Contains(left, "ip ospf cost 10") || strings.Contains(calls, "configure terminal") {
+			t.Errorf("%v %s\nleft:\n%s\ncalls:\n%s", err, out, left, calls)
+		}
+	})
+}
+
+// A subinterface or a loopback an action deletes leaves FRR's configuration
+// after the kernel's interface is gone.
+func TestFRRRemovedInterfacesLeaveItsConfig(t *testing.T) {
+	var d FRRRouterDriver
+	for name, got := range map[string][][]string{"eth1.10": d.RemoveVLANSubinterface("eth1", 10), "dum0": d.RemoveLoopback("dum0")} {
+		want := [][]string{{"ip", "link", "del", name}, {"sh", "-c", frrForgetInterface(name)}}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s:\n got  %q\n want %q", name, got, want)
+		}
+	}
+	if got := d.ReleaseInterface("eth2"); len(got) != 1 || !strings.HasPrefix(got[0][2], "i=eth2; ") {
+		t.Errorf("ReleaseInterface: %q", got)
 	}
 }

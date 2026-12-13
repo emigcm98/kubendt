@@ -649,3 +649,51 @@ func TestVyOSBFD(t *testing.T) {
 		}
 	}
 }
+
+func TestVyOSRouterAdvert(t *testing.T) {
+	var d VyOSRouterDriver
+	node := "service router-advert interface eth1"
+	cases := []struct {
+		name string
+		got  [][]string
+		want [][]string
+	}{
+		{"a router and no prefix", d.RAAddInterface(capabilities.RouterAdvert{Iface: "eth1"}), [][]string{{"delete " + node}, {"set " + node}}},
+		{"prefixes and an interval", d.RAAddInterface(capabilities.RouterAdvert{Iface: "eth1", Prefixes: []string{"fd00:10::/64", "fd00:11::/64"}, Interval: 10}),
+			[][]string{{"delete " + node}, {"set " + node}, {"set " + node + " prefix fd00:10::/64"}, {"set " + node + " prefix fd00:11::/64"}, {"set " + node + " interval max 10"}}},
+		{"a lifetime is both of a prefix's", d.RAAddInterface(capabilities.RouterAdvert{Iface: "eth1", Prefixes: []string{"fd00:10::/64"}, Lifetime: 3600}),
+			[][]string{{"delete " + node}, {"set " + node}, {"set " + node + " prefix fd00:10::/64 valid-lifetime 3600"}, {"set " + node + " prefix fd00:10::/64 preferred-lifetime 3600"}}},
+		{"stopping", d.RARemoveInterface("eth1.10"), [][]string{{"delete service router-advert interface eth1.10"}}},
+	}
+	for _, c := range cases {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s:\n got  %q\n want %q", c.name, c.got, c.want)
+		}
+	}
+
+	var cfg map[string]interface{}
+	raw := `{"service":{"ntp":{},"router-advert":{"interface":{
+		"eth2":{"interval":{"max":"10"},"prefix":{"fd00:20::/64":{"valid-lifetime":"3600","preferred-lifetime":"3600"},"fd00:21::/64":{}}},
+		"eth1":{},
+		"eth2.10":{"prefix":{"fd00:22::/64":{}}}}}}}`
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	want := capabilities.Rows{
+		{"interface": "eth1", "prefixes": "", "interval": "600", "lifetime": ""},
+		{"interface": "eth2", "prefixes": "fd00:20::/64, fd00:21::/64", "interval": "10", "lifetime": "3600, 2592000"},
+		{"interface": "eth2.10", "prefixes": "fd00:22::/64", "interval": "600", "lifetime": "2592000"},
+	}
+	if got := vyosRouterAdverts(cfg); !reflect.DeepEqual(got, want) {
+		t.Errorf("the read:\n got  %v\n want %v", got, want)
+	}
+	if got := vyosRouterAdverts(map[string]interface{}{}); len(got) != 0 {
+		t.Errorf("a config with no advertisements: %v", got)
+	}
+
+	// An interface that goes takes its advertisement, and its subinterface's.
+	lines, kept := vyosForgetInterfaceLines(cfg, []string{"eth2"})
+	if !reflect.DeepEqual(lines, [][]string{{"delete service router-advert interface eth2"}, {"delete service router-advert interface eth2.10"}}) || len(kept) != 0 {
+		t.Errorf("forgetting eth2: %v, kept %v", lines, kept)
+	}
+}

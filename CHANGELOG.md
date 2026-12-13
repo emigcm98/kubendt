@@ -25,6 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - BFD on the FRR and VyOS routers, for the routing protocols and static routes, with timer profiles.
 - A `bfd_peers` inspection, with the state and the timers of every session.
 - A view by capability next to the drivers page: who implements each one, and the commands of every driver side by side.
+- IPv6 router advertisements on the FRR and VyOS routers: `ra_add_interface` and `ra_remove_interface`, so hosts find their gateway and make their address by themselves.
+- A `router_adverts` inspection, with what each interface advertises.
 
 ### Changed
 
@@ -50,6 +52,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - FRR routers start `bfdd`. A lab deployed before has to be deployed again to use BFD.
 - Example 8 ends with BFD on its OSPF backbone.
 - The header's Drivers button is now Catalog, since the page reads by driver or by capability.
+- Example 7 has a host take its gateway from the router's advertisements.
 
 ### Removed
 
@@ -73,6 +76,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An interface brought down and up keeps its IPv6 addresses, its static neighbours and the routes through it, which the kernel dropped and `link_up` now puts back.
 - On a Linux node, removing a route or a static neighbour that is not there is no longer an error.
 - `bgp_remove_router` takes the route-maps and prefix lists of its neighbours' policies off the router, where they stayed unbound.
+- `remove_default_route` with `family: "6"` on a Linux node leaves the default route it learned from a router's advertisements.
+- An FRR router lets go of what was set on an interface removed with its link or by an action, which one of the same name took again.
 
 ## [1.16.0] - 2026-12-04
 

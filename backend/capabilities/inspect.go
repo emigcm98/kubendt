@@ -68,6 +68,10 @@ type ISISInspector interface {
 	ISISNeighbors(namespace, pod string) (Rows, error)
 }
 
+type RouterAdvertInspector interface {
+	RouterAdverts(namespace, pod string) (Rows, error)
+}
+
 // DaemonNotRunningError is what a read answers when the daemon behind it is
 // not up on the node, a router deployed before its capability existed for
 // instance; the endpoint turns it into an empty result with a note.
@@ -153,4 +157,9 @@ func init() {
 	actions.RegisterInspections[ISISInspector]("ISISCapable",
 		actions.Inspection[ISISInspector]{ID: "isis_neighbors", Label: "IS-IS neighbors", Columns: cols("neighbor", "Neighbor", "interface", "Interface", "level", "Level", "state", "State", "hold_time", "Hold time"),
 			Run: func(c ISISInspector, ns, pod string) (Rows, error) { return c.ISISNeighbors(ns, pod) }})
+	actions.RegisterInspections[RouterAdvertInspector]("RouterAdvertCapable",
+		actions.Inspection[RouterAdvertInspector]{ID: "router_adverts", Label: "Router advertisements", Columns: append(cols("interface", "Interface", "prefixes", "Prefixes"),
+			actions.Column{Name: "interval", Label: "Interval", Description: "Seconds between two advertisements at most; a host keeps the router for three of them"},
+			actions.Column{Name: "lifetime", Label: "Lifetime", Description: "Seconds a host keeps the address it made in a prefix"}),
+			Run: func(c RouterAdvertInspector, ns, pod string) (Rows, error) { return c.RouterAdverts(ns, pod) }})
 }

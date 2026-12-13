@@ -735,6 +735,18 @@
       ["vtysh","-c","configure terminal","-c","interface eth2","-c","ip ospf hello-interval 5","-c","ip ospf dead-interval 20"]
     ]
   },
+  "ra_add_interface": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","set -- vtysh -c 'configure terminal' -c 'interface eth1' -c 'ipv6 nd suppress-ra'; for p in $(vtysh -c 'show running-config' | awk -v i=eth1 '$1 == \"interface\" { on = ($2 == i) } $0 == \"exit\" { on = 0 } on \u0026\u0026 $2 == \"nd\" \u0026\u0026 $3 == \"prefix\" { print $4 }'); do set -- \"$@\" -c \"no ipv6 nd prefix $p\"; done; \"$@\" -c 'ipv6 nd prefix fd00:10::/64 3600 3600' -c 'ipv6 nd ra-interval 10' -c 'no ipv6 nd suppress-ra'"]
+    ]
+  },
+  "ra_remove_interface": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","set -- vtysh -c 'configure terminal' -c 'interface eth1' -c 'ipv6 nd suppress-ra'; for p in $(vtysh -c 'show running-config' | awk -v i=eth1 '$1 == \"interface\" { on = ($2 == i) } $0 == \"exit\" { on = 0 } on \u0026\u0026 $2 == \"nd\" \u0026\u0026 $3 == \"prefix\" { print $4 }'); do set -- \"$@\" -c \"no ipv6 nd prefix $p\"; done; \"$@\" -c 'no ipv6 nd ra-interval'"]
+    ]
+  },
   "remove_blackhole_route": {
     "executor": "kubectl",
     "commands": [
@@ -775,7 +787,8 @@
   "remove_loopback": {
     "executor": "kubectl",
     "commands": [
-      ["ip","link","del","dum0"]
+      ["ip","link","del","dum0"],
+      ["sh","-c","i=dum0; held() { vtysh -c 'show running-config' | awk -v i=\"$i\" '$1 == \"interface\" { name = $2; on = ($2 == i || index($2, i \".\") == 1); next } $0 == \"exit\" { on = 0 } on { sub(/^ /, \"\"); l[++n] = name \" \" $0 } END { while (n \u003e 0) print l[n--] }'; }; passive() { vtysh -c 'show running-config' | awk -v i=\"$i\" '$1 == \"router\" { r = $2 } $0 == \"exit\" { r = \"\" } (r == \"rip\" || r == \"ripng\") \u0026\u0026 $1 == \"passive-interface\" \u0026\u0026 ($2 == i || index($2, i \".\") == 1) { print r \" \" $2 }'; }; drop() { vtysh -c 'show running-config' | awk -v i=\"$i\" '$1 == \"interface\" \u0026\u0026 ($2 == i || index($2, i \".\") == 1) { print $2 }' | while read -r name; do vtysh -c 'configure terminal' -c \"no interface $name\" \u003e/dev/null 2\u003e\u00261; done; }; undo() { vtysh -c 'configure terminal' -c \"interface $1\" -c \"$2\" \u003e/dev/null 2\u003e\u00261; }; for pass in 1 2 3; do held | while read -r name line; do case $line in \"no \"*) undo \"$name\" \"${line#no }\";; *) line=\"no $line\"; until undo \"$name\" \"$line\"; do case $line in *\" \"*\" \"*) line=${line% *};; *) break;; esac; done;; esac; done; [ -n \"$(held)\" ] || break; done; drop; tries=0; while [ -n \"$(held)\" ] \u0026\u0026 [ $tries -lt 4 ]; do sleep 0.5; drop; tries=$((tries + 1)); done; passive | while read -r r name; do vtysh -c 'configure terminal' -c \"router $r\" -c \"no passive-interface $name\" \u003e/dev/null 2\u003e\u00261; done; left=$(held; passive); [ -z \"$left\" ] || { echo \"FRR still holds of $i: $left\"; exit 1; }"]
     ]
   },
   "remove_multicast_group": { "unsupported": true },
@@ -794,7 +807,8 @@
   "remove_vlan_subinterface": {
     "executor": "kubectl",
     "commands": [
-      ["ip","link","del","eth1.10"]
+      ["ip","link","del","eth1.10"],
+      ["sh","-c","i=eth1.10; held() { vtysh -c 'show running-config' | awk -v i=\"$i\" '$1 == \"interface\" { name = $2; on = ($2 == i || index($2, i \".\") == 1); next } $0 == \"exit\" { on = 0 } on { sub(/^ /, \"\"); l[++n] = name \" \" $0 } END { while (n \u003e 0) print l[n--] }'; }; passive() { vtysh -c 'show running-config' | awk -v i=\"$i\" '$1 == \"router\" { r = $2 } $0 == \"exit\" { r = \"\" } (r == \"rip\" || r == \"ripng\") \u0026\u0026 $1 == \"passive-interface\" \u0026\u0026 ($2 == i || index($2, i \".\") == 1) { print r \" \" $2 }'; }; drop() { vtysh -c 'show running-config' | awk -v i=\"$i\" '$1 == \"interface\" \u0026\u0026 ($2 == i || index($2, i \".\") == 1) { print $2 }' | while read -r name; do vtysh -c 'configure terminal' -c \"no interface $name\" \u003e/dev/null 2\u003e\u00261; done; }; undo() { vtysh -c 'configure terminal' -c \"interface $1\" -c \"$2\" \u003e/dev/null 2\u003e\u00261; }; for pass in 1 2 3; do held | while read -r name line; do case $line in \"no \"*) undo \"$name\" \"${line#no }\";; *) line=\"no $line\"; until undo \"$name\" \"$line\"; do case $line in *\" \"*\" \"*) line=${line% *};; *) break;; esac; done;; esac; done; [ -n \"$(held)\" ] || break; done; drop; tries=0; while [ -n \"$(held)\" ] \u0026\u0026 [ $tries -lt 4 ]; do sleep 0.5; drop; tries=$((tries + 1)); done; passive | while read -r r name; do vtysh -c 'configure terminal' -c \"router $r\" -c \"no passive-interface $name\" \u003e/dev/null 2\u003e\u00261; done; left=$(held; passive); [ -z \"$left\" ] || { echo \"FRR still holds of $i: $left\"; exit 1; }"]
     ]
   },
   "replace_ip": {
