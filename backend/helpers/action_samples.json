@@ -168,5 +168,7 @@
   {"type": "teardown_bridge", "bridge": "br0"},
   {"type": "vlan_clear_port", "iface": "eth1"},
   {"type": "vlan_set_access", "iface": "eth1", "vlan": 10},
-  {"type": "vlan_set_trunk", "iface": "eth1", "vlans": [10, 20], "native_vlan": 99}
+  {"type": "vlan_set_trunk", "iface": "eth1", "vlans": [10, 20], "native_vlan": 99},
+  {"type": "vrrp_add_group", "iface": "eth1", "vrid": 10, "addresses": ["10.0.1.254"], "priority": 200, "interval": 2, "no_preempt": true},
+  {"type": "vrrp_remove_group", "iface": "eth1", "vrid": 10}
 ]

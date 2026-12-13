@@ -523,3 +523,49 @@ func parseFRRRouterAdverts(live, config string) Rows {
 	sort.Slice(rows, func(i, j int) bool { return rows[i]["interface"] < rows[j]["interface"] })
 	return rows
 }
+
+// FRRVRRPGroups is the groups vrrpd runs, IPv4 ones, with the state of each.
+func FRRVRRPGroups(r VtyshRunner, namespace, pod string) (Rows, error) {
+	out, err := r.Vtysh(namespace, pod, "show vrrp json")
+	if err != nil {
+		return nil, err
+	}
+	return parseFRRVRRPGroups(out)
+}
+
+func parseFRRVRRPGroups(data []byte) (Rows, error) {
+	var list []struct {
+		VRID     int    `json:"vrid"`
+		Iface    string `json:"interface"`
+		Priority int    `json:"priority"`
+		Interval int    `json:"advertisementInterval"`
+		Preempt  bool   `json:"preemptMode"`
+		V4       struct {
+			Status    string   `json:"status"`
+			Addresses []string `json:"addresses"`
+		} `json:"v4"`
+	}
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return nil, nil
+	}
+	if err := json.Unmarshal(data, &list); err != nil {
+		return nil, err
+	}
+	rows := Rows{}
+	for _, g := range list {
+		// Milliseconds here.
+		rows = append(rows, VRRPGroupRow(g.Iface, fmt.Sprint(g.VRID), g.V4.Status, fmt.Sprint(g.Priority), g.V4.Addresses, str(float64(g.Interval)/1000), g.Preempt))
+	}
+	SortVRRPGroups(rows)
+	return rows, nil
+}
+
+// SortVRRPGroups orders the rows by interface and group number.
+func SortVRRPGroups(rows Rows) {
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i]["interface"] != rows[j]["interface"] {
+			return rows[i]["interface"] < rows[j]["interface"]
+		}
+		return len(rows[i]["vrid"]) < len(rows[j]["vrid"]) || len(rows[i]["vrid"]) == len(rows[j]["vrid"]) && rows[i]["vrid"] < rows[j]["vrid"]
+	})
+}

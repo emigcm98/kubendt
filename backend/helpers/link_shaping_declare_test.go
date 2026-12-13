@@ -344,7 +344,7 @@ func TestPeerReplayDeclaredShaping(t *testing.T) {
 		qdiscOp(1, "add_qdisc", "eth1", netem30),
 		{ID: 2, ActionType: "set_ip", Action: types.ActionEntry{Type: "set_ip", Iface: "eth1", CIDR: "10.0.0.1/24"}},
 	}
-	ifaces := map[string]bool{"eth1": true}
+	ifaces := &RemovedEnds{Ifaces: map[string]bool{"eth1": true}}
 	plans, ids := peerReplayPlans("lab", "b-0", driver, ops, ifaces, map[string]bool{"eth1": true})
 	if len(plans) != 2 || !reflect.DeepEqual(ids, []int64{1, 2}) || !plans[0].Declared || plans[1].Declared {
 		t.Errorf("declared: %d plans %v, qdisc declared %v, address declared %v", len(plans), ids, plans[0].Declared, plans[1].Declared)

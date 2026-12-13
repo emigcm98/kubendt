@@ -146,6 +146,9 @@ var (
 	Prefixes      = Param{Name: "prefixes", Kind: KindPrefixList, Required: false}
 	Interval      = Param{Name: "interval", Kind: KindNumber, Required: false}
 	Lifetime      = Param{Name: "lifetime", Kind: KindNumber, Required: false}
+	VRID          = Param{Name: "vrid", Kind: KindNumber, Required: true}
+	Addresses     = Param{Name: "addresses", Kind: KindIPList, Required: true}
+	NoPreempt     = Param{Name: "no_preempt", Kind: KindBool, Required: false}
 )
 
 // ProtectedInterface is the pod's cluster interface. An action on it would

@@ -702,6 +702,61 @@ func TestVyOSRouterAdvert(t *testing.T) {
 	}
 }
 
+func TestVyOSVRRP(t *testing.T) {
+	var d VyOSRouterDriver
+	node := "high-availability vrrp group kubendt-eth1-10"
+	cases := []struct {
+		name string
+		got  [][]string
+		want [][]string
+	}{
+		// The group's MAC, as an FRR router answers with, and nothing of the
+		// version: VyOS speaks 2 unless its whole router is told otherwise.
+		{"a group as the router has it", d.VRRPAddGroup(capabilities.VRRPGroup{Iface: "eth1", VRID: 10, Addresses: []string{"10.0.1.254"}}),
+			[][]string{{"delete " + node}, {"set " + node + " interface eth1"}, {"set " + node + " vrid 10"}, {"set " + node + " rfc3768-compatibility"}, {"set " + node + " address 10.0.1.254/32"}}},
+		{"every option", d.VRRPAddGroup(capabilities.VRRPGroup{Iface: "eth1", VRID: 10, Addresses: []string{"10.0.1.254", "10.0.1.253"}, Priority: 200, Interval: 2, NoPreempt: true}),
+			[][]string{{"delete " + node}, {"set " + node + " interface eth1"}, {"set " + node + " vrid 10"}, {"set " + node + " rfc3768-compatibility"}, {"set " + node + " address 10.0.1.254/32"}, {"set " + node + " address 10.0.1.253/32"},
+				{"set " + node + " priority 200"}, {"set " + node + " advertise-interval 2"}, {"set " + node + " no-preempt"}}},
+		{"removing, on a subinterface", d.VRRPRemoveGroup("eth1.10", 7), [][]string{{"delete high-availability vrrp group kubendt-eth1.10-7"}}},
+	}
+	for _, c := range cases {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s:\n got  %q\n want %q", c.name, c.got, c.want)
+		}
+	}
+
+	// The configuration as the guest's API gives it, and keepalived's state.
+	var cfg map[string]interface{}
+	raw := `{"high-availability":{"vrrp":{"group":{
+		"kubendt-eth1-10":{"address":{"10.50.0.253/32":{},"10.50.0.254/32":{}},"advertise-interval":"2","interface":"eth1","no-preempt":{},"priority":"50","rfc3768-compatibility":{},"vrid":"10"},
+		"kubendt-eth1.10-7":{"address":{"10.60.0.254/32":{}},"interface":"eth1.10","rfc3768-compatibility":{},"vrid":"7"},
+		"by-hand":{"address":{"10.70.0.1/24":{}},"interface":"eth3","vrid":"3"}}}}}`
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	state := `[{"data":{"iname":"kubendt-eth1-10","vmac_ifname":"eth1v10v4","vrid":10,"base_priority":50,"adver_int":1,"nopreempt":true,"state":1,"version":2,"vips":["10.50.0.253 dev eth1v10v4@eth1 scope global"]},"stats":{"advert_rcvd":4}},
+		{"data":{"iname":"kubendt-eth1.10-7","vrid":7,"state":2,"version":2},"stats":{}},
+		{"data":{"iname":"by-hand","vrid":3,"state":3,"version":2},"stats":{}}]`
+	want := capabilities.Rows{
+		{"interface": "eth1", "vrid": "10", "state": "Backup", "priority": "50", "addresses": "10.50.0.253, 10.50.0.254", "interval": "2", "preempt": "no"},
+		{"interface": "eth1.10", "vrid": "7", "state": "Master", "priority": "100", "addresses": "10.60.0.254", "interval": "1", "preempt": "yes"},
+		{"interface": "eth3", "vrid": "3", "state": "Fault", "priority": "100", "addresses": "10.70.0.1/24", "interval": "1", "preempt": "yes"},
+	}
+	if got, err := vyosVRRPGroups(cfg, []byte(state)); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("the read:\n got  %v, %v\n want %v", got, err, want)
+	}
+
+	// An interface that goes takes its groups, and its subinterface's: VyOS
+	// would let it go from under them.
+	lines, kept := vyosForgetInterfaceLines(cfg, []string{"eth1"})
+	if !reflect.DeepEqual(lines, [][]string{{"delete high-availability vrrp group kubendt-eth1-10"}, {"delete high-availability vrrp group kubendt-eth1.10-7"}}) || len(kept) != 0 {
+		t.Errorf("forgetting eth1: %v, kept %v", lines, kept)
+	}
+	if lines, _ := vyosForgetInterfaceLines(cfg, []string{"eth1.10"}); !reflect.DeepEqual(lines, [][]string{{"delete high-availability vrrp group kubendt-eth1.10-7"}}) {
+		t.Errorf("forgetting eth1.10: %v", lines)
+	}
+}
+
 // The default route on VyOS is the next hops of the route to everything that
 // carry no distance: a set leaves one of them, a remove none, and a backup,
 // a blackhole or anything else under the route stays as it read.

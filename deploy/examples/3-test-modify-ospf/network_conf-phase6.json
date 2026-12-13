@@ -1,0 +1,28 @@
+{
+  "targets": [
+    {
+      "pod": "switch-0",
+      "actions": [
+        { "type": "add_interface_to_bridge", "bridge": "br0", "iface": "eth3" }
+      ]
+    },
+    {
+      "pod": "frr-router-0",
+      "actions": [
+        { "type": "vrrp_add_group", "iface": "eth1", "vrid": 1, "addresses": ["10.0.1.254"], "priority": 200 }
+      ]
+    },
+    {
+      "pod": "vyos-router-0",
+      "actions": [
+        { "type": "vrrp_add_group", "iface": "eth3", "vrid": 1, "addresses": ["10.0.1.254"] }
+      ]
+    },
+    {
+      "pod": "ubuntu-host-0",
+      "actions": [
+        { "type": "set_default_route", "gateway": "10.0.1.254" }
+      ]
+    }
+  ]
+}

@@ -287,5 +287,7 @@
     "commands": [
       ["ovs-vsctl","set","port","eth1","vlan_mode=native-untagged","tag=99","trunks=10,20"]
     ]
-  }
+  },
+  "vrrp_add_group": { "unsupported": true },
+  "vrrp_remove_group": { "unsupported": true }
 }

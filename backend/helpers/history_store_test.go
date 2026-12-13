@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
@@ -182,6 +183,46 @@ func TestHistoryForgetsARemovedSubinterface(t *testing.T) {
 	h.Save("vyos", types.ActionEntry{Type: "remove_vlan_subinterface", Iface: "eth1", VLAN: 10})
 	if got, want := list(), []string{"set_ip eth1"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("after VLAN 10 went: got %q, want %q", got, want)
+	}
+}
+
+// A VRRP group is one row per interface and number, the last word on it, and
+// it goes with its interface as everything set on one does.
+func TestHistoryKeepsAVRRPGroupPerInterfaceAndNumber(t *testing.T) {
+	fakeHistoryStore(t)
+	prio := func(n int) *int { return &n }
+	group := func(iface string, vrid int, priority *int) types.ActionEntry {
+		return types.ActionEntry{Type: "vrrp_add_group", Iface: iface, VRID: vrid, Addresses: []string{"10.0.1.254"}, Priority: priority}
+	}
+	h, _ := OpenPodHistory("lab", "r1-0")
+	h.Save("frr", types.ActionEntry{Type: "add_vlan_subinterface", Iface: "eth1", VLAN: 10})
+	h.Save("frr", group("eth1", 1, nil))
+	h.Save("frr", group("eth1", 2, nil))
+	h.Save("frr", group("eth1.10", 1, nil))
+	h.Save("frr", group("eth2", 1, nil))
+	h.Save("frr", group("eth1", 1, prio(200)))
+	h.Save("frr", types.ActionEntry{Type: "vrrp_remove_group", Iface: "eth1", VRID: 2})
+	list := func() []string {
+		var got []string
+		for _, op := range h.Operations() {
+			row := fmt.Sprintf("%s %s/%d", op.ActionType, op.Action.Iface, op.Action.VRID)
+			if op.Action.Priority != nil {
+				row += fmt.Sprintf(" priority %d", *op.Action.Priority)
+			}
+			got = append(got, row)
+		}
+		return got
+	}
+	if got, want := list(), []string{"add_vlan_subinterface eth1/0", "vrrp_add_group eth1.10/1", "vrrp_add_group eth2/1", "vrrp_add_group eth1/1 priority 200"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	h.Save("frr", types.ActionEntry{Type: "remove_vlan_subinterface", Iface: "eth1", VLAN: 10})
+	if got, want := list(), []string{"vrrp_add_group eth2/1", "vrrp_add_group eth1/1 priority 200"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("after the subinterface went: got %q, want %q", got, want)
+	}
+	h.ForgetRemoved(&RemovedEnds{Ifaces: map[string]bool{"eth1": true}}, nil)
+	if got, want := list(), []string{"vrrp_add_group eth2/1"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("after eth1's link went: got %q, want %q", got, want)
 	}
 }
 

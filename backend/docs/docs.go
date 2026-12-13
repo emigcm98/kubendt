@@ -3998,6 +3998,12 @@ const docTemplate = `{
                     "type": "string",
                     "example": "MyIngress.ipv4_forward"
                 },
+                "addresses": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "area_type": {
                     "description": "OSPF areas and authentication. AreaType is stub, totally-stub, nssa or\ntotally-nssa (the Cisco names; FRR says stub no-summary). AuthType is\nplain (a key of up to 8 characters) or md5 (up to 16, with a key id).",
                     "type": "string",
@@ -4255,6 +4261,9 @@ const docTemplate = `{
                     "description": "A neighbour's iBGP options and the password of its session.",
                     "type": "boolean"
                 },
+                "no_preempt": {
+                    "type": "boolean"
+                },
                 "options": {
                     "$ref": "#/definitions/types.ActionOptions"
                 },
@@ -4396,6 +4405,11 @@ const docTemplate = `{
                     "items": {
                         "type": "integer"
                     }
+                },
+                "vrid": {
+                    "description": "VRRP: the group's number on its LAN, 1 to 255, and the addresses its\nrouters share. Priority and Interval are shared with OSPF and the\nrouter advertisements. NoPreempt leaves the address with the router\nthat holds it when one of a higher priority comes back.",
+                    "type": "integer",
+                    "example": 10
                 }
             }
         },

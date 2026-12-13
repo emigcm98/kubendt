@@ -395,3 +395,25 @@ func contains(s []string, v string) bool {
 	}
 	return false
 }
+
+// Routers that share a gateway address all carry it: a trace to it ends on
+// the one that has it up, whichever the pods were read in.
+func TestAddressHolder(t *testing.T) {
+	r1, r2, r3 := TraceIPNode{Pod: "r1-0", Iface: "eth1v10v4"}, TraceIPNode{Pod: "r2-0", Iface: "eth1v10v4"}, TraceIPNode{Pod: "r3-0", Iface: "eth1v10v4"}
+	asked := 0
+	up := func(holder string) func(TraceIPNode) bool {
+		return func(n TraceIPNode) bool { asked++; return n.Pod == holder }
+	}
+	if got := addressHolder([]TraceIPNode{r2}, up("")); got != r2 || asked != 0 {
+		t.Errorf("an address of one pod: got %+v after %d questions, want r2 and none asked", got, asked)
+	}
+	for _, holder := range []string{"r1-0", "r2-0", "r3-0"} {
+		if got := addressHolder([]TraceIPNode{r3, r1, r2}, up(holder)); got.Pod != holder {
+			t.Errorf("held by %s: got %+v", holder, got)
+		}
+	}
+	// None up, the moment of a takeover: the first by name, the same every time.
+	if got := addressHolder([]TraceIPNode{r3, r2, r1}, up("")); got != r1 {
+		t.Errorf("held by none: got %+v, want r1", got)
+	}
+}

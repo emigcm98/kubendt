@@ -999,5 +999,24 @@
   "teardown_bridge": { "unsupported": true },
   "vlan_clear_port": { "unsupported": true },
   "vlan_set_access": { "unsupported": true },
-  "vlan_set_trunk": { "unsupported": true }
+  "vlan_set_trunk": { "unsupported": true },
+  "vrrp_add_group": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete high-availability vrrp group kubendt-eth1-10"],
+      ["set high-availability vrrp group kubendt-eth1-10 interface eth1"],
+      ["set high-availability vrrp group kubendt-eth1-10 vrid 10"],
+      ["set high-availability vrrp group kubendt-eth1-10 rfc3768-compatibility"],
+      ["set high-availability vrrp group kubendt-eth1-10 address 10.0.1.254/32"],
+      ["set high-availability vrrp group kubendt-eth1-10 priority 200"],
+      ["set high-availability vrrp group kubendt-eth1-10 advertise-interval 2"],
+      ["set high-availability vrrp group kubendt-eth1-10 no-preempt"]
+    ]
+  },
+  "vrrp_remove_group": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete high-availability vrrp group kubendt-eth1-10"]
+    ]
+  }
 }

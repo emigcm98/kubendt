@@ -72,6 +72,10 @@ type RouterAdvertInspector interface {
 	RouterAdverts(namespace, pod string) (Rows, error)
 }
 
+type VRRPInspector interface {
+	VRRPGroups(namespace, pod string) (Rows, error)
+}
+
 // DaemonNotRunningError is what a read answers when the daemon behind it is
 // not up on the node, a router deployed before its capability existed for
 // instance; the endpoint turns it into an empty result with a note.
@@ -162,4 +166,11 @@ func init() {
 			actions.Column{Name: "interval", Label: "Interval", Description: "Seconds between two advertisements at most; a host keeps the router for three of them"},
 			actions.Column{Name: "lifetime", Label: "Lifetime", Description: "Seconds a host keeps the address it made in a prefix"}),
 			Run: func(c RouterAdvertInspector, ns, pod string) (Rows, error) { return c.RouterAdverts(ns, pod) }})
+	actions.RegisterInspections[VRRPInspector]("VRRPCapable",
+		actions.Inspection[VRRPInspector]{ID: "vrrp_groups", Label: "VRRP groups", Columns: append(cols("interface", "Interface", "vrid", "VRID"),
+			actions.Column{Name: "state", Label: "State", Description: "Master holds the group's addresses, Backup waits for it to go quiet"},
+			actions.Column{Name: "priority", Label: "Priority"}, actions.Column{Name: "addresses", Label: "Addresses"},
+			actions.Column{Name: "interval", Label: "Interval", Description: "Seconds between two advertisements, the same on every router of the group; a backup takes over after three with none"},
+			actions.Column{Name: "preempt", Label: "Preempt", Description: "Whether it takes the addresses back from a router of a lower priority"}),
+			Run: func(c VRRPInspector, ns, pod string) (Rows, error) { return c.VRRPGroups(ns, pod) }})
 }

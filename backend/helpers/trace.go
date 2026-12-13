@@ -12,6 +12,7 @@ import (
 	"kubendt/capabilities"
 	"net"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -527,10 +528,13 @@ func BuildTraceIPIndex(namespace string) (map[string]TraceIPNode, error) {
 	}
 	var wg sync.WaitGroup
 	var mu sync.Mutex
+	held := map[string][]TraceIPNode{}
+	byName := map[string]*v1.Pod{}
 	for _, pod := range pods.Items {
 		if pod.Status.Phase != "Running" {
 			continue
 		}
+		byName[pod.Name] = &pod
 		wg.Add(1)
 		go func(pod *v1.Pod) {
 			defer wg.Done()
@@ -540,13 +544,50 @@ func BuildTraceIPIndex(namespace string) (map[string]TraceIPNode, error) {
 			}
 			mu.Lock()
 			for ip, iface := range addrs {
-				idx[ip] = TraceIPNode{Pod: pod.Name, Iface: iface}
+				held[ip] = append(held[ip], TraceIPNode{Pod: pod.Name, Iface: iface})
 			}
 			mu.Unlock()
 		}(&pod)
 	}
 	wg.Wait()
+	for ip, nodes := range held {
+		idx[ip] = addressHolder(nodes, func(n TraceIPNode) bool { return interfaceCarries(byName[n.Pod], n.Iface) })
+	}
 	return idx, nil
+}
+
+// addressHolder picks, among the pods that carry one address, the one a
+// packet to it reaches. Routers that share a gateway address all have it,
+// and only the one that holds it has it on an interface that is up.
+func addressHolder(nodes []TraceIPNode, up func(TraceIPNode) bool) TraceIPNode {
+	if len(nodes) == 1 {
+		return nodes[0]
+	}
+	sort.Slice(nodes, func(i, j int) bool { return nodes[i].Pod < nodes[j].Pod })
+	for _, n := range nodes {
+		if up(n) {
+			return n
+		}
+	}
+	return nodes[0]
+}
+
+// interfaceCarries says whether an interface of the pod, or of its guest,
+// is up, or of a kind that never says, a loopback or a tunnel. One that
+// cannot be read counts as up.
+func interfaceCarries(pod *v1.Pod, iface string) bool {
+	argv := []string{"cat", "/sys/class/net/" + iface + "/operstate"}
+	if IsGuestVM(pod.Labels) {
+		drv, err := GetDriverForListedPod(pod)
+		gp, ok := drv.(drivers_meta.GuestToolProvider)
+		if err != nil || !ok {
+			return true
+		}
+		argv = append(gp.GuestWrapper(), argv...)
+	}
+	stdout, _, err := ExecInPod(pod.Namespace, pod.Name, argv)
+	state := strings.TrimSpace(stdout)
+	return err != nil || state == "up" || state == "unknown"
 }
 
 // TraceClusterInfo holds the cluster's pod CIDRs and node IPs, so fabric

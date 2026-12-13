@@ -1,0 +1,14 @@
+{
+  "add": {
+    "links": [
+      {
+        "localIntf": "eth3",
+        "node": "vyos-router",
+        "peerNode": "switch-0",
+        "peerIntf": "eth3",
+        "localIp": "10.0.1.2/24",
+        "peerIp": ""
+      }
+    ]
+  }
+}
