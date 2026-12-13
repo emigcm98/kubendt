@@ -61,6 +61,8 @@ var _ capabilities.BGPInspector = (*FRRRouterDriver)(nil)
 var _ capabilities.ISISInspector = (*FRRRouterDriver)(nil)
 var _ capabilities.RouterAdvertCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.RouterAdvertInspector = (*FRRRouterDriver)(nil)
+var _ capabilities.VRRPCapable = (*FRRRouterDriver)(nil)
+var _ capabilities.VRRPInspector = (*FRRRouterDriver)(nil)
 var _ drivers_meta.ReadinessProbeProvider = (*FRRRouterDriver)(nil)
 var _ drivers_meta.LinkBandwidthSetter = (*FRRRouterDriver)(nil)
 var _ drivers_meta.ShellProvider = (*FRRRouterDriver)(nil)
@@ -87,7 +89,7 @@ func (FRRRouterDriver) ReadinessProbeCommands() drivers_meta.ReadinessProbeSpec 
 
 // frrDaemons are the daemons behind the driver's capabilities, enabled by the
 // default startup command; an FRR image enables none out of the box.
-var frrDaemons = []string{"ospfd", "ospf6d", "ripd", "ripngd", "bgpd", "isisd", "bfdd"}
+var frrDaemons = []string{"ospfd", "ospf6d", "ripd", "ripngd", "bgpd", "isisd", "bfdd", "vrrpd"}
 
 // StartupCommands prepares a stock FRR image: the daemons the capabilities
 // need, the two config files the image ships without, then the image's own
@@ -120,6 +122,8 @@ func frrDaemonFor(capability string, a types.ActionEntry) string {
 		return "bgpd"
 	case "ISISCapable":
 		return "isisd"
+	case "VRRPCapable":
+		return "vrrpd"
 	case "RIPCapable":
 		if a.Family == "6" || capabilities.IsIPv6(a.CIDR) {
 			return "ripngd"
@@ -135,10 +139,13 @@ func (FRRRouterDriver) CapabilityPrecondition(capability string, a types.ActionE
 		return nil, "", false
 	}
 	hint := ", as the examples do from the node commands, and restart the node"
-	if daemon == "bfdd" {
-		// The driver starts it since KubeNDT has BFD; a node keeps the
-		// startup command it was deployed with.
+	// The driver starts these since KubeNDT has what they do; a node keeps
+	// the startup command it was deployed with.
+	switch daemon {
+	case "bfdd":
 		hint = "; a node deployed before KubeNDT had BFD has to be deployed again"
+	case "vrrpd":
+		hint = "; a node deployed before KubeNDT had VRRP has to be deployed again"
 	}
 	return []string{"test", "-S", "/var/run/frr/" + daemon + ".vty"},
 		daemon + " is not running: enable it in /etc/frr/daemons before FRR starts (" + daemon + "=yes)" + hint,
@@ -1240,6 +1247,86 @@ func (FRRRouterDriver) RARemoveInterface(iface string) [][]string {
 
 func (d FRRRouterDriver) RouterAdverts(namespace, pod string) (capabilities.Rows, error) {
 	return capabilities.FRRRouterAdverts(d, namespace, pod)
+}
+
+// ─── VRRPCapable ─────────────────────────────────────────────────────────────
+// vrrpd runs a group once it finds a macvlan with the group's MAC on the
+// interface, and makes none itself. The driver does, with the addresses on
+// it, and vrrpd holds it down on a backup.
+
+// frrVRRPVersion is the version VyOS speaks unless its whole router is told
+// otherwise. FRR's own is 3, and two versions on a LAN never agree.
+const frrVRRPVersion = "2"
+
+// frrARPOnly writes, on the interface a group rides on, what keeps the
+// interface itself from answering ARP for the group's addresses with its
+// own MAC, which it would on a backup, and from asking with them as source.
+func frrARPOnly(on bool) string {
+	ignore, announce := "0", "0"
+	if on {
+		ignore, announce = "1", "2"
+	}
+	return `c=/proc/sys/net/ipv4/conf/$i; [ ! -e $c ] || { echo ` + ignore + ` > $c/arp_ignore && echo ` + announce + ` > $c/arp_announce; }`
+}
+
+// VRRPAddGroup makes the macvlan if it is not there, sets its addresses to
+// the group's and writes the group's lines, new addresses before the old
+// ones go: a group sent again as it was changes nothing and loses no packet.
+func (FRRRouterDriver) VRRPAddGroup(g capabilities.VRRPGroup) [][]string {
+	v := fmt.Sprint(g.VRID)
+	lines := []string{
+		"vrrp " + v + " version " + frrVRRPVersion,
+		frrOption(g.Priority > 0, "vrrp "+v+" priority", fmt.Sprint(g.Priority)),
+		frrOption(g.Interval > 0, "vrrp "+v+" advertisement-interval", fmt.Sprint(g.Interval*1000)),
+		"vrrp " + v + " preempt",
+	}
+	if g.NoPreempt {
+		lines[3] = "no " + lines[3]
+	}
+	script := "i=" + g.Iface + " n=" + capabilities.VRRPInterfaceName(g.Iface, g.VRID) + " v=" + v + ` want=" ` + strings.Join(g.Addresses, " ") + ` "; ` +
+		`ip link show $n >/dev/null 2>&1 || { ip link add $n link $i type macvlan mode bridge && ip link set $n addrgenmode random && ip link set $n address ` + capabilities.VRRPVirtualMAC(g.VRID) + `; } || ` +
+		`{ ip link del $n 2>/dev/null; echo "no interface for the group could be made on $i: it is a macvlan, which the worker's kernel has to offer (modprobe macvlan)"; exit 1; }; ` +
+		`for a in $want; do ip addr replace $a/32 dev $n || exit 1; done; ` +
+		`for a in $(ip -4 -o addr show dev $n | awk '{ print $4 }'); do case $want in *" ${a%/*} "*) ;; *) ip addr del $a dev $n;; esac; done; ` +
+		`ip link set $n up || exit 1; ` + frrARPOnly(true) + ` || { echo "arp_ignore and arp_announce could not be written for $i"; exit 1; }; ` +
+		`old=$(vtysh -c 'show running-config' | awk -v i=$i -v v=$v '$1 == "interface" { on = ($2 == i) } $0 == "exit" { on = 0 } on && $1 == "vrrp" && $2 == v && $3 == "ip" { print $4 }'); ` +
+		`set -- vtysh -c 'configure terminal' -c "interface $i"`
+	for _, l := range lines {
+		script += " -c '" + l + "'"
+	}
+	script += `; for a in $want; do set -- "$@" -c "vrrp $v ip $a"; done; ` +
+		`for a in $old; do case $want in *" $a "*) ;; *) set -- "$@" -c "no vrrp $v ip $a";; esac; done; "$@"`
+	return [][]string{{"sh", "-c", script}}
+}
+
+// VRRPRemoveGroup undoes it all, and what was written on the interface when
+// no other group rides on it.
+func (FRRRouterDriver) VRRPRemoveGroup(iface string, vrid int) [][]string {
+	return [][]string{{"sh", "-c", "i=" + iface + " n=" + capabilities.VRRPInterfaceName(iface, vrid) + "; " +
+		fmt.Sprintf(`vtysh -c 'configure terminal' -c "interface $i" -c 'no vrrp %d' || exit 1; `, vrid) +
+		`ip link del $n 2>/dev/null; ` +
+		`ip -o link show type macvlan 2>/dev/null | awk -v p="@$i:" 'index($2, p) && /link\/ether 00:00:5e:00:01:/ { found = 1 } END { exit !found }' || { ` + frrARPOnly(false) + `; }`}}
+}
+
+func (d FRRRouterDriver) VRRPGroups(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRVRRPGroups(d, namespace, pod)
+}
+
+// vrrpd keeps its role through an interface that goes down and takes the
+// addresses back as it returns, whatever no_preempt says. So an interface's
+// groups are shut down after it and started after it is up, as backups.
+func frrVRRPShut(iface, line string) []string {
+	return []string{"sh", "-c", "i=" + iface + `; [ -S /var/run/frr/vrrpd.vty ] || exit 0; ` +
+		`vtysh -c 'show running-config' | awk -v i=$i '$1 == "interface" { name = $2; on = ($2 == i || index($2, i ".") == 1) } $0 == "exit" { on = 0 } on && $1 == "vrrp" && !seen[name " " $2]++ { print name, $2 }' | ` +
+		`while read -r name v; do vtysh -c 'configure terminal' -c "interface $name" -c "` + line + `" >/dev/null || { echo "VRRP group $v of $name did not follow its interface"; exit 1; }; done`}
+}
+
+func (d FRRRouterDriver) LinkDown(iface string) [][]string {
+	return append(d.L2Base.LinkDown(iface), frrVRRPShut(iface, "vrrp $v shutdown"))
+}
+
+func (d FRRRouterDriver) LinkUp(iface string) [][]string {
+	return append(d.L2Base.LinkUp(iface), frrVRRPShut(iface, "no vrrp $v shutdown"))
 }
 
 // LinkBandwidthCommands tells zebra each interface's bandwidth in one vtysh

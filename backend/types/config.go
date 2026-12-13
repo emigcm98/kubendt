@@ -181,6 +181,14 @@ type ActionEntry struct {
 	Interval int      `json:"interval,omitempty" example:"10"`
 	Lifetime int      `json:"lifetime,omitempty" example:"3600"`
 
+	// VRRP: the group's number on its LAN, 1 to 255, and the addresses its
+	// routers share. Priority and Interval are shared with OSPF and the
+	// router advertisements. NoPreempt leaves the address with the router
+	// that holds it when one of a higher priority comes back.
+	VRID      int      `json:"vrid,omitempty" example:"10"`
+	Addresses []string `json:"addresses,omitempty"`
+	NoPreempt bool     `json:"no_preempt,omitempty"`
+
 	// IS-IS: the NET of the process and a level, which is the process type
 	// (level-1, level-2, level-1-2), an interface's circuit type, or the
 	// level routes are redistributed into (level-1 or level-2).

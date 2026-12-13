@@ -87,6 +87,10 @@ definitions:
       action:
         example: MyIngress.ipv4_forward
         type: string
+      addresses:
+        items:
+          type: string
+        type: array
       area_type:
         description: |-
           OSPF areas and authentication. AreaType is stub, totally-stub, nssa or
@@ -321,6 +325,8 @@ definitions:
       next_hop_self:
         description: A neighbour's iBGP options and the password of its session.
         type: boolean
+      no_preempt:
+        type: boolean
       options:
         $ref: '#/definitions/types.ActionOptions'
       ospf_area:
@@ -434,6 +440,14 @@ definitions:
         items:
           type: integer
         type: array
+      vrid:
+        description: |-
+          VRRP: the group's number on its LAN, 1 to 255, and the addresses its
+          routers share. Priority and Interval are shared with OSPF and the
+          router advertisements. NoPreempt leaves the address with the router
+          that holds it when one of a higher priority comes back.
+        example: 10
+        type: integer
     type: object
   types.ActionOptions:
     properties:

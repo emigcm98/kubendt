@@ -63,6 +63,17 @@ func ReapplyPeerInterfaceState(namespace string, recreated []string, declared ma
 		return stats
 	}
 	ifacesByPeer := map[string]map[string]bool{}
+	// Every link end of each pod, to tell a subinterface of a recreated
+	// interface from a link end with a dot in its name.
+	ends := map[string]map[string]bool{}
+	for _, l := range links {
+		for pod, iface := range map[string]string{l.Node: l.LocalIntf, l.PeerNode: l.PeerIntf} {
+			if ends[pod] == nil {
+				ends[pod] = map[string]bool{}
+			}
+			ends[pod][iface] = true
+		}
+	}
 	note := func(peer, iface string) {
 		if peer == "" || peer == externalNodeName || iface == "" {
 			return
@@ -118,7 +129,7 @@ func ReapplyPeerInterfaceState(namespace string, recreated []string, declared ma
 		go func(peer string) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			reapplied, failed := reapplyOpsOnIfaces(namespace, peer, ifacesByPeer[peer], declared[peer])
+			reapplied, failed := reapplyOpsOnIfaces(namespace, peer, &RemovedEnds{Ifaces: ifacesByPeer[peer], Kept: ends[peer]}, declared[peer])
 			mu.Lock()
 			if reapplied+failed > 0 {
 				stats.Peers++
@@ -153,8 +164,9 @@ func ReapplyPeerInterfaceState(namespace string, recreated []string, declared ma
 }
 
 // reapplyOpsOnIfaces re-executes the persisted operations of podName that
-// reference any of ifaces. Failures are logged, never pruned.
-func reapplyOpsOnIfaces(namespace, podName string, ifaces, declared map[string]bool) (reapplied, failed int) {
+// reference any of the interfaces made again. Failures are logged, never
+// pruned.
+func reapplyOpsOnIfaces(namespace, podName string, remade *RemovedEnds, declared map[string]bool) (reapplied, failed int) {
 	ops, err := ListDriverOperationsForPod(namespace, podName)
 	if err != nil || len(ops) == 0 {
 		return 0, 0
@@ -165,7 +177,7 @@ func reapplyOpsOnIfaces(namespace, podName string, ifaces, declared map[string]b
 		return 0, 0
 	}
 
-	plans, opIDs := peerReplayPlans(namespace, podName, driver, ops, ifaces, declared)
+	plans, opIDs := peerReplayPlans(namespace, podName, driver, ops, remade, declared)
 	outcomes, _ := RunPlannedActions(namespace, podName, plans, RunOptions{})
 	for i, o := range outcomes {
 		switch {
@@ -181,9 +193,9 @@ func reapplyOpsOnIfaces(namespace, podName string, ifaces, declared map[string]b
 	return reapplied, failed
 }
 
-// peerReplayPlans plans the operations of a pod's history that live on ifaces,
-// with the ids they have there.
-func peerReplayPlans(namespace, podName string, driver any, ops []PersistedDriverOperation, ifaces, declared map[string]bool) ([]PlannedAction, []int64) {
+// peerReplayPlans plans the operations of a pod's history that live on the
+// interfaces made again, with the ids they have there.
+func peerReplayPlans(namespace, podName string, driver any, ops []PersistedDriverOperation, remade *RemovedEnds, declared map[string]bool) ([]PlannedAction, []int64) {
 	var acts []types.ActionEntry
 	var opIDs []int64
 	for _, op := range ops {
@@ -191,7 +203,7 @@ func peerReplayPlans(namespace, podName string, driver any, ops []PersistedDrive
 		if action.Type == "" {
 			action.Type = op.ActionType
 		}
-		if !actionTouchesIface(action, ifaces) || !ResolveActionFlags(action).Persist {
+		if !actionTouchesIface(action, remade) || !ResolveActionFlags(action).Persist {
 			continue
 		}
 		acts = append(acts, action)
@@ -208,15 +220,16 @@ func peerReplayPlans(namespace, podName string, driver any, ops []PersistedDrive
 	return plans, opIDs
 }
 
-// actionTouchesIface says whether an action's effect lives on one of the given
-// interfaces: it names it (iface), lists it as a member (ifaces, e.g.
-// setup_bridge), or installs a route the kernel drops with the interface.
-func actionTouchesIface(action types.ActionEntry, ifaces map[string]bool) bool {
-	if ifaces[action.Iface] || routeActions[action.Type] {
+// actionTouchesIface says whether an action's effect lives on one of the
+// interfaces made again: it names it or a subinterface of it, which died
+// with it (iface), lists it as a member (ifaces, e.g. setup_bridge), or
+// installs a route the kernel drops with the interface.
+func actionTouchesIface(action types.ActionEntry, remade *RemovedEnds) bool {
+	if remade.has(action.Iface) || routeActions[action.Type] {
 		return true
 	}
 	for _, i := range action.Ifaces {
-		if ifaces[i] {
+		if remade.has(i) {
 			return true
 		}
 	}

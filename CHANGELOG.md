@@ -28,6 +28,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - IPv6 router advertisements on the FRR and VyOS routers: `ra_add_interface` and `ra_remove_interface`, so hosts find their gateway and make their address by themselves.
 - A `router_adverts` inspection, with what each interface advertises.
 - `set_default_route` takes `bfd` and `bfd_profile` on the FRR and VyOS routers, for a default route watched by BFD. A node that runs none refuses them, where they were taken and ignored.
+- VRRP on the FRR and VyOS routers: `vrrp_add_group` and `vrrp_remove_group`, for a gateway address that routers share and one takes over when another stops.
+- A `vrrp_groups` inspection, with the state and the priority of every group.
 
 ### Changed
 
@@ -55,6 +57,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The header's Drivers button is now Catalog, since the page reads by driver or by capability.
 - Example 7 has a host take its gateway from the router's advertisements.
 - `add_static_route` to `0.0.0.0/0` or `::/0` needs a `distance` of 2 or more, which makes it a backup: without one it is the default route, which `set_default_route` sets.
+- FRR routers start `vrrpd`. A lab deployed before has to be deployed again to use VRRP.
+- Example 3 gains a phase: its VyOS router gets a link to the other LAN, and both routers share that LAN's gateway over VRRP.
 
 ### Removed
 
@@ -87,6 +91,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `setup_bridge` sent again with other ports keeps its place in the history, so a restart no longer loses what was set on the bridge.
 - `teardown_bridge` takes what hung from the bridge out of the history, and `remove_interface_from_bridge` what the port held as one and its place in the bridge.
 - A route through the subnet of a subinterface, a loopback or a bridge removed by its action leaves the history and the router with it.
+- A trace to an address more than one node carries ends on the node that has it up, where it ended on any of them.
+- On the stock Meshnet a neighbour's restart puts back what was set on the subinterfaces of the interface facing it, which came back bare.
 
 ## [1.16.0] - 2026-12-04
 

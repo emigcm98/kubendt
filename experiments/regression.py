@@ -420,9 +420,30 @@ def ex3():
             names = sorted(x.split("/")[1] for x in p.stdout.split())
             return len(names) == 6, names
         ok, det, w = retry(six_pods, 120, every=3); ex.check("base topology has 6 pods again", ok, det, w)
+        # A second gateway for LAN A: the VyOS router gets a link to its switch while it runs, and both routers share 10.0.1.254.
+        holds = lambda pod, iface, state: inspect_row(ex.ns, pod, "vrrp_groups", interface=iface, vrid="1", state=state)
+        gateway = False
+        if modify(ex, f"{d}/modify-phase6-gateway.json", "phase6 second gateway"):
+            ok, det, w = retry(contains(ex.ns, "vyos-router-0", "ssh_qemu ip -4 -br addr show eth3", "10.0.1.2/24"), 120); ex.check("vyos-router has its new interface on LAN A", ok, det, w)
+            configure(ex, f"{d}/network_conf-phase6.json", "phase6 configure")
+            ok, det, w = retry(holds("frr-router-0", "eth1", "Master"), 60); ex.check("frr-router holds LAN A's gateway address", ok, det, w)
+            gateway = ok
+            ok, det, w = retry(holds("vyos-router-0", "eth3", "Backup"), 60); ex.check("vyos-router waits for it as backup", ok, det, w)
+            ok, det, w = retry(ping(ex.ns, "ubuntu-host-0", "10.0.2.11"), 60); ex.check("ubuntu-host reaches LAN B through the shared gateway", ok, det, w)
+            ok, det, w = retry(contains(ex.ns, "ubuntu-host-0", "ip neigh show 10.0.1.254", "00:00:5e:00:01:01"), 30); ex.check("ubuntu-host holds the group's MAC for its gateway", ok, det, w)
+            configure(ex, label="configure (frr-router eth1 link_down)", body={"targets": [{"pod": "frr-router-0", "actions": [{"type": "link_down", "iface": "eth1"}]}]})
+            ok, det, w = retry(holds("vyos-router-0", "eth3", "Master"), 30); ex.check("vyos-router takes the address when frr-router leaves the LAN", ok, det, w)
+            ok, det, w = retry(ping(ex.ns, "ubuntu-host-0", "10.0.2.11"), 30); ex.check("ubuntu-host still reaches LAN B, through vyos-router", ok, det, w)
+            rc, out = kexec(ex.ns, "ubuntu-host-0", "ip neigh show 10.0.1.254"); ex.check("under the same MAC", "00:00:5e:00:01:01" in out, out)
+            configure(ex, label="configure (frr-router eth1 link_up)", body={"targets": [{"pod": "frr-router-0", "actions": [{"type": "link_up", "iface": "eth1"}]}]})
+            ok, det, w = retry(holds("frr-router-0", "eth1", "Master"), 60); ex.check("frr-router takes the address back, having the higher priority", ok, det, w)
+            ok, det, w = retry(holds("vyos-router-0", "eth3", "Backup"), 30); ex.check("and vyos-router waits again", ok, det, w)
         if restart(ex, "frr-router-0"):
             ok, det, w = retry(contains(ex.ns, "frr-router-0", "ip a show eth1", "10.0.1.1/24"), 60); ex.check("frr eth1 IP replayed after API restart", ok, det, w)
             ok, det, w = retry(inspect_has(ex.ns, "frr-router-0", "ospf_neighbors", "state", "Full"), 180); ex.check("frr OSPF Full after API restart", ok, det, w)
+            if gateway:
+                ok, det, w = retry(holds("frr-router-0", "eth1", "Master"), 90); ex.check("frr-router holds the gateway address again after its restart (replayed)", ok, det, w)
+                ok, det, w = retry(ping(ex.ns, "ubuntu-host-0", "10.0.2.11"), 60); ex.check("ubuntu-host reaches LAN B after it", ok, det, w)
         # A pod deleted with kubectl, behind KubeNDT's back: the backend recovers it with nobody asking.
         ok = False
         if not os.environ.get("SKIP_RAW"):
@@ -436,8 +457,13 @@ def ex3():
             ok, det, w = retry(recovered, 90); ex.check("frr-router-0 recovered on its own after the raw delete", ok, det, w)
             ok, det, w = retry(contains(ex.ns, "frr-router-0", 'vtysh -c "show running-config"', "network 10.0.1.0/24 area"), 60); ex.check("frr OSPF config back with nobody asking", ok, det, w)
             ok, det, w = retry(inspect_has(ex.ns, "frr-router-0", "ospf_neighbors", "state", "Full"), 180); ex.check("frr OSPF Full after the recovery", ok, det, w)
+            if gateway:
+                ok, det, w = retry(holds("frr-router-0", "eth1", "Master"), 90); ex.check("frr-router holds the gateway address again after the recovery", ok, det, w)
         if restart(ex, "vyos-router-0"):
             ok, det, w = retry(inspect_has(ex.ns, "frr-router-0", "ospf_neighbors", "state", "Full"), 300); ex.check("OSPF Full again after VyOS API restart (VyOS replay)", ok, det, w)
+            if gateway:
+                ok, det, w = retry(holds("vyos-router-0", "eth3", "Backup"), 120); ex.check("vyos-router is the gateway's backup again after its restart (replayed, on the link it gained)", ok, det, w)
+                ok, det, w = retry(holds("frr-router-0", "eth1", "Master"), 60); ex.check("and frr-router still holds the address", ok, det, w)
     teardown(ex); return ex
 
 def ex4_firewall(ex, d):

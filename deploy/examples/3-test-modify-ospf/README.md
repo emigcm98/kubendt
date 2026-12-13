@@ -7,6 +7,7 @@ End-to-end scenario that exercises the full topology lifecycle of KubeNDT on a h
 - Addition of a new node with its link (the new host declares a `readiness` command, so the modify waits until its startup has installed what the checks use)
 - Scale-down back to 1 replica
 - Deletion of the added node
+- A link added to the running VyOS router, and a gateway address the two routers then share over VRRP
 - Replay-based recovery after a forced pod restart
 
 This is the reference scenario used in the KubeNDT paper for the dynamic-modification use case. It also demonstrates **driver heterogeneity**: the FRR router and the VyOS router implement the _same_ `OSPFCapable` capability interface through two completely different driver implementations (`FRRRouterDriver` via `vtysh`/`kubectl exec`, `VyOSRouterDriver` via SSH configure-mode against the QEMU guest), yet are configured through the identical `ospf_*` action set. See the VyOS driver details in the implementation section of the paper.
@@ -55,10 +56,12 @@ The FRR and VyOS routers establish an OSPF adjacency over the transit link and a
 - `network_conf-phase3.json`: post-add configuration. Adds the new interface to `switch-0` bridge and sets the default route on `debian-host-0`.
 - `modify-phase4-scaledown.json`: scales `alpine-host` back from 3 to 1 replica.
 - `modify-phase5-delete.json`: deletes `debian-host` and its associated link.
+- `modify-phase6-gateway.json`: adds a link from `vyos-router` to `switch-0`, a second router on LAN A.
+- `network_conf-phase6.json`: post-add configuration. Adds the new port to `switch-0`'s bridge, makes a VRRP group for `10.0.1.254` on both routers and sets it as the default route of `ubuntu-host-0`.
 
 ## Lifecycle Phases
 
-The scenario is organized as six sequential phases. Each phase has a clear KubeNDT mechanism under test:
+The scenario is organized as seven sequential phases. Each phase has a clear KubeNDT mechanism under test:
 
 | Phase | Action | Mechanism exercised |
 | --- | --- | --- |
@@ -67,7 +70,8 @@ The scenario is organized as six sequential phases. Each phase has a clear KubeN
 | 3 | Apply `modify-phase3-add.json` + `network_conf-phase3.json` | Add phase of dynamic modification (new node + new link) |
 | 4 | Apply `modify-phase4-scaledown.json` | Scale-down of an existing StatefulSet, automatic peer cleanup and operation-history pruning |
 | 5 | Apply `modify-phase5-delete.json` | Delete phase of dynamic modification |
-| 6 | Force `vyos-router-0` (or `frr-router-0`) pod restart | Replay-based recovery: OSPF, IPs and routes restored automatically from per-pod operation history |
+| 6 | Apply `modify-phase6-gateway.json` + `network_conf-phase6.json` | A link added to a running VM router, and the `VRRPCapable` capability across the container and VM drivers: one gateway address for LAN A, held by one router and taken over by the other |
+| 7 | Force `vyos-router-0` (or `frr-router-0`) pod restart | Replay-based recovery: OSPF, IPs, routes and the VRRP group restored automatically from per-pod operation history |
 
 ## Notable Characteristics
 
@@ -76,7 +80,7 @@ The scenario is organized as six sequential phases. Each phase has a clear KubeN
 - OSPF networks are announced via the `ospf_add_network` action, dispatched through each router's OSPF capability rather than via raw shell commands.
 - The transit link (`10.0.254.0/30`) is announced into OSPF so that the routers learn each other's LAN prefixes dynamically. No static routes are configured between routers.
 - Each modify phase that introduces new pods is paired with a small post-modify configuration file (`network_conf-phase2.json`, `network_conf-phase3.json`). The original `network_conf.json` is not re-applied; only the deltas required for the new pods are issued.
-- The replay step does not use a dedicated configuration file. It relies entirely on the operation history persisted by KubeNDT during phases 1, 2, and 3.
+- The replay step does not use a dedicated configuration file. It relies entirely on the operation history persisted by KubeNDT during the phases before it.
 - FRR routers run `quay.io/frrouting/frr:10.7.1` with no startup command: the `FRRRouterDriver` enables the routing daemons and creates the files vtysh expects before the image's own init (`watchfrr` under `tini`) starts FRR, and `iptables`, which the NAT actions need and the image does not ship, runs from the pod's toolbox. A router is Ready only when zebra and the enabled daemons answer on their vty socket.
 
 For a VyOS-focused scenario that exercises the VM driver's full capability surface (SNAT/DNAT, DNS, external/physical uplink, multiple VyOS routers), see [`6-test-vyos`](../6-test-vyos/README.md).
@@ -154,7 +158,29 @@ ping -c 3 10.0.2.11       # reachability to LAN B through OSPF
 
 The topology returns to its original 6-pod base deployment (`ubuntu-host-0`, `alpine-host-0`, `switch-0`, `switch-1`, `frr-router-0`, `vyos-router-0`).
 
-### 7. Phase 6: forced pod restart and replay
+### 7. Phase 6: a second gateway for LAN A
+
+LAN A has one way out, `frr-router`. This phase gives it a second one and an address the two share, so the hosts keep their gateway when either router goes.
+
+- Click `Modify topology` and select `modify-phase6-gateway.json`. A link appears from `vyos-router-0` (`eth3`, `10.0.1.2/24`) to `switch-0`, on the port `debian-host` left. The VyOS guest gets the NIC while it runs.
+- Click `Load network conf` and select `network_conf-phase6.json`. It adds the new port to `switch-0`'s bridge, makes a VRRP group for `10.0.1.254` on both routers (`vrrp_add_group`, group 1, `frr-router` at priority 200 and `vyos-router` at the default 100) and points `ubuntu-host-0` at that address.
+
+Validate:
+
+- Panel of `frr-router-0`, **State**, **VRRP groups**: `eth1`, group 1, `Master`. On `vyos-router-0`: `eth3`, group 1, `Backup`.
+- From `ubuntu-host-0`:
+
+```bash
+ip route                      # default via 10.0.1.254
+ping -c 3 10.0.2.11           # LAN B through the shared gateway
+ip neigh show 10.0.1.254      # 00:00:5e:00:01:01, the group's MAC, whichever router holds the address
+```
+
+- Take `frr-router` off the LAN (`link_down` on `frr-router-0 eth1`) while that ping runs: in a few seconds `vyos-router-0` reads `Master` and the ping goes on, with the same gateway and the same MAC. Bring the interface back up (`link_up`) and `frr-router`, with the higher priority, takes the address again.
+
+`vrrp_add_group` takes the interface, the group's number (`vrid`), its `addresses`, and optionally a `priority` (100 by default, the highest holds the address), an `interval` in seconds between advertisements (1 by default) and `no_preempt`, which leaves the address where it is when a router of a higher priority returns. Both routers speak VRRP version 2, so the group forms between a container and a VM with nothing else set. The `interval` has to be the same on every router of a group: in version 2 a router does not hear one with another interval, and both end up holding the address.
+
+### 8. Phase 7: forced pod restart and replay
 
 Force a restart of a router to exercise the replay-based recovery mechanism. Use the **Restart** action on the node (or `PATCH /pods/restart/modify-ospf/vyos-router-0`). A raw `kubectl delete pod` ends the same way a few seconds later: the backend notices the pod Kubernetes made anew and replays its history with nobody asking, unless it runs with `KUBENDT_RECOVERY=off`. Restarting the **VyOS** router is the more demanding case, since the whole guest reboots and KubeNDT replays the recorded actions through the VyOS HTTP API executor.
 
@@ -164,6 +190,7 @@ Wait for the restart to complete (the guest takes over a minute to boot). Then v
 # from inside the new vyos-router guest (operational mode)
 show interfaces
 show ip ospf neighbor      # frr-router must be Full again
+show vrrp                  # the group of phase 6 is back, BACKUP
 ```
 
 The same recovery applies to the FRR router (replayed via `kubectl exec`). Restart it from the UI or with `PATCH /pods/restart/modify-ospf/frr-router-0`, then:
@@ -173,6 +200,7 @@ The same recovery applies to the FRR router (replayed via `kubectl exec`). Resta
 ip a show eth1             # 10.0.1.1/24 must be present
 ip a show eth2             # 10.0.254.1/30 must be present
 vtysh -c "show ip ospf neighbor"   # vyos-router must be Full again
+vtysh -c "show vrrp"               # the group of phase 6 is back, Master
 ```
 
 No manual reconfiguration is required in either case. The switch ports facing the restarted router are re-attached to their bridges as part of the same replay, and cross-LAN reachability between hosts on LAN A and LAN B is restored as soon as the OSPF adjacency comes back up.
@@ -185,4 +213,4 @@ No manual reconfiguration is required in either case. The switch ports facing th
 - If `alpine-host-1` or `alpine-host-2` does not get an IP on `eth1`, verify that the corresponding link entry exists in `modify-phase2-scaleup.json` and that `switch-1` bridge includes the new interface.
 - If after deleting a router pod the OSPF neighbor never returns to `Full`, check the KubeNDT backend logs for replay results. The expected sequence after restart is: IP assignment on `eth1` and `eth2`, then the `ospf_*` actions on both LAN and transit subnets.
 
-> Last reviewed: 29 Nov 2026
+> Last reviewed: 13 Dec 2026

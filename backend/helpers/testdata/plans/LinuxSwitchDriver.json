@@ -355,5 +355,7 @@
     "commands": [
       ["sh","-c","if [ -d /sys/class/net/eth1/bridge ]; then b=eth1; s=self; else b=$(ip link show eth1 | sed -n 's/.* master \\([^ ]*\\).*/\\1/p' | head -1); s=; fi; [ -n \"$b\" ] \u0026\u0026 ip link set \"$b\" type bridge vlan_filtering 1; bridge vlan del dev eth1 vid 1-4094 $s; bridge vlan add dev eth1 vid 10 $s; bridge vlan add dev eth1 vid 20 $s; bridge vlan add dev eth1 vid 99 pvid untagged $s"]
     ]
-  }
+  },
+  "vrrp_add_group": { "unsupported": true },
+  "vrrp_remove_group": { "unsupported": true }
 }

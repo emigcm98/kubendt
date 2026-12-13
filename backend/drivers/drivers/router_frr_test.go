@@ -217,7 +217,7 @@ func TestFRRStartupCommands(t *testing.T) {
 	if len(cmd) != 3 || cmd[0] != "sh" || cmd[1] != "-c" {
 		t.Fatalf("startup command: %v", cmd)
 	}
-	for _, want := range []string{"s/^ospfd=no/ospfd=yes/", "s/^ospf6d=no/ospf6d=yes/", "s/^ripd=no/ripd=yes/", "s/^ripngd=no/ripngd=yes/", "s/^bgpd=no/bgpd=yes/", "s/^isisd=no/isisd=yes/", "touch /etc/frr/frr.conf /etc/frr/vtysh.conf", "exec /sbin/tini -- /usr/lib/frr/docker-start"} {
+	for _, want := range []string{"s/^ospfd=no/ospfd=yes/", "s/^ospf6d=no/ospf6d=yes/", "s/^ripd=no/ripd=yes/", "s/^ripngd=no/ripngd=yes/", "s/^bgpd=no/bgpd=yes/", "s/^isisd=no/isisd=yes/", "s/^bfdd=no/bfdd=yes/", "s/^vrrpd=no/vrrpd=yes/", "touch /etc/frr/frr.conf /etc/frr/vtysh.conf", "exec /sbin/tini -- /usr/lib/frr/docker-start"} {
 		if !strings.Contains(cmd[2], want) {
 			t.Errorf("startup command lacks %q: %s", want, cmd[2])
 		}
@@ -506,6 +506,72 @@ func TestFRRBFDNeedsItsDaemon(t *testing.T) {
 		if c.want == "bfdd" && !strings.Contains(failure, "deployed again") {
 			t.Errorf("%s: the message does not say the node has to be deployed again: %q", name, failure)
 		}
+	}
+}
+
+func TestFRRVRRP(t *testing.T) {
+	var d FRRRouterDriver
+	script := func(cmds [][]string) string {
+		if len(cmds) != 1 || len(cmds[0]) != 3 || cmds[0][0] != "sh" || cmds[0][1] != "-c" {
+			t.Fatalf("want one shell script, got %q", cmds)
+		}
+		return cmds[0][2]
+	}
+	// In the order of the run: the macvlan made once with the group's MAC,
+	// its addresses, the interface kept from answering ARP for them, then
+	// vrrpd's lines with the new addresses ahead of the old ones' removal.
+	ordered := func(name, s string, parts ...string) {
+		at := 0
+		for _, p := range parts {
+			i := strings.Index(s[at:], p)
+			if i < 0 {
+				t.Errorf("%s: %q is missing, or out of its place, in\n%s", name, p, s)
+				return
+			}
+			at += i + len(p)
+		}
+	}
+	s := script(d.VRRPAddGroup(capabilities.VRRPGroup{Iface: "eth1", VRID: 10, Addresses: []string{"10.0.1.254", "10.0.1.253"}}))
+	ordered("a group as the router has it", s,
+		`i=eth1 n=eth1v10v4 v=10 want=" 10.0.1.254 10.0.1.253 "`,
+		"ip link show $n >/dev/null 2>&1 || { ip link add $n link $i type macvlan mode bridge && ip link set $n addrgenmode random && ip link set $n address 00:00:5e:00:01:0a; }",
+		"modprobe macvlan", "exit 1",
+		"ip addr replace $a/32 dev $n", "ip addr del $a dev $n", "ip link set $n up",
+		"echo 1 > $c/arp_ignore && echo 2 > $c/arp_announce",
+		// FRR's own version is 3, which a VyOS on the LAN does not speak: without this line there are two masters.
+		`-c "interface $i" -c 'vrrp 10 version 2' -c 'no vrrp 10 priority' -c 'no vrrp 10 advertisement-interval' -c 'vrrp 10 preempt'`,
+		`-c "vrrp $v ip $a"`, `-c "no vrrp $v ip $a"`, `"$@"`)
+	s = script(d.VRRPAddGroup(capabilities.VRRPGroup{Iface: "eth1.10", VRID: 255, Addresses: []string{"10.0.1.254"}, Priority: 200, Interval: 2, NoPreempt: true}))
+	ordered("every option, on a subinterface", s,
+		`i=eth1.10 n=eth1.10v255v4 v=255 want=" 10.0.1.254 "`, "address 00:00:5e:00:01:ff",
+		`-c 'vrrp 255 version 2' -c 'vrrp 255 priority 200' -c 'vrrp 255 advertisement-interval 2000' -c 'no vrrp 255 preempt'`)
+
+	s = script(d.VRRPRemoveGroup("eth1", 10))
+	ordered("a group removed", s, "i=eth1 n=eth1v10v4", `-c "interface $i" -c 'no vrrp 10' || exit 1`, "ip link del $n",
+		// The interface answers ARP as before once no group rides on it.
+		`ip -o link show type macvlan`, `index($2, p)`, "echo 0 > $c/arp_ignore && echo 0 > $c/arp_announce")
+
+	// An interface down takes its groups, and its subinterfaces', out of
+	// the running, after it is down so no goodbye leaves; up brings them
+	// back, as backups. A router without vrrpd is left alone.
+	for _, c := range []struct {
+		name string
+		got  [][]string
+		link []string
+		line string
+	}{
+		{"down", d.LinkDown("eth1"), []string{"ip", "link", "set", "eth1", "down"}, `-c "vrrp $v shutdown"`},
+		{"up", d.LinkUp("eth1"), []string{"ip", "link", "set", "eth1", "up"}, `-c "no vrrp $v shutdown"`},
+	} {
+		if len(c.got) != 2 || !reflect.DeepEqual(c.got[0], c.link) {
+			t.Fatalf("link %s: %q", c.name, c.got)
+		}
+		ordered("link "+c.name, script(c.got[1:]), "i=eth1; [ -S /var/run/frr/vrrpd.vty ] || exit 0", `on = ($2 == i || index($2, i ".") == 1)`, `on && $1 == "vrrp"`, `-c "interface $name" `+c.line)
+	}
+
+	cmd, failure, ok := d.CapabilityPrecondition("VRRPCapable", types.ActionEntry{Type: "vrrp_add_group", Iface: "eth1", VRID: 10})
+	if !ok || cmd[2] != "/var/run/frr/vrrpd.vty" || !strings.Contains(failure, "deployed again") {
+		t.Errorf("the daemon it waits for: %v, %q", cmd, failure)
 	}
 }
 

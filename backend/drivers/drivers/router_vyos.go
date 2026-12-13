@@ -38,6 +38,8 @@ var _ capabilities.BFDCapable = (*VyOSRouterDriver)(nil)
 var _ capabilities.BFDInspector = (*VyOSRouterDriver)(nil)
 var _ capabilities.RouterAdvertCapable = (*VyOSRouterDriver)(nil)
 var _ capabilities.RouterAdvertInspector = (*VyOSRouterDriver)(nil)
+var _ capabilities.VRRPCapable = (*VyOSRouterDriver)(nil)
+var _ capabilities.VRRPInspector = (*VyOSRouterDriver)(nil)
 var _ capabilities.StaticRouteMonitor = (*VyOSRouterDriver)(nil)
 var _ capabilities.DefaultRouteMonitor = (*VyOSRouterDriver)(nil)
 var _ capabilities.VtyshRunner = (*VyOSRouterDriver)(nil)
@@ -322,8 +324,9 @@ func vyosPolicyLeftovers(cfg map[string]interface{}) [][]string {
 }
 
 // ForgetInterfaceCommands deletes what the guest's config holds of the
-// interfaces under those nodes and as a RIP passive interface, read from the
-// guest so that only what is there is deleted. A router's only IS-IS
+// interfaces under those nodes, as a RIP passive interface and as the
+// interface of a VRRP group, read from the guest so that only what is there
+// is deleted. A router's only IS-IS
 // interface cannot go while IS-IS stays, VyOS refuses it: that one is left
 // and said, with the rest still taken out.
 func (VyOSRouterDriver) ForgetInterfaceCommands(namespace, pod string, ifaces []string) ([][]string, error) {
@@ -367,6 +370,15 @@ func vyosForgetInterfaceLines(cfg map[string]interface{}, ifaces []string) (line
 			if names(name) {
 				lines = append(lines, []string{"delete " + vyosRIP(v6) + "passive-interface " + name})
 			}
+		}
+	}
+	// A VRRP group names its interface inside, and VyOS lets the interface
+	// go from under it: the group would run again on one that came back.
+	groups, _ := cfgChild(cfg, strings.Fields(vyosVRRP)...)
+	for _, group := range slices.Sorted(maps.Keys(groups)) {
+		node, _ := groups[group].(map[string]interface{})
+		if iface, ok := cfgLeaf(node, "interface"); ok && names(iface) {
+			lines = append(lines, []string{"delete " + vyosVRRP + group})
 		}
 	}
 	return lines, kept
@@ -1053,6 +1065,103 @@ func vyosRouterAdverts(cfg map[string]interface{}) capabilities.Rows {
 		rows = append(rows, capabilities.RouterAdvertRow(name, prefixes, lifetimes, interval))
 	}
 	return rows
+}
+
+// ─── VRRPCapable ─────────────────────────────────────────────────────────────
+// keepalived runs the groups, under `high-availability vrrp`, in version 2.
+// A group is named after its interface and number, and with
+// rfc3768-compatibility it answers from the group's MAC, as FRR does.
+
+const vyosVRRP = "high-availability vrrp group "
+
+func vyosVRRPGroup(iface string, vrid int) string {
+	return fmt.Sprintf("%skubendt-%s-%d", vyosVRRP, iface, vrid)
+}
+
+// The node is written anew, so what a second call leaves out is gone.
+func (VyOSRouterDriver) VRRPAddGroup(g capabilities.VRRPGroup) [][]string {
+	node := vyosVRRPGroup(g.Iface, g.VRID)
+	cmds := [][]string{{"delete " + node}, {"set " + node + " interface " + g.Iface}, {fmt.Sprintf("set %s vrid %d", node, g.VRID)}, {"set " + node + " rfc3768-compatibility"}}
+	for _, a := range g.Addresses {
+		cmds = append(cmds, []string{"set " + node + " address " + a + "/32"})
+	}
+	if g.Priority > 0 {
+		cmds = append(cmds, []string{fmt.Sprintf("set %s priority %d", node, g.Priority)})
+	}
+	if g.Interval > 0 {
+		cmds = append(cmds, []string{fmt.Sprintf("set %s advertise-interval %d", node, g.Interval)})
+	}
+	if g.NoPreempt {
+		cmds = append(cmds, []string{"set " + node + " no-preempt"})
+	}
+	return cmds
+}
+
+func (VyOSRouterDriver) VRRPRemoveGroup(iface string, vrid int) [][]string {
+	return [][]string{{"delete " + vyosVRRPGroup(iface, vrid)}}
+}
+
+// The op-mode script behind `show vrrp`, asked for what it holds as JSON.
+var vyosVRRPState = []string{"ssh_qemu", "sudo", "/usr/libexec/vyos/op_mode/vrrp.py", "show_summary", "--raw"}
+
+// VRRPGroups reads the groups from the configuration and the state of each
+// from keepalived, which does not run, and is not asked, with none.
+func (d *VyOSRouterDriver) VRRPGroups(namespace, pod string) (capabilities.Rows, error) {
+	cfg, err := vyosRetrieveConfig(namespace, pod)
+	if err != nil {
+		return nil, err
+	}
+	if groups, _ := cfgChild(cfg, strings.Fields(vyosVRRP)...); len(groups) == 0 {
+		return capabilities.Rows{}, nil
+	}
+	state, err := executor.ExecAndGet(namespace, pod, vyosVRRPState)
+	if err != nil {
+		return nil, fmt.Errorf("the VRRP state could not be read: %s", strings.TrimSpace(string(state)))
+	}
+	return vyosVRRPGroups(cfg, state)
+}
+
+// keepalived's states, by the words FRR has for them.
+var vyosVRRPStates = map[int]string{0: "Initialize", 1: "Backup", 2: "Master", 3: "Fault"}
+
+func vyosVRRPGroups(cfg map[string]interface{}, state []byte) (capabilities.Rows, error) {
+	var running []struct {
+		Data struct {
+			Name  string `json:"iname"`
+			State int    `json:"state"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(state, &running); err != nil {
+		return nil, err
+	}
+	states := map[string]string{}
+	for _, r := range running {
+		states[r.Data.Name] = vyosVRRPStates[r.Data.State]
+	}
+	groups, _ := cfgChild(cfg, strings.Fields(vyosVRRP)...)
+	rows := capabilities.Rows{}
+	for _, name := range slices.Sorted(maps.Keys(groups)) {
+		group, _ := groups[name].(map[string]interface{})
+		iface, _ := cfgLeaf(group, "interface")
+		vrid, _ := cfgLeaf(group, "vrid")
+		held, _ := cfgChild(group, "address")
+		addresses := make([]string, 0, len(held))
+		for _, a := range slices.Sorted(maps.Keys(held)) {
+			addresses = append(addresses, strings.TrimSuffix(a, "/32"))
+		}
+		priority, ok := cfgLeaf(group, "priority")
+		if !ok {
+			priority = "100"
+		}
+		interval, ok := cfgLeaf(group, "advertise-interval")
+		if !ok {
+			interval = "1"
+		}
+		_, noPreempt := group["no-preempt"]
+		rows = append(rows, capabilities.VRRPGroupRow(iface, vrid, states[name], priority, addresses, interval, !noPreempt))
+	}
+	capabilities.SortVRRPGroups(rows)
+	return rows, nil
 }
 
 // ─── NAT64 ───────────────────────────────────────────────────────────────────
