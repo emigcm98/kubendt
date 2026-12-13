@@ -71,8 +71,21 @@ func init() {
 			Run: func(c L3Capable, a types.ActionEntry) ([][]string, error) { return c.ReplaceIP(a.Iface, a.CIDR), nil }},
 		actions.Action[L3Capable]{Type: "remove_ip", Label: "Remove IP address", Params: actions.P(actions.Iface, actions.CIDR), State: "address", Key: keyAddress, Clears: true, UndoPersists: true,
 			Run: func(c L3Capable, a types.ActionEntry) ([][]string, error) { return c.RemoveIP(a.Iface, a.CIDR), nil }},
-		actions.Action[L3Capable]{Type: "set_default_route", Label: "Set default route", Params: actions.P(actions.Gateway), State: "default_route", Key: keyDefaultRouteSet,
-			Run: func(c L3Capable, a types.ActionEntry) ([][]string, error) { return c.SetDefaultRoute(a.Gateway), nil }},
+		actions.Action[L3Capable]{Type: "set_default_route", Label: "Set default route", Params: actions.P(actions.Gateway, actions.BFD, actions.BFDProfile.Optional()), State: "default_route", Key: keyDefaultRouteSet,
+			Run: func(c L3Capable, a types.ActionEntry) ([][]string, error) {
+				profile, err := bfdOption(a)
+				if err != nil {
+					return nil, err
+				}
+				if !a.BFD {
+					return c.SetDefaultRoute(a.Gateway), nil
+				}
+				m, ok := c.(DefaultRouteMonitor)
+				if !ok {
+					return nil, fmt.Errorf("%s: bfd needs a router that runs BFD, which this node does not", a.Type)
+				}
+				return m.SetMonitoredDefaultRoute(a.Gateway, profile), nil
+			}},
 		actions.Action[L3Capable]{Type: "remove_default_route", Label: "Remove default route", Params: actions.P(actions.Family), State: "default_route", Key: keyDefaultRouteFamily, Clears: true, UndoPersists: true,
 			Run: func(c L3Capable, a types.ActionEntry) ([][]string, error) {
 				if a.Family != "6" {

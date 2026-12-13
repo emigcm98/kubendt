@@ -64,21 +64,26 @@ func TestForgetRemoved(t *testing.T) {
 	for _, f := range forgotten {
 		said = append(said, f.String())
 	}
-	if want := []string{"eth2 in setup_bridge br0", "replace_ip on eth2", "setup_bridge br1"}; !reflect.DeepEqual(said, want) {
-		t.Errorf("forgot %v, want %v: the bridge list cut, the address and the lone bridge dropped", said, want)
+	if want := []string{"eth2 in setup_bridge br0", "replace_ip on eth2", "eth2 in setup_bridge br1"}; !reflect.DeepEqual(said, want) {
+		t.Errorf("forgot %v, want %v: both bridge lists cut and the address dropped", said, want)
 	}
-	if got, want := forgottenDetail(forgotten), "Went with the removed link: eth2 in setup_bridge br0, replace_ip on eth2, setup_bridge br1. Configure it again if still wanted."; got != want {
+	if got, want := forgottenDetail(forgotten), "Went with the removed link: eth2 in setup_bridge br0, replace_ip on eth2, eth2 in setup_bridge br1. Configure it again if still wanted."; got != want {
 		t.Errorf("detail %q, want %q", got, want)
 	}
 	var ids []int64
 	for _, o := range h.Operations() {
 		ids = append(ids, o.ID)
 	}
-	if !reflect.DeepEqual(ids, []int64{1, 3, 5}) {
-		t.Errorf("kept %v, want 1, 3, 5 in their order", ids)
+	if !reflect.DeepEqual(ids, []int64{1, 3, 4, 5}) {
+		t.Errorf("kept %v, want 1, 3, 4, 5 in their order", ids)
 	}
 	if got := h.Operations()[0].Action.Ifaces; !reflect.DeepEqual(got, []string{"eth1"}) {
 		t.Errorf("the bridge keeps %v, want only eth1", got)
+	}
+	// A bridge with no port left is still a bridge, and what was set on it
+	// still finds it at a replay.
+	if got := h.Operations()[2]; got.ActionType != "setup_bridge" || len(got.Action.Ifaces) != 0 {
+		t.Errorf("the bridge that lost its only port: %+v", got.Action)
 	}
 	if h.Operations()[0].ExecutedAt != "2026-11-27T10:00:00Z" {
 		t.Error("a cut operation keeps its stamp")

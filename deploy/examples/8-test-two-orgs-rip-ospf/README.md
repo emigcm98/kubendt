@@ -228,7 +228,7 @@ OSPF finds out that a neighbour is gone when its hellos stop coming, 40 s after 
 - Panel of `rb-1`, **State**, **BFD peers**: `172.22.17.1` on `eth1` and `172.22.17.10` on `eth2`, `up`, at 100 ms and 3.
 - Cut the same link again: the ping stops for about a second and goes on through RB3. In **OSPF neighbors** of `rb-1` the one on `eth1` is gone at once. Remove the shaping and it returns.
 
-`ospf_set_bfd`, `ospf6_set_bfd` and `isis_set_bfd` take an interface, and `bgp_add_neighbor` and `add_static_route` a `bfd` option; both ends have to ask for the session to come up. `bfd_profile` names the profile its timers come from, set with `bfd_set_profile` (`transmit_interval` and `receive_interval` in milliseconds, `detect_multiplier`); without one a session runs at 300 ms and three lost. A static route with `bfd` stays in the table while the session with its gateway is up, which is what lets a backup route take over from a gateway that stopped answering. The gateway has to ask too, with a route back with `bfd` or a protocol's session on that link: towards a host or a plain Linux router the route never enters the table. On VyOS a session sent again without its profile keeps that profile's timers until the profile is removed.
+`ospf_set_bfd`, `ospf6_set_bfd` and `isis_set_bfd` take an interface, and `bgp_add_neighbor`, `add_static_route` and `set_default_route` a `bfd` option; both ends have to ask for the session to come up. `bfd_profile` names the profile its timers come from, set with `bfd_set_profile` (`transmit_interval` and `receive_interval` in milliseconds, `detect_multiplier`); without one a session runs at 300 ms and three lost. A static or default route with `bfd` stays in the table while the session with its gateway is up, which is what lets a backup route take over from a gateway that stopped answering. The gateway has to ask too, with a route back with `bfd` or a protocol's session on that link: towards a host or a plain Linux router the route never enters the table. On VyOS a session sent again without its profile keeps that profile's timers until the profile is removed.
 
 ## Experiments
 
@@ -243,4 +243,4 @@ OSPF finds out that a neighbour is gone when its hellos stop coming, 40 s after 
 - The range summaries carry the last address of their block as Link State ID in `show ip ospf database summary` (`172.22.16.127` for `172.22.16.64/26`): the driver sets them that way on purpose, see the troubleshooting guide. Do not add a range to this network once it has converged: the other ABR already announced the covered subnets and FRR's ospfd crashes when it re-summarizes them (FRR 9.1 to 10.7.1). Ranges go with the network statements, as here.
 - If RIP on `ra-3` never shows B's prefixes, check `rb-0` has `rip_add_network 172.22.50.196/30` and `rip_redistribute ospf` applied (`show running-config` under `router rip`) and wait one update.
 
-> Last reviewed: 12 Dec 2026
+> Last reviewed: 13 Dec 2026

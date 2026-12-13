@@ -39,6 +39,7 @@ var _ capabilities.BFDInspector = (*VyOSRouterDriver)(nil)
 var _ capabilities.RouterAdvertCapable = (*VyOSRouterDriver)(nil)
 var _ capabilities.RouterAdvertInspector = (*VyOSRouterDriver)(nil)
 var _ capabilities.StaticRouteMonitor = (*VyOSRouterDriver)(nil)
+var _ capabilities.DefaultRouteMonitor = (*VyOSRouterDriver)(nil)
 var _ capabilities.VtyshRunner = (*VyOSRouterDriver)(nil)
 var _ capabilities.RouteInspector = (*VyOSRouterDriver)(nil)
 var _ capabilities.NeighborInspector = (*VyOSRouterDriver)(nil)
@@ -536,11 +537,26 @@ func (VyOSRouterDriver) RemoveIP(iface, cidr string) [][]string {
 	return [][]string{{"delete interfaces " + vyosIfacePath(iface) + " address " + cidr}}
 }
 
-func (VyOSRouterDriver) SetDefaultRoute(gateway string) [][]string {
+// The default route's next hop is written anew, so that one sent again
+// without bfd loses it: a set merges into the hop it finds.
+func vyosDefaultRoute(gateway string, more ...string) [][]string {
+	prefix := "0.0.0.0/0"
 	if capabilities.IsIPv6(gateway) {
-		return [][]string{{"set protocols static route6 ::/0 next-hop " + gateway}}
+		prefix = "::/0"
 	}
-	return [][]string{{"set protocols static route 0.0.0.0/0 next-hop " + gateway}}
+	return vyosAnew(vyosStaticRoute(prefix)+prefix+" next-hop "+gateway, 0, more...)
+}
+
+func (VyOSRouterDriver) SetDefaultRoute(gateway string) [][]string {
+	return vyosDefaultRoute(gateway)
+}
+
+func (VyOSRouterDriver) SetMonitoredDefaultRoute(gateway, profile string) [][]string {
+	more := []string{"bfd"}
+	if profile != "" {
+		more = append(more, "bfd profile "+profile)
+	}
+	return vyosDefaultRoute(gateway, more...)
 }
 
 func (VyOSRouterDriver) RemoveDefaultRoute() [][]string {

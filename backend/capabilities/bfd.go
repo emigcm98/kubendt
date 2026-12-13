@@ -37,6 +37,14 @@ type StaticRouteMonitor interface {
 	AddMonitoredStaticRoute(dstCIDR, via, dev string, distance int, profile string) [][]string
 }
 
+// DefaultRouteMonitor is the BFD side of set_default_route, the same for the
+// default route: it is in the table while a session with its gateway is up,
+// so a backup behind it takes over in a second when the gateway stops
+// answering.
+type DefaultRouteMonitor interface {
+	SetMonitoredDefaultRoute(gateway, profile string) [][]string
+}
+
 // A profile's name ends up in a line of the router's CLI; VyOS takes
 // letters, digits, hyphens and underscores.
 var bfdProfileRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)

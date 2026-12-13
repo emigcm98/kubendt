@@ -74,7 +74,15 @@ type Action[C any] struct {
 	// stays where the first was instead of going to the end, so a replay
 	// still makes it before what needs it.
 	KeepsPlace bool
-	Run        func(c C, a types.ActionEntry) ([][]string, error)
+	// BridgePort marks a state an interface holds as a port of a bridge, its
+	// VLANs or its spanning tree cost: the node loses it when the interface
+	// leaves the bridge or the bridge goes, and the history with it.
+	BridgePort bool
+	// LeavesBridge marks an action that takes the interface it names out of
+	// the bridge it names: the lists of that bridge's rows lose it, and what
+	// it held as a port goes.
+	LeavesBridge bool
+	Run          func(c C, a types.ActionEntry) ([][]string, error)
 }
 
 // Descriptor is a registered action, usable without knowing C.
@@ -95,6 +103,8 @@ type Descriptor struct {
 	RemovesIface        bool
 	Accumulates         bool
 	KeepsPlace          bool
+	BridgePort          bool
+	LeavesBridge        bool
 	// Universal actions are declared against any driver: they match every
 	// driver and a pod without one.
 	Universal bool
@@ -169,6 +179,9 @@ func Register[C any](capability Capability, acts ...Action[C]) {
 		if act.UndoPersists && !act.Clears {
 			panic(fmt.Sprintf("actions: %s is not an undo, UndoPersists means nothing on it", act.Type))
 		}
+		if (act.BridgePort || act.LeavesBridge) && !declares(act.Params, "iface") || act.LeavesBridge && !declares(act.Params, "bridge") {
+			panic(fmt.Sprintf("actions: %s is about a port of a bridge and does not name it", act.Type))
+		}
 		run := act.Run
 		d := &Descriptor{
 			Type:                act.Type,
@@ -187,6 +200,8 @@ func Register[C any](capability Capability, acts ...Action[C]) {
 			RemovesIface:        act.RemovesIface,
 			Accumulates:         act.Accumulates,
 			KeepsPlace:          act.KeepsPlace,
+			BridgePort:          act.BridgePort,
+			LeavesBridge:        act.LeavesBridge,
 			Universal:           universal,
 			supports:            supports,
 			run: func(driver any, a types.ActionEntry) ([][]string, error) {
@@ -201,6 +216,15 @@ func Register[C any](capability Capability, acts ...Action[C]) {
 		entry.Actions = append(entry.Actions, d)
 	}
 	capabilities = append(capabilities, entry)
+}
+
+func declares(params []Param, name string) bool {
+	for _, p := range params {
+		if p.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // isUniversal reports whether C is the empty interface, the capability of

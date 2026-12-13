@@ -132,9 +132,10 @@ func leavingConfig(namespace, pod string, driver any, iface string, commands [][
 }
 
 // RoutesLeaveWithInterfaces puts, ahead of each planned action that deletes
-// an interface, what takes the routes that name it out of a node that keeps
-// its routes beyond the kernel: the history forgets them with the interface,
-// and the node would go on holding them. ops is the pod's history.
+// an interface, what takes the routes that went with it, by name or through
+// the subnets of its addresses, out of a node that keeps its routes beyond
+// the kernel: the history forgets them with the interface, and the node
+// would go on holding them. ops is the pod's history.
 func RoutesLeaveWithInterfaces(namespace, pod string, driver any, plans []PlannedAction, ops []PersistedDriverOperation) {
 	if !drivers_meta.KeepsStaticRoutes(driver) {
 		return
@@ -144,10 +145,11 @@ func RoutesLeaveWithInterfaces(namespace, pod string, driver any, plans []Planne
 		if p.Err != nil || p.Desc == nil || !p.Desc.RemovesIface {
 			continue
 		}
-		gone := removedBy(p.Action)
+		gone := removedBy(p.Action, ops)
+		kept := keptSubnets(ops, gone)
 		var forgotten []Forgotten
 		for _, op := range ops {
-			if a := opAction(op); routeLost(a, gone, nil) {
+			if a := opAction(op); routeLost(a, gone, kept) {
 				forgotten = append(forgotten, Forgotten{Action: a})
 			}
 		}

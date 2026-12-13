@@ -109,13 +109,17 @@ func TestRouteAndMetricChecks(t *testing.T) {
 		"half of everything":          {L3Base{}, types.ActionEntry{Type: "add_static_route", DstCIDR: "0.0.0.0/1", Gateway: "10.0.0.254"}, ""},
 		"a blackhole for everything":  {L3Base{}, types.ActionEntry{Type: "add_blackhole_route", DstCIDR: "0.0.0.0/0"}, ""},
 		"taking one out stays as was": {L3Base{}, types.ActionEntry{Type: "remove_static_route", DstCIDR: "0.0.0.0/0", Gateway: "10.0.0.254"}, ""},
-		"ospf, metric and type":       {redistStub{}, types.ActionEntry{Type: "ospf_redistribute", Redistribute: "rip", Metric: &zero, MetricType: 1}, ""},
-		"ospf, a type of 3":           {redistStub{}, types.ActionEntry{Type: "ospf_redistribute", Redistribute: "rip", MetricType: 3}, "metric_type must be 1 or 2"},
-		"rip, a metric of 1":          {redistStub{}, types.ActionEntry{Type: "rip_redistribute", Redistribute: "ospf", Metric: &one}, ""},
-		"rip, a metric of 0":          {redistStub{}, types.ActionEntry{Type: "rip_redistribute", Redistribute: "ospf", Metric: &zero}, "between 1 and 16"},
-		"rip, a metric of 17":         {redistStub{}, types.ActionEntry{Type: "rip_redistribute", Redistribute: "ospf", Metric: &big}, "between 1 and 16"},
-		"is-is, a metric of 0":        {redistStub{}, types.ActionEntry{Type: "isis_redistribute", Redistribute: "connected", Metric: &zero}, ""},
-		"is-is, a metric of 2^24":     {redistStub{}, types.ActionEntry{Type: "isis_redistribute", Redistribute: "connected", Metric: func() *int { n := 1 << 24; return &n }()}, "metric must be"},
+		// A default route watched by BFD needs a router that runs it.
+		"a plain default route":         {L3Base{}, types.ActionEntry{Type: "set_default_route", Gateway: "10.0.0.254"}, ""},
+		"a watched one on a Linux node": {L3Base{}, types.ActionEntry{Type: "set_default_route", Gateway: "10.0.0.254", BFD: true}, "bfd needs a router that runs BFD"},
+		"a profile and no bfd":          {L3Base{}, types.ActionEntry{Type: "set_default_route", Gateway: "10.0.0.254", BFDProfile: "fast"}, "bfd_profile needs bfd"},
+		"ospf, metric and type":         {redistStub{}, types.ActionEntry{Type: "ospf_redistribute", Redistribute: "rip", Metric: &zero, MetricType: 1}, ""},
+		"ospf, a type of 3":             {redistStub{}, types.ActionEntry{Type: "ospf_redistribute", Redistribute: "rip", MetricType: 3}, "metric_type must be 1 or 2"},
+		"rip, a metric of 1":            {redistStub{}, types.ActionEntry{Type: "rip_redistribute", Redistribute: "ospf", Metric: &one}, ""},
+		"rip, a metric of 0":            {redistStub{}, types.ActionEntry{Type: "rip_redistribute", Redistribute: "ospf", Metric: &zero}, "between 1 and 16"},
+		"rip, a metric of 17":           {redistStub{}, types.ActionEntry{Type: "rip_redistribute", Redistribute: "ospf", Metric: &big}, "between 1 and 16"},
+		"is-is, a metric of 0":          {redistStub{}, types.ActionEntry{Type: "isis_redistribute", Redistribute: "connected", Metric: &zero}, ""},
+		"is-is, a metric of 2^24":       {redistStub{}, types.ActionEntry{Type: "isis_redistribute", Redistribute: "connected", Metric: func() *int { n := 1 << 24; return &n }()}, "metric must be"},
 	} {
 		d, ok := actions.Lookup(tc.action.Type)
 		if !ok {

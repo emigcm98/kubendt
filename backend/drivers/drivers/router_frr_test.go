@@ -40,6 +40,10 @@ func TestFRRRoutesGoThroughStaticd(t *testing.T) {
 			drop4 + " && { vtysh -c 'show running-config' | grep -qxF 'ip route 0.0.0.0/0 10.0.0.1' || { " + clear4 + " && vtysh -c 'configure terminal' -c 'ip route 0.0.0.0/0 10.0.0.1'; }; }"}}},
 		{"default v6", d.SetDefaultRoute("fd00:1::2"), [][]string{{"sh", "-c",
 			drop6 + " && { vtysh -c 'show running-config' | grep -qxF 'ipv6 route ::/0 fd00:1::2' || { " + clear6 + " && vtysh -c 'configure terminal' -c 'ipv6 route ::/0 fd00:1::2'; }; }"}}},
+		{"default watched by bfd", d.SetMonitoredDefaultRoute("10.0.0.1", ""), [][]string{{"sh", "-c",
+			drop4 + " && { vtysh -c 'show running-config' | grep -qxF 'ip route 0.0.0.0/0 10.0.0.1 bfd' || { " + clear4 + " && vtysh -c 'configure terminal' -c 'ip route 0.0.0.0/0 10.0.0.1 bfd'; }; }"}}},
+		{"default v6 watched on a profile", d.SetMonitoredDefaultRoute("fd00:1::2", "fast"), [][]string{{"sh", "-c",
+			drop6 + " && { vtysh -c 'show running-config' | grep -qxF 'ipv6 route ::/0 fd00:1::2 bfd profile fast' || { " + clear6 + " && vtysh -c 'configure terminal' -c 'ipv6 route ::/0 fd00:1::2 bfd profile fast'; }; }"}}},
 		{"remove default v4", d.RemoveDefaultRoute(), [][]string{{"sh", "-c", drop4 + " && " + clear4}}},
 		{"remove default v6", d.RemoveDefaultRoute6(), [][]string{{"sh", "-c", drop6 + " && " + clear6}}},
 		{"static with device, next to any other gateway", d.AddStaticRoute("10.1.0.0/16", "10.0.0.254", "eth2", 0), route("ip route 10.1.0.0/16 10.0.0.254 eth2", "ip route 10.1.0.0/16 10.0.0.254 eth2")},
@@ -668,6 +672,10 @@ func TestFRRRemovedInterfacesLeaveItsConfig(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s:\n got  %q\n want %q", name, got, want)
 		}
+	}
+	// A bridge torn down is the third way an interface goes here.
+	if got, want := d.TeardownBridge("br0"), [][]string{{"ip", "link", "set", "br0", "down"}, {"ip", "link", "del", "br0", "type", "bridge"}, {"sh", "-c", frrForgetInterface("br0")}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("br0:\n got  %q\n want %q", got, want)
 	}
 	if got := d.ReleaseInterface("eth2"); len(got) != 1 || !strings.HasPrefix(got[0][2], "i=eth2; ") {
 		t.Errorf("ReleaseInterface: %q", got)

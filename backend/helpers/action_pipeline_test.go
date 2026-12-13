@@ -283,9 +283,10 @@ func TestPlanActionsLeavesTheLeftoversForTheRun(t *testing.T) {
 	}
 }
 
-// A route that names an interface an action deletes leaves the history with
-// it: on a node that keeps its routes beyond the kernel it is taken out
-// first, by its gateway.
+// A route that went with an interface an action deletes, by naming it or
+// through the subnet of its address, leaves the history with it: on a node
+// that keeps its routes beyond the kernel it is taken out first, by its
+// gateway.
 func TestRoutesLeaveWithInterfaces(t *testing.T) {
 	op := func(id int64, a types.ActionEntry) helpers.PersistedDriverOperation {
 		return helpers.PersistedDriverOperation{ID: id, ActionType: a.Type, Action: a}
@@ -295,6 +296,7 @@ func TestRoutesLeaveWithInterfaces(t *testing.T) {
 		op(2, types.ActionEntry{Type: "add_static_route", DstCIDR: "10.8.0.0/16", Gateway: "10.0.1.2", Device: "eth1"}),
 		op(3, types.ActionEntry{Type: "add_static_route", DstCIDR: "10.7.0.0/16", Gateway: "10.0.10.3"}),
 		op(4, types.ActionEntry{Type: "replace_ip", Iface: "eth1.10", CIDR: "10.0.10.1/24"}),
+		op(5, types.ActionEntry{Type: "add_static_route", DstCIDR: "10.6.0.0/16", Gateway: "10.0.2.2"}),
 	}
 	acts := []types.ActionEntry{{Type: "remove_vlan_subinterface", Iface: "eth1", VLAN: 10}, {Type: "set_ip", Iface: "eth1", CIDR: "10.0.0.1/24"}}
 
@@ -305,10 +307,17 @@ func TestRoutesLeaveWithInterfaces(t *testing.T) {
 	}
 	own := len(plans[0].Commands)
 	helpers.RoutesLeaveWithInterfaces("ns", "pod", frr, plans, ops)
-	if got := strings.Join(plans[0].Commands[0], " "); len(plans[0].Commands) != own+1 || got != "vtysh -c configure terminal -c no ip route 10.9.0.0/16 10.0.10.2 eth1.10" {
-		t.Errorf("FRR: %d commands where %d were its own, the first %q", len(plans[0].Commands), own, got)
+	var ahead []string
+	for _, c := range plans[0].Commands[:len(plans[0].Commands)-own] {
+		ahead = append(ahead, strings.Join(c, " "))
 	}
-	if got := strings.Join(plans[0].Commands[1], " "); got != "ip link del eth1.10" {
+	// The one that names the subinterface and the one through its subnet; not
+	// the one on its parent nor the one through another subnet.
+	want := []string{"vtysh -c configure terminal -c no ip route 10.9.0.0/16 10.0.10.2 eth1.10", "vtysh -c configure terminal -c no ip route 10.7.0.0/16 10.0.10.3"}
+	if strings.Join(ahead, "\n") != strings.Join(want, "\n") {
+		t.Errorf("FRR, ahead of its own commands:\n got  %q\n want %q", ahead, want)
+	}
+	if got := strings.Join(plans[0].Commands[len(ahead)], " "); got != "ip link del eth1.10" {
 		t.Errorf("FRR: the interface should go after its routes, got %q", got)
 	}
 	if len(plans[1].Commands) != 1 {

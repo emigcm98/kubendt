@@ -4,13 +4,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"kubendt/actions"
-	"kubendt/applog"
-	"kubendt/types"
+	"net/netip"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"kubendt/actions"
+	"kubendt/applog"
+	"kubendt/types"
 )
 
 type PersistedDriverOperation struct {
@@ -93,13 +96,87 @@ func rowsOnStates(ops []PersistedDriverOperation, states []string, key string, k
 	return out
 }
 
-// removedBy is the interface an action deletes, nil when it deletes none.
-// The history forgets it as it does one a removed link took.
-func removedBy(action types.ActionEntry) *RemovedEnds {
-	if d, ok := actions.Lookup(action.Type); ok && d.RemovesIface {
-		return &RemovedEnds{Ifaces: map[string]bool{d.StateKey(action): true}}
+// removedBy is the interface an action deletes, nil when it deletes none,
+// with what the history says went with it: the subnets of its addresses, and
+// the ports of the bridge when it was one. The history forgets it as it does
+// an interface a removed link took.
+func removedBy(action types.ActionEntry, ops []PersistedDriverOperation) *RemovedEnds {
+	d, ok := actions.Lookup(action.Type)
+	if !ok || !d.RemovesIface {
+		return nil
 	}
-	return nil
+	gone := &RemovedEnds{Ifaces: map[string]bool{d.StateKey(action): true}, Ports: map[string]bool{}}
+	for _, op := range ops {
+		a := opAction(op)
+		if a.Bridge != "" && gone.has(a.Bridge) {
+			for _, port := range append([]string{a.Iface}, a.Ifaces...) {
+				if port != "" {
+					gone.Ports[port] = true
+				}
+			}
+		}
+		if iface, subnet, ok := addressOf(a); ok && gone.has(iface) {
+			gone.Subnets = append(gone.Subnets, subnet)
+		}
+	}
+	return gone
+}
+
+// addressOf is the address an operation puts on an interface and its
+// subnet: set_ip on it, or what creates the interface with one, a
+// subinterface or a loopback, whose key is its name.
+func addressOf(a types.ActionEntry) (iface string, subnet netip.Prefix, ok bool) {
+	d, known := actions.Lookup(a.Type)
+	if !known || d.Clears || a.Iface == "" || a.CIDR == "" {
+		return "", netip.Prefix{}, false
+	}
+	p, err := netip.ParsePrefix(strings.TrimSpace(a.CIDR))
+	if err != nil {
+		return "", netip.Prefix{}, false
+	}
+	iface = a.Iface
+	if d.Accumulates && d.Key != nil {
+		iface = d.StateKey(a)
+	}
+	return iface, p.Masked(), true
+}
+
+// keptSubnets is the subnets of the addresses the history holds on the
+// interfaces that stay. The ones a link's end declares are not in it.
+func keptSubnets(ops []PersistedDriverOperation, gone *RemovedEnds) []netip.Prefix {
+	var out []netip.Prefix
+	for _, op := range ops {
+		if iface, subnet, ok := addressOf(opAction(op)); ok && !gone.has(iface) {
+			out = append(out, subnet)
+		}
+	}
+	return out
+}
+
+// leftBridge is the history after an interface left a bridge: the lists of
+// that bridge's rows without it, and what it held as a port gone, unless
+// the node's ports keep it. The interface itself stays, with the rest of
+// what is on it.
+func leftBridge(ops []PersistedDriverOperation, action types.ActionEntry, portsKeep bool) []PersistedDriverOperation {
+	out := make([]PersistedDriverOperation, 0, len(ops))
+	for _, op := range ops {
+		a := opAction(op)
+		if d, ok := actions.Lookup(a.Type); ok && d.BridgePort && a.Iface == action.Iface && !portsKeep {
+			continue
+		}
+		if a.Bridge == action.Bridge && slices.Contains(a.Ifaces, action.Iface) {
+			op.Action.Type = a.Type
+			op.Action.Ifaces = slices.DeleteFunc(slices.Clone(a.Ifaces), func(i string) bool { return i == action.Iface })
+		}
+		out = append(out, op)
+	}
+	return out
+}
+
+// leavesBridge says whether the action takes an interface out of a bridge.
+func leavesBridge(action types.ActionEntry) bool {
+	d, ok := actions.Lookup(action.Type)
+	return ok && d.LeavesBridge
 }
 
 // accumulates says whether the action adds to what an earlier one on its
@@ -118,10 +195,12 @@ func keepsPlace(action types.ActionEntry) bool {
 
 // ClearsStateOf says whether running prior takes down the state action
 // writes, as saving prior to the history does: its own state and key when it
-// clears, and the states it clears besides, on its key when it is keyed.
-// Configure asks so an action that follows its undo, or a program load, in
-// the same request is not skipped as already applied.
-func ClearsStateOf(prior, action types.ActionEntry) bool {
+// clears, the states it clears besides, on its key when it is keyed, and
+// what goes with an interface it deletes or takes out of a bridge, which ops,
+// the pod's history, tells. Configure asks so an action that follows its
+// undo, or a program load, in the same request is not skipped as already
+// applied.
+func ClearsStateOf(prior, action types.ActionEntry, ops []PersistedDriverOperation) bool {
 	state, key, _, _ := stateOf(action)
 	if state == "" {
 		return false
@@ -130,8 +209,14 @@ func ClearsStateOf(prior, action types.ActionEntry) bool {
 	if pClears && pState == state && pKey == key {
 		return true
 	}
-	if gone := removedBy(prior); gone != nil {
-		if drop, cut := forgets(action, gone, nil); drop || len(cut) > 0 {
+	if gone := removedBy(prior, ops); gone != nil {
+		if drop, cut := forgets(action, gone, keptSubnets(ops, gone)); drop || len(cut) > 0 {
+			return true
+		}
+	}
+	if leavesBridge(prior) {
+		d, _ := actions.Lookup(action.Type)
+		if d != nil && d.BridgePort && action.Iface == prior.Iface || action.Bridge == prior.Bridge && slices.Contains(action.Ifaces, prior.Iface) {
 			return true
 		}
 	}

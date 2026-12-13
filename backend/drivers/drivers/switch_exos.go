@@ -54,6 +54,7 @@ var _ drivers_meta.EffectiveInterfaceInspector = (*EXOSSwitchDriver)(nil)
 var _ drivers_meta.EffectiveInterfaceStateInspector = (*EXOSSwitchDriver)(nil)
 var _ drivers_meta.KnownImagesProvider = (*EXOSSwitchDriver)(nil)
 var _ capabilities.FDBInspector = (*EXOSSwitchDriver)(nil)
+var _ drivers_meta.PortSettingsKeeper = (*EXOSSwitchDriver)(nil)
 
 func (EXOSSwitchDriver) Runtime() string { return drivers_meta.RuntimeQEMU }
 
@@ -198,6 +199,10 @@ func (EXOSSwitchDriver) AddInterfaceToBridge(port, bridge string) [][]string {
 func (EXOSSwitchDriver) RemoveInterfaceFromBridge(port, bridge string) [][]string {
 	return [][]string{{"configure vlan " + bridge + " delete ports " + port}}
 }
+
+// KeepsPortSettings: a bridge is one more VLAN here, and a port's other VLANs
+// are not its business.
+func (EXOSSwitchDriver) KeepsPortSettings() bool { return true }
 
 // --- the ports as the UI sees them ---
 

@@ -64,6 +64,7 @@ Apply them in that order. After the first two the hosts of a VLAN see each other
 - The root is chosen, not left to the lowest MAC: `stp_set_bridge_priority` 4096 on `sw1` and 8192 on `sw2` fixes which port blocks, so the State tab reads the same on every deploy. The path costs are set too (`stp_set_port`): the kernel and OVS take them from the link speed, 2 on a veth that reports 10 Gbit/s and 100 on a VXLAN device that reports none, which would move the blocked port with the placement of the pods.
 - `sw3` is a plain `LinuxSwitchDriver`, like `mgmt`: the Linux switch carries the layer 3 and subinterface capabilities, so giving its bridge VLAN interfaces with addresses makes it a layer 3 switch without changing the driver.
 - VLAN filtering on the Linux bridge comes with its first rule: `vlan_set_trunk` on `sw3 eth1` turns `vlan_filtering` on, and the bridge device itself is a port like the others, which is what the SVI step uses: `vlan_set_trunk` on `br0` lets the tagged frames of 10 and 20 reach the bridge's own interfaces `br0.10` and `br0.20`.
+- A bridge keeps what is set on it for as long as it stands: `setup_bridge` sent again adds its ports to the ones it has, `remove_interface_from_bridge` takes a port out with the VLANs and the spanning tree cost it held as one, and `teardown_bridge` takes the bridge with everything that hung from it, its VLAN interfaces and their addresses too. The interfaces that were its ports stay, with their own addresses.
 - The hosts keep one default route; the router and the SVI steps each `set_default_route` to their gateway, so the second replaces the first and a trace shows which box routes.
 - The management network is ordinary links with addresses on the switch pods' `eth9`, left out of the bridges, and it is where the OpenFlow session runs, so a capture on `mgmt-ctrl` shows it.
 - Faucet runs no spanning tree, so the triangle's third side is closed by configuration: `sw2`'s port toward `sw3` is not in `faucet.yaml`, and an OpenFlow switch drops what its controller said nothing about. `sw3` keeps its classic spanning tree and reaches the rest through `sw1` only.
@@ -161,4 +162,4 @@ Create a namespace (e.g. `layer2-sdn` or any name you prefer).
 - `controller_apply_config` fails with "not valid YAML": the file in the file manager has a tab or an indentation slip. Faucet keeps the previous one.
 - The hosts lose each other for a few seconds right after `network_conf_sdn.json`: Faucet installs its tables when the switches connect, and the hosts are learned again as they talk.
 
-> Last reviewed: 7 Nov 2026
+> Last reviewed: 13 Dec 2026

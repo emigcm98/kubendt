@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"kubendt/applog"
+	drivers_meta "kubendt/drivers/meta"
 	"kubendt/kubeclient"
 	"kubendt/types"
 
@@ -192,6 +193,13 @@ type PodHistory struct {
 	Pod       string
 	ops       []PersistedDriverOperation
 	changes   []func([]PersistedDriverOperation) []PersistedDriverOperation
+	portsKeep bool
+}
+
+// Of tells the history which driver its pod runs, for the rule that depends
+// on it: whether a port keeps its settings out of a bridge.
+func (h *PodHistory) Of(driver any) {
+	h.portsKeep = drivers_meta.KeepsPortSettings(driver)
 }
 
 func OpenPodHistory(namespace, pod string) (*PodHistory, error) {
@@ -216,9 +224,9 @@ func (h *PodHistory) change(m func([]PersistedDriverOperation) []PersistedDriver
 // Save records an action applied now, keeping the last word on its state.
 func (h *PodHistory) Save(driverType string, action types.ActionEntry) {
 	now := time.Now().UTC()
-	namespace, pod := h.Namespace, h.Pod
+	namespace, pod, portsKeep := h.Namespace, h.Pod, h.portsKeep
 	h.change(func(ops []PersistedDriverOperation) []PersistedDriverOperation {
-		return saveOperation(ops, namespace, pod, driverType, action, now)
+		return saveOperation(ops, namespace, pod, driverType, action, now, portsKeep)
 	})
 }
 
@@ -333,7 +341,7 @@ func nextOperationID(ops []PersistedDriverOperation, now time.Time) int64 {
 // drops nothing and, applied again, keeps its place: what creates an
 // interface stays ahead of the entries on it. One that keeps its place
 // replaces its entry where it stands, a BGP process ahead of its neighbours.
-func saveOperation(ops []PersistedDriverOperation, namespace, pod, driverType string, action types.ActionEntry, now time.Time) []PersistedDriverOperation {
+func saveOperation(ops []PersistedDriverOperation, namespace, pod, driverType string, action types.ActionEntry, now time.Time, portsKeep bool) []PersistedDriverOperation {
 	payload := actionPayload(action)
 	same := func(op PersistedDriverOperation) bool {
 		return op.DriverType == driverType && op.ActionType == action.Type && actionPayload(opAction(op)) == payload
@@ -365,9 +373,17 @@ func saveOperation(ops []PersistedDriverOperation, namespace, pod, driverType st
 		for _, op := range rowsOnStates(ops, states, key, keyed) {
 			drop[op.ID] = true
 		}
+		// Read before its own rows go: a bridge's rows name its ports.
+		gone := removedBy(action, ops)
 		ops = withoutIDs(ops, drop)
-		if gone := removedBy(action); gone != nil {
-			ops = withoutForgotten(ops, gone, nil)
+		if gone != nil {
+			if portsKeep {
+				gone.Ports = nil
+			}
+			ops = withoutForgotten(ops, gone, keptSubnets(ops, gone))
+		}
+		if leavesBridge(action) {
+			ops = leftBridge(ops, action, portsKeep)
 		}
 		if clears && !undoPersists {
 			return ops
