@@ -1,7 +1,10 @@
 package capabilities
 
 import (
+	"errors"
 	"fmt"
+	"net/netip"
+	"strings"
 
 	"kubendt/actions"
 	"kubendt/types"
@@ -48,6 +51,17 @@ func routeDistance(a types.ActionEntry) error {
 	return nil
 }
 
+// A route to everything on the default distance sits where the default route
+// does, and two actions would own one place: set_default_route sets that
+// one, and a backup of it stands apart by its distance.
+func notTheDefaultRoute(a types.ActionEntry) error {
+	p, err := netip.ParsePrefix(strings.TrimSpace(a.DstCIDR))
+	if err != nil || p.Bits() != 0 || a.Distance > 1 {
+		return nil
+	}
+	return fmt.Errorf("%s: a route to %s with no distance is the default route, which set_default_route sets; with a distance of 2 or more it is a backup of it", a.Type, a.DstCIDR)
+}
+
 func init() {
 	actions.Register[L3Capable](
 		actions.Capability{ID: "L3Capable", Label: "Level 3: IP addressing", Description: "Management of addressing and routes."},
@@ -72,7 +86,7 @@ func init() {
 			}},
 		actions.Action[L3Capable]{Type: "add_static_route", Label: "Add static route", Params: actions.P(actions.DstCIDR, actions.Gateway, actions.Device.Optional(), actions.Distance, actions.BFD, actions.BFDProfile.Optional()), State: "static_route", Key: keyStaticRoute,
 			Run: func(c L3Capable, a types.ActionEntry) ([][]string, error) {
-				if err := routeDistance(a); err != nil {
+				if err := errors.Join(routeDistance(a), notTheDefaultRoute(a)); err != nil {
 					return nil, err
 				}
 				profile, err := bfdOption(a)

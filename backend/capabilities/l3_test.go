@@ -25,10 +25,12 @@ func TestRemoveDefaultRouteFamily(t *testing.T) {
 		want   [][]string
 		fails  bool
 	}{
-		{"v4 by default", L3Base{}, "", [][]string{{"sh", "-c", "ip route show | grep -q '^default ' || exit 0; ip route del default"}}, false},
-		{"v4 explicit", L3Base{}, "4", [][]string{{"sh", "-c", "ip route show | grep -q '^default ' || exit 0; ip route del default"}}, false},
-		{"v6", L3Base{}, "6", [][]string{{"sh", "-c", "ip -6 route show default | grep '^default ' | grep -v -e ' proto ra ' -e ' expires ' | " +
-			`while read -r _ line; do set -- $line; hop=; while [ $# -gt 1 ]; do case $1 in via|dev) hop="$hop $1 $2";; esac; shift; done; ip -6 route del default $hop || exit 1; done`}}, false},
+		{"v4 by default", L3Base{}, "", [][]string{{"sh", "-c", "ip route show default | grep '^default ' | grep -v ' metric ' | " +
+			`while read -r _ line; do set -- $line; hop=; while [ $# -gt 1 ]; do case $1 in via|dev|metric) hop="$hop $1 $2";; esac; shift; done; ip route del default $hop || exit 1; done`}}, false},
+		{"v4 explicit", L3Base{}, "4", [][]string{{"sh", "-c", "ip route show default | grep '^default ' | grep -v ' metric ' | " +
+			`while read -r _ line; do set -- $line; hop=; while [ $# -gt 1 ]; do case $1 in via|dev|metric) hop="$hop $1 $2";; esac; shift; done; ip route del default $hop || exit 1; done`}}, false},
+		{"v6", L3Base{}, "6", [][]string{{"sh", "-c", "ip -6 route show default | grep '^default ' | grep -E ' metric 1024( |$)' | grep -v -e ' proto ra ' -e ' expires ' | " +
+			`while read -r _ line; do set -- $line; hop=; while [ $# -gt 1 ]; do case $1 in via|dev|metric) hop="$hop $1 $2";; esac; shift; done; ip -6 route del default $hop || exit 1; done`}}, false},
 		{"v6 on a driver without it", v4Only{L3Base{}}, "6", nil, true},
 	}
 	if err := d.Validate(types.ActionEntry{Type: "remove_default_route", Family: "5"}); err == nil {
@@ -92,18 +94,28 @@ func TestRouteAndMetricChecks(t *testing.T) {
 		action types.ActionEntry
 		want   string
 	}{
-		"a distance":              {L3Base{}, types.ActionEntry{Type: "add_static_route", DstCIDR: "10.1.0.0/16", Gateway: "10.0.0.254", Distance: 200}, ""},
-		"a distance of 256":       {L3Base{}, types.ActionEntry{Type: "add_static_route", DstCIDR: "10.1.0.0/16", Gateway: "10.0.0.254", Distance: 256}, "between 1 and 255"},
-		"a blackhole":             {L3Base{}, types.ActionEntry{Type: "add_blackhole_route", DstCIDR: "10.9.0.0/16"}, ""},
-		"a blackhole too far":     {L3Base{}, types.ActionEntry{Type: "add_blackhole_route", DstCIDR: "10.9.0.0/16", Distance: 300}, "between 1 and 255"},
-		"a negative distance":     {L3Base{}, types.ActionEntry{Type: "add_static_route", DstCIDR: "10.1.0.0/16", Gateway: "10.0.0.254", Distance: -1}, "negative"},
-		"ospf, metric and type":   {redistStub{}, types.ActionEntry{Type: "ospf_redistribute", Redistribute: "rip", Metric: &zero, MetricType: 1}, ""},
-		"ospf, a type of 3":       {redistStub{}, types.ActionEntry{Type: "ospf_redistribute", Redistribute: "rip", MetricType: 3}, "metric_type must be 1 or 2"},
-		"rip, a metric of 1":      {redistStub{}, types.ActionEntry{Type: "rip_redistribute", Redistribute: "ospf", Metric: &one}, ""},
-		"rip, a metric of 0":      {redistStub{}, types.ActionEntry{Type: "rip_redistribute", Redistribute: "ospf", Metric: &zero}, "between 1 and 16"},
-		"rip, a metric of 17":     {redistStub{}, types.ActionEntry{Type: "rip_redistribute", Redistribute: "ospf", Metric: &big}, "between 1 and 16"},
-		"is-is, a metric of 0":    {redistStub{}, types.ActionEntry{Type: "isis_redistribute", Redistribute: "connected", Metric: &zero}, ""},
-		"is-is, a metric of 2^24": {redistStub{}, types.ActionEntry{Type: "isis_redistribute", Redistribute: "connected", Metric: func() *int { n := 1 << 24; return &n }()}, "metric must be"},
+		"a distance":          {L3Base{}, types.ActionEntry{Type: "add_static_route", DstCIDR: "10.1.0.0/16", Gateway: "10.0.0.254", Distance: 200}, ""},
+		"a distance of 256":   {L3Base{}, types.ActionEntry{Type: "add_static_route", DstCIDR: "10.1.0.0/16", Gateway: "10.0.0.254", Distance: 256}, "between 1 and 255"},
+		"a blackhole":         {L3Base{}, types.ActionEntry{Type: "add_blackhole_route", DstCIDR: "10.9.0.0/16"}, ""},
+		"a blackhole too far": {L3Base{}, types.ActionEntry{Type: "add_blackhole_route", DstCIDR: "10.9.0.0/16", Distance: 300}, "between 1 and 255"},
+		"a negative distance": {L3Base{}, types.ActionEntry{Type: "add_static_route", DstCIDR: "10.1.0.0/16", Gateway: "10.0.0.254", Distance: -1}, "negative"},
+		// A route to everything on the default distance is the default route's
+		// place: set_default_route sets that one, a backup carries its distance.
+		"to everything, no distance":  {L3Base{}, types.ActionEntry{Type: "add_static_route", DstCIDR: "0.0.0.0/0", Gateway: "10.0.0.254"}, "set_default_route"},
+		"to everything, distance 1":   {L3Base{}, types.ActionEntry{Type: "add_static_route", DstCIDR: "0.0.0.0/0", Gateway: "10.0.0.254", Distance: 1}, "2 or more"},
+		"to everything in IPv6":       {L3Base{}, types.ActionEntry{Type: "add_static_route", DstCIDR: "::/0", Gateway: "fd00:1::2"}, "set_default_route"},
+		"a backup of the default":     {L3Base{}, types.ActionEntry{Type: "add_static_route", DstCIDR: "0.0.0.0/0", Gateway: "10.0.0.254", Distance: 2}, ""},
+		"a backup of the IPv6 one":    {L3Base{}, types.ActionEntry{Type: "add_static_route", DstCIDR: "::/0", Gateway: "fd00:1::2", Distance: 200}, ""},
+		"half of everything":          {L3Base{}, types.ActionEntry{Type: "add_static_route", DstCIDR: "0.0.0.0/1", Gateway: "10.0.0.254"}, ""},
+		"a blackhole for everything":  {L3Base{}, types.ActionEntry{Type: "add_blackhole_route", DstCIDR: "0.0.0.0/0"}, ""},
+		"taking one out stays as was": {L3Base{}, types.ActionEntry{Type: "remove_static_route", DstCIDR: "0.0.0.0/0", Gateway: "10.0.0.254"}, ""},
+		"ospf, metric and type":       {redistStub{}, types.ActionEntry{Type: "ospf_redistribute", Redistribute: "rip", Metric: &zero, MetricType: 1}, ""},
+		"ospf, a type of 3":           {redistStub{}, types.ActionEntry{Type: "ospf_redistribute", Redistribute: "rip", MetricType: 3}, "metric_type must be 1 or 2"},
+		"rip, a metric of 1":          {redistStub{}, types.ActionEntry{Type: "rip_redistribute", Redistribute: "ospf", Metric: &one}, ""},
+		"rip, a metric of 0":          {redistStub{}, types.ActionEntry{Type: "rip_redistribute", Redistribute: "ospf", Metric: &zero}, "between 1 and 16"},
+		"rip, a metric of 17":         {redistStub{}, types.ActionEntry{Type: "rip_redistribute", Redistribute: "ospf", Metric: &big}, "between 1 and 16"},
+		"is-is, a metric of 0":        {redistStub{}, types.ActionEntry{Type: "isis_redistribute", Redistribute: "connected", Metric: &zero}, ""},
+		"is-is, a metric of 2^24":     {redistStub{}, types.ActionEntry{Type: "isis_redistribute", Redistribute: "connected", Metric: func() *int { n := 1 << 24; return &n }()}, "metric must be"},
 	} {
 		d, ok := actions.Lookup(tc.action.Type)
 		if !ok {

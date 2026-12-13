@@ -79,9 +79,13 @@ func KeepsStaticRoutes(driver any) bool {
 // action, what the action's own commands cannot name and only the node
 // can tell: a guest's config with the policies of the neighbours a BGP
 // process had when it stops. The commands go after the action's, through its
-// executor. Nothing for an action that leaves nothing, or when the node
+// executor, and the node is read when the action's turn comes, so what ran
+// ahead of it in the same request or replay is in what they see: the action
+// starts a batch of its own. LeavesLeftovers says which actions do, without
+// touching the node. Nothing for one that leaves nothing, or when the node
 // cannot be read.
 type LeftoverSweeper interface {
+	LeavesLeftovers(a types.ActionEntry) bool
 	LeftoverCommands(namespace, pod string, a types.ActionEntry) [][]string
 }
 

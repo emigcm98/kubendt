@@ -53,6 +53,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Example 8 ends with BFD on its OSPF backbone.
 - The header's Drivers button is now Catalog, since the page reads by driver or by capability.
 - Example 7 has a host take its gateway from the router's advertisements.
+- `add_static_route` to `0.0.0.0/0` or `::/0` needs a `distance` of 2 or more, which makes it a backup: without one it is the default route, which `set_default_route` sets.
 
 ### Removed
 
@@ -80,6 +81,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An FRR router lets go of what was set on an interface removed with its link or by an action, which one of the same name took again.
 - A route through the second address of a removed link's end, its IPv6 one, leaves the history with the link, where it stayed and could not be set again.
 - An FRR or VyOS router that keeps running lets go of the routes that went with a removed link or a deleted subinterface, which came back with the next one.
+- `set_default_route` and `remove_default_route` leave a backup, a route to `0.0.0.0/0` or `::/0` with a `distance`, which they took with them on FRR and VyOS.
+- On VyOS `set_default_route` with another gateway takes the place of the old one, which stayed next to it.
 
 ## [1.16.0] - 2026-12-04
 

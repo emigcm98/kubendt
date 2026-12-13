@@ -757,7 +757,7 @@
   "remove_default_route": {
     "executor": "kubectl",
     "commands": [
-      ["sh","-c","{ ! ip -o route show default dev eth0 | grep -q . || ip route del default dev eth0; } \u0026\u0026 vtysh -c 'show running-config' | grep '^ip route 0\\.0\\.0\\.0/0 ' | while read -r l; do vtysh -c 'configure terminal' -c \"no $l\"; done"]
+      ["sh","-c","{ ! ip -o route show default dev eth0 | grep -q . || ip route del default dev eth0; } \u0026\u0026 vtysh -c 'show running-config' | awk -v p='ip route 0.0.0.0/0' 'index($0, p \" \") == 1 \u0026\u0026 $4 != \"blackhole\" \u0026\u0026 $5 !~ /^[0-9]+$/ \u0026\u0026 ($5 == \"bfd\" || $6 !~ /^[0-9]+$/)' | while read -r l; do vtysh -c 'configure terminal' -c \"no $l\"; done"]
     ]
   },
   "remove_dns_nameserver": {
@@ -882,7 +882,7 @@
   "set_default_route": {
     "executor": "kubectl",
     "commands": [
-      ["sh","-c","{ ! ip -o route show default dev eth0 | grep -q . || ip route del default dev eth0; } \u0026\u0026 { vtysh -c 'show running-config' | grep -qxF 'ip route 0.0.0.0/0 10.0.0.254' || { vtysh -c 'show running-config' | grep '^ip route 0\\.0\\.0\\.0/0 ' | while read -r l; do vtysh -c 'configure terminal' -c \"no $l\"; done \u0026\u0026 vtysh -c 'configure terminal' -c 'ip route 0.0.0.0/0 10.0.0.254'; }; }"]
+      ["sh","-c","{ ! ip -o route show default dev eth0 | grep -q . || ip route del default dev eth0; } \u0026\u0026 { vtysh -c 'show running-config' | grep -qxF 'ip route 0.0.0.0/0 10.0.0.254' || { vtysh -c 'show running-config' | awk -v p='ip route 0.0.0.0/0' 'index($0, p \" \") == 1 \u0026\u0026 $4 != \"blackhole\" \u0026\u0026 $5 !~ /^[0-9]+$/ \u0026\u0026 ($5 == \"bfd\" || $6 !~ /^[0-9]+$/)' | while read -r l; do vtysh -c 'configure terminal' -c \"no $l\"; done \u0026\u0026 vtysh -c 'configure terminal' -c 'ip route 0.0.0.0/0 10.0.0.254'; }; }"]
     ]
   },
   "set_dns": {

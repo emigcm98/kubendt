@@ -219,11 +219,13 @@ func frrHop(via, dev string) string {
 	return via
 }
 
-// Every static route of the prefix removed, whatever its next hop: `no ip
-// route` needs the next hop, so it is read back from the running-config.
-func frrClearPrefix(prefix string) string {
-	pattern := "^" + strings.ReplaceAll(frrRouteWords(prefix)+" "+prefix, ".", "\\.") + " "
-	return "vtysh -c 'show running-config' | grep '" + pattern + "' | while read -r l; do vtysh -c 'configure terminal' -c \"no $l\"; done"
+// frrClearMain takes out the lines of a prefix that carry no distance, the
+// default route's place. A line with one is a backup, a static route with a
+// life of its own like a blackhole, and both stay.
+func frrClearMain(prefix string) string {
+	return "vtysh -c 'show running-config' | awk -v p='" + frrRouteWords(prefix) + " " + prefix + `' ` +
+		`'index($0, p " ") == 1 && $4 != "blackhole" && $5 !~ /^[0-9]+$/ && ($5 == "bfd" || $6 !~ /^[0-9]+$/)' | ` +
+		`while read -r l; do vtysh -c 'configure terminal' -c "no $l"; done`
 }
 
 // The line set unless it is already there as is, after clearing what it
@@ -232,9 +234,10 @@ func frrEnsure(line, clear string) string {
 	return "{ vtysh -c 'show running-config' | grep -qxF '" + line + "' || { " + clear + " && vtysh -c 'configure terminal' -c '" + line + "'; }; }"
 }
 
-// The default route replaces any other next hop of its prefix.
+// The default route takes the place of whatever held it, and leaves the
+// backups of its prefix.
 func frrEnsureDefault(prefix, gateway string) string {
-	return frrEnsure(frrRouteLine(prefix, gateway, 0), frrClearPrefix(prefix))
+	return frrEnsure(frrRouteLine(prefix, gateway, 0), frrClearMain(prefix))
 }
 
 func frrDropPodDefault(v6 bool) string {
@@ -255,11 +258,11 @@ func (FRRRouterDriver) SetDefaultRoute(gateway string) [][]string {
 }
 
 func (FRRRouterDriver) RemoveDefaultRoute() [][]string {
-	return [][]string{{"sh", "-c", frrDropPodDefault(false) + " && " + frrClearPrefix("0.0.0.0/0")}}
+	return [][]string{{"sh", "-c", frrDropPodDefault(false) + " && " + frrClearMain("0.0.0.0/0")}}
 }
 
 func (FRRRouterDriver) RemoveDefaultRoute6() [][]string {
-	return [][]string{{"sh", "-c", frrDropPodDefault(true) + " && " + frrClearPrefix("::/0")}}
+	return [][]string{{"sh", "-c", frrDropPodDefault(true) + " && " + frrClearMain("::/0")}}
 }
 
 // Gateways to one prefix stand together, sharing it when they share a

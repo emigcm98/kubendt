@@ -205,7 +205,7 @@
   "remove_default_route": {
     "executor": "kubectl",
     "commands": [
-      ["sh","-c","ip route show | grep -q '^default ' || exit 0; ip route del default"]
+      ["sh","-c","ip route show default | grep '^default ' | grep -v ' metric ' | while read -r _ line; do set -- $line; hop=; while [ $# -gt 1 ]; do case $1 in via|dev|metric) hop=\"$hop $1 $2\";; esac; shift; done; ip route del default $hop || exit 1; done"]
     ]
   },
   "remove_dns_nameserver": {
