@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"kubendt/capabilities"
+	drivers_meta "kubendt/drivers/meta"
 	"kubendt/types"
 
 	"k8s.io/utils/ptr"
@@ -666,5 +667,21 @@ func TestFRRRemovedInterfacesLeaveItsConfig(t *testing.T) {
 	}
 	if got := d.ReleaseInterface("eth2"); len(got) != 1 || !strings.HasPrefix(got[0][2], "i=eth2; ") {
 		t.Errorf("ReleaseInterface: %q", got)
+	}
+}
+
+// A routing daemon or a guest's config holds a static route past its link;
+// the kernel of a Linux node drops it with the interface.
+func TestWhoKeepsStaticRoutes(t *testing.T) {
+	for name, c := range map[string]struct {
+		driver any
+		keeps  bool
+	}{
+		"FRR": {NewFRRRouterDriver(), true}, "VyOS": {NewVyOSRouterDriver(), true},
+		"Linux router": {NewLinuxRouterDriver(), false}, "host": {NewHostDriver(), false}, "Linux switch": {NewLinuxSwitchDriver(), false},
+	} {
+		if got := drivers_meta.KeepsStaticRoutes(c.driver); got != c.keeps {
+			t.Errorf("%s keeps its static routes: %v, want %v", name, got, c.keeps)
+		}
 	}
 }

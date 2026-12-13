@@ -66,6 +66,7 @@ var _ drivers_meta.ShellProvider = (*FRRRouterDriver)(nil)
 var _ drivers_meta.CapabilityPrecondition = (*FRRRouterDriver)(nil)
 var _ drivers_meta.StartupCommandsProvider = (*FRRRouterDriver)(nil)
 var _ drivers_meta.InterfaceReleaser = (*FRRRouterDriver)(nil)
+var _ drivers_meta.StaticRouteKeeper = (*FRRRouterDriver)(nil)
 
 // ReadinessProbeCommands makes the pod Ready only when zebra, and every
 // daemon enabled in /etc/frr/daemons, answer on their vty socket; the
@@ -189,6 +190,9 @@ func (d FRRRouterDriver) RemoveLoopback(iface string) [][]string {
 // zebra takes them as connected. The pod's own default route through eth0
 // (metric 0) would beat a staticd one (metric 20), so it is dropped when a
 // default route is set or removed, as `ip route replace` did implicitly.
+
+// KeepsStaticRoutes: staticd holds the line of a route whose link is gone.
+func (FRRRouterDriver) KeepsStaticRoutes() bool { return true }
 
 func frrRouteWords(prefix string) string {
 	if capabilities.IsIPv6(prefix) {

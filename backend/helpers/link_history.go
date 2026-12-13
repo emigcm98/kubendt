@@ -129,13 +129,18 @@ func RemovedLinkEnds(before, after []types.LinkSpec) map[string]*RemovedEnds {
 	return removed
 }
 
-// routeLost says whether a route operation went with the interfaces: its
-// gateway sat on a subnet the pod lost and none it still has. The kernel drops
-// a route with its interface and a replay of it would fail, but a route
-// through an address of the link attributes, which this does not see, may be
-// kept by mistake, never dropped by mistake.
+// routeLost says whether a route operation went with the interfaces: it
+// named one of them as its device, or its gateway sat on a subnet the pod
+// lost and none it still has. The kernel drops a route with its interface
+// and a replay of it would fail.
 func routeLost(action types.ActionEntry, gone *RemovedEnds, remaining []netip.Prefix) bool {
-	if !routeActions[action.Type] || action.Gateway == "" {
+	if !routeActions[action.Type] {
+		return false
+	}
+	if action.Device != "" && gone.has(action.Device) {
+		return true
+	}
+	if action.Gateway == "" {
 		return false
 	}
 	gw, err := netip.ParseAddr(strings.TrimSpace(action.Gateway))
@@ -264,16 +269,39 @@ func withoutForgotten(ops []PersistedDriverOperation, gone *RemovedEnds, remaini
 	return out
 }
 
+// routeUndos is what takes the forgotten routes out of a node that keeps them:
+// each by its gateway, a default route as the route to everything it is, so a
+// backup through another link stands.
+func routeUndos(forgotten []Forgotten) []types.ActionEntry {
+	var out []types.ActionEntry
+	for _, f := range forgotten {
+		a := f.Action
+		if len(f.Cut) > 0 || !routeActions[a.Type] || a.Gateway == "" {
+			continue
+		}
+		dst := a.DstCIDR
+		if a.Type == "set_default_route" {
+			dst = "0.0.0.0/0"
+			if gw, err := netip.ParseAddr(strings.TrimSpace(a.Gateway)); err == nil && gw.Is6() {
+				dst = "::/0"
+			}
+		}
+		out = append(out, types.ActionEntry{Type: "remove_static_route", DstCIDR: dst, Gateway: a.Gateway, Device: a.Device})
+	}
+	return out
+}
+
 // ForgetRemovedInterfaces applies ForgetRemoved to each pod that lost links,
 // with the subnets the pod keeps, and returns one warning per pod naming what
-// went. A failure is logged: the link is gone either way.
-func ForgetRemovedInterfaces(namespace string, removed map[string]*RemovedEnds, remaining map[string][]netip.Prefix) []types.Warning {
+// went, and what went by pod. A failure is logged: the link is gone either way.
+func ForgetRemovedInterfaces(namespace string, removed map[string]*RemovedEnds, remaining map[string][]netip.Prefix) ([]types.Warning, map[string][]Forgotten) {
 	pods := make([]string, 0, len(removed))
 	for pod := range removed {
 		pods = append(pods, pod)
 	}
 	sort.Strings(pods)
 	var warnings []types.Warning
+	went := map[string][]Forgotten{}
 	for _, pod := range pods {
 		h, err := OpenPodHistory(namespace, pod)
 		if err != nil {
@@ -288,8 +316,9 @@ func ForgetRemovedInterfaces(namespace string, removed map[string]*RemovedEnds, 
 			applog.Warnf("Could not write the history of %s/%s after removing its interfaces: %v", namespace, pod, err)
 			continue
 		}
+		went[pod] = forgotten
 		warnings = append(warnings, types.Warning{Node: pod, Kind: "operations_forgotten", Detail: forgottenDetail(forgotten)})
 		applog.Infof("Forgot %d persisted operation(s) of %s/%s on what the removed links carried", len(forgotten), namespace, pod)
 	}
-	return warnings
+	return warnings, went
 }

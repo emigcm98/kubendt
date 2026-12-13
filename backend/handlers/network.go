@@ -281,8 +281,10 @@ func ModifyNetwork(c *gin.Context) {
 	trackRemoved := false
 	// An add redoes a link a failed modify left at one end, which makes its
 	// interface again, so it reads them too.
+	// With every address of each end, which the attributes of a link or the
+	// Topology object of a node that goes will no longer tell afterwards.
 	if hasDelete || hasScale || (hasAdd && len(request.Add.Links) > 0) {
-		if links, err := helpers.BuildLinksFromTopologyCRDs(namespace); err != nil {
+		if links, err := helpers.LinksWithEveryAddress(namespace); err != nil {
 			applog.Warnf("Modify: could not read the links before the changes: %v", err)
 		} else {
 			linksBefore, trackRemoved = links, true
@@ -420,13 +422,16 @@ func ModifyNetwork(c *gin.Context) {
 	// the other ports with it.
 	var removedEnds map[string]*helpers.RemovedEnds
 	var addedEnds map[string][]string
+	var forgotten map[string][]helpers.Forgotten
 	if trackRemoved {
-		if linksAfter, err := helpers.BuildLinksFromTopologyCRDs(namespace); err != nil {
+		if linksAfter, err := helpers.LinksWithEveryAddress(namespace); err != nil {
 			applog.Warnf("Modify: could not read the links after the changes: %v", err)
 		} else {
 			removedEnds = helpers.RemovedLinkEnds(linksBefore, linksAfter)
 			addedEnds = helpers.AddedLinkEnds(linksBefore, linksAfter)
-			warnings = append(warnings, helpers.ForgetRemovedInterfaces(namespace, removedEnds, helpers.KeptSubnetsByPod(linksBefore, linksAfter))...)
+			var forgetWarnings []types.Warning
+			forgetWarnings, forgotten = helpers.ForgetRemovedInterfaces(namespace, removedEnds, helpers.KeptSubnetsByPod(linksBefore, linksAfter))
+			warnings = append(warnings, forgetWarnings...)
 		}
 	}
 
@@ -547,6 +552,8 @@ func ModifyNetwork(c *gin.Context) {
 		}
 	}
 	if forkPath && len(removedEnds) > 0 {
+		// The routes first: a guest may not let go of an interface one still names.
+		warnings = append(warnings, helpers.ReleaseForgottenRoutes(namespace, forgotten, restartSet)...)
 		warnings = append(warnings, helpers.ReleaseRemovedInterfaces(namespace, removedEnds, restartSet)...)
 	}
 

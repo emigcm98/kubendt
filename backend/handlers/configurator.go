@@ -198,6 +198,9 @@ func ConfigureNetwork(c *gin.Context) {
 		history, historyErr := helpers.OpenPodHistory(namespace, podName)
 
 		plans := helpers.PlanActions(namespace, podName, driver, driverErr, podConfig.Actions)
+		if historyErr == nil {
+			helpers.RoutesLeaveWithInterfaces(namespace, podName, driver, plans, history.Operations())
+		}
 		// Earlier actions of this request that will run: one of them may take
 		// down the state a later one writes (an undo, a program load), and
 		// then the later one is not a duplicate of the history.

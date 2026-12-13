@@ -127,6 +127,36 @@ func leavingConfig(namespace, pod string, driver any, iface string, commands [][
 	return append(forget, commands...), nil
 }
 
+// RoutesLeaveWithInterfaces puts, ahead of each planned action that deletes
+// an interface, what takes the routes that name it out of a node that keeps
+// its routes beyond the kernel: the history forgets them with the interface,
+// and the node would go on holding them. ops is the pod's history.
+func RoutesLeaveWithInterfaces(namespace, pod string, driver any, plans []PlannedAction, ops []PersistedDriverOperation) {
+	if !drivers_meta.KeepsStaticRoutes(driver) {
+		return
+	}
+	for i := range plans {
+		p := &plans[i]
+		if p.Err != nil || p.Desc == nil || !p.Desc.RemovesIface {
+			continue
+		}
+		gone := removedBy(p.Action)
+		var forgotten []Forgotten
+		for _, op := range ops {
+			if a := opAction(op); routeLost(a, gone, nil) {
+				forgotten = append(forgotten, Forgotten{Action: a})
+			}
+		}
+		var ahead [][]string
+		for _, undo := range routeUndos(forgotten) {
+			if _, commands, err := ResolveDriverExecutionPlanForPod(namespace, pod, driver, undo); err == nil {
+				ahead = append(ahead, commands...)
+			}
+		}
+		p.Commands = append(ahead, p.Commands...)
+	}
+}
+
 // ActionOutcome is what running one planned action produced. Ran is false
 // for an action that was skipped, failed to plan, or was left untouched
 // after an abort.

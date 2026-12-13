@@ -205,3 +205,73 @@ func TestAddedLinkEnds(t *testing.T) {
 		t.Errorf("the redone link is also a removed one for r-0: %v", removed["r-0"])
 	}
 }
+
+// A dual stack end keeps its second address in the link's attributes: with
+// them merged in, the routes of both families go with the link.
+func TestRoutesOfBothFamiliesGoWithADualStackLink(t *testing.T) {
+	uid := func(n int) *int { return &n }
+	links := func() []types.LinkSpec {
+		return []types.LinkSpec{
+			{Node: "r-0", LocalIntf: "eth1", LocalIP: types.OneAddr("10.0.1.1/30"), PeerNode: "r-1", PeerIntf: "eth1", PeerIP: types.OneAddr("10.0.1.2/30"), UID: uid(1)},
+			{Node: "r-0", LocalIntf: "eth2", LocalIP: types.OneAddr("10.0.2.1/30"), PeerNode: "r-2", PeerIntf: "eth1", PeerIP: types.OneAddr("10.0.2.2/30"), UID: uid(2)},
+		}
+	}
+	attrs := map[string]LinkAttrs{
+		"r-0/eth1": {LocalAddrs: []string{"fd00:1::1/64"}, PeerAddrs: []string{"fd00:1::2/64"}},
+		// Known from the far end only, as when the far end's topology named the link.
+		"r-2/eth1": {LocalAddrs: []string{"fd00:2::2/64"}, PeerAddrs: []string{"fd00:2::1/64"}},
+	}
+	before := withExtraAddresses(links(), attrs)
+	if got := before[0].LocalIP.String() + " | " + before[0].PeerIP.String() + " | " + before[1].LocalIP.String(); got != "10.0.1.1/30, fd00:1::1/64 | 10.0.1.2/30, fd00:1::2/64 | 10.0.2.1/30, fd00:2::1/64" {
+		t.Fatalf("every address of each end: %s", got)
+	}
+	after := before[1:]
+	gone, kept := RemovedLinkEnds(before, after), KeptSubnetsByPod(before, after)
+	if n := len(gone["r-0"].Subnets); n != 2 || len(kept["r-0"]) != 2 {
+		t.Fatalf("r-0 lost %v and keeps %v, want two subnets each", gone["r-0"].Subnets, kept["r-0"])
+	}
+
+	route := func(id int64, typ string, a types.ActionEntry) PersistedDriverOperation {
+		a.Type = typ
+		return PersistedDriverOperation{ID: id, ActionType: typ, Action: a}
+	}
+	h := &PodHistory{ops: []PersistedDriverOperation{
+		route(1, "add_static_route", types.ActionEntry{DstCIDR: "10.9.0.0/16", Gateway: "10.0.1.2"}),
+		route(2, "add_static_route", types.ActionEntry{DstCIDR: "fd00:9::/64", Gateway: "fd00:1::2"}),
+		route(3, "set_default_route", types.ActionEntry{Gateway: "fd00:1::2"}),
+		// A backup through the link that stays, and a route that names the
+		// interface that went with a gateway on no subnet of it.
+		route(4, "add_static_route", types.ActionEntry{DstCIDR: "::/0", Gateway: "fd00:2::2", Distance: 200}),
+		route(5, "add_static_route", types.ActionEntry{DstCIDR: "fd00:8::/64", Gateway: "fe80::1", Device: "eth1"}),
+		route(6, "add_static_route", types.ActionEntry{DstCIDR: "fd00:7::/64", Gateway: "fe80::1", Device: "eth2"}),
+	}}
+	forgotten := h.ForgetRemoved(gone["r-0"], kept["r-0"])
+	var ids []int64
+	for _, o := range h.Operations() {
+		ids = append(ids, o.ID)
+	}
+	if len(forgotten) != 4 || !reflect.DeepEqual(ids, []int64{4, 6}) {
+		t.Errorf("forgot %v and kept %v, want the routes through eth1 gone in both families and 4 and 6 kept", forgotten, ids)
+	}
+
+	// What takes them out of a node that keeps its routes: each by its
+	// gateway, the default route as the route to everything.
+	want := []types.ActionEntry{
+		{Type: "remove_static_route", DstCIDR: "10.9.0.0/16", Gateway: "10.0.1.2"},
+		{Type: "remove_static_route", DstCIDR: "fd00:9::/64", Gateway: "fd00:1::2"},
+		{Type: "remove_static_route", DstCIDR: "::/0", Gateway: "fd00:1::2"},
+		{Type: "remove_static_route", DstCIDR: "fd00:8::/64", Gateway: "fe80::1", Device: "eth1"},
+	}
+	if got := routeUndos(forgotten); !reflect.DeepEqual(got, want) {
+		t.Errorf("undos:\n got  %+v\n want %+v", got, want)
+	}
+	// An IPv4 default route, and what is not a route or was only cut.
+	others := []Forgotten{
+		{Action: types.ActionEntry{Type: "set_default_route", Gateway: "10.0.1.2"}},
+		{Action: types.ActionEntry{Type: "replace_ip", Iface: "eth1", CIDR: "10.0.1.1/30"}},
+		{Action: types.ActionEntry{Type: "setup_bridge", Bridge: "br0", Ifaces: []string{"eth1", "eth2"}}, Cut: []string{"eth1"}},
+	}
+	if got := routeUndos(others); !reflect.DeepEqual(got, []types.ActionEntry{{Type: "remove_static_route", DstCIDR: "0.0.0.0/0", Gateway: "10.0.1.2"}}) {
+		t.Errorf("undos of the others: %+v", got)
+	}
+}

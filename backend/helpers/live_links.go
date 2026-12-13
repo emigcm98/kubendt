@@ -139,6 +139,49 @@ func AttachAddedInterfaces(namespace string, added map[string][]string, skip map
 	return warnings
 }
 
+// ReleaseForgottenRoutes takes the routes the history forgot with the removed
+// links out of the running pods that keep them beyond the kernel, a routing
+// daemon or a guest's config, on KubeNDT Meshnet's path where the pod is not
+// recreated. Left there they would be back in the table with a link that
+// brought their gateway's subnet again, and in no history. Pods in skip are
+// recreated, and nothing of it is written to the history.
+func ReleaseForgottenRoutes(namespace string, forgotten map[string][]Forgotten, skip map[string]struct{}) []types.Warning {
+	pods := make([]string, 0, len(forgotten))
+	for pod := range forgotten {
+		pods = append(pods, pod)
+	}
+	sort.Strings(pods)
+	var warnings []types.Warning
+	for _, podName := range pods {
+		undos := routeUndos(forgotten[podName])
+		if _, s := skip[podName]; s || len(undos) == 0 {
+			continue
+		}
+		pod, err := kubeclient.Clientset.CoreV1().Pods(namespace).Get(context.TODO(), podName, metav1.GetOptions{})
+		if err != nil || pod.DeletionTimestamp != nil {
+			continue
+		}
+		drv, err := GetDriverForListedPod(pod)
+		if err != nil || !drivers_meta.KeepsStaticRoutes(drv) {
+			continue
+		}
+		plans := PlanActions(namespace, podName, drv, nil, undos)
+		outcomes, _ := RunPlannedActions(namespace, podName, plans, RunOptions{})
+		var failed []string
+		for i, o := range outcomes {
+			if err := errors.Join(plans[i].Err, o.Err); err != nil {
+				applog.Warnf("Modify: could not take the route to %s via %s out of %s/%s: %v", undos[i].DstCIDR, undos[i].Gateway, namespace, podName, err)
+				failed = append(failed, undos[i].DstCIDR+" via "+undos[i].Gateway)
+			}
+		}
+		if len(failed) > 0 {
+			warnings = append(warnings, types.Warning{Node: podName, Kind: "interface_not_released",
+				Detail: fmt.Sprintf("the node still holds the routes to %s, whose link was removed; a restart clears them", strings.Join(failed, ", "))})
+		}
+	}
+	return warnings
+}
+
 // ReleaseRemovedInterfaces lets a running pod's driver drop what it held of
 // the interfaces whose links a modify removed, on KubeNDT Meshnet's path
 // where the pod is not recreated. Pods in skip are, and a pod already gone
