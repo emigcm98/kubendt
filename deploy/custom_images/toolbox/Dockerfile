@@ -10,9 +10,10 @@
 #
 # The backend execs: tshark and editcap for capture, traceroute,
 # tcptraceroute and mtr for the trace, iperf3 for throughput, ip and bridge
-# from iproute2, tc, iptables and ip6tables, tayga for NAT64; tini keeps it
-# alive over a sleep and reaps what the tools leave behind. nft is there for
-# whoever opens the toolbox shell of a node, the backend does not call it.
+# from iproute2, tc, iptables and ip6tables, tayga for NAT64, BusyBox's udhcpc
+# for the DHCP client; tini keeps it alive over a sleep and reaps what the
+# tools leave behind. nft is there for whoever opens the toolbox shell of a
+# node, the backend does not call it.
 
 # tayga, the NAT64 of the Linux routers, built from source: no Alpine release
 # carries it. Static, so the binary does not care which libc the final

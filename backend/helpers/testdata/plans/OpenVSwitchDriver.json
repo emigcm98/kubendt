@@ -65,6 +65,8 @@
     ]
   },
   "dhcp_add_pool": { "unsupported": true },
+  "dhcp_client_disable": { "unsupported": true },
+  "dhcp_client_enable": { "unsupported": true },
   "dhcp_remove_pool": { "unsupported": true },
   "disable_dnat": { "unsupported": true },
   "disable_snat": { "unsupported": true },

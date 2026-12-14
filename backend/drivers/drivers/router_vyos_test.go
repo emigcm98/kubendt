@@ -865,21 +865,41 @@ func TestVyOSDHCP(t *testing.T) {
 		t.Error("only the removal of a pool reads the node for what it leaves")
 	}
 
-	// Kea's leases as the guest gives them: a static one, one with no name
-	// and an expired one of a pool made by hand.
-	raw := `[{"ip":"192.168.10.100","state":"active","pool":"kubendt-192.168.10.0-24","domain":"lan","end":1797238645.0,"origin":"local","hostname":"h1","mac":"B6:DD:D7:6F:F0:14","start":1797238045.0,"remaining":599},
-		{"ip":"192.168.10.20","state":"active","pool":"kubendt-192.168.10.0-24","domain":"lan","end":1797238645.0,"origin":"local","hostname":"printer","mac":"7e:4f:82:fc:1b:cc","start":1797238045.0,"remaining":86400},
-		{"ip":"10.0.0.9","state":"expired","pool":"LAN","domain":null,"end":1797238045.0,"origin":"local","hostname":null,"mac":"ea:bd:78:85:4f:81","start":1797238046.0,"remaining":null}]`
-	want := capabilities.Rows{
-		{"address": "10.0.0.9", "mac": "ea:bd:78:85:4f:81", "hostname": "", "pool": "LAN", "state": "expired", "remaining": ""},
-		{"address": "192.168.10.20", "mac": "7e:4f:82:fc:1b:cc", "hostname": "printer", "pool": "192.168.10.0/24", "state": "active", "remaining": "86400"},
-		{"address": "192.168.10.100", "mac": "b6:dd:d7:6f:f0:14", "hostname": "h1", "pool": "192.168.10.0/24", "state": "active", "remaining": "599"},
+	// Kea's own answer with the guest's clock under it: a lease held, one
+	// given back, one reclaimed, one that ran out, one declined, and one of a
+	// subnet made by hand.
+	var networks map[string]interface{}
+	if err := json.Unmarshal([]byte(`{"kubendt-192.168.10.0-24":{"subnet":{"192.168.10.0/24":{"subnet-id":"3232238080","range":{"0":{"start":"192.168.10.100","stop":"192.168.10.199"}}}}},
+		"LAN":{"subnet":{"10.0.0.0/24":{"subnet-id":"7"}}}}`), &networks); err != nil {
+		t.Fatal(err)
 	}
-	if got, err := vyosDHCPLeaseRows([]byte(raw)); err != nil || !reflect.DeepEqual(got, want) {
+	raw := `{ "arguments": { "leases": [
+		{ "cltt": 1797241208, "hostname": "h1", "hw-address": "B6:DD:D7:6F:F0:14", "ip-address": "192.168.10.100", "state": 3, "subnet-id": 3232238080, "valid-lft": 0 },
+		{ "cltt": 1797241207, "hostname": "h2.", "hw-address": "7e:4f:82:fc:1b:cc", "ip-address": "192.168.10.101", "state": 0, "subnet-id": 3232238080, "valid-lft": 120 },
+		{ "cltt": 1797241000, "hostname": "", "hw-address": "02:00:00:00:00:01", "ip-address": "192.168.10.102", "state": 2, "subnet-id": 3232238080, "valid-lft": 0 },
+		{ "cltt": 1797241000, "hostname": "late", "hw-address": "02:00:00:00:00:02", "ip-address": "192.168.10.20", "state": 0, "subnet-id": 3232238080, "valid-lft": 120 },
+		{ "cltt": 1797241200, "hostname": "", "hw-address": "", "ip-address": "192.168.10.103", "state": 1, "subnet-id": 3232238080, "valid-lft": 86400 },
+		{ "cltt": 1797241200, "hostname": "printer", "hw-address": "EA:BD:78:85:4F:81", "ip-address": "10.0.0.9", "state": 0, "subnet-id": 7, "valid-lft": 600 }
+		] }, "result": 0, "text": "6 IPv4 lease(s) found." }
+
+1797241210
+`
+	want := capabilities.Rows{
+		{"address": "10.0.0.9", "mac": "ea:bd:78:85:4f:81", "hostname": "printer", "pool": "10.0.0.0/24", "state": "active", "remaining": "590"},
+		{"address": "192.168.10.20", "mac": "02:00:00:00:00:02", "hostname": "late", "pool": "192.168.10.0/24", "state": "expired", "remaining": "0"},
+		{"address": "192.168.10.101", "mac": "7e:4f:82:fc:1b:cc", "hostname": "h2", "pool": "192.168.10.0/24", "state": "active", "remaining": "117"},
+		{"address": "192.168.10.103", "mac": "", "hostname": "", "pool": "192.168.10.0/24", "state": "declined", "remaining": "86390"},
+	}
+	if got, err := vyosDHCPLeaseRows(networks, []byte(raw)); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("leases:\n got  %v, %v\n want %v", got, err, want)
 	}
-	if got, err := vyosDHCPLeaseRows([]byte(`[]`)); err != nil || len(got) != 0 {
+	none := `{ "arguments": { "leases": [ ] }, "result": 3, "text": "0 IPv4 lease(s) found." }` + "\n\n1797241210\n"
+	if got, err := vyosDHCPLeaseRows(networks, []byte(none)); err != nil || len(got) != 0 {
 		t.Errorf("no leases: got %v, %v", got, err)
+	}
+	// socat finding nobody on the socket says so and the clock still follows.
+	if _, err := vyosDHCPLeaseRows(networks, []byte("socat: No such file or directory\n\n1797241210")); err == nil {
+		t.Error("an answer that is no JSON was taken")
 	}
 }
 

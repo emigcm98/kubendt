@@ -196,7 +196,8 @@ type ActionEntry struct {
 	RangeEnd     string            `json:"range_end,omitempty" example:"192.168.1.199"`
 	StaticLeases []DHCPStaticLease `json:"static_leases,omitempty"`
 
-	// DNS server: the name a record answers for, with Addresses.
+	// The name a DNS record answers for, with Addresses, or the one a DHCP
+	// client asks under.
 	Hostname string `json:"hostname,omitempty" example:"printer.lan"`
 
 	// IS-IS: the NET of the process and a level, which is the process type

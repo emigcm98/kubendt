@@ -9,7 +9,7 @@ import (
 // What each driver offers to read, by capability.
 func TestInspectionsPerDriver(t *testing.T) {
 	want := map[string]map[string][]string{
-		"HostDriver":             {"L2Capable": {"interfaces"}, "L3Capable": {"neighbors", "routes"}},
+		"HostDriver":             {"L2Capable": {"interfaces"}, "L3Capable": {"neighbors", "routes"}, "DHCPClientCapable": {"dhcp_client"}},
 		"FaucetControllerDriver": {"L2Capable": {"interfaces"}, "L3Capable": {"neighbors", "routes"}, "SDNControllerCapable": {"datapath_ports", "datapaths", "learned_hosts"}},
 		"LinuxSwitchDriver":      {"L2Capable": {"interfaces"}, "L3Capable": {"neighbors", "routes"}, "SwitchCapable": {"bridge_fdb"}, "VLANCapable": {"vlan_ports"}, "STPCapable": {"stp_bridges", "stp_ports"}},
 		"OpenVSwitchDriver":      {"L2Capable": {"interfaces"}, "SwitchCapable": {"bridge_fdb"}, "VLANCapable": {"vlan_ports"}, "STPCapable": {"stp_bridges", "stp_ports"}, "OpenFlowCapable": {"openflow_bridges", "openflow_flows"}},

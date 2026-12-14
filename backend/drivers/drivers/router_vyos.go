@@ -1235,7 +1235,10 @@ func vyosDHCPLeftovers(cfg map[string]interface{}, subnet string) [][]string {
 	return [][]string{{"delete " + vyosDHCP}}
 }
 
-var vyosDHCPLeases = []string{"ssh_qemu", "sudo", "/usr/libexec/vyos/op_mode/dhcp.py", "show_server_leases", "--family", "inet", "--raw"}
+// Kea is asked itself, on its control socket, with the guest's clock after
+// its answer. VyOS's own leases command fails for some seconds after a host
+// gives its address back, on a lease state it does not know.
+var vyosDHCPLeases = []string{"ssh_qemu", `echo '{"command":"lease4-get-all"}' | sudo socat - UNIX-CONNECT:/run/kea/dhcp4-ctrl-socket; echo; date +%s`}
 
 // DHCPLeases reads the leases from Kea, which does not run, and is not
 // asked, with no pool.
@@ -1244,42 +1247,72 @@ func (d *VyOSRouterDriver) DHCPLeases(namespace, pod string) (capabilities.Rows,
 	if err != nil {
 		return nil, err
 	}
-	if networks, _ := cfgChild(cfg, append(strings.Fields(vyosDHCP), "shared-network-name")...); len(networks) == 0 {
+	networks, _ := cfgChild(cfg, append(strings.Fields(vyosDHCP), "shared-network-name")...)
+	if len(networks) == 0 {
 		return capabilities.Rows{}, nil
 	}
 	out, err := executor.ExecAndGet(namespace, pod, vyosDHCPLeases)
 	if err != nil {
 		return nil, fmt.Errorf("the DHCP leases could not be read: %s", strings.TrimSpace(string(out)))
 	}
-	return vyosDHCPLeaseRows(out)
+	return vyosDHCPLeaseRows(networks, out)
 }
 
-func vyosDHCPLeaseRows(raw []byte) (capabilities.Rows, error) {
-	var leases []struct {
-		IP        string   `json:"ip"`
-		MAC       string   `json:"mac"`
-		Hostname  string   `json:"hostname"`
-		Pool      string   `json:"pool"`
-		State     string   `json:"state"`
-		Remaining *float64 `json:"remaining"`
+// Kea's lease states: the ones a host holds, or refused as taken by another.
+// A lease given back or run out stays in its list for a while and is no row.
+const keaLeaseActive, keaLeaseDeclined = 0, 1
+
+// vyosDHCPLeaseRows turns Kea's leases into rows, each under the subnet its
+// number belongs to in the config, with what is left of it by the guest's
+// clock.
+func vyosDHCPLeaseRows(networks map[string]interface{}, raw []byte) (capabilities.Rows, error) {
+	text := strings.TrimSpace(string(raw))
+	cut := strings.LastIndex(text, "\n")
+	if cut < 0 {
+		return nil, fmt.Errorf("the DHCP leases could not be read: %s", text)
 	}
-	if err := json.Unmarshal(raw, &leases); err != nil {
+	now, err := strconv.ParseInt(strings.TrimSpace(text[cut+1:]), 10, 64)
+	if err != nil {
+		return nil, fmt.Errorf("the DHCP leases could not be read: %s", text)
+	}
+	var answer struct {
+		Arguments struct {
+			Leases []struct {
+				IP       string `json:"ip-address"`
+				MAC      string `json:"hw-address"`
+				Hostname string `json:"hostname"`
+				State    int    `json:"state"`
+				SubnetID int64  `json:"subnet-id"`
+				Renewed  int64  `json:"cltt"`
+				Lifetime int64  `json:"valid-lft"`
+			} `json:"leases"`
+		} `json:"arguments"`
+	}
+	if err := json.Unmarshal([]byte(text[:cut]), &answer); err != nil {
 		return nil, err
 	}
-	rows := capabilities.Rows{}
-	for _, l := range leases {
-		// A pool of ours is named after its subnet, which is what the row shows.
-		pool := l.Pool
-		if rest, ours := strings.CutPrefix(pool, vyosDHCPNetworkPrefix); ours {
-			if i := strings.LastIndex(rest, "-"); i > 0 {
-				pool = rest[:i] + "/" + rest[i+1:]
+	subnets := map[string]string{}
+	for _, name := range slices.Sorted(maps.Keys(networks)) {
+		network, _ := networks[name].(map[string]interface{})
+		held, _ := cfgChild(network, "subnet")
+		for subnet, v := range held {
+			if id, ok := cfgLeaf(v.(map[string]interface{}), "subnet-id"); ok {
+				subnets[id] = subnet
 			}
 		}
-		remaining := ""
-		if l.Remaining != nil {
-			remaining = strconv.FormatFloat(*l.Remaining, 'f', 0, 64)
+	}
+	rows := capabilities.Rows{}
+	for _, l := range answer.Arguments.Leases {
+		state, left := "active", l.Renewed+l.Lifetime-now
+		switch {
+		case l.State == keaLeaseDeclined:
+			state = "declined"
+		case l.State != keaLeaseActive:
+			continue
+		case left <= 0:
+			state, left = "expired", 0
 		}
-		rows = append(rows, capabilities.DHCPLeaseRow(l.IP, l.MAC, l.Hostname, pool, l.State, remaining))
+		rows = append(rows, capabilities.DHCPLeaseRow(l.IP, l.MAC, strings.TrimSuffix(l.Hostname, "."), subnets[strconv.FormatInt(l.SubnetID, 10)], state, strconv.FormatInt(left, 10)))
 	}
 	capabilities.SortDHCPLeases(rows)
 	return rows, nil

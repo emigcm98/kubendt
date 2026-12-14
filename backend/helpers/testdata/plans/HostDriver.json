@@ -87,6 +87,18 @@
   },
   "delete_flow": { "unsupported": true },
   "dhcp_add_pool": { "unsupported": true },
+  "dhcp_client_disable": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","i=eth1; f=/tmp/kubendt-udhcpc-$i; if [ -f $f.pid ]; then p=$(cat $f.pid); kill \"$p\" 2\u003e/dev/null; n=0; while kill -0 \"$p\" 2\u003e/dev/null \u0026\u0026 [ $n -lt 25 ]; do sleep 0.2; n=$((n+1)); done; fi; rm -f $f.pid $f.lease; ip -4 addr flush dev \"$i\" 2\u003e/dev/null; if [ -f $f.route ]; then while read -r line; do [ -z \"$line\" ] || ip -4 route replace $line; done \u003c $f.route; fi; if [ -f $f.dns ] \u0026\u0026 cmp -s $f.dns /etc/resolv.conf \u0026\u0026 [ -f /etc/resolv.conf.kubendt ]; then cat /etc/resolv.conf.kubendt \u003e /etc/resolv.conf; fi; rm -f $f.route $f.dns"]
+    ]
+  },
+  "dhcp_client_enable": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","i=eth1; h=laptop; f=/tmp/kubendt-udhcpc-$i; s=/tmp/kubendt-udhcpc.sh\nip link show \"$i\" \u003e/dev/null 2\u003e\u00261 || { echo \"$i is not an interface of the node\"; exit 1; }\ncat \u003e $s \u003c\u003c'KUBENDT'\n#!/bin/sh\nf=/tmp/kubendt-udhcpc-$interface\ncase \"$1\" in\ndeconfig)\n\tip link set \"$interface\" up\n\tip -4 addr flush dev \"$interface\"\n\trm -f $f.lease\n\t;;\nbound|renew)\n\tfor a in $(ip -4 -o addr show dev \"$interface\" | awk '{print $4}'); do\n\t\t[ \"$a\" = \"$ip/$mask\" ] || ip -4 addr del \"$a\" dev \"$interface\"\n\tdone\n\tip -4 addr replace \"$ip/$mask\" dev \"$interface\"\n\tgw=${router%% *}\n\tif [ -n \"$gw\" ]; then\n\t\t[ -f $f.route ] || ip -4 route show default | grep -v \" dev $interface\" \u003e $f.route\n\t\tip -4 route replace default via \"$gw\" dev \"$interface\"\n\tfi\n\tif [ -n \"$dns\" ]; then\n\t\t[ -f /etc/resolv.conf.kubendt ] || cp /etc/resolv.conf /etc/resolv.conf.kubendt\n\t\t{ for s in $dns; do echo \"nameserver $s\"; done; [ -z \"$domain\" ] || echo \"search $domain\"; } \u003e $f.dns\n\t\tcat $f.dns \u003e /etc/resolv.conf\n\tfi\n\tprintf 'address=%s\\ngateway=%s\\ndns=%s\\ndomain=%s\\nserver=%s\\nlease=%s\\n' \"$ip/$mask\" \"$gw\" \"$(echo $dns | tr ' ' ,)\" \"$domain\" \"$serverid\" \"$lease\" \u003e $f.lease\n\t;;\nesac\nKUBENDT\nchmod +x $s; if [ -f $f.pid ]; then p=$(cat $f.pid); kill \"$p\" 2\u003e/dev/null; n=0; while kill -0 \"$p\" 2\u003e/dev/null \u0026\u0026 [ $n -lt 25 ]; do sleep 0.2; n=$((n+1)); done; fi; rm -f $f.pid $f.lease; \nudhcpc -i \"$i\" -s $s -p $f.pid -x \"hostname:${h:-$(hostname)}\" -t 4 -T 2 -A 10 -b -R \u003e/dev/null 2\u003e\u00261 || { echo \"the DHCP client did not start on $i\"; exit 1; }\nif [ -f $f.lease ]; then echo \"$i: $(sed -n 's/^address=//p' $f.lease) from $(sed -n 's/^server=//p' $f.lease)\"; else echo \"$i: no answer yet, still asking\"; fi"]
+    ]
+  },
   "dhcp_remove_pool": { "unsupported": true },
   "disable_dnat": { "unsupported": true },
   "disable_snat": { "unsupported": true },
@@ -245,6 +257,7 @@
   "remove_vlan_subinterface": {
     "executor": "kubectl",
     "commands": [
+      ["sh","-c","i=eth1.10; f=/tmp/kubendt-udhcpc-$i; [ -f $f.pid ] || exit 0; if [ -f $f.pid ]; then p=$(cat $f.pid); kill \"$p\" 2\u003e/dev/null; n=0; while kill -0 \"$p\" 2\u003e/dev/null \u0026\u0026 [ $n -lt 25 ]; do sleep 0.2; n=$((n+1)); done; fi; rm -f $f.pid $f.lease; ip -4 addr flush dev \"$i\" 2\u003e/dev/null; if [ -f $f.route ]; then while read -r line; do [ -z \"$line\" ] || ip -4 route replace $line; done \u003c $f.route; fi; if [ -f $f.dns ] \u0026\u0026 cmp -s $f.dns /etc/resolv.conf \u0026\u0026 [ -f /etc/resolv.conf.kubendt ]; then cat /etc/resolv.conf.kubendt \u003e /etc/resolv.conf; fi; rm -f $f.route $f.dns"],
       ["ip","link","del","eth1.10"]
     ]
   },

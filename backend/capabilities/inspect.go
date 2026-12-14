@@ -80,6 +80,10 @@ type DHCPInspector interface {
 	DHCPLeases(namespace, pod string) (Rows, error)
 }
 
+type DHCPClientInspector interface {
+	DHCPClient(namespace, pod string) (Rows, error)
+}
+
 // DaemonNotRunningError is what a read answers when the daemon behind it is
 // not up on the node, a router deployed before its capability existed for
 // instance; the endpoint turns it into an empty result with a note.
@@ -183,4 +187,11 @@ func init() {
 			actions.Column{Name: "state", Label: "State"},
 			actions.Column{Name: "remaining", Label: "Remaining", Description: "Seconds until the lease ends unless the host renews it"}),
 			Run: func(c DHCPInspector, ns, pod string) (Rows, error) { return c.DHCPLeases(ns, pod) }})
+	actions.RegisterInspections[DHCPClientInspector]("DHCPClientCapable",
+		actions.Inspection[DHCPClientInspector]{ID: "dhcp_client", Label: "DHCP client", Columns: append(cols("interface", "Interface"),
+			actions.Column{Name: "state", Label: "State", Description: "bound with a lease, asking while no server has answered"},
+			actions.Column{Name: "address", Label: "Address"}, actions.Column{Name: "gateway", Label: "Gateway"}, actions.Column{Name: "dns", Label: "DNS"},
+			actions.Column{Name: "domain", Label: "Domain"}, actions.Column{Name: "server", Label: "Server"},
+			actions.Column{Name: "lease", Label: "Lease", Description: "Seconds the server granted, renewed at half of them"}),
+			Run: func(c DHCPClientInspector, ns, pod string) (Rows, error) { return c.DHCPClient(ns, pod) }})
 }
