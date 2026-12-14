@@ -32,15 +32,15 @@ VLANs and addresses:
 
 Links:
 
-| Link | Ends | Carries |
-| --- | --- | --- |
-| `h1-sw1`, `h2-sw1` | `h1 eth1`, `h2 eth1` to `sw1 eth1`, `eth2` | Access, VLAN 10 and 20 |
-| `h3-sw2`, `h4-sw2` | `h3 eth1`, `h4 eth1` to `sw2 eth1`, `eth2` | Access, VLAN 10 and 20 |
-| `trunk-sw1-sw2` | `sw1 eth3` to `sw2 eth3` | Trunk, VLANs 10 and 20 |
-| `trunk-sw2-sw3` | `sw2 eth4` to `sw3 eth1` | Trunk, VLANs 10 and 20; the side spanning tree blocks |
-| `trunk-sw3-sw1` | `sw3 eth2` to `sw1 eth4` | Trunk, VLANs 10 and 20 |
-| `r1-sw1` | `r1 eth1` to `sw1 eth5` | Trunk, the router on a stick |
-| `mgmt-sw1`, `mgmt-sw2`, `mgmt-ctrl` | `sw1 eth9` (`10.0.100.11`), `sw2 eth9` (`10.0.100.12`), `ctrl eth1` (`10.0.100.1`) to `mgmt` | The management network, outside the bridges |
+| Ends | Carries |
+| --- | --- |
+| `h1 eth1`, `h2 eth1` to `sw1 eth1`, `eth2` | Access, VLAN 10 and 20 |
+| `h3 eth1`, `h4 eth1` to `sw2 eth1`, `eth2` | Access, VLAN 10 and 20 |
+| `sw1 eth3` to `sw2 eth3` | Trunk, VLANs 10 and 20 |
+| `sw2 eth4` to `sw3 eth1` | Trunk, VLANs 10 and 20; the side spanning tree blocks |
+| `sw3 eth2` to `sw1 eth4` | Trunk, VLANs 10 and 20 |
+| `r1 eth1` to `sw1 eth5` | Trunk, the router on a stick |
+| `sw1 eth9` (`10.0.100.11`), `sw2 eth9` (`10.0.100.12`), `ctrl eth1` (`10.0.100.1`) to `mgmt` | The management network, outside the bridges |
 
 The three switches form a loop: `sw1` to `sw2`, `sw2` to `sw3`, `sw3` to `sw1`. Spanning tree runs on all three with `sw1` as root (priority 4096) and `sw2` next (8192), and the trunk costs set by hand (10 on every trunk port, 100 on `sw3`'s toward `sw2`), so the port `sw3` has toward `sw2` is the one left blocking whatever the pods' placement, and the hosts of VLAN 10 reach each other over `sw1-sw2` directly.
 
@@ -66,7 +66,7 @@ Apply them in that order. After the first two the hosts of a VLAN see each other
 - VLAN filtering on the Linux bridge comes with its first rule: `vlan_set_trunk` on `sw3 eth1` turns `vlan_filtering` on, and the bridge device itself is a port like the others, which is what the SVI step uses: `vlan_set_trunk` on `br0` lets the tagged frames of 10 and 20 reach the bridge's own interfaces `br0.10` and `br0.20`.
 - A bridge keeps what is set on it for as long as it stands: `setup_bridge` sent again adds its ports to the ones it has, `remove_interface_from_bridge` takes a port out with the VLANs and the spanning tree cost it held as one, and `teardown_bridge` takes the bridge with everything that hung from it, its VLAN interfaces and their addresses too. The interfaces that were its ports stay, with their own addresses.
 - The hosts keep one default route; the router and the SVI steps each `set_default_route` to their gateway, so the second replaces the first and a trace shows which box routes.
-- The management network is ordinary links with addresses on the switch pods' `eth9`, left out of the bridges, and it is where the OpenFlow session runs, so a capture on `mgmt-ctrl` shows it.
+- The management network is ordinary links with addresses on the switch pods' `eth9`, left out of the bridges, and it is where the OpenFlow session runs, so a capture on the link between `ctrl` and `mgmt` shows it.
 - Faucet runs no spanning tree, so the triangle's third side is closed by configuration: `sw2`'s port toward `sw3` is not in `faucet.yaml`, and an OpenFlow switch drops what its controller said nothing about. `sw3` keeps its classic spanning tree and reaches the rest through `sw1` only.
 - The OVS ports' own VLAN settings are cleared before the handover (`vlan_clear_port`), as spanning tree is: under a controller the switch does nothing by itself, the VLANs are the `native_vlan` and `tagged_vlans` of the YAML. Its `interfaces` are OpenFlow port numbers, which the OVS driver takes from the interface name, `eth3` is port 3, so a neighbour's restart does not renumber them. **Datapath ports** on `ctrl` shows them.
 - The controller's configuration is a file of the namespace's file manager: `controller_apply_config` reads it when it runs, writes it into the pod and Faucet reloads on a signal, so a restart of `ctrl` replays the last file applied. The datapath ids are set by hand (`set_datapath_id`) so the YAML can name them.
@@ -138,7 +138,7 @@ Create a namespace (e.g. `layer2-sdn` or any name you prefer).
 
   The VLANs and the SVI on `sw3` work the same, now by Faucet's flows on `sw1` and `sw2`.
 
-- Capture on the link `mgmt-ctrl` from its menu: the OpenFlow session on port 6653, packet-in and flow-mod messages while a host starts talking.
+- Capture on the link between `ctrl` and `mgmt` from its menu: the OpenFlow session on port 6653, packet-in and flow-mod messages while a host starts talking.
 
 ### 8. An ACL, live
 
@@ -162,4 +162,4 @@ Create a namespace (e.g. `layer2-sdn` or any name you prefer).
 - `controller_apply_config` fails with "not valid YAML": the file in the file manager has a tab or an indentation slip. Faucet keeps the previous one.
 - The hosts lose each other for a few seconds right after `network_conf_sdn.json`: Faucet installs its tables when the switches connect, and the hosts are learned again as they talk.
 
-> Last reviewed: 13 Dec 2026
+> Last reviewed: 14 Dec 2026

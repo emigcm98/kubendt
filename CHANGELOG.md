@@ -21,6 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Firewall rules on an OpenWrt router are rules of its own firewall, nftables, at the head of its chains, with counters its reloads do not empty.
 - Example 6 ends with a DHCP pool and a DNS server on a VyOS router, a host that takes its address from it and names for the lab.
 
+### Changed
+
+- Examples 8 to 11 name only the links that matter and mark their LANs and zones with annotations.
+
 ### Fixed
 
 - A change of NAT on the Linux and FRR routers now reaches the connections already open, which kept the translation they began with. The toolbox ships `conntrack` for it.
