@@ -20,12 +20,13 @@ import (
 type toolClass string
 
 const (
-	toolNone     toolClass = ""         // files of the pod, vtysh, custom: the pod itself
-	toolNetns    toolClass = "netns"    // ip, tc
-	toolBridge   toolClass = "bridge"   // bridge, ip with bridge options, and the ip calls of the same script
-	toolIptables toolClass = "iptables" // iptables, ip6tables
-	toolTayga    toolClass = "tayga"    // tayga, the NAT64 translator
-	toolDHCP     toolClass = "dhcp"     // udhcpc, the DHCP client, and the files it keeps where it runs
+	toolNone      toolClass = ""          // files of the pod, vtysh, custom: the pod itself
+	toolNetns     toolClass = "netns"     // ip, tc
+	toolBridge    toolClass = "bridge"    // bridge, ip with bridge options, and the ip calls of the same script
+	toolIptables  toolClass = "iptables"  // iptables, ip6tables
+	toolConntrack toolClass = "conntrack" // conntrack, which forgets tracked connections, and the iptables calls of the same script
+	toolTayga     toolClass = "tayga"     // tayga, the NAT64 translator
+	toolDHCP      toolClass = "dhcp"      // udhcpc, the DHCP client, and the files it keeps where it runs
 )
 
 var toolInToolbox sync.Map // "namespace/pod/class" -> bool
@@ -42,9 +43,10 @@ var (
 	// shows and flushes) needs iproute2's ip, which ships next to the bridge
 	// tool, so it is of that class too; a bare `type bridge` is not, busybox
 	// creates a bridge fine.
-	bridgeToolRe   = regexp.MustCompile(toolAt + `bridge(?:\s|$)|\btype bridge_slave\b|\btype bridge\s+\S|\bneigh\s+(?:add|del|change|replace)\b`)
-	iptablesToolRe = regexp.MustCompile(toolAt + `(iptables|ip6tables)(?:\s|$)`)
-	taygaToolRe    = regexp.MustCompile(toolAt + `tayga(?:\s|$)`)
+	bridgeToolRe    = regexp.MustCompile(toolAt + `bridge(?:\s|$)|\btype bridge_slave\b|\btype bridge\s+\S|\bneigh\s+(?:add|del|change|replace)\b`)
+	iptablesToolRe  = regexp.MustCompile(toolAt + `(iptables|ip6tables)(?:\s|$)`)
+	taygaToolRe     = regexp.MustCompile(toolAt + `tayga(?:\s|$)`)
+	conntrackToolRe = regexp.MustCompile(toolAt + `conntrack(?:\s|$)`)
 	// Every command of the DHCP client names udhcpc or a file of its own, and
 	// all of them go where the first one ran.
 	dhcpToolRe = regexp.MustCompile(`\budhcpc\b`)
@@ -65,6 +67,8 @@ func toolClassOf(argv []string) toolClass {
 		return toolDHCP
 	case taygaToolRe.MatchString(text):
 		return toolTayga
+	case conntrackToolRe.MatchString(text):
+		return toolConntrack
 	case iptablesToolRe.MatchString(text):
 		return toolIptables
 	case bridgeToolRe.MatchString(text):
@@ -85,10 +89,14 @@ func toolClassOfRows(rows [][]string) toolClass {
 			return toolDHCP
 		case toolTayga:
 			return toolTayga
+		case toolConntrack:
+			class = toolConntrack
 		case toolIptables:
-			class = toolIptables
+			if class != toolConntrack {
+				class = toolIptables
+			}
 		case toolBridge:
-			if class != toolIptables {
+			if class != toolIptables && class != toolConntrack {
 				class = toolBridge
 			}
 		case toolNetns:
@@ -106,6 +114,8 @@ func toolProbe(class toolClass) string {
 		return "udhcpc"
 	case toolTayga:
 		return "tayga"
+	case toolConntrack:
+		return "conntrack"
 	case toolIptables:
 		return "iptables"
 	case toolBridge:

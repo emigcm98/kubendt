@@ -10,15 +10,12 @@ func TestNATBaseStructuredCommands(t *testing.T) {
 	var nat NATBase
 
 	if got, want := nat.DisableSNAT("eth0", false),
-		[][]string{{"iptables", "-t", "nat", "-D", "POSTROUTING", "-o", "eth0", "-j", "MASQUERADE"}}; !reflect.DeepEqual(got, want) {
+		[][]string{{"sh", "-c", "iptables -t nat -D POSTROUTING -o eth0 -j MASQUERADE && " + natForget}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("DisableSNAT:\n got  %v\n want %v", got, want)
 	}
 
 	if got, want := nat.DisableDNAT("eth0", 8080, "10.0.0.5", 80, "tcp", false),
-		[][]string{{
-			"iptables", "-t", "nat", "-D", "PREROUTING", "-i", "eth0", "-p", "tcp",
-			"--dport", "8080", "-j", "DNAT", "--to-destination", "10.0.0.5:80",
-		}}; !reflect.DeepEqual(got, want) {
+		[][]string{{"sh", "-c", "iptables -t nat -D PREROUTING -i eth0 -p tcp --dport 8080 -j DNAT --to-destination 10.0.0.5:80 && " + natForget}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("DisableDNAT:\n got  %v\n want %v", got, want)
 	}
 }
@@ -31,9 +28,11 @@ func TestNATBaseIdempotentCommands(t *testing.T) {
 	if len(snat) != 1 || len(snat[0]) != 3 || snat[0][0] != "sh" || snat[0][1] != "-c" {
 		t.Fatalf("EnableSNAT shape unexpected: %v", snat)
 	}
+	// A rule that is added forgets the tracked connections, one that was
+	// there does not.
 	if !strings.Contains(snat[0][2], "MASQUERADE") ||
 		!strings.Contains(snat[0][2], "-C POSTROUTING") ||
-		!strings.Contains(snat[0][2], "-A POSTROUTING") {
+		!strings.HasSuffix(snat[0][2], "-A POSTROUTING -o eth0 -j MASQUERADE && "+natForget+"; }") {
 		t.Errorf("EnableSNAT missing idempotent check/add: %q", snat[0][2])
 	}
 
@@ -50,15 +49,15 @@ func TestNATBaseIdempotentCommands(t *testing.T) {
 func TestNATBaseIPv6(t *testing.T) {
 	var nat NATBase
 	if got, want := nat.DisableSNAT("eth2", true),
-		[][]string{{"ip6tables", "-t", "nat", "-D", "POSTROUTING", "-o", "eth2", "-j", "MASQUERADE"}}; !reflect.DeepEqual(got, want) {
+		[][]string{{"sh", "-c", "ip6tables -t nat -D POSTROUTING -o eth2 -j MASQUERADE && " + natForget}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("DisableSNAT v6:\n got  %v\n want %v", got, want)
 	}
 	if got, want := nat.DisableDNAT("eth2", 8080, "fd00:20::10", 80, "tcp", true),
-		[][]string{{"ip6tables", "-t", "nat", "-D", "PREROUTING", "-i", "eth2", "-p", "tcp", "--dport", "8080", "-j", "DNAT", "--to-destination", "[fd00:20::10]:80"}}; !reflect.DeepEqual(got, want) {
+		[][]string{{"sh", "-c", "ip6tables -t nat -D PREROUTING -i eth2 -p tcp --dport 8080 -j DNAT --to-destination [fd00:20::10]:80 && " + natForget}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("DisableDNAT v6:\n got  %v\n want %v", got, want)
 	}
 	snat := nat.EnableSNAT("eth2", true)[0][2]
-	if !strings.HasPrefix(snat, "ip6tables -t nat -C POSTROUTING -o eth2") || !strings.Contains(snat, "|| ip6tables -t nat -A POSTROUTING") {
+	if !strings.HasPrefix(snat, "ip6tables -t nat -C POSTROUTING -o eth2") || !strings.Contains(snat, "|| { ip6tables -t nat -A POSTROUTING -o eth2 -j MASQUERADE && "+natForget+"; }") {
 		t.Errorf("EnableSNAT v6: %q", snat)
 	}
 	dnat := nat.EnableDNAT("eth2", 8080, "fd00:20::10", 80, "tcp", true)[0][2]

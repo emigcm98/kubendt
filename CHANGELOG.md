@@ -12,12 +12,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A `dhcp_leases` inspection, with the host, the pool and the time left of every lease.
 - DNS server on the VyOS router: `dns_set_server` and `dns_add_host`, with their removals, for names given by hand and those of the DHCP leases.
 - A DHCP client on hosts: `dhcp_client_enable` and `dhcp_client_disable`, for an interface that takes its address, gateway and resolver from a server, and a `dhcp_client` inspection with its lease.
-- OpenWrt as a router node: the `OpenWrtRouterDriver` and its image, `ghcr.io/emigcm98/kubendt-openwrt`, with FRR from OpenWrt's packages behind the routing and firewall actions of the FRR router.
+- OpenWrt as a router node: the `OpenWrtRouterDriver` and its image, `ghcr.io/emigcm98/kubendt-openwrt`, with FRR from OpenWrt's packages behind the routing actions of the FRR router.
 - An OpenWrt router keeps its interfaces in its own configuration: the addresses its links declare, the ones set on them, its VLAN subinterfaces and its bridges are sections of `/etc/config/network`. Its bridges take no VLAN filtering or spanning tree.
 - NAT on an OpenWrt router is its own firewall's: source NAT and port forwards are zones and redirects of `/etc/config/firewall`.
 - DHCP and DNS servers on the OpenWrt router, with the actions and the `dhcp_leases` inspection of the VyOS ones, kept as sections of `/etc/config/dhcp` for its dnsmasq.
 - Example 12, a home and an office behind a provider with OpenWrt routers: DHCP, DNS, NAT, a port forward and a guests' network, all from public images.
 - WireGuard on the OpenWrt router: `wg_add_interface` and `wg_add_peer`, with their removals, and the `wg_interfaces` and `wg_peers` inspections. The workers' kernel has to carry the `wireguard` module.
+- Firewall rules on an OpenWrt router are rules of its own firewall, nftables, at the head of its chains, with counters its reloads do not empty.
+
+### Fixed
+
+- A change of NAT on the Linux and FRR routers now reaches the connections already open, which kept the translation they began with. The toolbox ships `conntrack` for it.
 
 ## [1.17.0] - 2026-12-13
 

@@ -540,3 +540,136 @@ func TestOpenWrtWireGuard(t *testing.T) {
 		t.Errorf("the image's Dockerfile installs no wireguard-tools: %v", err)
 	}
 }
+
+// The firewall rules are fw4's own, nftables, kept in files it includes at
+// the head of its chains and counted by counters a reload leaves alone.
+func TestOpenWrtFirewall(t *testing.T) {
+	d := NewOpenWrtRouterDriver()
+	rule := capabilities.FirewallRule{Chain: "forward", Number: 10, Action: "drop", InIface: "wg0", OutIface: "eth2.20", Source: "10.8.0.3/32", Destination: "10.20.20.7/24",
+		Protocol: "tcp", DstPort: 443, States: []string{"new", "established"}}
+	scripts := map[string][][]string{
+		"add":        d.AddFirewallRule(rule),
+		"add6":       d.AddFirewallRule(capabilities.FirewallRule{V6: true, Chain: "input", Number: 5, Action: "reject", Protocol: "icmp", Source: "fd00::/64"}),
+		"remove":     d.RemoveFirewallRule(false, "forward", 10),
+		"policy":     d.SetFirewallPolicy(true, "forward", "drop"),
+		"policy_off": d.SetFirewallPolicy(false, "output", "accept"),
+	}
+	for name, rows := range scripts {
+		if len(rows) != 1 || rows[0][0] != "sh" || !strings.HasPrefix(rows[0][2], uciRulesLib+capabilities.BridgeNetfilterOff) {
+			t.Errorf("%s is not one script over the rules' library: %q", name, rows)
+			continue
+		}
+		cmd := exec.Command("sh", "-n")
+		cmd.Stdin = strings.NewReader(rows[0][2])
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("%s is not a shell script: %v: %s", name, err, out)
+		}
+	}
+	body := func(name string) string {
+		return strings.TrimPrefix(scripts[name][0][2], uciRulesLib+capabilities.BridgeNetfilterOff+"\n")
+	}
+	for name, c := range map[string]struct{ in, want string }{
+		"a rule in nftables' words, a network without its host bits": {body("add"), `fwset forward 10 4 drop 'meta nfproto ipv4 iifname "wg0" oifname "eth2.20" ip saddr 10.8.0.3/32 ip daddr 10.20.20.0/24 tcp dport 443 ct state new,established'`},
+		"written anew it counts from nothing":                        {body("add"), "fwinit; nft reset counter inet fw4 $(fwname forward 4 10) >/dev/null 2>&1\n"},
+		"the other family has its own words":                         {body("add6"), `fwset input 5 6 reject 'meta nfproto ipv6 ip6 saddr fd00::/64 meta l4proto ipv6-icmp'`},
+		"removed, its counter goes after the rule":                   {body("remove"), "fwinit; fwset forward 10 4 || exit 1\nnft delete counter inet fw4 $(fwname forward 4 10) 2>/dev/null; true"},
+		"a policy of drop is the family's last rule":                 {body("policy"), "fwinit; fwset forward 99999 6 drop 'meta nfproto ipv6'"},
+		"one of accept is that rule gone":                            {body("policy_off"), "fwinit; fwset output 99999 4 || exit 1\n"},
+	} {
+		if !strings.Contains(c.in, c.want) {
+			t.Errorf("%s: no %q in\n%s", name, c.want, c.in)
+		}
+	}
+	for name, want := range map[string]string{
+		"fw4 includes a file per chain at its head":   `uci set firewall.$s.position=chain-prepend; uci set firewall.$s.chain=$c`,
+		"and the counters ahead of the chains":        `if [ $c = objects ]; then uci set firewall.$s.position=table-prepend`,
+		"the rules go in by number, then family":      `sort -n -k1,1 -k2,2 $fw/$c | while read -r n f v m; do`,
+		"each with a counter of its own and its name": `echo "$m counter name \"$o\" $v comment \"kubendt-$f-${o##*_}\""`,
+		"fw4 is asked before it is loaded":            `if ferr=$(fw4 check 2>&1 >/dev/null); then rm -f $fw/$1.was; /etc/init.d/firewall reload >/dev/null 2>&1; return 0; fi`,
+		"a rule it will not take leaves the others":   `mv $fw/$1.was $fw/$1; fwgen; echo "the firewall did not take it: $ferr"; return 1`,
+	} {
+		if !strings.Contains(uciRulesLib, want) {
+			t.Errorf("%s: no %q in the library", name, want)
+		}
+	}
+	if got := nftMatch(capabilities.FirewallRule{Chain: "output", Protocol: "udp", Destination: "9.9.9.9"}); got != "meta nfproto ipv4 ip daddr 9.9.9.9 meta l4proto udp" {
+		t.Errorf("a protocol with no port: %s", got)
+	}
+
+	// The three chains as nftables lists them and the counters: two numbered
+	// rules and fw4's own in forward, a policy of drop for IPv6 there, and
+	// nothing of ours in input or output.
+	out := `== forward
+table inet fw4 {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		iifname "wg0" oifname "eth2.20" ip saddr 10.8.0.3 tcp dport 443 ct state established,new counter name "kubendt_4_forward_10" drop comment "kubendt-4-10"
+		meta nfproto ipv4 iifname "eth1" counter name "kubendt_4_forward_20" reject with icmp port-unreachable comment "kubendt-4-20"
+		meta nfproto ipv6 counter name "kubendt_6_forward_policy" drop comment "kubendt-6-policy"
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle forwarded flows"
+		iifname "eth0" jump forward_cluster comment "!fw4: Handle cluster IPv4/IPv6 forward traffic"
+	}
+}
+== input
+table inet fw4 {
+	chain input {
+		type filter hook input priority filter; policy accept;
+		iif "lo" accept comment "!fw4: Accept traffic from loopback"
+		ip daddr 192.168.1.1 udp dport 53 counter packets 7 bytes 420 accept comment "!fw4: DNS answers"
+	}
+}
+== output
+table inet fw4 {
+	chain output {
+		type filter hook output priority filter; policy accept;
+	}
+}
+== counters
+table inet fw4 {
+	counter kubendt_4_forward_10 {
+		packets 3 bytes 252
+	}
+	counter kubendt_4_forward_20 {
+		packets 0 bytes 0
+	}
+	counter kubendt_6_forward_policy {
+		packets 12 bytes 960
+	}
+}
+`
+	row := func(family, chain, rule, match, action, packets, bytes string) map[string]string {
+		return map[string]string{"family": family, "chain": chain, "rule": rule, "match": match, "action": action, "packets": packets, "bytes": bytes}
+	}
+	want := capabilities.Rows{
+		row("4", "forward", "policy", "", "accept", "", ""),
+		row("6", "forward", "policy", "", "drop", "12", "960"),
+		row("4", "forward", "10", `iifname "wg0" oifname "eth2.20" ip saddr 10.8.0.3 tcp dport 443 ct state established,new`, "drop", "3", "252"),
+		row("4", "forward", "20", `iifname "eth1"`, "reject", "0", "0"),
+		row("", "forward", "", "ct state vmap { established : accept, related : accept }", "", "", ""),
+		row("", "forward", "", `iifname "eth0"`, "jump forward_cluster", "", ""),
+		row("4", "input", "policy", "", "accept", "", ""),
+		row("6", "input", "policy", "", "accept", "", ""),
+		row("", "input", "", `iif "lo"`, "accept", "", ""),
+		row("", "input", "", "ip daddr 192.168.1.1 udp dport 53", "accept", "7", "420"),
+		row("4", "output", "policy", "", "accept", "", ""),
+		row("6", "output", "policy", "", "accept", "", ""),
+	}
+	got := uciFirewallRows(out)
+	if !reflect.DeepEqual(got, want) {
+		for i := 0; i < len(got) || i < len(want); i++ {
+			var g, w map[string]string
+			if i < len(got) {
+				g = got[i]
+			}
+			if i < len(want) {
+				w = want[i]
+			}
+			if !reflect.DeepEqual(g, w) {
+				t.Errorf("row %d:\n got  %v\n want %v", i, g, w)
+			}
+		}
+	}
+	if rows := uciFirewallRows(""); len(rows) != 0 {
+		t.Errorf("a firewall that does not answer: %v", rows)
+	}
+}

@@ -31,7 +31,7 @@ func ruleAfterScript(tool, chain string, number int) string {
 // Kubernetes workers load br_netfilter, so the frames a node bridges would
 // cross its FORWARD chain, which a Linux box without that module does not
 // do. A node with a firewall turns it off in its netns where it may.
-const bridgeNetfilterOff = `for f in iptables ip6tables; do p=/proc/sys/net/bridge/bridge-nf-call-$f; if [ -w $p ]; then echo 0 > $p || :; fi; done`
+const BridgeNetfilterOff = `for f in iptables ip6tables; do p=/proc/sys/net/bridge/bridge-nf-call-$f; if [ -w $p ]; then echo 0 > $p || :; fi; done`
 
 // An interface name may hold any character but whitespace, ':' and '/', so
 // it is quoted for the script; the other values are checked to be safe.
@@ -72,7 +72,7 @@ func iptablesRuleSpec(r FirewallRule) []string {
 func (FirewallBase) AddFirewallRule(r FirewallRule) [][]string {
 	t, c := natTool(r.V6), iptablesChain(r.Chain)
 	script := fmt.Sprintf(`%s; set -- %s; i=$(%s); if [ -n "$i" ]; then %s -R %s "$i" "$@"; else p=$(%s); if [ -n "$p" ]; then %s -I %s "$p" "$@"; else %s -A %s "$@"; fi; fi`,
-		bridgeNetfilterOff, strings.Join(iptablesRuleSpec(r), " "), ruleIndexScript(t, c, r.Number), t, c,
+		BridgeNetfilterOff, strings.Join(iptablesRuleSpec(r), " "), ruleIndexScript(t, c, r.Number), t, c,
 		ruleAfterScript(t, c, r.Number), t, c, t, c)
 	return [][]string{{"sh", "-c", script}}
 }
@@ -83,7 +83,7 @@ func (FirewallBase) RemoveFirewallRule(v6 bool, chain string, number int) [][]st
 }
 
 func (FirewallBase) SetFirewallPolicy(v6 bool, chain, policy string) [][]string {
-	return [][]string{{"sh", "-c", fmt.Sprintf("%s; %s -P %s %s", bridgeNetfilterOff, natTool(v6), iptablesChain(chain), strings.ToUpper(policy))}}
+	return [][]string{{"sh", "-c", fmt.Sprintf("%s; %s -P %s %s", BridgeNetfilterOff, natTool(v6), iptablesChain(chain), strings.ToUpper(policy))}}
 }
 
 // parseFirewallRules reads `iptables -v -S` of the filter table: a policy
