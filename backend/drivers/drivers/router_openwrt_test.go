@@ -156,8 +156,8 @@ func TestOpenWrtUCI(t *testing.T) {
 	// A bridge torn down takes its sections and gives each port one, and FRR
 	// lets go of it as on the FRR router. One made with ip goes the Linux way.
 	down := d.TeardownBridge("br0")
-	if len(down) != 2 || !strings.Contains(down[0][2], `[ -n "$d" ] || { ip link set "$b" down; ip link del "$b" type bridge; exit; }`) ||
-		!strings.Contains(down[0][2], `for p in $ports; do [ ! -d "/sys/class/net/$p" ] || adopt "$p"; done; apply`) || !reflect.DeepEqual(down[1:], frr.ReleaseInterface("br0")) {
+	if len(down) != 3 || !strings.Contains(down[0][2], `[ -n "$d" ] || { ip link set "$b" down; ip link del "$b" type bridge; exit; }`) ||
+		!strings.Contains(down[0][2], `for p in $ports; do [ ! -d "/sys/class/net/$p" ] || adopt "$p"; done; apply`) || !reflect.DeepEqual(down[1:2], frr.ReleaseInterface("br0")) || !reflect.DeepEqual(down[2:], uciForgetNAT("br0")) {
 		t.Errorf("teardown_bridge: %q", down)
 	}
 	if out, err := func() ([]byte, error) {
@@ -171,11 +171,11 @@ func TestOpenWrtUCI(t *testing.T) {
 	// Removing a subinterface, and an interface whose link went: the section
 	// first or with it, and FRR lets go as on the FRR router.
 	rm := d.RemoveVLANSubinterface("eth1", 10)
-	if len(rm) != 2 || !strings.Contains(rm[0][2], `i=eth1.10; s=$(sec "$i"); [ -n "$s" ] || { ip link del "$i"; exit; }`) || !reflect.DeepEqual(rm[1:], frr.ReleaseInterface("eth1.10")) {
+	if len(rm) != 3 || !strings.Contains(rm[0][2], `i=eth1.10; s=$(sec "$i"); [ -n "$s" ] || { ip link del "$i"; exit; }`) || !reflect.DeepEqual(rm[1:2], frr.ReleaseInterface("eth1.10")) || !reflect.DeepEqual(rm[2:], uciForgetNAT("eth1.10")) {
 		t.Errorf("remove subinterface: %q", rm)
 	}
 	gone := d.ReleaseInterface("eth1")
-	if len(gone) != 2 || !reflect.DeepEqual(gone[:1], frr.ReleaseInterface("eth1")) || !strings.Contains(gone[1][2], `.device='eth1\(\.[0-9]*\)\{0,1\}'$`) || !strings.HasSuffix(gone[1][2], `o=$(bof eth1); [ -z "$o" ] || { uci del_list network.$o.ports=eth1; changed=1; }; apply`) {
+	if len(gone) != 3 || !reflect.DeepEqual(gone[2:], uciForgetNAT("eth1")) || !reflect.DeepEqual(gone[:1], frr.ReleaseInterface("eth1")) || !strings.Contains(gone[1][2], `.device='eth1\(\.[0-9]*\)\{0,1\}'$`) || !strings.HasSuffix(gone[1][2], `o=$(bof eth1); [ -z "$o" ] || { uci del_list network.$o.ports=eth1; changed=1; }; apply`) {
 		t.Errorf("release: %q", gone)
 	}
 	for name, rows := range map[string][][]string{"remove subinterface": rm[:1], "release": gone[1:]} {
@@ -214,5 +214,108 @@ func TestOpenWrtDeclinesWhatItsBridgesCannotKeep(t *testing.T) {
 		if got, want := desc.Supports(d), typ == "setup_bridge"; got != want {
 			t.Errorf("%s supported on OpenWrt: %v", typ, got)
 		}
+	}
+}
+
+// NAT is the firewall's zones and redirects: one script each over its
+// library, the zone of an interface made when it has none.
+func TestOpenWrtNAT(t *testing.T) {
+	d := NewOpenWrtRouterDriver()
+	scripts := map[string][][]string{
+		"enable_snat":   d.EnableSNAT("eth2", false),
+		"enable_snat6":  d.EnableSNAT("eth2", true),
+		"disable_snat":  d.DisableSNAT("eth2", false),
+		"enable_dnat":   d.EnableDNAT("eth2", 8080, "192.168.1.10", 80, "tcp", false),
+		"enable_dnat6":  d.EnableDNAT("eth2", 8080, "FD00:0:0:1:0::10", 80, "tcp", true),
+		"disable_dnat":  d.DisableDNAT("eth2", 8080, "192.168.1.10", 80, "tcp", false),
+		"forget_device": uciForgetNAT("eth2"),
+	}
+	for name, rows := range scripts {
+		if len(rows) != 1 || rows[0][0] != "sh" || !strings.HasPrefix(rows[0][2], uciFirewallLib) {
+			t.Errorf("%s is not one script over the firewall's library: %q", name, rows)
+			continue
+		}
+		cmd := exec.Command("sh", "-n")
+		cmd.Stdin = strings.NewReader(rows[0][2])
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("%s is not a shell script: %v: %s", name, err, out)
+		}
+	}
+	body := func(name string) string { return strings.TrimPrefix(scripts[name][0][2], uciFirewallLib) }
+	for name, c := range map[string]struct{ in, want string }{
+		"a family masquerades by its own option":              {body("enable_snat"), "i=eth2; o=masq\n"},
+		"and the other by its own":                            {body("enable_snat6"), "i=eth2; o=masq6\n"},
+		"the firewall is asked whether it took it":            {body("enable_snat6"), `grep -q "nfproto ipv6 masquerade"`},
+		"a port forward is a section of its own":              {body("enable_dnat"), "i=eth2; r=kubendt_dnat_eth2_tcp_8080_4\n"},
+		"with its destination as it is to be compared":        {body("enable_dnat"), `want="DNAT $zn ipv4 tcp 8080 192.168.1.10 80"`},
+		"an IPv6 one is written the way the kernel does":      {body("enable_dnat6"), `want="DNAT $zn ipv6 tcp 8080 fd00:0:0:1::10 80"`},
+		"and is another section than the IPv4 one":            {body("enable_dnat6"), "r=kubendt_dnat_eth2_tcp_8080_6\n"},
+		"an interface that is not there takes no zone":        {body("enable_snat"), "o=masq\n" + uciNoInterface + `zoned "$i"`},
+		"nor a port forward":                                  {body("enable_dnat"), "_4\n" + uciNoInterface + `zoned "$i"`},
+		"removed, its zone goes when nothing is left":         {body("disable_dnat"), `unzone "$i"; fapply`},
+		"a device that went takes only the zones made for it": {body("forget_device"), `s/^firewall\.\(kubendt_[^.=]*\)=zone$/\1/p`},
+		"its subinterfaces' with it":                          {body("forget_device"), `in *" $i "*|*" $i."*) ;;`},
+	} {
+		if !strings.Contains(c.in, c.want) {
+			t.Errorf("%s: no %q in\n%s", name, c.want, c.in)
+		}
+	}
+	// A zone's name takes eleven characters, a device's fifteen.
+	if !strings.Contains(uciFirewallLib, `[ ${#zn} -le 11 ] || zn=k$(printf %s "$1" | md5sum | cut -c1-8)`) {
+		t.Error("a long device name is not shortened for its zone")
+	}
+	if got := uciRedirect("eth1.10", 53, "udp", true); got != "kubendt_dnat_eth1_10_udp_53_6" {
+		t.Errorf("a subinterface's port forward: %s", got)
+	}
+
+	// The firewall's configuration as uci shows it: the image's zone for the
+	// pod's own interface, masquerading, one made for eth2 with both
+	// families, one over two devices with none, and two port forwards.
+	out := `firewall.cfg01e63d=defaults
+firewall.cfg01e63d.input='ACCEPT'
+firewall.cfg02dc81=zone
+firewall.cfg02dc81.name='cluster'
+firewall.cfg02dc81.device='eth0'
+firewall.cfg02dc81.input='REJECT'
+firewall.cfg02dc81.masq='1'
+firewall.kubendt_eth2=zone
+firewall.kubendt_eth2.name='eth2'
+firewall.kubendt_eth2.device='eth2'
+firewall.kubendt_eth2.masq='1'
+firewall.kubendt_eth2.masq6='1'
+firewall.byhand=zone
+firewall.byhand.name='lan'
+firewall.byhand.device='eth1' 'br0'
+firewall.kubendt_dnat_eth2_tcp_8080_4=redirect
+firewall.kubendt_dnat_eth2_tcp_8080_4.target='DNAT'
+firewall.kubendt_dnat_eth2_tcp_8080_4.src='eth2'
+firewall.kubendt_dnat_eth2_tcp_8080_4.family='ipv4'
+firewall.kubendt_dnat_eth2_tcp_8080_4.proto='tcp'
+firewall.kubendt_dnat_eth2_tcp_8080_4.src_dport='8080'
+firewall.kubendt_dnat_eth2_tcp_8080_4.dest_ip='192.168.1.10'
+firewall.kubendt_dnat_eth2_tcp_8080_4.dest_port='80'
+firewall.six=redirect
+firewall.six.target='DNAT'
+firewall.six.src='lan'
+firewall.six.family='ipv6'
+firewall.six.proto='udp'
+firewall.six.src_dport='53'
+firewall.six.dest_ip='fd00::10'
+firewall.six.dest_port='5353'
+firewall.other=redirect
+firewall.other.target='SNAT'
+`
+	want := capabilities.Rows{
+		{"family": "4", "chain": "source", "rule": "out eth0, masquerade"},
+		{"family": "4", "chain": "source", "rule": "out eth2, masquerade"},
+		{"family": "6", "chain": "source", "rule": "out eth2, masquerade"},
+		{"family": "4", "chain": "destination", "rule": "in eth2, tcp port 8080, to 192.168.1.10:80"},
+		{"family": "6", "chain": "destination", "rule": "in eth1, br0, udp port 53, to [fd00::10]:5353"},
+	}
+	if got := uciNATRules(out); !reflect.DeepEqual(got, want) {
+		t.Errorf("NAT rules:\n got  %v\n want %v", got, want)
+	}
+	if got := uciNATRules("firewall.cfg01e63d=defaults\n"); len(got) != 0 {
+		t.Errorf("no NAT: %v", got)
 	}
 }
