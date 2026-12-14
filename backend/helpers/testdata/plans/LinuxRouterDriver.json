@@ -98,6 +98,8 @@
     ]
   },
   "delete_flow": { "unsupported": true },
+  "dhcp_add_pool": { "unsupported": true },
+  "dhcp_remove_pool": { "unsupported": true },
   "disable_dnat": {
     "executor": "kubectl",
     "commands": [
@@ -110,6 +112,10 @@
       ["iptables","-t","nat","-D","POSTROUTING","-o","eth0","-j","MASQUERADE"]
     ]
   },
+  "dns_add_host": { "unsupported": true },
+  "dns_remove_host": { "unsupported": true },
+  "dns_remove_server": { "unsupported": true },
+  "dns_set_server": { "unsupported": true },
   "enable_dnat": {
     "executor": "kubectl",
     "commands": [

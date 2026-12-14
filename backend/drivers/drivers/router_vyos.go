@@ -1,9 +1,11 @@
 package drivers
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net"
 	"regexp"
 	"slices"
 	"sort"
@@ -40,6 +42,9 @@ var _ capabilities.RouterAdvertCapable = (*VyOSRouterDriver)(nil)
 var _ capabilities.RouterAdvertInspector = (*VyOSRouterDriver)(nil)
 var _ capabilities.VRRPCapable = (*VyOSRouterDriver)(nil)
 var _ capabilities.VRRPInspector = (*VyOSRouterDriver)(nil)
+var _ capabilities.DHCPServerCapable = (*VyOSRouterDriver)(nil)
+var _ capabilities.DHCPInspector = (*VyOSRouterDriver)(nil)
+var _ capabilities.DNSServerCapable = (*VyOSRouterDriver)(nil)
 var _ capabilities.StaticRouteMonitor = (*VyOSRouterDriver)(nil)
 var _ capabilities.DefaultRouteMonitor = (*VyOSRouterDriver)(nil)
 var _ capabilities.VtyshRunner = (*VyOSRouterDriver)(nil)
@@ -213,7 +218,7 @@ var vyosInterfaceNodes = [][]string{
 // takes the bindings and leaves them, and nothing is ever bound to a policy
 // that is gone. And the default route kept to its own place.
 func (VyOSRouterDriver) LeavesLeftovers(a types.ActionEntry) bool {
-	return a.Type == "bgp_remove_router" || a.Type == "set_default_route" || a.Type == "remove_default_route"
+	return a.Type == "bgp_remove_router" || a.Type == "set_default_route" || a.Type == "remove_default_route" || a.Type == "dhcp_remove_pool"
 }
 
 func (d VyOSRouterDriver) LeftoverCommands(namespace, pod string, a types.ActionEntry) [][]string {
@@ -226,6 +231,9 @@ func (d VyOSRouterDriver) LeftoverCommands(namespace, pod string, a types.Action
 	}
 	if a.Type == "bgp_remove_router" {
 		return vyosPolicyLeftovers(cfg)
+	}
+	if a.Type == "dhcp_remove_pool" {
+		return vyosDHCPLeftovers(cfg, a.CIDR)
 	}
 	return vyosDefaultRouteLeftovers(cfg, a)
 }
@@ -1162,6 +1170,163 @@ func vyosVRRPGroups(cfg map[string]interface{}, state []byte) (capabilities.Rows
 	}
 	capabilities.SortVRRPGroups(rows)
 	return rows, nil
+}
+
+// ─── DHCP server ─────────────────────────────────────────────────────────────
+// A pool is a shared network of its own, named after its subnet, so one is
+// written and removed without a look at the others.
+
+const vyosDHCP = "service dhcp-server"
+
+const vyosDHCPNetworkPrefix = "kubendt-"
+
+func vyosDHCPNetwork(subnet string) string {
+	return vyosDHCPNetworkPrefix + strings.ReplaceAll(subnet, "/", "-")
+}
+
+// DHCPAddPool writes the pool whole. Kea wants a number for each subnet, and
+// the network address as one is a number no other subnet has. A static lease
+// is named after its host, which is the name the lease then carries.
+func (VyOSRouterDriver) DHCPAddPool(p capabilities.DHCPPool) [][]string {
+	network := vyosDHCP + " shared-network-name " + vyosDHCPNetwork(p.Subnet)
+	subnet := network + " subnet " + p.Subnet
+	ip, _, _ := net.ParseCIDR(p.Subnet)
+	cmds := [][]string{{"delete " + network}, {fmt.Sprintf("set %s subnet-id %d", subnet, binary.BigEndian.Uint32(ip.To4()))}}
+	if p.RangeStart != "" {
+		cmds = append(cmds, []string{"set " + subnet + " range 0 start " + p.RangeStart}, []string{"set " + subnet + " range 0 stop " + p.RangeEnd})
+	}
+	if p.Gateway != "" {
+		cmds = append(cmds, []string{"set " + subnet + " option default-router " + p.Gateway})
+	}
+	for _, server := range p.DNSServers {
+		cmds = append(cmds, []string{"set " + subnet + " option name-server " + server})
+	}
+	if p.Domain != "" {
+		cmds = append(cmds, []string{"set " + subnet + " option domain-name " + p.Domain})
+	}
+	if p.Lifetime > 0 {
+		cmds = append(cmds, []string{fmt.Sprintf("set %s lease %d", subnet, p.Lifetime)})
+	}
+	for _, l := range p.Static {
+		mapping := subnet + " static-mapping " + l.Hostname
+		cmds = append(cmds, []string{"set " + mapping + " mac " + l.MAC}, []string{"set " + mapping + " ip-address " + l.Address})
+	}
+	// The names of the leases reach the DNS server through the hosts file.
+	return append(cmds, []string{"set " + vyosDHCP + " hostfile-update"})
+}
+
+func (VyOSRouterDriver) DHCPRemovePool(subnet string) [][]string {
+	return [][]string{{"delete " + vyosDHCP + " shared-network-name " + vyosDHCPNetwork(subnet)}}
+}
+
+// vyosDHCPLeftovers takes the server out with its last pool, since VyOS
+// refuses the commit that leaves one with no shared network.
+func vyosDHCPLeftovers(cfg map[string]interface{}, subnet string) [][]string {
+	server, ok := cfgChild(cfg, strings.Fields(vyosDHCP)...)
+	if !ok {
+		return nil
+	}
+	networks, _ := cfgChild(server, "shared-network-name")
+	for name := range networks {
+		if name != vyosDHCPNetwork(subnet) {
+			return nil
+		}
+	}
+	return [][]string{{"delete " + vyosDHCP}}
+}
+
+var vyosDHCPLeases = []string{"ssh_qemu", "sudo", "/usr/libexec/vyos/op_mode/dhcp.py", "show_server_leases", "--family", "inet", "--raw"}
+
+// DHCPLeases reads the leases from Kea, which does not run, and is not
+// asked, with no pool.
+func (d *VyOSRouterDriver) DHCPLeases(namespace, pod string) (capabilities.Rows, error) {
+	cfg, err := vyosRetrieveConfig(namespace, pod)
+	if err != nil {
+		return nil, err
+	}
+	if networks, _ := cfgChild(cfg, append(strings.Fields(vyosDHCP), "shared-network-name")...); len(networks) == 0 {
+		return capabilities.Rows{}, nil
+	}
+	out, err := executor.ExecAndGet(namespace, pod, vyosDHCPLeases)
+	if err != nil {
+		return nil, fmt.Errorf("the DHCP leases could not be read: %s", strings.TrimSpace(string(out)))
+	}
+	return vyosDHCPLeaseRows(out)
+}
+
+func vyosDHCPLeaseRows(raw []byte) (capabilities.Rows, error) {
+	var leases []struct {
+		IP        string   `json:"ip"`
+		MAC       string   `json:"mac"`
+		Hostname  string   `json:"hostname"`
+		Pool      string   `json:"pool"`
+		State     string   `json:"state"`
+		Remaining *float64 `json:"remaining"`
+	}
+	if err := json.Unmarshal(raw, &leases); err != nil {
+		return nil, err
+	}
+	rows := capabilities.Rows{}
+	for _, l := range leases {
+		// A pool of ours is named after its subnet, which is what the row shows.
+		pool := l.Pool
+		if rest, ours := strings.CutPrefix(pool, vyosDHCPNetworkPrefix); ours {
+			if i := strings.LastIndex(rest, "-"); i > 0 {
+				pool = rest[:i] + "/" + rest[i+1:]
+			}
+		}
+		remaining := ""
+		if l.Remaining != nil {
+			remaining = strconv.FormatFloat(*l.Remaining, 'f', 0, 64)
+		}
+		rows = append(rows, capabilities.DHCPLeaseRow(l.IP, l.MAC, l.Hostname, pool, l.State, remaining))
+	}
+	capabilities.SortDHCPLeases(rows)
+	return rows, nil
+}
+
+// ─── DNS server ──────────────────────────────────────────────────────────────
+// The forwarder answers the names of the hosts file, where the static ones
+// and those of the DHCP leases are, and asks upstream for the rest.
+
+const vyosDNS = "service dns forwarding"
+
+const vyosDNSHost = "system static-host-mapping host-name "
+
+// DNSSetServer writes the forwarder whole. VyOS wants the networks it
+// answers named, so with none it answers every one.
+func (VyOSRouterDriver) DNSSetServer(s capabilities.DNSServer) [][]string {
+	cmds := [][]string{{"delete " + vyosDNS}}
+	for _, a := range s.Addresses {
+		cmds = append(cmds, []string{"set " + vyosDNS + " listen-address " + a})
+	}
+	allow := s.AllowFrom
+	if len(allow) == 0 {
+		allow = []string{"0.0.0.0/0", "::/0"}
+	}
+	for _, n := range allow {
+		cmds = append(cmds, []string{"set " + vyosDNS + " allow-from " + n})
+	}
+	for _, u := range s.Upstream {
+		cmds = append(cmds, []string{"set " + vyosDNS + " name-server " + u})
+	}
+	return cmds
+}
+
+func (VyOSRouterDriver) DNSRemoveServer() [][]string {
+	return [][]string{{"delete " + vyosDNS}}
+}
+
+func (VyOSRouterDriver) DNSAddHost(name string, addresses []string) [][]string {
+	cmds := [][]string{{"delete " + vyosDNSHost + name}}
+	for _, a := range addresses {
+		cmds = append(cmds, []string{"set " + vyosDNSHost + name + " inet " + a})
+	}
+	return cmds
+}
+
+func (VyOSRouterDriver) DNSRemoveHost(name string) [][]string {
+	return [][]string{{"delete " + vyosDNSHost + name}}
 }
 
 // ─── NAT64 ───────────────────────────────────────────────────────────────────

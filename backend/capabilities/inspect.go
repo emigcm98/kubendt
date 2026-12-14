@@ -76,6 +76,10 @@ type VRRPInspector interface {
 	VRRPGroups(namespace, pod string) (Rows, error)
 }
 
+type DHCPInspector interface {
+	DHCPLeases(namespace, pod string) (Rows, error)
+}
+
 // DaemonNotRunningError is what a read answers when the daemon behind it is
 // not up on the node, a router deployed before its capability existed for
 // instance; the endpoint turns it into an empty result with a note.
@@ -173,4 +177,10 @@ func init() {
 			actions.Column{Name: "interval", Label: "Interval", Description: "Seconds between two advertisements, the same on every router of the group; a backup takes over after three with none"},
 			actions.Column{Name: "preempt", Label: "Preempt", Description: "Whether it takes the addresses back from a router of a lower priority"}),
 			Run: func(c VRRPInspector, ns, pod string) (Rows, error) { return c.VRRPGroups(ns, pod) }})
+	actions.RegisterInspections[DHCPInspector]("DHCPServerCapable",
+		actions.Inspection[DHCPInspector]{ID: "dhcp_leases", Label: "DHCP leases", Columns: append(cols("address", "Address", "mac", "MAC", "hostname", "Host name"),
+			actions.Column{Name: "pool", Label: "Pool", Description: "The subnet of the pool the address came from"},
+			actions.Column{Name: "state", Label: "State"},
+			actions.Column{Name: "remaining", Label: "Remaining", Description: "Seconds until the lease ends unless the host renews it"}),
+			Run: func(c DHCPInspector, ns, pod string) (Rows, error) { return c.DHCPLeases(ns, pod) }})
 }

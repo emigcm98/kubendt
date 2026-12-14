@@ -228,6 +228,28 @@
     ]
   },
   "delete_flow": { "unsupported": true },
+  "dhcp_add_pool": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete service dhcp-server shared-network-name kubendt-192.168.1.0-24"],
+      ["set service dhcp-server shared-network-name kubendt-192.168.1.0-24 subnet 192.168.1.0/24 subnet-id 3232235776"],
+      ["set service dhcp-server shared-network-name kubendt-192.168.1.0-24 subnet 192.168.1.0/24 range 0 start 192.168.1.100"],
+      ["set service dhcp-server shared-network-name kubendt-192.168.1.0-24 subnet 192.168.1.0/24 range 0 stop 192.168.1.199"],
+      ["set service dhcp-server shared-network-name kubendt-192.168.1.0-24 subnet 192.168.1.0/24 option default-router 192.168.1.1"],
+      ["set service dhcp-server shared-network-name kubendt-192.168.1.0-24 subnet 192.168.1.0/24 option name-server 192.168.1.1"],
+      ["set service dhcp-server shared-network-name kubendt-192.168.1.0-24 subnet 192.168.1.0/24 option domain-name lan"],
+      ["set service dhcp-server shared-network-name kubendt-192.168.1.0-24 subnet 192.168.1.0/24 lease 3600"],
+      ["set service dhcp-server shared-network-name kubendt-192.168.1.0-24 subnet 192.168.1.0/24 static-mapping printer mac 02:00:00:00:01:0a"],
+      ["set service dhcp-server shared-network-name kubendt-192.168.1.0-24 subnet 192.168.1.0/24 static-mapping printer ip-address 192.168.1.20"],
+      ["set service dhcp-server hostfile-update"]
+    ]
+  },
+  "dhcp_remove_pool": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete service dhcp-server shared-network-name kubendt-192.168.1.0-24"]
+    ]
+  },
   "disable_dnat": {
     "executor": "vyos_api_apply",
     "commands": [
@@ -238,6 +260,35 @@
     "executor": "vyos_api_apply",
     "commands": [
       ["delete nat source rule 190"]
+    ]
+  },
+  "dns_add_host": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete system static-host-mapping host-name nas.lan"],
+      ["set system static-host-mapping host-name nas.lan inet 192.168.1.50"],
+      ["set system static-host-mapping host-name nas.lan inet fd00::50"]
+    ]
+  },
+  "dns_remove_host": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete system static-host-mapping host-name nas.lan"]
+    ]
+  },
+  "dns_remove_server": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete service dns forwarding"]
+    ]
+  },
+  "dns_set_server": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete service dns forwarding"],
+      ["set service dns forwarding listen-address 192.168.1.1"],
+      ["set service dns forwarding allow-from 192.168.1.0/24"],
+      ["set service dns forwarding name-server 9.9.9.9"]
     ]
   },
   "enable_dnat": {
