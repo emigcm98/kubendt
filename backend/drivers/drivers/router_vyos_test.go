@@ -926,3 +926,30 @@ func TestVyOSDNSServer(t *testing.T) {
 		}
 	}
 }
+
+// Every interface a masquerade rule leaves by, for the summary to pick the
+// way out among them.
+func TestVyOSSNATInterfaces(t *testing.T) {
+	rule := func(iface, address string, flat bool) map[string]interface{} {
+		out := map[string]interface{}{"translation": map[string]interface{}{"address": address}}
+		if flat {
+			out["outbound-interface"] = iface
+		} else {
+			out["outbound-interface"] = map[string]interface{}{"name": iface}
+		}
+		return out
+	}
+	cfg := map[string]interface{}{"nat": map[string]interface{}{"source": map[string]interface{}{"rule": map[string]interface{}{
+		"200": rule("eth0", "masquerade", false),
+		"100": rule("eth1", "masquerade", false),
+		"150": rule("eth3", "192.0.2.1", false),
+		"300": rule("eth2", "masquerade", true),
+		"400": rule("eth1", "masquerade", false),
+	}}}}
+	if got := vyosSNATInterfacesFromConfig(cfg); !reflect.DeepEqual(got, []string{"eth1", "eth0", "eth2"}) {
+		t.Errorf("masqueraded interfaces by rule number, each once: %v", got)
+	}
+	if got := vyosSNATInterfacesFromConfig(map[string]interface{}{}); len(got) != 0 {
+		t.Errorf("no NAT: %v", got)
+	}
+}

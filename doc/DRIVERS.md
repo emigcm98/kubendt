@@ -48,7 +48,7 @@ Everything beyond the minimum is an optional interface, all of them in `backend/
 | `InterfaceNameConstrainer` | `InterfaceNameConstraints()` | The kernel's rules only | VyOS |
 | `ReadinessProbeProvider` | `ReadinessProbeCommands()` | `command -v ip`, the node is Ready when its image has `ip` | FRR, OpenWrt, OVS, VyOS, EXOS, Faucet, P4 |
 | `EffectiveInterfaceInspector`, `EffectiveSingleInterfaceInspector`, `EffectiveInterfaceStateInspector` | `GetEffectiveInterfaces`, `GetEffectiveInterface`, `GetEffectiveInterfaceStates` | The pod's own `ip a` and link states | VyOS |
-| `SNATInterfaceInspector` | `GetSNATInterface()` | The namespace summary shows no NAT interface | VyOS, OpenWrt |
+| `SNATInterfaceInspector` | `GetSNATInterfaces()` | The namespace summary marks no way out on the node | VyOS, OpenWrt |
 | `GuestInterfaceMapper` | `GuestInterface(ns, pod, iface)` | Interface names reach the actions as the pod names them | Guest-named dataplanes |
 | `KnownImagesProvider` | `KnownImages()` | Any image deploys quietly | FRR, OpenWrt, VyOS, OVS, EXOS, Faucet, P4, Linux switch and router |
 | `LinkAdopter` | `AdoptLinks(ifaces)` | The links' addresses live in the pod's interfaces and nowhere else | OpenWrt |

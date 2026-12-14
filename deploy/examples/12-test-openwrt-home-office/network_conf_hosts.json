@@ -15,7 +15,7 @@
       ]
     },
     {
-      "pod": "pc-0",
+      "pod": "user-pc-0",
       "actions": [
         {
           "type": "dhcp_client_enable",
@@ -25,31 +25,32 @@
       ]
     },
     {
-      "pod": "guest-0",
+      "pod": "admin-pc-0",
       "actions": [
         {
           "type": "dhcp_client_enable",
           "iface": "eth1",
-          "hostname": "phone"
+          "hostname": "pc"
         }
       ]
     },
     {
-      "pod": "desk-0",
+      "pod": "printer-0",
       "actions": [
         {
           "type": "dhcp_client_enable",
           "iface": "eth1",
-          "hostname": "desk"
+          "hostname": "printer"
         }
       ]
     },
     {
-      "pod": "srv-0",
+      "pod": "staff-0",
       "actions": [
         {
-          "type": "set_default_route",
-          "gateway": "10.20.0.1"
+          "type": "dhcp_client_enable",
+          "iface": "eth1",
+          "hostname": "staff"
         }
       ]
     }

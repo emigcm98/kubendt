@@ -125,7 +125,9 @@ func TestDHCPClientBase(t *testing.T) {
 		`[ -f $f.route ] || ip -4 route show default | grep -v " dev $interface" > $f.route`,
 		`ip -4 route replace default via "$gw" dev "$interface"`,
 		"[ -f /etc/resolv.conf.kubendt ] || cp /etc/resolv.conf /etc/resolv.conf.kubendt",
-		"cat $f.dns > /etc/resolv.conf",
+		// A renewal writes the resolver only while the file is still the lease's.
+		`if [ "$1" = bound ] || [ ! -f $f.dns ] || cmp -s $f.dns /etc/resolv.conf; then cat $f.dns.new > /etc/resolv.conf; fi`,
+		"mv $f.dns.new $f.dns",
 	} {
 		if !strings.Contains(dhcpClientScript, part) {
 			t.Errorf("the events script lacks %q", part)

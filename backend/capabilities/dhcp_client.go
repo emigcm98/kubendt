@@ -43,7 +43,8 @@ const dhcpClientFiles = "/tmp/kubendt-udhcpc"
 // dhcpClientScript is what udhcpc runs at each event of a lease. A lease
 // brings the address, the default route, in the place of the pod's own,
 // which is kept for when the client stops, and the resolver, written into
-// the file as set_dns does since the kubelet's mount cannot be replaced.
+// the file as set_dns does since the kubelet's mount cannot be replaced. A
+// renewal leaves a resolver somebody set since the lease, a VPN's for one.
 const dhcpClientScript = `#!/bin/sh
 f=` + dhcpClientFiles + `-$interface
 case "$1" in
@@ -64,8 +65,9 @@ bound|renew)
 	fi
 	if [ -n "$dns" ]; then
 		[ -f ` + resolvBackup + ` ] || cp /etc/resolv.conf ` + resolvBackup + `
-		{ for s in $dns; do echo "nameserver $s"; done; [ -z "$domain" ] || echo "search $domain"; } > $f.dns
-		cat $f.dns > /etc/resolv.conf
+		{ for s in $dns; do echo "nameserver $s"; done; [ -z "$domain" ] || echo "search $domain"; } > $f.dns.new
+		if [ "$1" = bound ] || [ ! -f $f.dns ] || cmp -s $f.dns /etc/resolv.conf; then cat $f.dns.new > /etc/resolv.conf; fi
+		mv $f.dns.new $f.dns
 	fi
 	printf 'address=%s\ngateway=%s\ndns=%s\ndomain=%s\nserver=%s\nlease=%s\n' "$ip/$mask" "$gw" "$(echo $dns | tr ' ' ,)" "$domain" "$serverid" "$lease" > $f.lease
 	;;

@@ -329,6 +329,10 @@ firewall.other.target='SNAT'
 	if got := uciNATRules(out); !reflect.DeepEqual(got, want) {
 		t.Errorf("NAT rules:\n got  %v\n want %v", got, want)
 	}
+	// Every interface that masquerades, for the summary to pick the way out.
+	if got := uciSNATInterfaces(out); !reflect.DeepEqual(got, []string{"eth0", "eth2"}) {
+		t.Errorf("masqueraded interfaces: %v", got)
+	}
 	if got := uciNATRules("firewall.cfg01e63d=defaults\n"); len(got) != 0 {
 		t.Errorf("no NAT: %v", got)
 	}

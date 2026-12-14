@@ -6,7 +6,12 @@
       "driver": "FRRRouterDriver"
     },
     {
-      "name": "home",
+      "name": "user-home",
+      "image": "ghcr.io/emigcm98/kubendt-openwrt:25.12.6",
+      "driver": "OpenWrtRouterDriver"
+    },
+    {
+      "name": "admin-home",
       "image": "ghcr.io/emigcm98/kubendt-openwrt:25.12.6",
       "driver": "OpenWrtRouterDriver"
     },
@@ -16,10 +21,31 @@
       "driver": "OpenWrtRouterDriver"
     },
     {
-      "name": "pc",
+      "name": "switch",
+      "image": "ghcr.io/emigcm98/kubendt-ovs:3.7.1",
+      "driver": "OpenVSwitchDriver"
+    },
+    {
+      "name": "user-pc",
       "image": "alpine:3.24.2",
       "driver": "HostDriver",
-      "icon": "laptop"
+      "icon": "laptop",
+      "commands": [
+        "sh",
+        "-c",
+        "apk add --no-cache wireguard-tools && sleep infinity"
+      ],
+      "readiness": [
+        "sh",
+        "-c",
+        "command -v wg-quick"
+      ],
+      "mounts": [
+        {
+          "file": "user-pc/wg0.conf",
+          "mountTo": "/etc/wireguard/wg0.conf"
+        }
+      ]
     },
     {
       "name": "nas",
@@ -34,33 +60,93 @@
       ]
     },
     {
-      "name": "guest",
+      "name": "admin-pc",
       "image": "alpine:3.24.2",
       "driver": "HostDriver",
-      "icon": "laptop"
-    },
-    {
-      "name": "srv",
-      "image": "nginx:1.31.6-alpine",
-      "driver": "HostDriver",
-      "icon": "server",
+      "icon": "laptop",
+      "commands": [
+        "sh",
+        "-c",
+        "apk add --no-cache wireguard-tools && sleep infinity"
+      ],
+      "readiness": [
+        "sh",
+        "-c",
+        "command -v wg-quick"
+      ],
       "mounts": [
         {
-          "file": "srv/index.html",
-          "mountTo": "/usr/share/nginx/html/index.html"
+          "file": "admin-pc/wg0.conf",
+          "mountTo": "/etc/wireguard/wg0.conf"
         }
       ]
     },
     {
-      "name": "desk",
+      "name": "printer",
+      "image": "alpine:3.24.2",
+      "driver": "HostDriver",
+      "icon": "printer"
+    },
+    {
+      "name": "staff",
       "image": "alpine:3.24.2",
       "driver": "HostDriver",
       "icon": "desktop"
+    },
+    {
+      "name": "intranet",
+      "image": "nginx:1.31.6-alpine",
+      "driver": "HostDriver",
+      "icon": "server",
+      "commands": [
+        "sh",
+        "-c",
+        "until ip -4 addr show eth2 2>/dev/null | grep -q '10.20.20.10/'; do sleep 1; done; exec nginx -g 'daemon off;'"
+      ],
+      "mounts": [
+        {
+          "file": "intranet/default.conf",
+          "mountTo": "/etc/nginx/conf.d/default.conf"
+        },
+        {
+          "file": "intranet/index.html",
+          "mountTo": "/usr/share/nginx/html/index.html"
+        },
+        {
+          "file": "intranet/admin.html",
+          "mountTo": "/usr/share/nginx/admin/index.html"
+        }
+      ]
+    },
+    {
+      "name": "web",
+      "image": "nginx:1.31.6-alpine",
+      "driver": "HostDriver",
+      "icon": "server",
+      "commands": [
+        "sh",
+        "-c",
+        "until ip -4 addr show eth2 2>/dev/null | grep -q '10.20.20.20/'; do sleep 1; done; exec nginx -g 'daemon off;'"
+      ],
+      "mounts": [
+        {
+          "file": "web/default.conf",
+          "mountTo": "/etc/nginx/conf.d/default.conf"
+        },
+        {
+          "file": "web/index.html",
+          "mountTo": "/usr/share/nginx/html/index.html"
+        },
+        {
+          "file": "web/admin.html",
+          "mountTo": "/usr/share/nginx/admin/index.html"
+        }
+      ]
     }
   ],
   "links": [
     {
-      "node": "home",
+      "node": "user-home",
       "localIntf": "eth1",
       "localIp": "203.0.113.2/30",
       "peerNode": "isp",
@@ -68,18 +154,26 @@
       "peerIp": "203.0.113.1/30"
     },
     {
+      "node": "admin-home",
+      "localIntf": "eth1",
+      "localIp": "203.0.113.6/30",
+      "peerNode": "isp",
+      "peerIntf": "eth2",
+      "peerIp": "203.0.113.5/30"
+    },
+    {
       "node": "office",
       "localIntf": "eth1",
       "localIp": "198.51.100.2/30",
       "peerNode": "isp",
-      "peerIntf": "eth2",
+      "peerIntf": "eth3",
       "peerIp": "198.51.100.1/30"
     },
     {
-      "node": "pc",
+      "node": "user-pc",
       "localIntf": "eth1",
       "localIp": "",
-      "peerNode": "home",
+      "peerNode": "user-home",
       "peerIntf": "eth2",
       "peerIp": ""
     },
@@ -87,103 +181,202 @@
       "node": "nas",
       "localIntf": "eth1",
       "localIp": "",
-      "peerNode": "home",
+      "peerNode": "user-home",
       "peerIntf": "eth3",
       "peerIp": ""
     },
     {
-      "node": "guest",
+      "node": "admin-pc",
       "localIntf": "eth1",
       "localIp": "",
-      "peerNode": "home",
-      "peerIntf": "eth4",
-      "peerIp": "192.168.2.1/24"
-    },
-    {
-      "node": "srv",
-      "localIntf": "eth1",
-      "localIp": "10.20.0.10/24",
-      "peerNode": "office",
+      "peerNode": "admin-home",
       "peerIntf": "eth2",
       "peerIp": ""
     },
     {
-      "node": "desk",
+      "node": "printer",
       "localIntf": "eth1",
       "localIp": "",
-      "peerNode": "office",
+      "peerNode": "admin-home",
       "peerIntf": "eth3",
       "peerIp": ""
+    },
+    {
+      "node": "office",
+      "localIntf": "eth2",
+      "localIp": "",
+      "peerNode": "switch",
+      "peerIntf": "eth1",
+      "peerIp": ""
+    },
+    {
+      "node": "staff",
+      "localIntf": "eth1",
+      "localIp": "",
+      "peerNode": "switch",
+      "peerIntf": "eth2",
+      "peerIp": ""
+    },
+    {
+      "node": "intranet",
+      "localIntf": "eth1",
+      "localIp": "10.20.10.10/24",
+      "peerNode": "switch",
+      "peerIntf": "eth3",
+      "peerIp": ""
+    },
+    {
+      "node": "intranet",
+      "localIntf": "eth2",
+      "localIp": "10.20.20.10/24",
+      "peerNode": "switch",
+      "peerIntf": "eth4",
+      "peerIp": "",
+      "name": "mgmt"
+    },
+    {
+      "node": "web",
+      "localIntf": "eth1",
+      "localIp": "10.20.30.10/24",
+      "peerNode": "switch",
+      "peerIntf": "eth5",
+      "peerIp": ""
+    },
+    {
+      "node": "web",
+      "localIntf": "eth2",
+      "localIp": "10.20.20.20/24",
+      "peerNode": "switch",
+      "peerIntf": "eth6",
+      "peerIp": "",
+      "name": "mgmt"
     }
   ],
   "layout": {
     "positions": {
+      "admin-home-0": {
+        "x": 264,
+        "y": 362
+      },
+      "admin-pc-0": {
+        "x": 94,
+        "y": 302
+      },
+      "intranet-0": {
+        "x": 824,
+        "y": 96
+      },
       "isp-0": {
-        "x": 490,
-        "y": 0
-      },
-      "home-0": {
-        "x": 220,
-        "y": 170
-      },
-      "office-0": {
-        "x": 780,
-        "y": 170
-      },
-      "pc-0": {
-        "x": 130,
-        "y": 340
+        "x": 409,
+        "y": 216
       },
       "nas-0": {
-        "x": 310,
-        "y": 340
+        "x": 100,
+        "y": 155
       },
-      "guest-0": {
-        "x": 495,
-        "y": 340
+      "office-0": {
+        "x": 556,
+        "y": 213
       },
-      "srv-0": {
-        "x": 690,
-        "y": 340
+      "printer-0": {
+        "x": 94,
+        "y": 422
       },
-      "desk-0": {
-        "x": 870,
-        "y": 340
+      "staff-0": {
+        "x": 691,
+        "y": 89
+      },
+      "switch-0": {
+        "x": 693,
+        "y": 215
+      },
+      "user-home-0": {
+        "x": 270,
+        "y": 95
+      },
+      "user-pc-0": {
+        "x": 100,
+        "y": 35
+      },
+      "web-0": {
+        "x": 820,
+        "y": 363
       }
     },
     "annotations": [
       {
-        "id": "home",
+        "id": "user",
         "type": "rect",
-        "x": 80,
-        "y": 120,
-        "width": 340,
-        "height": 340,
-        "text": "Home",
+        "x": 85,
+        "y": 9,
+        "width": 271,
+        "height": 231,
+        "text": "User's home",
         "border": "dashed",
         "text_anchor": "top-left"
       },
       {
-        "id": "guests",
+        "id": "admin",
         "type": "rect",
-        "x": 450,
-        "y": 290,
-        "width": 150,
-        "height": 170,
-        "text": "Guests",
+        "x": 85,
+        "y": 269,
+        "width": 274,
+        "height": 230,
+        "text": "Admin's home",
         "border": "dashed",
-        "text_anchor": "top-right"
+        "text_anchor": "top-left"
       },
       {
         "id": "office",
         "type": "rect",
-        "x": 640,
-        "y": 120,
-        "width": 340,
-        "height": 340,
+        "x": 512,
+        "y": 8,
+        "width": 463,
+        "height": 490,
         "text": "Office",
         "border": "dashed",
-        "text_anchor": "top-right"
+        "text_anchor": "top-left"
+      },
+      {
+        "id": "staff",
+        "type": "rect",
+        "x": 623,
+        "y": 70,
+        "width": 337,
+        "height": 126,
+        "text": "Staff, VLAN 10",
+        "border": "dashed",
+        "text_anchor": "top-left"
+      },
+      {
+        "id": "dmz",
+        "type": "rect",
+        "x": 625,
+        "y": 305,
+        "width": 333,
+        "height": 137,
+        "text": "DMZ, VLAN 30",
+        "border": "dashed",
+        "text_anchor": "bottom-left"
+      },
+      {
+        "id": "mgmt",
+        "type": "note",
+        "x": 774,
+        "y": 238,
+        "width": 175,
+        "height": 26,
+        "text": "Management, VLAN 20"
+      },
+      {
+        "id": "internet",
+        "type": "note",
+        "x": 420,
+        "y": 188,
+        "width": 70,
+        "height": 26,
+        "text": "Internet",
+        "text_size": "sm"
       }
     ]
   }

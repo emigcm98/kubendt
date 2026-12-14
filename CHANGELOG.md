@@ -16,13 +16,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An OpenWrt router keeps its interfaces in its own configuration: the addresses its links declare, the ones set on them, its VLAN subinterfaces and its bridges are sections of `/etc/config/network`. Its bridges take no VLAN filtering or spanning tree.
 - NAT on an OpenWrt router is its own firewall's: source NAT and port forwards are zones and redirects of `/etc/config/firewall`.
 - DHCP and DNS servers on the OpenWrt router, with the actions and the `dhcp_leases` inspection of the VyOS ones, kept as sections of `/etc/config/dhcp` for its dnsmasq.
-- Example 12, a home and an office behind a provider with OpenWrt routers: DHCP, DNS, NAT, a port forward and a guests' network, all from public images.
+- Example 12, working from home: two homes whose PCs join their office's WireGuard VPN through OpenWrt routers, with VLANs, a DMZ and a firewall that says how far each user gets. All from public images.
 - WireGuard on the OpenWrt router: `wg_add_interface` and `wg_add_peer`, with their removals, and the `wg_interfaces` and `wg_peers` inspections. The workers' kernel has to carry the `wireguard` module.
 - Firewall rules on an OpenWrt router are rules of its own firewall, nftables, at the head of its chains, with counters its reloads do not empty.
 
 ### Fixed
 
 - A change of NAT on the Linux and FRR routers now reaches the connections already open, which kept the translation they began with. The toolbox ships `conntrack` for it.
+- A router is marked as a way out to the internet only when it masquerades through the pod's own interface or an external uplink, not on any NAT.
 
 ## [1.17.0] - 2026-12-13
 

@@ -65,3 +65,18 @@ func TestNATBaseIPv6(t *testing.T) {
 		t.Errorf("EnableDNAT v6: %q", dnat)
 	}
 }
+
+func TestMasqueradedInterfaces(t *testing.T) {
+	rules := `-P POSTROUTING ACCEPT
+-A POSTROUTING -o eth1 -j MASQUERADE
+-A POSTROUTING -s 10.0.0.0/8 -o eth2 -j SNAT --to-source 192.0.2.1
+-A POSTROUTING -o eth0 -j MASQUERADE
+-A POSTROUTING -o eth1 -p tcp -j MASQUERADE
+`
+	if got := masqueradedInterfaces(rules); !reflect.DeepEqual(got, []string{"eth1", "eth0"}) {
+		t.Errorf("every masqueraded interface, each once: %v", got)
+	}
+	if got := masqueradedInterfaces("-P POSTROUTING ACCEPT\n"); len(got) != 0 {
+		t.Errorf("no NAT: %v", got)
+	}
+}

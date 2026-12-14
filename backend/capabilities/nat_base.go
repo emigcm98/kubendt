@@ -3,6 +3,7 @@ package capabilities
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"kubendt/executor"
@@ -10,21 +11,31 @@ import (
 
 type NATBase struct{}
 
-// GetSNATInterface reads the masqueraded interface from iptables inside the
+// GetSNATInterfaces reads the masqueraded interfaces from iptables inside the
 // pod (native Linux). VyOS reads its own config instead.
-func (NATBase) GetSNATInterface(namespace, podName string) (string, error) {
+func (NATBase) GetSNATInterfaces(namespace, podName string) ([]string, error) {
 	out, err := executor.ExecAndGetNetns(namespace, podName, []string{"iptables", "-t", "nat", "-S", "POSTROUTING"})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	for _, line := range strings.Split(string(out), "\n") {
-		if strings.Contains(line, "MASQUERADE") {
-			if m := regexp.MustCompile(`-o\s+(\S+)`).FindStringSubmatch(line); len(m) > 1 {
-				return m[1], nil
-			}
+	return masqueradedInterfaces(string(out)), nil
+}
+
+var masqueradeOutRe = regexp.MustCompile(`-o\s+(\S+)`)
+
+// masqueradedInterfaces lists the interfaces of the MASQUERADE rules of
+// `iptables -t nat -S POSTROUTING`, each once, in the order of the rules.
+func masqueradedInterfaces(rules string) []string {
+	var out []string
+	for _, line := range strings.Split(rules, "\n") {
+		if !strings.Contains(line, "MASQUERADE") {
+			continue
+		}
+		if m := masqueradeOutRe.FindStringSubmatch(line); len(m) > 1 && !slices.Contains(out, m[1]) {
+			out = append(out, m[1])
 		}
 	}
-	return "", nil
+	return out
 }
 
 // The same rules through iptables or ip6tables; both come in the toolbox
