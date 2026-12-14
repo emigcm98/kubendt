@@ -149,6 +149,10 @@ var (
 	VRID          = Param{Name: "vrid", Kind: KindNumber, Required: true}
 	Addresses     = Param{Name: "addresses", Kind: KindIPList, Required: true}
 	NoPreempt     = Param{Name: "no_preempt", Kind: KindBool, Required: false}
+	RangeStart    = Param{Name: "range_start", Kind: KindIP, Required: false}
+	RangeEnd      = Param{Name: "range_end", Kind: KindIP, Required: false}
+	StaticLeases  = Param{Name: "static_leases", Kind: KindObject, Required: false}
+	Hostname      = Param{Name: "hostname", Kind: KindText, Required: true}
 )
 
 // ProtectedInterface is the pod's cluster interface. An action on it would

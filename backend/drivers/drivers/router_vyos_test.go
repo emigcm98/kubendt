@@ -808,3 +808,101 @@ func TestVyOSDefaultRouteLeavesTheBackups(t *testing.T) {
 		t.Errorf("set lines: %q", got)
 	}
 }
+
+func TestVyOSDHCP(t *testing.T) {
+	var d VyOSRouterDriver
+	network := "service dhcp-server shared-network-name kubendt-192.168.1.0-24"
+	subnet := network + " subnet 192.168.1.0/24"
+	hostfile := []string{"set service dhcp-server hostfile-update"}
+	cases := []struct {
+		name string
+		got  [][]string
+		want [][]string
+	}{
+		// The subnet's number is its network address, which no other has.
+		{"a range and nothing else", d.DHCPAddPool(capabilities.DHCPPool{Subnet: "192.168.1.0/24", RangeStart: "192.168.1.100", RangeEnd: "192.168.1.199"}),
+			[][]string{{"delete " + network}, {"set " + subnet + " subnet-id 3232235776"}, {"set " + subnet + " range 0 start 192.168.1.100"}, {"set " + subnet + " range 0 stop 192.168.1.199"}, hostfile}},
+		{"every option", d.DHCPAddPool(capabilities.DHCPPool{Subnet: "192.168.1.0/24", RangeStart: "192.168.1.100", RangeEnd: "192.168.1.199", Gateway: "192.168.1.1", DNSServers: []string{"192.168.1.1", "9.9.9.9"}, Domain: "lan", Lifetime: 600,
+			Static: []types.DHCPStaticLease{{Hostname: "printer", MAC: "02:00:00:00:01:0a", Address: "192.168.1.20"}}}),
+			[][]string{{"delete " + network}, {"set " + subnet + " subnet-id 3232235776"}, {"set " + subnet + " range 0 start 192.168.1.100"}, {"set " + subnet + " range 0 stop 192.168.1.199"},
+				{"set " + subnet + " option default-router 192.168.1.1"}, {"set " + subnet + " option name-server 192.168.1.1"}, {"set " + subnet + " option name-server 9.9.9.9"}, {"set " + subnet + " option domain-name lan"},
+				{"set " + subnet + " lease 600"}, {"set " + subnet + " static-mapping printer mac 02:00:00:00:01:0a"}, {"set " + subnet + " static-mapping printer ip-address 192.168.1.20"}, hostfile}},
+		{"static leases alone", d.DHCPAddPool(capabilities.DHCPPool{Subnet: "10.0.0.4/30", Static: []types.DHCPStaticLease{{Hostname: "a", MAC: "02:00:00:00:00:01", Address: "10.0.0.6"}}}),
+			[][]string{{"delete service dhcp-server shared-network-name kubendt-10.0.0.4-30"}, {"set service dhcp-server shared-network-name kubendt-10.0.0.4-30 subnet 10.0.0.4/30 subnet-id 167772164"},
+				{"set service dhcp-server shared-network-name kubendt-10.0.0.4-30 subnet 10.0.0.4/30 static-mapping a mac 02:00:00:00:00:01"},
+				{"set service dhcp-server shared-network-name kubendt-10.0.0.4-30 subnet 10.0.0.4/30 static-mapping a ip-address 10.0.0.6"}, hostfile}},
+		{"removing", d.DHCPRemovePool("192.168.1.0/24"), [][]string{{"delete " + network}}},
+	}
+	for _, c := range cases {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s:\n got  %q\n want %q", c.name, c.got, c.want)
+		}
+	}
+
+	// The server goes with its last pool and stays while another is there,
+	// ours or made by hand.
+	whole := [][]string{{"delete service dhcp-server"}}
+	for _, c := range []struct {
+		name string
+		cfg  string
+		want [][]string
+	}{
+		{"the only pool", `{"service":{"dhcp-server":{"hostfile-update":{},"shared-network-name":{"kubendt-192.168.1.0-24":{}}}}}`, whole},
+		{"another of ours", `{"service":{"dhcp-server":{"shared-network-name":{"kubendt-192.168.1.0-24":{},"kubendt-10.0.0.0-24":{}}}}}`, nil},
+		{"one made by hand", `{"service":{"dhcp-server":{"shared-network-name":{"kubendt-192.168.1.0-24":{},"LAN":{}}}}}`, nil},
+		{"a server left with none", `{"service":{"dhcp-server":{"hostfile-update":{}}}}`, whole},
+		{"no server", `{"service":{"ssh":{}}}`, nil},
+	} {
+		var cfg map[string]interface{}
+		if err := json.Unmarshal([]byte(c.cfg), &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if got := vyosDHCPLeftovers(cfg, "192.168.1.0/24"); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("leftovers, %s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+	if !d.LeavesLeftovers(types.ActionEntry{Type: "dhcp_remove_pool"}) || d.LeavesLeftovers(types.ActionEntry{Type: "dhcp_add_pool"}) {
+		t.Error("only the removal of a pool reads the node for what it leaves")
+	}
+
+	// Kea's leases as the guest gives them: a static one, one with no name
+	// and an expired one of a pool made by hand.
+	raw := `[{"ip":"192.168.10.100","state":"active","pool":"kubendt-192.168.10.0-24","domain":"lan","end":1797238645.0,"origin":"local","hostname":"h1","mac":"B6:DD:D7:6F:F0:14","start":1797238045.0,"remaining":599},
+		{"ip":"192.168.10.20","state":"active","pool":"kubendt-192.168.10.0-24","domain":"lan","end":1797238645.0,"origin":"local","hostname":"printer","mac":"7e:4f:82:fc:1b:cc","start":1797238045.0,"remaining":86400},
+		{"ip":"10.0.0.9","state":"expired","pool":"LAN","domain":null,"end":1797238045.0,"origin":"local","hostname":null,"mac":"ea:bd:78:85:4f:81","start":1797238046.0,"remaining":null}]`
+	want := capabilities.Rows{
+		{"address": "10.0.0.9", "mac": "ea:bd:78:85:4f:81", "hostname": "", "pool": "LAN", "state": "expired", "remaining": ""},
+		{"address": "192.168.10.20", "mac": "7e:4f:82:fc:1b:cc", "hostname": "printer", "pool": "192.168.10.0/24", "state": "active", "remaining": "86400"},
+		{"address": "192.168.10.100", "mac": "b6:dd:d7:6f:f0:14", "hostname": "h1", "pool": "192.168.10.0/24", "state": "active", "remaining": "599"},
+	}
+	if got, err := vyosDHCPLeaseRows([]byte(raw)); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("leases:\n got  %v, %v\n want %v", got, err, want)
+	}
+	if got, err := vyosDHCPLeaseRows([]byte(`[]`)); err != nil || len(got) != 0 {
+		t.Errorf("no leases: got %v, %v", got, err)
+	}
+}
+
+func TestVyOSDNSServer(t *testing.T) {
+	var d VyOSRouterDriver
+	cases := []struct {
+		name string
+		got  [][]string
+		want [][]string
+	}{
+		// VyOS refuses a forwarder that names no network to answer.
+		{"an address alone", d.DNSSetServer(capabilities.DNSServer{Addresses: []string{"192.168.1.1"}}),
+			[][]string{{"delete service dns forwarding"}, {"set service dns forwarding listen-address 192.168.1.1"}, {"set service dns forwarding allow-from 0.0.0.0/0"}, {"set service dns forwarding allow-from ::/0"}}},
+		{"its networks and where it asks", d.DNSSetServer(capabilities.DNSServer{Addresses: []string{"192.168.1.1", "fd00::1"}, AllowFrom: []string{"192.168.1.0/24"}, Upstream: []string{"9.9.9.9"}}),
+			[][]string{{"delete service dns forwarding"}, {"set service dns forwarding listen-address 192.168.1.1"}, {"set service dns forwarding listen-address fd00::1"}, {"set service dns forwarding allow-from 192.168.1.0/24"}, {"set service dns forwarding name-server 9.9.9.9"}}},
+		{"removing", d.DNSRemoveServer(), [][]string{{"delete service dns forwarding"}}},
+		{"a name of both families", d.DNSAddHost("nas.lan", []string{"192.168.1.50", "fd00::50"}),
+			[][]string{{"delete system static-host-mapping host-name nas.lan"}, {"set system static-host-mapping host-name nas.lan inet 192.168.1.50"}, {"set system static-host-mapping host-name nas.lan inet fd00::50"}}},
+		{"a name removed", d.DNSRemoveHost("nas.lan"), [][]string{{"delete system static-host-mapping host-name nas.lan"}}},
+	}
+	for _, c := range cases {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s:\n got  %q\n want %q", c.name, c.got, c.want)
+		}
+	}
+}

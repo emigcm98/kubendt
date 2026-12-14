@@ -8,7 +8,7 @@
    <a href="https://doi.org/10.5281/zenodo.21276320"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.21276320.svg" alt="DOI" /></a>
 </p>
 
-> Last reviewed: 13 Dec 2026
+> Last reviewed: 14 Dec 2026
 
 **KubeNDT** is a platform for deploying and operating virtual network topologies on Kubernetes.
 
@@ -61,8 +61,9 @@ KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRI
 - **Traffic control (QoS)**: Rate limiting, traffic shaping, netem (network emulation)
 - **OpenFlow and SDN**: an Open vSwitch under a controller (`set_controller`, fail mode, datapath id, static flows) and a Faucet controller as a node, its configuration applied from the file manager and reloaded live
 - **P4 switches**: BMv2's `simple_switch` as a switch node, the compiled program loaded from the file manager and swapped live, its table entries, defaults and multicast groups as actions kept in the history and replayed after a restart
-- **Live reads per node**: routing table, ARP and NDP, NAT rules, MAC tables, VLAN ports, spanning tree, OpenFlow flows, OSPF, OSPFv3, RIP, BGP, IS-IS and BFD state, what a router advertises, its VRRP groups, a controller's datapaths and learned hosts, and a P4 switch's ports, tables, entries, multicast groups, counters and registers, through one endpoint for every driver
+- **Live reads per node**: routing table, ARP and NDP, NAT rules, MAC tables, VLAN ports, spanning tree, OpenFlow flows, OSPF, OSPFv3, RIP, BGP, IS-IS and BFD state, what a router advertises, its VRRP groups, its DHCP leases, a controller's datapaths and learned hosts, and a P4 switch's ports, tables, entries, multicast groups, counters and registers, through one endpoint for every driver
 - **NAT/Port forwarding**: Source NAT (SNAT) and Destination NAT (DNAT) for both families, and NAT64 for IPv6-only hosts reaching IPv4
+- **DHCP and DNS servers**: on VyOS routers, pools with their range, the gateway and resolvers their hosts are told and the addresses kept for known MACs, and a DNS server for the LAN that answers the names it is given and those of the leases
 - **Network diagnostics**: Real-time interface status, IP address tracking, traffic analysis
 - **Live packet capture**: Wireshark-like per-interface capture streamed to the dashboard, with `.pcap` export, stopping by itself at a size cap so a capture left running cannot fill a worker
 - **Packet-path visualization**: run a traceroute from any node and watch the packet hop across the graph, with tunnel and drop/delivery detection and optional per-hop latency stats. Also available as a REST endpoint

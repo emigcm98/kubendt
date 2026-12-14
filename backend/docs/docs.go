@@ -4166,6 +4166,11 @@ const docTemplate = `{
                     "type": "integer",
                     "example": 9
                 },
+                "hostname": {
+                    "description": "DNS server: the name a record answers for, with Addresses.",
+                    "type": "string",
+                    "example": "printer.lan"
+                },
                 "iface": {
                     "type": "string",
                     "example": "eth1"
@@ -4331,6 +4336,15 @@ const docTemplate = `{
                     "type": "string",
                     "example": "OpenFlow13"
                 },
+                "range_end": {
+                    "type": "string",
+                    "example": "192.168.1.199"
+                },
+                "range_start": {
+                    "description": "DHCP server: the addresses a pool hands out in the subnet CIDR names,\nand the hosts that always get the same one. Gateway, DNSServers,\nDNSDomain and Lifetime are shared with other actions.",
+                    "type": "string",
+                    "example": "192.168.1.100"
+                },
                 "receive_interval": {
                     "type": "integer",
                     "example": 100
@@ -4363,6 +4377,12 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "type": "string"
+                    }
+                },
+                "static_leases": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.DHCPStaticLease"
                     }
                 },
                 "summary_only": {
@@ -4981,6 +5001,23 @@ const docTemplate = `{
                 "username": {
                     "type": "string",
                     "example": "alice"
+                }
+            }
+        },
+        "types.DHCPStaticLease": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string",
+                    "example": "192.168.1.20"
+                },
+                "hostname": {
+                    "type": "string",
+                    "example": "printer"
+                },
+                "mac": {
+                    "type": "string",
+                    "example": "02:00:00:00:01:01"
                 }
             }
         },

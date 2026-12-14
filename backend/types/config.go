@@ -189,6 +189,16 @@ type ActionEntry struct {
 	Addresses []string `json:"addresses,omitempty"`
 	NoPreempt bool     `json:"no_preempt,omitempty"`
 
+	// DHCP server: the addresses a pool hands out in the subnet CIDR names,
+	// and the hosts that always get the same one. Gateway, DNSServers,
+	// DNSDomain and Lifetime are shared with other actions.
+	RangeStart   string            `json:"range_start,omitempty" example:"192.168.1.100"`
+	RangeEnd     string            `json:"range_end,omitempty" example:"192.168.1.199"`
+	StaticLeases []DHCPStaticLease `json:"static_leases,omitempty"`
+
+	// DNS server: the name a record answers for, with Addresses.
+	Hostname string `json:"hostname,omitempty" example:"printer.lan"`
+
 	// IS-IS: the NET of the process and a level, which is the process type
 	// (level-1, level-2, level-1-2), an interface's circuit type, or the
 	// level routes are redistributed into (level-1 or level-2).
@@ -222,6 +232,14 @@ type ActionEntry struct {
 	// container) by default. ssh_qemu is a shell in a VyOS guest, vyos_ssh_cli
 	// an op-mode command there.
 	Executor string `json:"executor,omitempty" example:"ssh_qemu"`
+}
+
+// DHCPStaticLease is a host a DHCP pool knows by its MAC: it gets Address
+// every time and is named Hostname in the leases.
+type DHCPStaticLease struct {
+	Hostname string `json:"hostname" example:"printer"`
+	MAC      string `json:"mac" example:"02:00:00:00:01:01"`
+	Address  string `json:"address" example:"192.168.1.20"`
 }
 
 // RIPTimers are the update, timeout and garbage collection intervals of a

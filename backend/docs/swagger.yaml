@@ -242,6 +242,10 @@ definitions:
       holdtime:
         example: 9
         type: integer
+      hostname:
+        description: 'DNS server: the name a record answers for, with Addresses.'
+        example: printer.lan
+        type: string
       iface:
         example: eth1
         type: string
@@ -384,6 +388,16 @@ definitions:
       protocols:
         example: OpenFlow13
         type: string
+      range_end:
+        example: 192.168.1.199
+        type: string
+      range_start:
+        description: |-
+          DHCP server: the addresses a pool hands out in the subnet CIDR names,
+          and the hosts that always get the same one. Gateway, DNSServers,
+          DNSDomain and Lifetime are shared with other actions.
+        example: 192.168.1.100
+        type: string
       receive_interval:
         example: 100
         type: integer
@@ -408,6 +422,10 @@ definitions:
       state:
         items:
           type: string
+        type: array
+      static_leases:
+        items:
+          $ref: '#/definitions/types.DHCPStaticLease'
         type: array
       summary_only:
         type: boolean
@@ -880,6 +898,18 @@ definitions:
         type: string
       username:
         example: alice
+        type: string
+    type: object
+  types.DHCPStaticLease:
+    properties:
+      address:
+        example: 192.168.1.20
+        type: string
+      hostname:
+        example: printer
+        type: string
+      mac:
+        example: "02:00:00:00:01:01"
         type: string
     type: object
   types.DeleteDriverHistoryByIDResponseDoc:

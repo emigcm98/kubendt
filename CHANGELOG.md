@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- DHCP server on the VyOS router: `dhcp_add_pool` and `dhcp_remove_pool`, a pool with its range, what its hosts are told and the addresses kept for known MACs.
+- A `dhcp_leases` inspection, with the host, the pool and the time left of every lease.
+- DNS server on the VyOS router: `dns_set_server` and `dns_add_host`, with their removals, for names given by hand and those of the DHCP leases.
+
 ## [1.17.0] - 2026-12-13
 
 ### Added
