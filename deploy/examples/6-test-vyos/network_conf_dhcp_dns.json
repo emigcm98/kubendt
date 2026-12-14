@@ -1,0 +1,58 @@
+{
+    "targets": [
+        {
+            "pod": "router-1",
+            "actions": [
+                {
+                    "type": "dhcp_add_pool",
+                    "cidr": "10.0.3.0/24",
+                    "range_start": "10.0.3.100",
+                    "range_end": "10.0.3.199",
+                    "gateway": "10.0.3.1",
+                    "dns_servers": [
+                        "10.0.3.1"
+                    ],
+                    "dns_domain": "lab",
+                    "lifetime": 300
+                },
+                {
+                    "type": "dns_set_server",
+                    "addresses": [
+                        "10.0.2.1",
+                        "10.0.3.1"
+                    ]
+                },
+                {
+                    "type": "dns_add_host",
+                    "hostname": "web.lab",
+                    "addresses": [
+                        "10.0.4.10"
+                    ]
+                }
+            ]
+        },
+        {
+            "pod": "host-3",
+            "actions": [
+                {
+                    "type": "dhcp_client_enable",
+                    "iface": "eth1"
+                }
+            ]
+        },
+        {
+            "pod": "host-2",
+            "actions": [
+                {
+                    "type": "set_dns",
+                    "dns_servers": [
+                        "10.0.2.1"
+                    ],
+                    "dns_search": [
+                        "lab"
+                    ]
+                }
+            ]
+        }
+    ]
+}

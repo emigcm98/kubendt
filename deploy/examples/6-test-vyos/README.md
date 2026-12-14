@@ -12,6 +12,7 @@ VyOS + OSPF end-to-end scenario to validate QEMU-based router workflows in KubeN
 - A firewall on the edge router: a guest LAN kept to the internet, only the web published
 - Loopbacks: an address on `lo` of each router and an added loopback with a network of its own, announced by OSPF
 - A backup static route behind OSPF and a null route for the site's block
+- A DHCP pool and a DNS server on a router: a host that takes its address from it and reaches the web server by name
 
 ## Prerequisites
 
@@ -41,7 +42,7 @@ Network segments:
 | LAN 1 | `10.0.1.0/24` | `host-1` (`.10`); `router-0 eth3` (`.1`) is the gateway |
 | Transit | `10.0.10.0/30` and `fd00:10::/64` | Point-to-point link between `router-0 eth1` (`.1`, `::1`) and `router-1 eth1` (`.2`, `::2`) |
 | LAN 2 | `10.0.2.0/24` | `host-2` (`.10`); `router-1 eth2` (`.1`) is the gateway |
-| LAN 3 | `10.0.3.0/24` | `host-3` (`.10`); `router-1 eth3` (`.1`) is the gateway |
+| LAN 3 | `10.0.3.0/24` | `host-3` (`.10`, and from step 14 an address of the pool); `router-1 eth3` (`.1`) is the gateway |
 | Web LAN | `10.0.4.0/24` | `web-server` (`.10`); `router-1 eth4` (`.1`) is the gateway |
 | External uplink | lab-specific | `router-0 eth4` on the **host's external network** (labeled "External Network" in the topology, see Notable Characteristics) |
 
@@ -54,6 +55,7 @@ Network segments:
 - `network_conf_firewall.json`: step 11, the firewall on `router-0`
 - `network_conf_loopbacks.json`: step 12, the loopbacks of both routers
 - `network_conf_backup_route.json`: step 13, the backup routes and the null route of `router-0`
+- `network_conf_dhcp_dns.json`: step 14, the DHCP pool of LAN 3 and the DNS server on `router-1`, and the hosts that use them
 - `files/`: ready-to-use content for the file that must exist in the Namespace File Manager before importing the topology
 
 The `files/` directory has this structure:
@@ -295,6 +297,31 @@ Notes on the routes:
 - Both backups name their `device`, which ties each to its cable: when the cable goes down the route goes with it, and the next one to the prefix takes over.
 - `add_blackhole_route` and `remove_blackhole_route` take a prefix, and a `distance` too. VyOS and FRR refuse a blackhole on the distance of a gateway to the same prefix: behind it, on a higher one, it is the last resort when the gateway goes.
 
+### 14. DHCP and DNS
+
+Until here every host has the address its link declares. This step makes `router-1` the DHCP server of LAN 3 and a DNS server for LAN 2 and LAN 3: `host-3` gives up its fixed address and asks for one, and `host-2`, which keeps its own, only takes the router as its resolver.
+
+- Load `network_conf_dhcp_dns.json`.
+- Panel of `router-1`, tab **State**, **DHCP leases**: `host-3` under `10.0.3.0/24`, with an address between `.100` and `.199` and the seconds its lease has left.
+- Panel of `host-3`, **State**, **DHCP client**: its address, `10.0.3.1` as gateway and resolver and `lab` as domain. `ip addr` in its terminal no longer shows `10.0.3.10`.
+- From `host-3`, the web server by a name the router was given:
+
+  ```bash
+  wget -qO- http://web.lab
+  ```
+
+- From `host-2`, `host-3` by the name of its lease:
+
+  ```bash
+  nslookup host-3.lab
+  ```
+
+Notes on the servers:
+
+- A pool is the subnet it serves: `dhcp_add_pool` with the range, the gateway, the resolvers and the domain its hosts are told. Sent again it is written whole. `static_leases` keeps an address for a host by its MAC.
+- `dns_set_server` names the router's own addresses it answers on. It knows the names given with `dns_add_host` and the hosts its DHCP server named, each under the pool's domain. `dns_servers` would be who it asks for the rest.
+- The client on `host-3` is `dhcp_client_enable`: it takes the address, the default route and the resolver from the lease and renews it. `dhcp_client_disable` gives the address back and leaves the host with the default route and the resolver it had before.
+
 ## Troubleshooting
 
 - QEMU-based pods boot slower than regular pods. If `router-0` or `router-1` appear `Running` but are not yet Ready or reachable via serial shell, wait a few more seconds for the VyOS VM to finish booting.
@@ -306,4 +333,4 @@ Notes on the routes:
 - If `wget` to `web-server` returns a default nginx page instead of your content, verify the `web-server/index.html` file was created in the namespace file manager before importing the topology.
 - If a path stops after step 11, **Firewall rules** on `router-0` shows each rule with its counter; a rule that should match and stays at zero has its interfaces swapped (`in_iface` is where the packet came in) or names the address the packet had before the DNAT. Setting the policies back to `accept` opens the router while looking.
 
-> Last reviewed: 13 Dec 2026
+> Last reviewed: 14 Dec 2026
