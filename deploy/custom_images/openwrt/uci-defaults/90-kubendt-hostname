@@ -1,0 +1,5 @@
+#!/bin/sh
+# The node is named as its pod, not OpenWrt like every other one.
+uci -q set system.@system[0].hostname="$(cat /proc/sys/kernel/hostname)"
+uci -q commit system
+exit 0
