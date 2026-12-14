@@ -189,6 +189,8 @@
   },
   "delete_flow": { "unsupported": true },
   "dhcp_add_pool": { "unsupported": true },
+  "dhcp_client_disable": { "unsupported": true },
+  "dhcp_client_enable": { "unsupported": true },
   "dhcp_remove_pool": { "unsupported": true },
   "disable_dnat": {
     "executor": "kubectl",

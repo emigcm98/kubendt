@@ -244,6 +244,8 @@
       ["set service dhcp-server hostfile-update"]
     ]
   },
+  "dhcp_client_disable": { "unsupported": true },
+  "dhcp_client_enable": { "unsupported": true },
   "dhcp_remove_pool": {
     "executor": "vyos_api_apply",
     "commands": [

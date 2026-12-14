@@ -25,6 +25,7 @@ const (
 	toolBridge   toolClass = "bridge"   // bridge, ip with bridge options, and the ip calls of the same script
 	toolIptables toolClass = "iptables" // iptables, ip6tables
 	toolTayga    toolClass = "tayga"    // tayga, the NAT64 translator
+	toolDHCP     toolClass = "dhcp"     // udhcpc, the DHCP client, and the files it keeps where it runs
 )
 
 var toolInToolbox sync.Map // "namespace/pod/class" -> bool
@@ -44,6 +45,9 @@ var (
 	bridgeToolRe   = regexp.MustCompile(toolAt + `bridge(?:\s|$)|\btype bridge_slave\b|\btype bridge\s+\S|\bneigh\s+(?:add|del|change|replace)\b`)
 	iptablesToolRe = regexp.MustCompile(toolAt + `(iptables|ip6tables)(?:\s|$)`)
 	taygaToolRe    = regexp.MustCompile(toolAt + `tayga(?:\s|$)`)
+	// Every command of the DHCP client names udhcpc or a file of its own, and
+	// all of them go where the first one ran.
+	dhcpToolRe = regexp.MustCompile(`\budhcpc\b`)
 )
 
 // toolClassOf says which netns tools a command needs: from argv[0] for a
@@ -57,6 +61,8 @@ func toolClassOf(argv []string) toolClass {
 		text = argv[2]
 	}
 	switch {
+	case dhcpToolRe.MatchString(text):
+		return toolDHCP
 	case taygaToolRe.MatchString(text):
 		return toolTayga
 	case iptablesToolRe.MatchString(text):
@@ -75,6 +81,8 @@ func toolClassOfRows(rows [][]string) toolClass {
 	class := toolNone
 	for _, r := range rows {
 		switch toolClassOf(r) {
+		case toolDHCP:
+			return toolDHCP
 		case toolTayga:
 			return toolTayga
 		case toolIptables:
@@ -94,6 +102,8 @@ func toolClassOfRows(rows [][]string) toolClass {
 
 func toolProbe(class toolClass) string {
 	switch class {
+	case toolDHCP:
+		return "udhcpc"
 	case toolTayga:
 		return "tayga"
 	case toolIptables:

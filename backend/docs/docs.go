@@ -4167,7 +4167,7 @@ const docTemplate = `{
                     "example": 9
                 },
                 "hostname": {
-                    "description": "DNS server: the name a record answers for, with Addresses.",
+                    "description": "The name a DNS record answers for, with Addresses, or the one a DHCP\nclient asks under.",
                     "type": "string",
                     "example": "printer.lan"
                 },

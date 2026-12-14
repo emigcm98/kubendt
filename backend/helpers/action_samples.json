@@ -34,6 +34,8 @@
   {"type": "del_qdisc", "iface": "eth1"},
   {"type": "delete_flow", "bridge": "br0", "flow": "priority=100,in_port=1"},
   {"type": "dhcp_add_pool", "cidr": "192.168.1.0/24", "range_start": "192.168.1.100", "range_end": "192.168.1.199", "gateway": "192.168.1.1", "dns_servers": ["192.168.1.1"], "dns_domain": "lan", "lifetime": 3600, "static_leases": [{"hostname": "printer", "mac": "02:00:00:00:01:0a", "address": "192.168.1.20"}]},
+  {"type": "dhcp_client_disable", "iface": "eth1"},
+  {"type": "dhcp_client_enable", "iface": "eth1", "hostname": "laptop"},
   {"type": "dhcp_remove_pool", "cidr": "192.168.1.0/24"},
   {"type": "disable_dnat", "iface": "eth1", "externalPort": 8080, "internalIP": "10.0.0.5", "internalPort": 80, "protocol": "tcp"},
   {"type": "disable_snat", "iface": "eth0"},

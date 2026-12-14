@@ -76,6 +76,10 @@ Each reads `Master` in its **VRRP groups** because it does not hear the other. E
 
 `vrrp_add_group` on an FRR router fails with "no interface for the group could be made" when the worker's kernel has no `macvlan` module to load: the group answers from a macvlan on its interface, with the group's MAC. `modprobe macvlan` on the worker, and send the action again.
 
+## `dhcp_client_enable` answers "no answer yet, still asking"
+
+No DHCP server heard the host. The client stays and gets its address by itself once one answers, so look at the way to the server: the router has a pool for the subnet of the interface that faces the host (`dhcp_add_pool`, its **DHCP leases** list who holds what), a switch between them has a bridge with both ports, and no link on the way is down or shaped to a loss of 100%. The host's **DHCP client** shows `asking` until then and `bound` with what the lease brought after.
+
 ## A deploy, a modify or a configure is refused with `LINK_KIND_UNSUPPORTED`
 
 A link of the request names a `kind` and this cluster cannot give a link a speed of its own. That needs KubeNDT Meshnet keeping the links (not the stock Meshnet, nor `KUBENDT_MESHNET_PATH=stock`) with a CRD whose link ends take that speed, which `GET /network/link-kinds` reports as `supported`. The answer names the links: take the `kind` out of them.

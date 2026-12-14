@@ -25,6 +25,11 @@ func TestToolClassOf(t *testing.T) {
 		{[]string{"sh", "-c", "sysctl -w net.ipv4.ip_forward=1 && bash -c \"tc qdisc show dev eth1\""}, toolNetns},
 		{[]string{"sh", "-c", "vtysh -c 'ip route 10.1.0.0/16 10.0.0.254'"}, toolNone},
 		{[]string{"sh", "-c", "echo 'ip is not a command here'"}, toolNone},
+		// The DHCP client and whatever names a file of its own, ahead of the
+		// ip calls of the same script.
+		{[]string{"sh", "-c", "i=eth1; f=/tmp/kubendt-udhcpc-$i; ip -4 addr flush dev $i"}, toolDHCP},
+		{[]string{"sh", "-c", `udhcpc -i "$i" -b`}, toolDHCP},
+		{[]string{"sh", "-c", "for p in /tmp/kubendt-udhcpc-*.pid; do cat $p; done"}, toolDHCP},
 		{nil, toolNone},
 	}
 	for _, c := range cases {
@@ -35,6 +40,13 @@ func TestToolClassOf(t *testing.T) {
 	rows := [][]string{{"ip", "link", "set", "eth1", "up"}, {"sh", "-c", "iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE"}}
 	if got := toolClassOfRows(rows); got != toolIptables {
 		t.Errorf("rows with iptables: got %q", got)
+	}
+	rows = append(rows, []string{"sh", "-c", "kill $(cat /tmp/kubendt-udhcpc-eth1.pid)"})
+	if got := toolClassOfRows(rows); got != toolDHCP {
+		t.Errorf("rows with the DHCP client: got %q", got)
+	}
+	if toolProbe(toolDHCP) != "udhcpc" {
+		t.Errorf("the client's probe: %q", toolProbe(toolDHCP))
 	}
 }
 
