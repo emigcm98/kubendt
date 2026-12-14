@@ -153,6 +153,14 @@ var (
 	RangeEnd      = Param{Name: "range_end", Kind: KindIP, Required: false}
 	StaticLeases  = Param{Name: "static_leases", Kind: KindObject, Required: false}
 	Hostname      = Param{Name: "hostname", Kind: KindText, Required: true}
+	PrivateKey    = Param{Name: "private_key", Kind: KindText, Required: false}
+	PublicKey     = Param{Name: "public_key", Kind: KindText, Required: true}
+	PresharedKey  = Param{Name: "preshared_key", Kind: KindText, Required: false}
+	ListenPort    = Param{Name: "listen_port", Kind: KindPort, Required: false}
+	Endpoint      = Param{Name: "endpoint", Kind: KindText, Required: false}
+	AllowedIPs    = Param{Name: "allowed_ips", Kind: KindPrefixList, Required: true}
+	PeerName      = Param{Name: "name", Kind: KindText, Required: false}
+	NoRoute       = Param{Name: "no_route", Kind: KindBool, Required: false}
 )
 
 // ProtectedInterface is the pod's cluster interface. An action on it would

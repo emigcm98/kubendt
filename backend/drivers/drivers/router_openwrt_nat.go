@@ -28,8 +28,11 @@ var _ drivers_meta.SNATInterfaceInspector = (*OpenWrtRouterDriver)(nil)
 //	zname DEV   a name for its zone, which takes eleven characters at most
 //	zoned DEV   its zone in $z and its name in $zn, made if it has none
 //	unzone DEV  its zone away, when made for it and nothing is left in it
-//	fapply      commit and reload the firewall, when something changed, and
-//	            drop the empty chains a reload leaves of a zone that went
+//	fapply      commit and reload the firewall, when something changed, drop
+//	            the empty chains a reload leaves of a zone that went, and
+//	            forget the connections: one that began before a translation
+//	            was there keeps going without it for as long as it lives,
+//	            which a tunnel's keepalives make forever
 const uciFirewallLib = `zone() { for zs in $(uci -X -q show firewall | sed -n "s/^firewall\.\([^.=]*\)=zone$/\1/p"); do case " $(uci -q get firewall.$zs.device) " in *" $1 "*) echo $zs; return ;; esac; done; }
 zname() { zn=$(echo "$1" | tr -c 'a-zA-Z0-9\n' _); [ ${#zn} -le 11 ] || zn=k$(printf %s "$1" | md5sum | cut -c1-8); echo $zn; }
 zoned() {
@@ -46,6 +49,7 @@ unzone() {
 }
 fapply() {
 	[ -z "$fchanged" ] || { uci commit firewall && /etc/init.d/firewall reload >/dev/null 2>&1; } || return 1
+	[ -z "$fchanged" ] || conntrack -F >/dev/null 2>&1
 	for g in $gone; do for ch in $(nft list chains inet 2>/dev/null | sed -n "s/^[[:space:]]*chain \([a-z_]*_$g\) {$/\1/p"); do nft delete chain inet fw4 $ch 2>/dev/null; done; done; return 0
 }
 `

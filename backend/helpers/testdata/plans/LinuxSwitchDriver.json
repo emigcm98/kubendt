@@ -365,5 +365,9 @@
     ]
   },
   "vrrp_add_group": { "unsupported": true },
-  "vrrp_remove_group": { "unsupported": true }
+  "vrrp_remove_group": { "unsupported": true },
+  "wg_add_interface": { "unsupported": true },
+  "wg_add_peer": { "unsupported": true },
+  "wg_remove_interface": { "unsupported": true },
+  "wg_remove_peer": { "unsupported": true }
 }

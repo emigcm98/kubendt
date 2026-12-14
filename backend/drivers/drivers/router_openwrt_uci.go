@@ -32,6 +32,11 @@ var _ drivers_meta.InterfaceReleaser = (*OpenWrtRouterDriver)(nil)
 //	held DEV F   the addresses of family F somebody set on it in the kernel
 //	ofkernel DEV not netifd's to take: a dummy or a macvlan, a bridge the
 //	             configuration does not have, the port of a bridge
+//	iswg DEV     a WireGuard interface, whose section is named after it
+//	wgup DEV     wait for it to be there and up: netifd makes the device,
+//	             then sets it up, and a route through it wants it up
+//	wgaddr DEV add|del A  its addresses, both families in one option: netifd
+//	             misses an address added to a list of them
 //	lists S L A  whether list L of section S holds A
 //	adopt DEV    its section in $s, made if missing, with what the kernel holds
 //	keep DEV     adopt, for a device that has a section or holds an address
@@ -49,6 +54,12 @@ ofkernel() {
 	[ -d "/sys/class/net/$1/brport" ] && return 0
 	[ -d "/sys/class/net/$1/bridge" ] && [ -z "$(bsec "$1")" ] && return 0
 	ip -d link show dev "$1" 2>/dev/null | grep -q -E ' (dummy|macvlan) '
+}
+iswg() { [ "$(uci -q get network.$1.proto)" = wireguard ]; }
+wgup() { n=0; until wg show "$1" >/dev/null 2>&1 && [ $(( $(cat "/sys/class/net/$1/flags") & 1 )) = 1 ]; do n=$((n+1)); [ $n -gt 50 ] && return 1; nap; done; }
+wgaddr() {
+	wn=; for wa in $(uci -q get network.$1.addresses); do [ "$wa" = "$3" ] || wn="$wn $wa"; done
+	[ "$2" = del ] || wn="$wn $3"; uci -q delete network.$1.addresses; [ -z "$wn" ] || uci set network.$1.addresses="${wn# }"
 }
 lists() { case " $(uci -q get network.$1.$2) " in *" $3 "*) return 0 ;; esac; return 1; }
 adopt() {
@@ -109,7 +120,7 @@ func (OpenWrtRouterDriver) SetIP(iface, cidr string) [][]string {
 	addr, list := uciAddress(cidr)
 	return uciScript("i=" + iface + "; a=" + addr + "; l=" + list + "\n" + uciNoInterface +
 		`if ofkernel "$i"; then ip addr replace "$a" dev "$i"; exit; fi` + "\n" +
-		`adopt "$i"; lists $s $l "$a" || { uci add_list network.$s.$l="$a"; changed=1; }` + "\n" +
+		`if iswg "$i"; then lists $i addresses "$a" || { wgaddr $i add "$a"; changed=1; }; else adopt "$i"; lists $s $l "$a" || { uci add_list network.$s.$l="$a"; changed=1; }; fi` + "\n" +
 		`apply && shows "$i" "$a" || { echo "$a did not come up on $i"; exit 1; }`)
 }
 
@@ -121,6 +132,7 @@ func (OpenWrtRouterDriver) ReplaceIP(iface, cidr string) [][]string {
 	addr, list := uciAddress(cidr)
 	return uciScript("i=" + iface + "; a=" + addr + "; l=" + list + "\n" + uciNoInterface +
 		`if ofkernel "$i"; then ip -o addr show dev "$i" | grep -q " $a " || { ip addr flush dev "$i"; ip addr add "$a" dev "$i"; }; exit; fi` + "\n" +
+		`if iswg "$i"; then ip -o addr show dev "$i" | grep -q " $a " || { uci set network.$i.addresses="$a"; changed=1; }; apply && shows "$i" "$a" || { echo "$a did not come up on $i"; exit 1; }; exit; fi` + "\n" +
 		`adopt "$i"` + "\n" +
 		`ip -o addr show dev "$i" | grep -q " $a " || { uci -q delete network.$s.ipaddr; uci -q delete network.$s.ip6addr; [ "$i" != lo ] || uci add_list network.$s.ipaddr=127.0.0.1/8; uci add_list network.$s.$l="$a"; changed=1; }` + "\n" +
 		`apply && shows "$i" "$a" || { echo "$a did not come up on $i"; exit 1; }`)
@@ -133,8 +145,7 @@ func (OpenWrtRouterDriver) RemoveIP(iface, cidr string) [][]string {
 	return uciScript("i=" + iface + "; a=" + addr + "; l=" + list + "\n" +
 		`[ -d "/sys/class/net/$i" ] || exit 0` + "\n" +
 		`if ofkernel "$i"; then ! ip -o addr show dev "$i" | grep -qF " $a " || ip addr del "$a" dev "$i"; exit; fi` + "\n" +
-		`keep "$i"; s=$(sec "$i"); [ -n "$s" ] || exit 0` + "\n" +
-		`! lists $s $l "$a" || { uci del_list network.$s.$l="$a"; changed=1; }; apply` + "\n" +
+		`if iswg "$i"; then ! lists $i addresses "$a" || { wgaddr $i del "$a"; changed=1; }; else keep "$i"; s=$(sec "$i"); [ -n "$s" ] || exit 0; ! lists $s $l "$a" || { uci del_list network.$s.$l="$a"; changed=1; }; fi; apply` + "\n" +
 		`n=0; while ip -o addr show dev "$i" | grep -qF " $a "; do n=$((n+1)); [ $n -gt 50 ] && { echo "$a is still on $i"; exit 1; }; nap; done`)
 }
 

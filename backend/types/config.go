@@ -226,6 +226,18 @@ type ActionEntry struct {
 	DstPort   int      `json:"dst_port,omitempty" example:"22"`
 	ConnState []string `json:"state,omitempty"`
 
+	// WireGuard: an interface's own key and port, and a peer by its public
+	// key, with where it is, the addresses behind it, and whether those are
+	// left out of the routing table. Iface, CIDR and Keepalive are shared.
+	PrivateKey   string   `json:"private_key,omitempty" example:"OGGW7r4sQ0ZsYq0dHQmvV9kF1oB4yq1y2b6cQH0mXkE="`
+	ListenPort   int      `json:"listen_port,omitempty" example:"51820"`
+	PublicKey    string   `json:"public_key,omitempty" example:"Mz25PzvqLX5q+XEWpgveN3Hw9HL3blD9Vfcz8CdqA2I="`
+	PresharedKey string   `json:"preshared_key,omitempty"`
+	Endpoint     string   `json:"endpoint,omitempty" example:"198.51.100.2:51820"`
+	AllowedIPs   []string `json:"allowed_ips,omitempty" example:"10.8.0.2/32"`
+	Name         string   `json:"name,omitempty" example:"laptop"`
+	NoRoute      bool     `json:"no_route,omitempty"`
+
 	// Custom, accepts a string ("sh -c" wrapper) or an array of args.
 	// Only used when type == "custom". No driver label required on the pod.
 	Command json.RawMessage `json:"command,omitempty" swaggertype:"string" example:"ip route show"`

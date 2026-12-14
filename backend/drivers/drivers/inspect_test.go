@@ -21,8 +21,8 @@ func TestInspectionsPerDriver(t *testing.T) {
 	}
 	// An OpenWrt router reads what the FRR router it is built on reads, but
 	// the VLANs and the spanning tree of a bridge, which it leaves out, and
-	// the leases of its own DHCP server.
-	want["OpenWrtRouterDriver"] = map[string][]string{"DHCPServerCapable": {"dhcp_leases"}}
+	// the leases of its own DHCP server and its WireGuard interfaces.
+	want["OpenWrtRouterDriver"] = map[string][]string{"DHCPServerCapable": {"dhcp_leases"}, "WireGuardCapable": {"wg_interfaces", "wg_peers"}}
 	for capability, reads := range want["FRRRouterDriver"] {
 		if capability != "VLANCapable" && capability != "STPCapable" {
 			want["OpenWrtRouterDriver"][capability] = reads
