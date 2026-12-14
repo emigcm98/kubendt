@@ -66,6 +66,9 @@ func RegisterInspections[C any](capabilityID string, insp ...Inspection[C]) {
 			Capability: capabilityID,
 			Columns:    in.Columns,
 			supports: func(driver any) bool {
+				if declines(driver, capabilityID) {
+					return false
+				}
 				_, ok := driver.(C)
 				return ok
 			},

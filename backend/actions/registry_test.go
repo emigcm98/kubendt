@@ -152,3 +152,30 @@ func TestRegisterRejectsUnknownParam(t *testing.T) {
 	}()
 	Register[pinger](Capability{ID: "Bad"}, Action[pinger]{Type: "test_bad", Params: P(Param{Name: "nope"})})
 }
+
+type beeper interface{ Beep() [][]string }
+
+type beeping struct{}
+
+func (beeping) Beep() [][]string { return nil }
+
+type declining struct{ beeping }
+
+func (declining) Declines(capability string) bool { return capability == "decliner-test" }
+
+// A driver that carries a capability's methods and declines it is not
+// offered its actions or its reads, and one that does not decline is.
+func TestADriverMayDeclineACapability(t *testing.T) {
+	Register[beeper](Capability{ID: "decliner-test", Label: "Decline"}, Action[beeper]{Type: "decliner_test_beep", Label: "Beep",
+		Run: func(c beeper, _ types.ActionEntry) ([][]string, error) { return c.Beep(), nil }})
+	RegisterInspections[beeper]("decliner-test", Inspection[beeper]{ID: "decliner_test_read", Label: "Read",
+		Run: func(beeper, string, string) ([]map[string]string, error) { return nil, nil }})
+	d, _ := Lookup("decliner_test_beep")
+	if !d.Supports(beeping{}) || d.Supports(declining{}) {
+		t.Errorf("the action: plain %v, declining %v", d.Supports(beeping{}), d.Supports(declining{}))
+	}
+	in, _ := LookupInspection("decliner_test_read")
+	if !in.Supports(beeping{}) || in.Supports(declining{}) {
+		t.Errorf("the read: plain %v, declining %v", in.Supports(beeping{}), in.Supports(declining{}))
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"kubendt/actions"
 	"kubendt/capabilities"
 	"kubendt/types"
 )
@@ -86,6 +87,10 @@ func TestOpenWrtUCI(t *testing.T) {
 		"adopt":           d.AdoptLinks([]string{"eth1", "eth2"}),
 		"add_subif":       d.AddVLANSubinterface("eth1", 10, "192.168.10.1/24"),
 		"add_subif_plain": d.AddVLANSubinterface("eth1", 10, ""),
+		"setup_bridge":    d.SetupBridge("br0", []string{"eth3", "eth4"}),
+		"bridge_alone":    d.SetupBridge("br0", nil),
+		"add_port":        d.AddInterfaceToBridge("eth5", "br0"),
+		"remove_port":     d.RemoveInterfaceFromBridge("eth5", "br0"),
 	}
 	for name, rows := range scripts {
 		if len(rows) != 1 || rows[0][0] != "sh" || rows[0][1] != "-c" || !strings.HasPrefix(rows[0][2], uciLib) {
@@ -99,6 +104,7 @@ func TestOpenWrtUCI(t *testing.T) {
 		}
 	}
 	body := func(rows [][]string) string { return strings.TrimPrefix(rows[0][2], uciLib) }
+	frr := NewFRRRouterDriver()
 	for name, c := range map[string]struct{ got, want string }{
 		"an address goes to its family's list, as netifd writes it": {body(d.SetIP("eth1", "FD00:0:0:1:0::1/64")), "i=eth1; a=fd00:0:0:1::1/64; l=ip6addr\n"},
 		"one with no prefix length is a host's":                     {body(d.SetIP("eth1", "10.0.0.1")), "i=eth1; a=10.0.0.1/32; l=ipaddr\n"},
@@ -106,6 +112,10 @@ func TestOpenWrtUCI(t *testing.T) {
 		"a subinterface names its parent, itself and its VLAN":      {body(d.AddVLANSubinterface("eth1", 10, "192.168.10.1/24")), "p=eth1; i=eth1.10; v=10; a=192.168.10.1/24; l=ipaddr\n"},
 		"with no address it has none to wait for":                   {body(d.AddVLANSubinterface("eth1", 10, "")), "p=eth1; i=eth1.10; v=10; a=; l=ipaddr\n"},
 		"the links are taken in by name":                            {body(d.AdoptLinks([]string{"eth1", "eth2"})), "for i in eth1 eth2; do"},
+		"a bridge names itself and its ports":                       {body(d.SetupBridge("br0", []string{"eth3", "eth4"})), `b=br0; ports="eth3 eth4"; d=$(bsec "$b")` + "\n"},
+		"and may have none":                                         {body(d.SetupBridge("br0", nil)), `b=br0; ports=""; d=$(bsec "$b")` + "\n"},
+		"a port joins by the bridge's name":                         {body(d.AddInterfaceToBridge("eth5", "br0")), `b=br0; ports=eth5; d=$(bsec "$b")` + "\n"},
+		"and leaves by it":                                          {body(d.RemoveInterfaceFromBridge("eth5", "br0")), `b=br0; p=eth5; d=$(bsec "$b")`},
 	} {
 		if !strings.HasPrefix(c.got, c.want) {
 			t.Errorf("%s: got %q", name, c.got[:min(len(c.got), 80)])
@@ -128,15 +138,44 @@ func TestOpenWrtUCI(t *testing.T) {
 		t.Error("replace_ip on lo takes 127.0.0.1 with it")
 	}
 
+	// The port of a bridge is left where it is when the links are taken in,
+	// by what the kernel says and by what the configuration lists.
+	if adopt := body(d.AdoptLinks([]string{"eth1"})); !strings.Contains(adopt, `ofkernel "$i" || [ -n "$(bof "$i")" ] || adopt "$i"`) {
+		t.Errorf("the links are taken in with no look at the bridges: %s", adopt)
+	}
+	if !strings.Contains(uciLib, `[ -d "/sys/class/net/$1/brport" ] && return 0`) || !strings.Contains(uciLib, `[ -d "/sys/class/net/$1/bridge" ] && [ -z "$(bsec "$1")" ] && return 0`) {
+		t.Error("a port of a bridge, or a bridge the configuration does not have, is not left to the kernel")
+	}
+	// A port is checked before anything is written, and a bridge is made
+	// even with none, with an interface on it from the start.
+	setup := body(d.SetupBridge("br0", []string{"eth3"}))
+	if check, write := strings.Index(setup, uciPorts), strings.Index(setup, "uci set network.$d=device"); check < 0 || write < check ||
+		!strings.Contains(setup, "bridge_empty=1") || !strings.Contains(setup, `uci set network.$s.device="$b"; uci set network.$s.proto=static`) {
+		t.Errorf("setup_bridge:\n%s", setup)
+	}
+	// A bridge torn down takes its sections and gives each port one, and FRR
+	// lets go of it as on the FRR router. One made with ip goes the Linux way.
+	down := d.TeardownBridge("br0")
+	if len(down) != 2 || !strings.Contains(down[0][2], `[ -n "$d" ] || { ip link set "$b" down; ip link del "$b" type bridge; exit; }`) ||
+		!strings.Contains(down[0][2], `for p in $ports; do [ ! -d "/sys/class/net/$p" ] || adopt "$p"; done; apply`) || !reflect.DeepEqual(down[1:], frr.ReleaseInterface("br0")) {
+		t.Errorf("teardown_bridge: %q", down)
+	}
+	if out, err := func() ([]byte, error) {
+		cmd := exec.Command("sh", "-n")
+		cmd.Stdin = strings.NewReader(down[0][2])
+		return cmd.CombinedOutput()
+	}(); err != nil {
+		t.Errorf("teardown_bridge is not a shell script: %v: %s", err, out)
+	}
+
 	// Removing a subinterface, and an interface whose link went: the section
 	// first or with it, and FRR lets go as on the FRR router.
-	frr := NewFRRRouterDriver()
 	rm := d.RemoveVLANSubinterface("eth1", 10)
 	if len(rm) != 2 || !strings.Contains(rm[0][2], `i=eth1.10; s=$(sec "$i"); [ -n "$s" ] || { ip link del "$i"; exit; }`) || !reflect.DeepEqual(rm[1:], frr.ReleaseInterface("eth1.10")) {
 		t.Errorf("remove subinterface: %q", rm)
 	}
 	gone := d.ReleaseInterface("eth1")
-	if len(gone) != 2 || !reflect.DeepEqual(gone[:1], frr.ReleaseInterface("eth1")) || !strings.Contains(gone[1][2], `.device='eth1\(\.[0-9]*\)\{0,1\}'$`) || !strings.HasSuffix(gone[1][2], "apply") {
+	if len(gone) != 2 || !reflect.DeepEqual(gone[:1], frr.ReleaseInterface("eth1")) || !strings.Contains(gone[1][2], `.device='eth1\(\.[0-9]*\)\{0,1\}'$`) || !strings.HasSuffix(gone[1][2], `o=$(bof eth1); [ -z "$o" ] || { uci del_list network.$o.ports=eth1; changed=1; }; apply`) {
 		t.Errorf("release: %q", gone)
 	}
 	for name, rows := range map[string][][]string{"remove subinterface": rm[:1], "release": gone[1:]} {
@@ -144,6 +183,36 @@ func TestOpenWrtUCI(t *testing.T) {
 		cmd.Stdin = strings.NewReader(rows[0][2])
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Errorf("%s is not a shell script: %v: %s", name, err, out)
+		}
+	}
+}
+
+// VLAN filtering and spanning tree on a bridge are the FRR router's, with the
+// Linux tools, and are not this node's: nothing of them is on offer, actions
+// or reads, while the bridge itself is.
+func TestOpenWrtDeclinesWhatItsBridgesCannotKeep(t *testing.T) {
+	d, frr := NewOpenWrtRouterDriver(), NewFRRRouterDriver()
+	offered := func(driver any) map[string]bool {
+		out := map[string]bool{}
+		for _, c := range actions.ForDriver(driver) {
+			out[c.ID] = true
+		}
+		return out
+	}
+	mine, its := offered(d), offered(frr)
+	for _, c := range []string{"VLANCapable", "STPCapable"} {
+		if mine[c] || !its[c] {
+			t.Errorf("%s: OpenWrt offers it %v, FRR %v", c, mine[c], its[c])
+		}
+		delete(its, c)
+	}
+	if !reflect.DeepEqual(mine, its) {
+		t.Errorf("beyond those two it offers another set than FRR:\n OpenWrt %v\n FRR     %v", mine, its)
+	}
+	for _, typ := range []string{"vlan_set_access", "stp_enable", "setup_bridge"} {
+		desc, _ := actions.Lookup(typ)
+		if got, want := desc.Supports(d), typ == "setup_bridge"; got != want {
+			t.Errorf("%s supported on OpenWrt: %v", typ, got)
 		}
 	}
 }

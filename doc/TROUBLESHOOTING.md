@@ -100,7 +100,7 @@ On the stock Meshnet a link has its two interfaces only once the plugin of one o
 
 ## An operation warns `links_not_adopted`
 
-An OpenWrt router keeps its interfaces in its own configuration, `/etc/config/network`, and takes in the ones that carry an address after every pass over the links: a deploy, a modify, a restart. The warning says that step failed on the node it names, with what the node answered. Its links work, since their addresses are in the kernel, but `uci show network` may not list them, and an action on one of those interfaces takes it in then. The next operation on the namespace tries again.
+An OpenWrt router keeps its interfaces in its own configuration, `/etc/config/network`, and takes in the ones of its links after every pass over them: a deploy, a modify, a restart. The warning says that step failed on the node it names, with what the node answered. Its links work, since their addresses are in the kernel, but `uci show network` may not list them, and an action on one of those interfaces takes it in then. The next operation on the namespace tries again.
 
 ## A deploy or a modify warns `meshnet_links_unsettled`
 
