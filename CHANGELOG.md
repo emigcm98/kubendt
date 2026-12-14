@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Example 12, working from home: two homes whose PCs join their office's WireGuard VPN through OpenWrt routers, with VLANs, a DMZ and a firewall that says how far each user gets. All from public images.
 - WireGuard on the OpenWrt router: `wg_add_interface` and `wg_add_peer`, with their removals, and the `wg_interfaces` and `wg_peers` inspections. The workers' kernel has to carry the `wireguard` module.
 - Firewall rules on an OpenWrt router are rules of its own firewall, nftables, at the head of its chains, with counters its reloads do not empty.
+- Example 6 ends with a DHCP pool and a DNS server on a VyOS router, a host that takes its address from it and names for the lab.
 
 ### Fixed
 

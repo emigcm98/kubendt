@@ -799,11 +799,19 @@ def ex6():
         ok, det, w = retry(ping(ex.ns, "host-0", "10.0.2.10"), 60); ex.check("host-0 still pings host-2, over the backup", ok, det, w)
         configure(ex, label="configure (router-0 eth1 active in ospf again)", body={"targets": [{"pod": "router-0", "actions": [{"type": "ospf_no_passive", "iface": "eth1"}]}]})
         ok, det, w = retry(inspect_row(ex.ns, "router-0", "routes", destination="10.0.2.0/24", protocol="ospf", status=""), 150); ex.check("and OSPF takes the prefix back", ok, det, w)
+        # LAN 3 takes its address from router-1, which answers names for LAN 2 and LAN 3.
+        configure(ex, f"{d}/network_conf_dhcp_dns.json", label="configure (dhcp and dns on router-1)")
+        ok, det, w = retry(contains(ex.ns, "host-3", "ip -4 -o addr show eth1 | grep -c 'inet 10\\.0\\.3\\.1[0-9][0-9]/'", "1"), 90); ex.check("host-3 took an address of router-1's pool", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "router-1", "dhcp_leases", hostname="host-3", pool="10.0.3.0/24"), 60); ex.check("router-1 lists its lease", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "host-3", "wget -qO- -T 5 http://web.lab 2>&1", "web-server"), 120); ex.check("host-3 opens the web server by the name router-1 answers", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "host-2", "nslookup host-3.lab 2>&1", "10.0.3.1"), 120); ex.check("host-2, with its fixed address, resolves host-3 by the name of its lease", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "host-0", "10.0.4.10"), 60); ex.check("the rest of the lab still routes", ok, det, w)
         if restart(ex, "router-1"):
             ok, det, w = retry(ping(ex.ns, "host-0", "10.0.2.10"), 300); ex.check("host-0 ping 10.0.2.10 after router-1 restart (VyOS replay)", ok, det, w)
             ok, det, w = retry(inspect_has(ex.ns, "router-0", "ospf_neighbors", "state", "Full"), 120); ex.check("router-0 OSPF Full again after router-1 restart", ok, det, w)
             for ip, what in (("10.255.0.2", "its lo"), ("10.0.50.1", "its added loopback")):
                 ok, det, w = retry(ping(ex.ns, "host-0", ip), 120); ex.check(f"host-0 ping {ip} after router-1 restart ({what}, replayed)", ok, det, w)
+            ok, det, w = retry(contains(ex.ns, "host-3", "wget -qO- -T 5 http://web.lab 2>&1", "web-server"), 300); ex.check("host-3 opens the web server by its name after router-1 restart (pool and names replayed)", ok, det, w)
     teardown(ex); return ex
 
 
