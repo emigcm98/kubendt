@@ -19,8 +19,14 @@ func TestInspectionsPerDriver(t *testing.T) {
 		"VyOSRouterDriver":       {"L2Capable": {"interfaces"}, "L3Capable": {"neighbors", "routes"}, "NATCapable": {"nat_rules"}, "FirewallCapable": {"firewall_rules"}, "OSPFCapable": {"ospf_interfaces", "ospf_neighbors"}, "OSPF6Capable": {"ospf6_interfaces", "ospf6_neighbors"}, "RIPCapable": {"rip_routes"}, "BGPCapable": {"bgp_routes", "bgp_summary"}, "ISISCapable": {"isis_neighbors"}, "BFDCapable": {"bfd_peers"}, "RouterAdvertCapable": {"router_adverts"}, "VRRPCapable": {"vrrp_groups"}, "DHCPServerCapable": {"dhcp_leases"}},
 		"EXOSSwitchDriver":       {"SwitchCapable": {"bridge_fdb"}, "VLANCapable": {"vlan_ports"}, "STPCapable": {"stp_bridges", "stp_ports"}},
 	}
-	// An OpenWrt router reads what the FRR router it is built on reads.
-	want["OpenWrtRouterDriver"] = want["FRRRouterDriver"]
+	// An OpenWrt router reads what the FRR router it is built on reads, but
+	// the VLANs and the spanning tree of a bridge, which it leaves out.
+	want["OpenWrtRouterDriver"] = map[string][]string{}
+	for capability, reads := range want["FRRRouterDriver"] {
+		if capability != "VLANCapable" && capability != "STPCapable" {
+			want["OpenWrtRouterDriver"][capability] = reads
+		}
+	}
 	drivers := map[string]any{
 		"OpenWrtRouterDriver": NewOpenWrtRouterDriver(),
 		"HostDriver":          NewHostDriver(), "FaucetControllerDriver": NewFaucetControllerDriver(), "LinuxSwitchDriver": NewLinuxSwitchDriver(), "OpenVSwitchDriver": NewOpenVSwitchDriver(), "P4SwitchDriver": NewP4SwitchDriver(),

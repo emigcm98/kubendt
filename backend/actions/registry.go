@@ -140,6 +140,18 @@ var (
 	capabilities []*registered
 )
 
+// Decliner is implemented by a driver built on another one, which carries a
+// capability's methods with it and does not offer the capability: its node
+// does that another way, or not at all.
+type Decliner interface {
+	Declines(capability string) bool
+}
+
+func declines(driver any, capability string) bool {
+	d, ok := driver.(Decliner)
+	return ok && d.Declines(capability)
+}
+
 // Register declares the actions of one capability. It panics on an action
 // type registered twice or a param that is not a field of ActionEntry, so a
 // bad declaration fails at startup and in every test, not on a request.
@@ -150,6 +162,9 @@ func Register[C any](capability Capability, acts ...Action[C]) {
 	supports := func(driver any) bool {
 		if universal {
 			return true
+		}
+		if declines(driver, capability.ID) {
+			return false
 		}
 		_, ok := driver.(C)
 		return ok
