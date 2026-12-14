@@ -206,8 +206,15 @@ func TestOpenWrtDeclinesWhatItsBridgesCannotKeep(t *testing.T) {
 		}
 		delete(its, c)
 	}
+	// What it adds of its own, which the FRR router has no daemon for.
+	for _, c := range []string{"DHCPServerCapable", "DNSServerCapable"} {
+		if !mine[c] || its[c] {
+			t.Errorf("%s: OpenWrt offers it %v, FRR %v", c, mine[c], its[c])
+		}
+		delete(mine, c)
+	}
 	if !reflect.DeepEqual(mine, its) {
-		t.Errorf("beyond those two it offers another set than FRR:\n OpenWrt %v\n FRR     %v", mine, its)
+		t.Errorf("beyond those it offers another set than FRR:\n OpenWrt %v\n FRR     %v", mine, its)
 	}
 	for _, typ := range []string{"vlan_set_access", "stp_enable", "setup_bridge"} {
 		desc, _ := actions.Lookup(typ)
@@ -317,5 +324,113 @@ firewall.other.target='SNAT'
 	}
 	if got := uciNATRules("firewall.cfg01e63d=defaults\n"); len(got) != 0 {
 		t.Errorf("no NAT: %v", got)
+	}
+}
+
+// DHCP and DNS are dnsmasq's: a pool is a section on the interface of its
+// subnet, with its range counted from the network address.
+func TestOpenWrtDHCPAndDNS(t *testing.T) {
+	d := NewOpenWrtRouterDriver()
+	pool := capabilities.DHCPPool{Subnet: "192.168.10.0/24", RangeStart: "192.168.10.100", RangeEnd: "192.168.10.199", Gateway: "192.168.10.1",
+		DNSServers: []string{"192.168.10.1", "9.9.9.9"}, Domain: "home", Lifetime: 120,
+		Static: []types.DHCPStaticLease{{Hostname: "printer", MAC: "02:00:00:00:00:01", Address: "192.168.10.20"}, {Hostname: "tv", MAC: "02:00:00:00:00:02", Address: "192.168.10.21"}}}
+	scripts := map[string][][]string{
+		"add_pool":      d.DHCPAddPool(pool),
+		"static_pool":   d.DHCPAddPool(capabilities.DHCPPool{Subnet: "10.0.0.0/8", Static: pool.Static[:1]}),
+		"wide_pool":     d.DHCPAddPool(capabilities.DHCPPool{Subnet: "10.0.0.0/8", RangeStart: "10.1.2.3", RangeEnd: "10.1.3.2"}),
+		"remove_pool":   d.DHCPRemovePool("192.168.10.0/24"),
+		"set_server":    d.DNSSetServer(capabilities.DNSServer{Addresses: []string{"192.168.10.1", "fd00::1"}, AllowFrom: []string{"192.168.10.0/24"}, Upstream: []string{"10.0.0.2"}}),
+		"open_server":   d.DNSSetServer(capabilities.DNSServer{Addresses: []string{"192.168.10.1", "fd00::1"}}),
+		"remove_server": d.DNSRemoveServer(),
+		"add_host":      d.DNSAddHost("my-nas.lan", []string{"192.168.10.50", "fd00::50"}),
+		"remove_host":   d.DNSRemoveHost("my-nas.lan"),
+	}
+	for name, rows := range scripts {
+		if len(rows) != 1 || rows[0][0] != "sh" {
+			t.Errorf("%s is not one script: %q", name, rows)
+			continue
+		}
+		cmd := exec.Command("sh", "-n")
+		cmd.Stdin = strings.NewReader(rows[0][2])
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("%s is not a shell script: %v: %s", name, err, out)
+		}
+	}
+	body := func(name string) string { return scripts[name][0][2] }
+	for name, c := range map[string]struct {
+		in, want string
+		there    bool
+	}{
+		"a pool is a section named after its subnet":         {body("add_pool"), "n=192.168.10.0/24; p=kubendt_192_168_10_0_24\n", true},
+		"on the interface that is on it":                     {body("add_pool"), `dev=$(ip -4 -o route show exact "$n" scope link`, true},
+		"whose first network it has to be":                   {body("add_pool"), `[ "$NETWORK/$PREFIX" = "$n" ] || {`, true},
+		"written whole":                                      {body("add_pool"), "unpool $p $n; uci set dhcp.$p=dhcp\n", true},
+		"its range counted from the network address":         {body("add_pool"), "uci set dhcp.$p.start=100\nuci set dhcp.$p.limit=100\n", true},
+		"in a wide subnet too":                               {body("wide_pool"), "uci set dhcp.$p.start=66051\nuci set dhcp.$p.limit=256\n", true},
+		"its lease time in seconds":                          {body("add_pool"), "uci set dhcp.$p.leasetime=120\n", true},
+		"the server's own with none":                         {body("wide_pool"), "leasetime", false},
+		"its gateway and its resolvers":                      {body("add_pool"), "uci add_list dhcp.$p.dhcp_option=3,192.168.10.1; uci add_list dhcp.$p.dhcp_option=6,192.168.10.1,9.9.9.9\n", true},
+		"neither when it names none":                         {body("wide_pool"), "uci add_list dhcp.$p.dhcp_option=3; uci add_list dhcp.$p.dhcp_option=6\n", true},
+		"its domain, which UCI has no place for":             {body("add_pool"), `echo "domain=home,$n" >> /etc/dnsmasq.conf`, true},
+		"a static lease is a host section of the pool":       {body("add_pool"), "uci set dhcp.${p}_h1=host; uci set dhcp.${p}_h1.name=tv; uci set dhcp.${p}_h1.mac=02:00:00:00:00:02; uci set dhcp.${p}_h1.ip=192.168.10.21\n", true},
+		"static leases alone hand out no range":              {body("static_pool"), "uci set dhcp.$p.dynamicdhcp=0\n", true},
+		"and dnsmasq is asked whether it took the pool":      {body("add_pool"), `grep -q "^dhcp-range=set:$net," /var/etc/dnsmasq.conf.*`, true},
+		"a pool removed takes its leases and its domain":     {body("remove_pool"), "unpool kubendt_192_168_10_0_24 192.168.10.0/24; dapply", true},
+		"the DNS server listens":                             {body("set_server"), "uci -q delete $d.port; uci -q delete $d.server; uci set $d.noresolv=1; uci set $d.rebind_protection=0\nuci add_list $d.server=10.0.0.2\n", true},
+		"the firewall lets in its address from its network":  {body("set_server"), "uci add_list firewall.kubendt_dns_4.dest_ip=192.168.10.1; uci add_list firewall.kubendt_dns_4.src_ip=192.168.10.0/24; uci set firewall.kubendt_dns_4.family=ipv4\n", true},
+		"not a family none of the networks is of":            {body("set_server"), "kubendt_dns_6=rule", false},
+		"and refuses the rest":                               {body("set_server"), "uci set firewall.kubendt_dns_rest.target=REJECT", true},
+		"with no network named, both families from anywhere": {body("open_server"), "uci add_list firewall.kubendt_dns_6.dest_ip=fd00::1; uci set firewall.kubendt_dns_6.family=ipv6\n", true},
+		"removed, its port is none":                          {body("remove_server"), "uci set $d.port=0; uci -q delete $d.server\n" + uciDNSRules, true},
+		"a name is a section for each address":               {body("add_host"), "uci set dhcp.kubendt_n_my__nas_lan_1=domain; uci set dhcp.kubendt_n_my__nas_lan_1.name=my-nas.lan; uci set dhcp.kubendt_n_my__nas_lan_1.ip=fd00::50\n", true},
+		"after the ones it had went":                         {body("add_host"), uciDHCPLib + uciForgetName("my-nas.lan") + "uci set", true},
+		"removed, they go":                                   {body("remove_host"), uciForgetName("my-nas.lan") + "dapply", true},
+	} {
+		if strings.Contains(c.in, c.want) != c.there {
+			t.Errorf("%s: %q in it is %v\n%s", name, c.want, !c.there, c.in)
+		}
+	}
+	if a, b := uciDNSName("a-b"), uciDNSName("a.b"); a == b {
+		t.Errorf("two names share a section: %s", a)
+	}
+	if subnet, ok := uciPoolSubnet(uciPool("10.20.0.0/16")); !ok || subnet != "10.20.0.0/16" {
+		t.Errorf("a pool's section read back: %s %v", subnet, ok)
+	}
+	if _, ok := uciPoolSubnet("kubendt_n_nas_lan_0"); ok {
+		t.Error("a name's section read as a pool")
+	}
+
+	// The configuration, then the lease file, then the clock: two pools,
+	// a lease in each, one of a pool that went and one that ran out.
+	out := `dhcp.@dnsmasq[0]=dnsmasq
+dhcp.@dnsmasq[0].domain='lan'
+dhcp.kubendt_192_168_10_0_24=dhcp
+dhcp.kubendt_192_168_10_0_24.interface='eth1'
+dhcp.kubendt_192_168_10_0_24_h0=host
+dhcp.kubendt_192_168_20_0_24=dhcp
+dhcp.kubendt_n_nas_lan_0=domain
+
+1797300003 ee:17:dc:df:4c:ab 192.168.20.183 h3-0 01:ee:17:dc:df:4c:ab
+1797256919 5A:bb:5f:11:6d:57 192.168.10.20 printer 01:5a:bb:5f:11:6d:57
+1797256917 5a:df:a0:c4:db:6d 192.168.10.131 * *
+1797256000 5a:df:a0:c4:db:6e 192.168.10.132 late *
+1797256917 5a:df:a0:c4:db:6f 192.168.30.5 gone *
+duid 00:01:00:01:2f:aa:bb:cc:00:11:22:33:44:55
+1797256804
+`
+	want := capabilities.Rows{
+		capabilities.DHCPLeaseRow("192.168.10.20", "5a:bb:5f:11:6d:57", "printer", "192.168.10.0/24", "active", "115"),
+		capabilities.DHCPLeaseRow("192.168.10.131", "5a:df:a0:c4:db:6d", "", "192.168.10.0/24", "active", "113"),
+		capabilities.DHCPLeaseRow("192.168.10.132", "5a:df:a0:c4:db:6e", "late", "192.168.10.0/24", "expired", "0"),
+		capabilities.DHCPLeaseRow("192.168.20.183", "ee:17:dc:df:4c:ab", "h3-0", "192.168.20.0/24", "active", "43199"),
+	}
+	if got, err := uciDHCPLeaseRows(out); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("leases: %v\n got  %v\n want %v", err, got, want)
+	}
+	if got, err := uciDHCPLeaseRows("dhcp.@dnsmasq[0]=dnsmasq\n\n1797256804\n"); err != nil || len(got) != 0 {
+		t.Errorf("no pool and no lease: %v %v", got, err)
+	}
+	if _, err := uciDHCPLeaseRows("sh: uci: not found"); err == nil {
+		t.Error("an answer that is no lease file is read as one")
 	}
 }

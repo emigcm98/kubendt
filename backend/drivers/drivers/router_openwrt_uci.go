@@ -39,7 +39,8 @@ var _ drivers_meta.InterfaceReleaser = (*OpenWrtRouterDriver)(nil)
 //	             section and of any other bridge
 //	apply        commit and reload, when something changed
 //	shows DEV A  wait for the kernel to hold the address
-const uciLib = `sec() { uci -q show network | sed -n "s/^network\.\([^.=]*\)\.device='$1'$/\1/p" | head -1; }
+//	nap          a tenth of a second
+const uciLib = uciNap + `sec() { uci -q show network | sed -n "s/^network\.\([^.=]*\)\.device='$1'$/\1/p" | head -1; }
 bsec() { for ds in $(uci -q show network | sed -n "s/^network\.\([^.=]*\)\.name='$1'$/\1/p"); do [ "$(uci -q get network.$ds.type)" = bridge ] && { echo $ds; return; }; done; }
 bof() { for ds in $(uci -q show network | sed -n "s/^network\.\([^.=]*\)=device$/\1/p"); do lists $ds ports "$1" && { echo $ds; return; }; done; }
 named() { sn=$(echo "$1" | tr -c 'a-zA-Z0-9\n' _); while [ -n "$(uci -q get network.$sn)" ]; do sn=${sn}_; done; echo "$sn"; }
@@ -66,7 +67,11 @@ join() {
 	uci add_list network.$1.ports="$2"; changed=1
 }
 apply() { [ -z "$changed" ] || { uci commit network && /etc/init.d/network reload; }; }
-shows() { n=0; until ip -o addr show dev "$1" 2>/dev/null | grep -q " $2 "; do n=$((n+1)); [ $n -gt 50 ] && return 1; sleep 0.1; done; }
+shows() { n=0; until ip -o addr show dev "$1" 2>/dev/null | grep -q " $2 "; do n=$((n+1)); [ $n -gt 50 ] && return 1; nap; done; }
+`
+
+// OpenWrt's sleep takes whole seconds, its script language waits less.
+const uciNap = `nap() { ucode -l uloop -e 'uloop.init(); uloop.timer(100, () => uloop.end()); uloop.run();' 2>/dev/null || sleep 1; }
 `
 
 func uciScript(body string) [][]string {
@@ -130,7 +135,7 @@ func (OpenWrtRouterDriver) RemoveIP(iface, cidr string) [][]string {
 		`if ofkernel "$i"; then ! ip -o addr show dev "$i" | grep -qF " $a " || ip addr del "$a" dev "$i"; exit; fi` + "\n" +
 		`keep "$i"; s=$(sec "$i"); [ -n "$s" ] || exit 0` + "\n" +
 		`! lists $s $l "$a" || { uci del_list network.$s.$l="$a"; changed=1; }; apply` + "\n" +
-		`n=0; while ip -o addr show dev "$i" | grep -qF " $a "; do n=$((n+1)); [ $n -gt 50 ] && { echo "$a is still on $i"; exit 1; }; sleep 0.1; done`)
+		`n=0; while ip -o addr show dev "$i" | grep -qF " $a "; do n=$((n+1)); [ $n -gt 50 ] && { echo "$a is still on $i"; exit 1; }; nap; done`)
 }
 
 // AdoptLinks takes in the link interfaces with what the kernel holds on
@@ -154,7 +159,7 @@ func (d OpenWrtRouterDriver) AddVLANSubinterface(parent string, vlan int, cidr s
 		`keep "$p"; s=$(sec "$i")` + "\n" +
 		`[ -n "$s" ] || { s=$(named "$i"); uci set network.$s=interface; uci set network.$s.device="$i"; uci set network.$s.proto=static; changed=1; }` + "\n" +
 		`[ -z "$a" ] || lists $s $l "$a" || { uci add_list network.$s.$l="$a"; changed=1; }` + "\n" +
-		`apply; n=0; until [ -d "/sys/class/net/$i" ]; do n=$((n+1)); [ $n -gt 50 ] && { echo "$i was not made"; exit 1; }; sleep 0.1; done` + "\n" +
+		`apply; n=0; until [ -d "/sys/class/net/$i" ]; do n=$((n+1)); [ $n -gt 50 ] && { echo "$i was not made"; exit 1; }; nap; done` + "\n" +
 		`[ -z "$a" ] || shows "$i" "$a" || { echo "$a did not come up on $i"; exit 1; }`)
 }
 
@@ -164,7 +169,7 @@ func (d OpenWrtRouterDriver) RemoveVLANSubinterface(parent string, vlan int) [][
 	name := capabilities.SubinterfaceName(parent, vlan)
 	return append(uciScript("i="+name+`; s=$(sec "$i"); [ -n "$s" ] || { ip link del "$i"; exit; }`+"\n"+
 		`uci delete network.$s; changed=1; apply`+"\n"+
-		`n=0; while [ -d "/sys/class/net/$i" ]; do n=$((n+1)); [ $n -gt 50 ] && { echo "$i is still there"; exit 1; }; sleep 0.1; done`),
+		`n=0; while [ -d "/sys/class/net/$i" ]; do n=$((n+1)); [ $n -gt 50 ] && { echo "$i is still there"; exit 1; }; nap; done`),
 		append(d.FRRRouterDriver.ReleaseInterface(name), uciForgetNAT(name)...)...)
 }
 
@@ -185,7 +190,7 @@ const uciPorts = `for p in $ports; do [ -d "/sys/class/net/$p" ] || { echo "$p i
 	[ -e "/sys/class/net/$b/brif/$p" ] || [ -z "$(held "$p" 4)$(held "$p" 6)" ] || { echo "$p carries $(echo $(held "$p" 4) $(held "$p" 6)): remove them before it joins $b"; exit 1; }; done` + "\n"
 
 const uciJoined = `joined() { [ -d "/sys/class/net/$b" ] || return 1; for jp in $ports; do [ -e "/sys/class/net/$b/brif/$jp" ] || return 1; done; }` + "\n" +
-	`n=0; until joined; do n=$((n+1)); [ $n -gt 50 ] && { echo "$b did not come up with its ports"; exit 1; }; sleep 0.1; done`
+	`n=0; until joined; do n=$((n+1)); [ $n -gt 50 ] && { echo "$b did not come up with its ports"; exit 1; }; nap; done`
 
 // SetupBridge is a bridge device of the configuration with an interface on
 // it, static from the start so that an address later changes nothing else
@@ -207,7 +212,7 @@ func (d OpenWrtRouterDriver) TeardownBridge(bridge string) [][]string {
 		`ports=$(uci -q get network.$d.ports)`+"\n"+
 		`for s in $(uci -q show network | sed -n "s/^network\.\([^.=]*\)\.device='$b\(\.[0-9]*\)\{0,1\}'$/\1/p"); do uci delete network.$s; done`+"\n"+
 		`uci delete network.$d; changed=1; for p in $ports; do [ ! -d "/sys/class/net/$p" ] || adopt "$p"; done; apply`+"\n"+
-		`n=0; while [ -d "/sys/class/net/$b" ]; do n=$((n+1)); [ $n -gt 50 ] && { echo "$b is still there"; exit 1; }; sleep 0.1; done`),
+		`n=0; while [ -d "/sys/class/net/$b" ]; do n=$((n+1)); [ $n -gt 50 ] && { echo "$b is still there"; exit 1; }; nap; done`),
 		append(d.FRRRouterDriver.ReleaseInterface(bridge), uciForgetNAT(bridge)...)...)
 }
 
@@ -222,5 +227,5 @@ func (OpenWrtRouterDriver) AddInterfaceToBridge(iface, bridge string) [][]string
 func (OpenWrtRouterDriver) RemoveInterfaceFromBridge(iface, bridge string) [][]string {
 	return uciScript("b=" + bridge + `; p=` + iface + `; d=$(bsec "$b"); [ -n "$d" ] || { ip link set "$p" nomaster; exit; }` + "\n" +
 		`! lists $d ports "$p" || { uci del_list network.$d.ports="$p"; changed=1; [ ! -d "/sys/class/net/$p" ] || adopt "$p"; }; apply` + "\n" +
-		`n=0; while [ -e "/sys/class/net/$b/brif/$p" ]; do n=$((n+1)); [ $n -gt 50 ] && { echo "$p is still in $b"; exit 1; }; sleep 0.1; done`)
+		`n=0; while [ -e "/sys/class/net/$b/brif/$p" ]; do n=$((n+1)); [ $n -gt 50 ] && { echo "$p is still in $b"; exit 1; }; nap; done`)
 }
