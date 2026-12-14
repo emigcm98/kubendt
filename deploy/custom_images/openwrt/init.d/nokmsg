@@ -1,0 +1,11 @@
+#!/bin/sh /etc/rc.common
+# The kernel's log in a pod is the worker's, and every OpenWrt node on it
+# reads the same /proc/kmsg, which hands each message to one reader and
+# leaves the others waiting. logd is one of them, and with logd stuck
+# whatever writes to the log waits on it: dnsmasq, then netifd. An empty
+# file stands in its place before logd starts.
+START=11
+
+boot() {
+	mount -o bind /dev/null /proc/kmsg
+}

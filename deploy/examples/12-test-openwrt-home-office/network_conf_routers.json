@@ -1,0 +1,161 @@
+{
+  "targets": [
+    {
+      "pod": "isp-0",
+      "actions": [
+        {
+          "type": "ospf_set_router_id",
+          "router_id": "1.1.1.1"
+        },
+        {
+          "type": "ospf_add_network",
+          "cidr": "198.51.100.0/30",
+          "ospf_area": "0"
+        },
+        {
+          "type": "ospf_add_network",
+          "cidr": "203.0.113.0/30",
+          "ospf_area": "0"
+        },
+        {
+          "type": "enable_snat",
+          "iface": "eth0"
+        }
+      ]
+    },
+    {
+      "pod": "office-0",
+      "actions": [
+        {
+          "type": "setup_bridge",
+          "bridge": "br-lan",
+          "ifaces": [
+            "eth2",
+            "eth3"
+          ]
+        },
+        {
+          "type": "set_ip",
+          "iface": "br-lan",
+          "cidr": "10.20.0.1/24"
+        },
+        {
+          "type": "ospf_set_router_id",
+          "router_id": "2.2.2.2"
+        },
+        {
+          "type": "ospf_add_network",
+          "cidr": "198.51.100.0/30",
+          "ospf_area": "0"
+        },
+        {
+          "type": "ospf_add_network",
+          "cidr": "10.20.0.0/24",
+          "ospf_area": "0"
+        },
+        {
+          "type": "dhcp_add_pool",
+          "cidr": "10.20.0.0/24",
+          "range_start": "10.20.0.100",
+          "range_end": "10.20.0.199",
+          "gateway": "10.20.0.1",
+          "dns_servers": [
+            "10.20.0.1"
+          ],
+          "dns_domain": "office.example"
+        },
+        {
+          "type": "dns_set_server",
+          "addresses": [
+            "10.20.0.1",
+            "198.51.100.2"
+          ]
+        },
+        {
+          "type": "dns_add_host",
+          "hostname": "www.office.example",
+          "addresses": [
+            "10.20.0.10"
+          ]
+        }
+      ]
+    },
+    {
+      "pod": "home-0",
+      "actions": [
+        {
+          "type": "setup_bridge",
+          "bridge": "br-lan",
+          "ifaces": [
+            "eth2",
+            "eth3"
+          ]
+        },
+        {
+          "type": "set_ip",
+          "iface": "br-lan",
+          "cidr": "192.168.1.1/24"
+        },
+        {
+          "type": "set_default_route",
+          "gateway": "203.0.113.1"
+        },
+        {
+          "type": "enable_snat",
+          "iface": "eth1"
+        },
+        {
+          "type": "enable_dnat",
+          "iface": "eth1",
+          "externalPort": 8080,
+          "internalIP": "192.168.1.10",
+          "internalPort": 80,
+          "protocol": "tcp"
+        },
+        {
+          "type": "dhcp_add_pool",
+          "cidr": "192.168.1.0/24",
+          "range_start": "192.168.1.100",
+          "range_end": "192.168.1.199",
+          "gateway": "192.168.1.1",
+          "dns_servers": [
+            "192.168.1.1"
+          ],
+          "dns_domain": "home",
+          "lifetime": 120,
+          "static_leases": [
+            {
+              "hostname": "nas",
+              "mac": "02:00:00:00:01:10",
+              "address": "192.168.1.10"
+            }
+          ]
+        },
+        {
+          "type": "dhcp_add_pool",
+          "cidr": "192.168.2.0/24",
+          "range_start": "192.168.2.100",
+          "range_end": "192.168.2.199",
+          "gateway": "192.168.2.1",
+          "dns_servers": [
+            "192.168.2.1"
+          ]
+        },
+        {
+          "type": "dns_set_server",
+          "addresses": [
+            "192.168.1.1",
+            "192.168.2.1"
+          ],
+          "prefixes": [
+            "192.168.1.0/24",
+            "192.168.2.0/24"
+          ],
+          "dns_servers": [
+            "198.51.100.2"
+          ]
+        }
+      ]
+    }
+  ]
+}

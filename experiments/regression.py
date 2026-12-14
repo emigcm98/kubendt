@@ -1169,6 +1169,47 @@ def ex11():
             mcast_from("h1-0", "h1's echoes to 224.1.1.1 reach h2 and h3 after the restart")
     teardown(ex); return ex
 
+def ex12():
+    d = f"{EX}/12-test-openwrt-home-office"; ex = Example("12-test-openwrt-home-office", "home-office"); setup(ex)
+    upload_dir(ex, f"{d}/files")
+    if deploy(ex, f"{d}/topology-network-test-home-office.json"):
+        web = lambda pod, url, word: contains(ex.ns, pod, f"wget -qO- -T 5 {url} 2>&1", word)  # noqa: E731
+        configure(ex, f"{d}/network_conf_routers.json", label="configure (routers: bridges, ospf, nat, dhcp and dns)")
+        ok, det, w = retry(inspect_has(ex.ns, "office-0", "ospf_neighbors", "state", "Full"), 120); ex.check("office OSPF Full with the isp", ok, det, w)
+        ok, det, w = retry(inspect_has(ex.ns, "isp-0", "routes", "destination", "10.20.0.0/24"), 90); ex.check("the isp learns the office LAN", ok, det, w)
+        # Nobody has an address until it asks: the home LAN and the guests from home, the desk from office.
+        configure(ex, f"{d}/network_conf_hosts.json", label="configure (hosts ask for their addresses)")
+        for pod, want, what in (("pc-0", "inet 192.168.1.1", "an address of the home pool"), ("nas-0", "inet 192.168.1.10/24", "the address kept for its MAC"),
+                                ("guest-0", "inet 192.168.2.1", "an address of the guests' pool"), ("desk-0", "inet 10.20.0.1", "an address of the office pool")):
+            ok, det, w = retry(contains(ex.ns, pod, "ip -4 -o addr show eth1", want), 60); ex.check(f"{pod} got {what}", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "home-0", "dhcp_leases", hostname="nas", address="192.168.1.10", pool="192.168.1.0/24"), 30); ex.check("home lists the NAS's lease under its pool", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "home-0", "dhcp_leases", hostname="phone", pool="192.168.2.0/24"), 30); ex.check("and the guest's under the other", ok, det, w)
+        ok, det, w = retry(inspect_has(ex.ns, "home-0", "nat_rules", "rule", "out eth1, masquerade"), 30); ex.check("home masquerades towards the isp", ok, det, w)
+        # Names: the NAS by its lease, the office's web by asking the office's server across the isp.
+        ok, det, w = retry(web("pc-0", "http://nas.home", "NAS"), 60); ex.check("pc opens the NAS by the name of its lease", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "pc-0", "nslookup www.office.example 2>&1", "10.20.0.10"), 60); ex.check("home asks the office's DNS for a name it does not know", ok, det, w)
+        ok, det, w = retry(web("pc-0", "http://www.office.example", "Office intranet"), 60); ex.check("pc opens the office's web through home's NAT", ok, det, w)
+        ok, det = ping(ex.ns, "srv-0", "192.168.1.10", count=2)(); ex.check("the office has no way to the home LAN itself", not ok, det)
+        ok, det, w = retry(web("desk-0", "http://203.0.113.2:8080", "NAS"), 60); ex.check("desk opens the NAS through home's port forward", ok, det, w)
+        ok, det, w = retry(web("pc-0", "http://192.168.1.1", "LuCI"), 60); ex.check("pc opens the router's own web interface", ok, det, w)
+        node = next((a["address"] for a in C.kubectl_json(["get", "nodes"])["items"][0]["status"]["addresses"] if a["type"] == "InternalIP"), "")
+        ok, det, w = retry(ping(ex.ns, "pc-0", node), 60); ex.check(f"pc reaches a node of the cluster ({node}) through both NATs", ok, det, w)
+        # The guests' network is cut from the home LAN, not from the rest.
+        ok, det, w = retry(ping(ex.ns, "guest-0", "192.168.1.10"), 30); ex.check("a guest reaches the NAS before the rule", ok, det, w)
+        configure(ex, f"{d}/network_conf_guests.json", label="configure (guests cut from the home LAN)")
+        ok, det, w = retry(negated(ping(ex.ns, "guest-0", "192.168.1.10", count=2)), 30); ex.check("a guest no longer reaches the NAS", ok, det, w)
+        ok, det, w = retry(web("guest-0", "http://www.office.example", "Office intranet"), 60); ex.check("and still opens the office's web", ok, det, w)
+        ok, det, w = retry(inspect_has(ex.ns, "home-0", "firewall_rules", "rule", "10"), 30); ex.check("home lists the rule", ok, det, w)
+        if restart(ex, "home-0"):
+            ok, det, w = retry(web("pc-0", "http://www.office.example", "Office intranet"), 240); ex.check("pc opens the office's web after home's restart (replay)", ok, det, w)
+            ok, det, w = retry(web("desk-0", "http://203.0.113.2:8080", "NAS"), 120); ex.check("desk opens the NAS through the port forward after it", ok, det, w)
+            ok, det, w = retry(web("pc-0", "http://nas.home", "NAS"), 180); ex.check("the NAS has its name again once it renews its lease", ok, det, w)
+            ok, det, w = retry(negated(ping(ex.ns, "guest-0", "192.168.1.10", count=2)), 30); ex.check("a guest is still cut from the NAS", ok, det, w)
+        if restart(ex, "office-0"):
+            ok, det, w = retry(inspect_has(ex.ns, "office-0", "ospf_neighbors", "state", "Full"), 240); ex.check("office OSPF Full again after its restart (replay)", ok, det, w)
+            ok, det, w = retry(web("pc-0", "http://www.office.example", "Office intranet"), 180); ex.check("pc opens the office's web after office's restart", ok, det, w)
+    teardown(ex); return ex
+
 # ---------- accounts ----------
 def users():
     """Two accounts on one lab: the forced first change, the password policy, a
@@ -1263,7 +1304,7 @@ def users():
     ex.timing("total_s", round(time.time() - ex.t0, 1)); return ex
 
 
-ALL = {"1": ex1, "2": ex2, "3": ex3, "4": ex4, "5": ex5, "6": ex6, "7": ex7, "8": ex8, "9": ex9, "10": ex10, "11": ex11, "users": users}
+ALL = {"1": ex1, "2": ex2, "3": ex3, "4": ex4, "5": ex5, "6": ex6, "7": ex7, "8": ex8, "9": ex9, "10": ex10, "11": ex11, "12": ex12, "users": users}
 
 
 def main():

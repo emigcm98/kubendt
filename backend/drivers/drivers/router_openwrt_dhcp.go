@@ -25,11 +25,22 @@ var _ capabilities.DNSServerCapable = (*OpenWrtRouterDriver)(nil)
 // uciDHCPLib is the shell the DHCP and DNS actions start with.
 //
 //	unpool P N  the pool's section away, with its static leases and its domain
+//	asks        the servers upstream away, the names kept
 //	hears PORT  wait for dnsmasq to listen on the UDP port
-//	dapply      commit and have dnsmasq read its configuration again
-const uciDHCPLib = uciNap + `unpool() { uci -q delete dhcp.$1; for h in $(uci -q show dhcp | sed -n "s/^dhcp\.\($1_h[0-9]*\)=host$/\1/p"); do uci delete dhcp.$h; done; sed -i "\#^domain=[^,]*,$2\$#d" /etc/dnsmasq.conf; }
+//	dapply      commit and start dnsmasq again, which reads dnsmasq.conf only
+//	            then, and wait for it to answer names when it does
+//
+// A name the node knows is the node's alone: a domain of a pool or a given
+// name is not asked upstream for what it lacks, an IPv6 address as a rule,
+// which with nobody upstream is refused and fails the whole lookup of a host.
+const uciDHCPLib = uciNap + `d='dhcp.@dnsmasq[0]'
+unpool() { uci -q delete dhcp.$1; for h in $(uci -q show dhcp | sed -n "s/^dhcp\.\($1_h[0-9]*\)=host$/\1/p"); do uci delete dhcp.$h; done; sed -i "\#^domain=[^,]*,$2\$#d" /etc/dnsmasq.conf; }
+asks() { for v in $(uci -q get $d.server); do case "$v" in /*) ;; *) uci del_list $d.server="$v" ;; esac; done; }
 hears() { k=0; until netstat -lnu | grep -q ":$1 "; do k=$((k+1)); [ $k -gt 50 ] && return 1; nap; done; }
-dapply() { uci commit dhcp && /etc/init.d/dnsmasq reload >/dev/null 2>&1; }
+dapply() {
+	kl=$(sed -n 's#^domain=\([^,]*\),.*#local=/\1/#p' /etc/dnsmasq.conf | sort -u); sed -i '\#^local=/#d' /etc/dnsmasq.conf; [ -z "$kl" ] || echo "$kl" >> /etc/dnsmasq.conf
+	uci commit dhcp && /etc/init.d/dnsmasq restart >/dev/null 2>&1; [ "$(uci -q get $d.port)" = 0 ] || hears 53
+}
 `
 
 const uciPoolPrefix = "kubendt_"
@@ -177,10 +188,11 @@ func uciDNSRule(section, name, target string, options ...string) string {
 
 // DNSSetServer writes the server whole. A family is let in when the server
 // has an address of it and, with networks named, one of them is of it; the
-// rest is refused. The names upstream sends back may be of private
-// networks, a lab's own, which OpenWrt takes for an attack by default.
+// rest is refused, so dnsmasq's own answer to connected networks alone goes.
+// The names upstream sends back may be of private networks, a lab's own,
+// which OpenWrt takes for an attack by default.
 func (OpenWrtRouterDriver) DNSSetServer(s capabilities.DNSServer) [][]string {
-	body := "d=dhcp.@dnsmasq[0]; uci -q delete $d.port; uci -q delete $d.server; uci set $d.noresolv=1; uci set $d.rebind_protection=0\n"
+	body := "uci -q delete $d.port; asks; uci set $d.noresolv=1; uci set $d.rebind_protection=0; uci set $d.localservice=0\n"
 	for _, u := range s.Upstream {
 		body += "uci add_list $d.server=" + u + "\n"
 	}
@@ -209,11 +221,11 @@ func (OpenWrtRouterDriver) DNSSetServer(s capabilities.DNSServer) [][]string {
 	}
 	body += uciDNSRule("kubendt_dns_rest", "DNS for nobody else", "REJECT")
 	return [][]string{{"sh", "-c", uciDHCPLib + body +
-		`uci commit firewall && /etc/init.d/firewall reload >/dev/null 2>&1; dapply; hears 53 || { echo "dnsmasq does not answer names"; exit 1; }`}}
+		`uci commit firewall && /etc/init.d/firewall reload >/dev/null 2>&1; dapply || { echo "dnsmasq does not answer names"; exit 1; }`}}
 }
 
 func (OpenWrtRouterDriver) DNSRemoveServer() [][]string {
-	return [][]string{{"sh", "-c", uciDHCPLib + "d=dhcp.@dnsmasq[0]; uci set $d.port=0; uci -q delete $d.server\n" + uciDNSRules +
+	return [][]string{{"sh", "-c", uciDHCPLib + "uci set $d.port=0; asks\n" + uciDNSRules +
 		"uci commit firewall && /etc/init.d/firewall reload >/dev/null 2>&1; dapply"}}
 }
 
@@ -225,12 +237,13 @@ func uciDNSName(name string) string {
 }
 
 func uciForgetName(name string) string {
-	return `for s in $(uci -q show dhcp | sed -n "s/^dhcp\.\(` + uciDNSName(name) + `[0-9]*\)=domain$/\1/p"); do uci delete dhcp.$s; done` + "\n"
+	return "uci -q del_list $d.server=/" + name + "/\n" + `for s in $(uci -q show dhcp | sed -n "s/^dhcp\.\(` + uciDNSName(name) + `[0-9]*\)=domain$/\1/p"); do uci delete dhcp.$s; done` + "\n"
 }
 
-// DNSAddHost writes the name with all its addresses, the ones it had gone.
+// DNSAddHost writes the name with all its addresses, the ones it had gone,
+// and as a name nobody upstream is asked about.
 func (OpenWrtRouterDriver) DNSAddHost(name string, addresses []string) [][]string {
-	body := uciForgetName(name)
+	body := uciForgetName(name) + "uci add_list $d.server=/" + name + "/\n"
 	for i, a := range addresses {
 		s := "dhcp." + uciDNSName(name) + strconv.Itoa(i)
 		body += "uci set " + s + "=domain; uci set " + s + ".name=" + name + "; uci set " + s + ".ip=" + a + "\n"
