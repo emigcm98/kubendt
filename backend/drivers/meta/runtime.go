@@ -53,6 +53,14 @@ func TakesLinksLive(driver any) bool {
 	return true
 }
 
+// LinkAdopter is implemented by a driver whose node keeps its interfaces in a
+// configuration of its own while they live in the pod, as a container with
+// a config system does: once the link pass has set what the links declare on
+// the pod's interfaces, the node takes them in as they stand.
+type LinkAdopter interface {
+	AdoptLinks(ifaces []string) [][]string
+}
+
 // InterfaceReleaser is implemented by a driver that holds something of an
 // interface beyond it, a P4 switch's port or a guest VM's NIC, which it has
 // to let go when the interface's link is removed from a running node.
