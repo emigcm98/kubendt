@@ -29,12 +29,12 @@ Addresses, the tutorials' plan:
 
 Links:
 
-| Link | Ends | BMv2 ports |
-| --- | --- | --- |
-| `h1-s1`, `h2-s2`, `h3-s3` | each host's `eth1` to its switch's `eth1` | port 1 of every switch |
-| `s1-s2` | `s1 eth2` to `s2 eth2` | port 2 on both |
-| `s1-s3` | `s1 eth3` to `s3 eth2` | port 3 of `s1`, port 2 of `s3` |
-| `s2-s3` | `s2 eth3` to `s3 eth3` | port 3 on both |
+| Ends | BMv2 ports |
+| --- | --- |
+| each host's `eth1` to its switch's `eth1` | port 1 of every switch |
+| `s1 eth2` to `s2 eth2` | port 2 on both |
+| `s1 eth3` to `s3 eth2` | port 3 of `s1`, port 2 of `s3` |
+| `s2 eth3` to `s3 eth3` | port 3 on both |
 
 The gateways do not exist: a host sends everything to its switch, which rewrites the destination MAC to the next hop's and the next switch does not look at it. The MAC a switch "has" (`08:00:00:00:0N:00`) is a convention of the entries, nothing carries it. Each switch's port number is its interface number, so an entry's output port reads from the topology.
 
@@ -110,7 +110,7 @@ Create a namespace (e.g. `p4` or any name you prefer).
 
   The replies show `ttl=62`: two switches on the way, each took one.
 
-- Capture on the link `s1-s3` from its menu while `h1` pings `h3`: the frames from `h1` carry `08:00:00:00:03:00` as destination, the MAC `s1`'s entry wrote, and a TTL of 63 already.
+- Capture on the link between `s1` and `s3` from its menu while `h1` pings `h3`: the frames from `h1` carry `08:00:00:00:03:00` as destination, the MAC `s1`'s entry wrote, and a TTL of 63 already.
 - **Throughput test** from `h1` to `10.0.3.3`: a few hundred Mbit/s through two software switches.
 
 ### 7. Bend a path
@@ -132,9 +132,9 @@ Create a namespace (e.g. `p4` or any name you prefer).
 
 ### 10. Multicast over the triangle
 
-- Load `network_conf_mcast.json`: the three switches load `mcast.json`, `ecmp.p4` with a multicast action, and get their entries again, `s1` the ECMP ones, plus `224.0.0.0/4` to multicast group 1 on each. The group's ports form a tree over the triangle: every port on `s1`, the host and the `s1` side on `s2` and `s3`, the `s2-s3` link left out, since a copy that came back round would circle for ever, nothing takes from a multicast packet's TTL here.
+- Load `network_conf_mcast.json`: the three switches load `mcast.json`, `ecmp.p4` with a multicast action, and get their entries again, `s1` the ECMP ones, plus `224.0.0.0/4` to multicast group 1 on each. The group's ports form a tree over the triangle: every port on `s1`, the host and the `s1` side on `s2` and `s3`, the link between `s2` and `s3` left out, since a copy that came back round would circle for ever, nothing takes from a multicast packet's TTL here.
 - **P4 multicast groups** on each switch shows group 1 with its ports; **P4 table entries** the `224.0.0.0/4` entry with `set_multicast_group`.
-- Open the counters of `h2 eth1` and `h3 eth1`, then from `h1` run `ping -c 5 224.1.1.1`. The ping reports every echo lost, Linux does not answer echo requests sent to a multicast address, but both counters climb by five: `s1` copied each echo to `s2` and `s3`, and each of those to its host. The capture on `h3-s3` shows the echo requests to `224.1.1.1` with the multicast MAC `01:00:5e:01:01:01`.
+- Open the counters of `h2 eth1` and `h3 eth1`, then from `h1` run `ping -c 5 224.1.1.1`. The ping reports every echo lost, Linux does not answer echo requests sent to a multicast address, but both counters climb by five: `s1` copied each echo to `s2` and `s3`, and each of those to its host. The capture on the link between `h3` and `s3` shows the echo requests to `224.1.1.1` with the multicast MAC `01:00:5e:01:01:01`.
 - The same from `h3`: `h1` and `h2` get the five, `h3` gets nothing back, its own copy dropped at `s3`'s egress.
 - Restart `s1`: the group and the entry are back with the program.
 
@@ -143,7 +143,7 @@ Create a namespace (e.g. `p4` or any name you prefer).
 - Load `network_conf_arp.json`: the three switches load `arp.json`, `mcast.p4` with ARP, and get their entries again, now with the port alone as the parameter of `ipv4_forward`; each gets its own MAC as the parameter of the default action of `switch_mac`, a table with no key, the gateway address it answers for in `arp_responder` and its host port in `port_gateway`. The hosts drop the static neighbor of their gateway with `remove_static_neighbor`.
 - From `h1`, `ping -c 5 10.0.3.3`. The first echo is lost: `s3` had not learned `h3`'s MAC, so it turned that echo into an ARP request for `10.0.3.3` from `10.0.3.30`, `h3` answered, and the rest went through. **ARP and NDP** on `h1` shows `10.0.1.10` as `REACHABLE` now, resolved by `s1`, where it read `PERMANENT` before.
 - **P4 registers** on `s3`: `learned_mac` holds `h3`'s MAC at index 1 and `s1`'s at index 2, in hex. **P4 counters**: the ARP requests `arp_responder` answered, and the packets each entry of `ipv4_lpm` forwarded.
-- The capture on `h3-s3` during a first ping shows the exchange: no echo request at first, an ARP request from `10.0.3.30`, `h3`'s reply, then the echoes.
+- The capture on the link between `h3` and `s3` during a first ping shows the exchange: no echo request at first, an ARP request from `10.0.3.30`, `h3`'s reply, then the echoes.
 - Restart `s1`: program, entries and group come back, its registers start empty, and the first packet toward `h1` asks for it again.
 
 ## Bring Your Own Program
@@ -160,8 +160,8 @@ podman run --rm -v "$PWD:/w" docker.io/p4lang/p4c:1.2.5.19 \
 ## Experiments
 
 - **Drop a host.** `table_delete` on `s1` with `10.0.2.2/32` through **Load network conf**: `h1` loses `h2` while `h3` goes on, and the State tab shows the entry gone. Add it back with the same `table_add` as in `network_conf_entries.json`.
-- **A wrong MAC.** Add `h2`'s entry on `s2` with another MAC: the switch forwards, `h2`'s kernel drops the frame as not its own, and the ping fails though every counter climbs. The capture on `h2-s2` shows why.
-- **Loop it.** Point `s1`'s entry for `h3` at port 2 and `s2`'s at port 2 too: each switch hands the packet back to the other until the TTL reaches zero, some thirty round trips, visible in the counters of `s1-s2`. Nothing else protects a P4 network from itself.
+- **A wrong MAC.** Add `h2`'s entry on `s2` with another MAC: the switch forwards, `h2`'s kernel drops the frame as not its own, and the ping fails though every counter climbs. The capture on the link between `h2` and `s2` shows why.
+- **Loop it.** Point `s1`'s entry for `h3` at port 2 and `s2`'s at port 2 too: each switch hands the packet back to the other until the TTL reaches zero, some thirty round trips, visible in the counters of the link between `s1` and `s2`. Nothing else protects a P4 network from itself.
 - **Three ways.** Make `h3` a group of three on `s1` (`set_ecmp_group 1 3` and a third `ecmp_nhop` entry, `1 2`, out of port 1 toward `h1` itself): the flows that hash to it go back to `h1` and die, a third of them. The counters of `s1 eth1` show the share.
 - **Close the triangle.** Give `s2`'s group its three ports (`add_multicast_group` with `1 2 3`): one echo from `h1` now comes back round, `s2` to `s3` to `s1` to `s2`, for ever, since no switch takes from its TTL, and every lap leaves a copy on each host. The counters of the three links run away at the switches' speed until `remove_multicast_group` on `s2`, or the group with `1 2` again. The tree of step 10 is what a flooding network needs and what spanning tree computes for a real switch.
 - **Who answers for the gateway.** `table_delete` on `s1`'s `arp_responder` entry (`10.0.1.10`): nothing answers `h1`'s next ARP request, so once its neighbor entry ages out the pings from `h1` stop while `h2` and `h3` go on, and **P4 counters** shows the entry gone with its count. Add it back and `h1` resolves again.
@@ -176,4 +176,4 @@ podman run --rm -v "$PWD:/w" docker.io/p4lang/p4c:1.2.5.19 \
 - `ping 224.1.1.1` reports every packet lost: expected, the hosts do not answer echo requests to a multicast address; the counters of their `eth1` and the capture are the evidence. If they do not climb either, **P4 multicast groups** on the switches shows whether the groups are there with the ports of step 10.
 - A switch pod never becomes ready: the image could not be pulled (`ghcr.io/emigcm98/kubendt-p4`, public), or its CLI port is not answering; the pod's logs show `simple_switch` starting.
 
-> Last reviewed: 29 Nov 2026
+> Last reviewed: 14 Dec 2026

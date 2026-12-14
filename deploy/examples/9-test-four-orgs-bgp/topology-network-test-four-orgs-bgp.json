@@ -84,8 +84,7 @@
             "localIp": "172.16.1.10/24",
             "peerNode": "sa-0",
             "peerIntf": "eth2",
-            "peerIp": "",
-            "name": "LAN A1"
+            "peerIp": ""
         },
         {
             "node": "ra-1",
@@ -93,8 +92,7 @@
             "localIp": "172.16.1.1/24",
             "peerNode": "sa-0",
             "peerIntf": "eth1",
-            "peerIp": "",
-            "name": "LAN A1"
+            "peerIp": ""
         },
         {
             "node": "ha-1",
@@ -102,8 +100,7 @@
             "localIp": "172.16.2.10/24",
             "peerNode": "sa-1",
             "peerIntf": "eth2",
-            "peerIp": "",
-            "name": "LAN A2"
+            "peerIp": ""
         },
         {
             "node": "ra-3",
@@ -111,8 +108,7 @@
             "localIp": "172.16.2.1/24",
             "peerNode": "sa-1",
             "peerIntf": "eth1",
-            "peerIp": "",
-            "name": "LAN A2"
+            "peerIp": ""
         },
         {
             "node": "ra-0",
@@ -120,8 +116,7 @@
             "localIp": "172.16.255.1/30",
             "peerNode": "ra-1",
             "peerIntf": "eth2",
-            "peerIp": "172.16.255.2/30",
-            "name": "P2P A1-2"
+            "peerIp": "172.16.255.2/30"
         },
         {
             "node": "ra-1",
@@ -129,8 +124,7 @@
             "localIp": "172.16.255.5/30",
             "peerNode": "ra-2",
             "peerIntf": "eth1",
-            "peerIp": "172.16.255.6/30",
-            "name": "P2P A2-3"
+            "peerIp": "172.16.255.6/30"
         },
         {
             "node": "ra-2",
@@ -138,8 +132,7 @@
             "localIp": "172.16.255.9/30",
             "peerNode": "ra-3",
             "peerIntf": "eth3",
-            "peerIp": "172.16.255.10/30",
-            "name": "P2P A3-4"
+            "peerIp": "172.16.255.10/30"
         },
         {
             "node": "ra-3",
@@ -147,8 +140,7 @@
             "localIp": "172.16.255.13/30",
             "peerNode": "ra-0",
             "peerIntf": "eth4",
-            "peerIp": "172.16.255.14/30",
-            "name": "P2P A4-1"
+            "peerIp": "172.16.255.14/30"
         },
         {
             "node": "hb-0",
@@ -156,8 +148,7 @@
             "localIp": "172.17.1.10/24",
             "peerNode": "sb-0",
             "peerIntf": "eth2",
-            "peerIp": "",
-            "name": "LAN B1"
+            "peerIp": ""
         },
         {
             "node": "rb-1",
@@ -165,8 +156,7 @@
             "localIp": "172.17.1.1/24",
             "peerNode": "sb-0",
             "peerIntf": "eth1",
-            "peerIp": "",
-            "name": "LAN B1"
+            "peerIp": ""
         },
         {
             "node": "hb-1",
@@ -174,8 +164,7 @@
             "localIp": "172.17.2.10/24",
             "peerNode": "sb-1",
             "peerIntf": "eth2",
-            "peerIp": "",
-            "name": "LAN B2"
+            "peerIp": ""
         },
         {
             "node": "rb-3",
@@ -183,8 +172,7 @@
             "localIp": "172.17.2.1/24",
             "peerNode": "sb-1",
             "peerIntf": "eth1",
-            "peerIp": "",
-            "name": "LAN B2"
+            "peerIp": ""
         },
         {
             "node": "rb-0",
@@ -192,8 +180,7 @@
             "localIp": "172.17.255.1/30",
             "peerNode": "rb-1",
             "peerIntf": "eth2",
-            "peerIp": "172.17.255.2/30",
-            "name": "P2P B1-2"
+            "peerIp": "172.17.255.2/30"
         },
         {
             "node": "rb-1",
@@ -201,8 +188,7 @@
             "localIp": "172.17.255.5/30",
             "peerNode": "rb-2",
             "peerIntf": "eth1",
-            "peerIp": "172.17.255.6/30",
-            "name": "P2P B2-3"
+            "peerIp": "172.17.255.6/30"
         },
         {
             "node": "rb-2",
@@ -210,8 +196,7 @@
             "localIp": "172.17.255.9/30",
             "peerNode": "rb-3",
             "peerIntf": "eth3",
-            "peerIp": "172.17.255.10/30",
-            "name": "P2P B3-4"
+            "peerIp": "172.17.255.10/30"
         },
         {
             "node": "rb-3",
@@ -219,8 +204,7 @@
             "localIp": "172.17.255.13/30",
             "peerNode": "rb-0",
             "peerIntf": "eth4",
-            "peerIp": "172.17.255.14/30",
-            "name": "P2P B4-1"
+            "peerIp": "172.17.255.14/30"
         },
         {
             "node": "hc-0",
@@ -228,8 +212,7 @@
             "localIp": "172.18.1.10/24",
             "peerNode": "sc-0",
             "peerIntf": "eth2",
-            "peerIp": "",
-            "name": "LAN C1"
+            "peerIp": ""
         },
         {
             "node": "rc-1",
@@ -237,8 +220,7 @@
             "localIp": "172.18.1.1/24",
             "peerNode": "sc-0",
             "peerIntf": "eth1",
-            "peerIp": "",
-            "name": "LAN C1"
+            "peerIp": ""
         },
         {
             "node": "hc-1",
@@ -246,8 +228,7 @@
             "localIp": "172.18.2.10/24",
             "peerNode": "sc-1",
             "peerIntf": "eth2",
-            "peerIp": "",
-            "name": "LAN C2"
+            "peerIp": ""
         },
         {
             "node": "rc-3",
@@ -255,8 +236,7 @@
             "localIp": "172.18.2.1/24",
             "peerNode": "sc-1",
             "peerIntf": "eth1",
-            "peerIp": "",
-            "name": "LAN C2"
+            "peerIp": ""
         },
         {
             "node": "rc-0",
@@ -264,8 +244,7 @@
             "localIp": "172.18.255.1/30",
             "peerNode": "rc-1",
             "peerIntf": "eth2",
-            "peerIp": "172.18.255.2/30",
-            "name": "P2P C1-2"
+            "peerIp": "172.18.255.2/30"
         },
         {
             "node": "rc-1",
@@ -273,8 +252,7 @@
             "localIp": "172.18.255.5/30",
             "peerNode": "rc-2",
             "peerIntf": "eth1",
-            "peerIp": "172.18.255.6/30",
-            "name": "P2P C2-3"
+            "peerIp": "172.18.255.6/30"
         },
         {
             "node": "rc-2",
@@ -282,8 +260,7 @@
             "localIp": "172.18.255.9/30",
             "peerNode": "rc-3",
             "peerIntf": "eth3",
-            "peerIp": "172.18.255.10/30",
-            "name": "P2P C3-4"
+            "peerIp": "172.18.255.10/30"
         },
         {
             "node": "rc-3",
@@ -291,8 +268,7 @@
             "localIp": "172.18.255.13/30",
             "peerNode": "rc-0",
             "peerIntf": "eth4",
-            "peerIp": "172.18.255.14/30",
-            "name": "P2P C4-1"
+            "peerIp": "172.18.255.14/30"
         },
         {
             "node": "hd-0",
@@ -300,8 +276,7 @@
             "localIp": "fd00:4:1::10/64",
             "peerNode": "sd-0",
             "peerIntf": "eth2",
-            "peerIp": "",
-            "name": "LAN D1"
+            "peerIp": ""
         },
         {
             "node": "rd-1",
@@ -309,8 +284,7 @@
             "localIp": "fd00:4:1::1/64",
             "peerNode": "sd-0",
             "peerIntf": "eth1",
-            "peerIp": "",
-            "name": "LAN D1"
+            "peerIp": ""
         },
         {
             "node": "hd-1",
@@ -318,8 +292,7 @@
             "localIp": "fd00:4:2::10/64",
             "peerNode": "sd-1",
             "peerIntf": "eth2",
-            "peerIp": "",
-            "name": "LAN D2"
+            "peerIp": ""
         },
         {
             "node": "rd-3",
@@ -327,8 +300,7 @@
             "localIp": "fd00:4:2::1/64",
             "peerNode": "sd-1",
             "peerIntf": "eth1",
-            "peerIp": "",
-            "name": "LAN D2"
+            "peerIp": ""
         },
         {
             "node": "rd-0",
@@ -336,8 +308,7 @@
             "localIp": "fd00:4:f1::1/64",
             "peerNode": "rd-1",
             "peerIntf": "eth2",
-            "peerIp": "fd00:4:f1::2/64",
-            "name": "P2P D1-2"
+            "peerIp": "fd00:4:f1::2/64"
         },
         {
             "node": "rd-1",
@@ -345,8 +316,7 @@
             "localIp": "fd00:4:f2::1/64",
             "peerNode": "rd-2",
             "peerIntf": "eth1",
-            "peerIp": "fd00:4:f2::2/64",
-            "name": "P2P D2-3"
+            "peerIp": "fd00:4:f2::2/64"
         },
         {
             "node": "rd-2",
@@ -354,8 +324,7 @@
             "localIp": "fd00:4:f3::1/64",
             "peerNode": "rd-3",
             "peerIntf": "eth3",
-            "peerIp": "fd00:4:f3::2/64",
-            "name": "P2P D3-4"
+            "peerIp": "fd00:4:f3::2/64"
         },
         {
             "node": "rd-3",
@@ -363,8 +332,7 @@
             "localIp": "fd00:4:f4::1/64",
             "peerNode": "rd-0",
             "peerIntf": "eth4",
-            "peerIp": "fd00:4:f4::2/64",
-            "name": "P2P D4-1"
+            "peerIp": "fd00:4:f4::2/64"
         },
         {
             "node": "ra-0",
@@ -582,6 +550,86 @@
                 "text": "Organization D, IS-IS over IPv6, NAT64",
                 "border": "dashed",
                 "text_anchor": "top-left"
+            },
+            {
+                "id": "lan-a1",
+                "type": "note",
+                "x": 544,
+                "y": -8,
+                "width": 64,
+                "height": 22,
+                "text": "LAN A1",
+                "text_size": "sm"
+            },
+            {
+                "id": "lan-a2",
+                "type": "note",
+                "x": 170,
+                "y": 214,
+                "width": 64,
+                "height": 22,
+                "text": "LAN A2",
+                "text_size": "sm"
+            },
+            {
+                "id": "lan-b1",
+                "type": "note",
+                "x": 1009,
+                "y": -12,
+                "width": 64,
+                "height": 22,
+                "text": "LAN B1",
+                "text_size": "sm"
+            },
+            {
+                "id": "lan-b2",
+                "type": "note",
+                "x": 1380,
+                "y": 212,
+                "width": 64,
+                "height": 22,
+                "text": "LAN B2",
+                "text_size": "sm"
+            },
+            {
+                "id": "lan-c1",
+                "type": "note",
+                "x": 1012,
+                "y": 706,
+                "width": 64,
+                "height": 22,
+                "text": "LAN C1",
+                "text_size": "sm"
+            },
+            {
+                "id": "lan-c2",
+                "type": "note",
+                "x": 1382,
+                "y": 546,
+                "width": 64,
+                "height": 22,
+                "text": "LAN C2",
+                "text_size": "sm"
+            },
+            {
+                "id": "lan-d1",
+                "type": "note",
+                "x": 541,
+                "y": 708,
+                "width": 64,
+                "height": 22,
+                "text": "LAN D1",
+                "text_size": "sm"
+            },
+            {
+                "id": "lan-d2",
+                "type": "note",
+                "x": 170,
+                "y": 548,
+                "width": 64,
+                "height": 22,
+                "text": "LAN D2",
+                "text_size": "sm"
             }
         ]
     }

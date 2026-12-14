@@ -42,8 +42,7 @@
             "localIp": "10.0.1.1/24",
             "peerNode": "s1-0",
             "peerIntf": "eth1",
-            "peerIp": "",
-            "name": "h1-s1"
+            "peerIp": ""
         },
         {
             "node": "h2-0",
@@ -51,8 +50,7 @@
             "localIp": "10.0.2.2/24",
             "peerNode": "s2-0",
             "peerIntf": "eth1",
-            "peerIp": "",
-            "name": "h2-s2"
+            "peerIp": ""
         },
         {
             "node": "h3-0",
@@ -60,8 +58,7 @@
             "localIp": "10.0.3.3/24",
             "peerNode": "s3-0",
             "peerIntf": "eth1",
-            "peerIp": "",
-            "name": "h3-s3"
+            "peerIp": ""
         },
         {
             "node": "s1-0",
@@ -69,8 +66,7 @@
             "localIp": "",
             "peerNode": "s2-0",
             "peerIntf": "eth2",
-            "peerIp": "",
-            "name": "s1-s2"
+            "peerIp": ""
         },
         {
             "node": "s1-0",
@@ -78,8 +74,7 @@
             "localIp": "",
             "peerNode": "s3-0",
             "peerIntf": "eth2",
-            "peerIp": "",
-            "name": "s1-s3"
+            "peerIp": ""
         },
         {
             "node": "s2-0",
@@ -87,37 +82,78 @@
             "localIp": "",
             "peerNode": "s3-0",
             "peerIntf": "eth3",
-            "peerIp": "",
-            "name": "s2-s3"
+            "peerIp": ""
         }
     ],
     "layout": {
         "positions": {
-            "s3-0": {
-                "x": -27,
-                "y": 96
-            },
-            "h1-0": {
-                "x": -280,
-                "y": -19
-            },
-            "h2-0": {
-                "x": 216,
-                "y": -19
-            },
-            "h3-0": {
-                "x": -25,
-                "y": 219
-            },
             "s1-0": {
-                "x": -122,
-                "y": -20
+                "x": -130,
+                "y": 0
             },
             "s2-0": {
-                "x": 51,
-                "y": -19
+                "x": 70,
+                "y": 0
+            },
+            "s3-0": {
+                "x": -30,
+                "y": 150
+            },
+            "h1-0": {
+                "x": -340,
+                "y": 0
+            },
+            "h2-0": {
+                "x": 280,
+                "y": 0
+            },
+            "h3-0": {
+                "x": -30,
+                "y": 320
             }
         },
-        "annotations": []
+        "annotations": [
+            {
+                "id": "p4",
+                "type": "rect",
+                "x": -180,
+                "y": -60,
+                "width": 360,
+                "height": 310,
+                "text": "P4 switches",
+                "border": "dashed",
+                "text_anchor": "top-left"
+            },
+            {
+                "id": "net-h1",
+                "type": "note",
+                "x": -352,
+                "y": -32,
+                "width": 88,
+                "height": 22,
+                "text": "10.0.1.1/24",
+                "text_size": "sm"
+            },
+            {
+                "id": "net-h2",
+                "type": "note",
+                "x": 268,
+                "y": -32,
+                "width": 88,
+                "height": 22,
+                "text": "10.0.2.2/24",
+                "text_size": "sm"
+            },
+            {
+                "id": "net-h3",
+                "type": "note",
+                "x": 48,
+                "y": 342,
+                "width": 88,
+                "height": 22,
+                "text": "10.0.3.3/24",
+                "text_size": "sm"
+            }
+        ]
     }
 }

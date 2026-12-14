@@ -47,7 +47,6 @@
             "peerNode": "sa-0",
             "peerIntf": "eth2",
             "peerIp": "",
-            "name": "LAN A1",
             "kind": "fastethernet"
         },
         {
@@ -57,7 +56,6 @@
             "peerNode": "sa-0",
             "peerIntf": "eth1",
             "peerIp": "",
-            "name": "LAN A1",
             "kind": "fastethernet"
         },
         {
@@ -67,7 +65,6 @@
             "peerNode": "sa-1",
             "peerIntf": "eth2",
             "peerIp": "",
-            "name": "LAN A5",
             "kind": "fastethernet"
         },
         {
@@ -77,7 +74,6 @@
             "peerNode": "sa-1",
             "peerIntf": "eth1",
             "peerIp": "",
-            "name": "LAN A5",
             "kind": "fastethernet"
         },
         {
@@ -87,7 +83,6 @@
             "peerNode": "sa-2",
             "peerIntf": "eth2",
             "peerIp": "",
-            "name": "LAN A6",
             "kind": "fastethernet"
         },
         {
@@ -97,7 +92,6 @@
             "peerNode": "sa-2",
             "peerIntf": "eth1",
             "peerIp": "",
-            "name": "LAN A6",
             "kind": "fastethernet"
         },
         {
@@ -107,7 +101,6 @@
             "peerNode": "ra-1",
             "peerIntf": "eth1",
             "peerIp": "172.22.50.162/30",
-            "name": "P2P A1-2",
             "kind": "serial"
         },
         {
@@ -117,7 +110,6 @@
             "peerNode": "ra-2",
             "peerIntf": "eth1",
             "peerIp": "172.22.50.166/30",
-            "name": "P2P A1-3",
             "kind": "serial"
         },
         {
@@ -127,7 +119,6 @@
             "peerNode": "ra-3",
             "peerIntf": "eth1",
             "peerIp": "172.22.50.170/30",
-            "name": "P2P A1-4",
             "kind": "serial"
         },
         {
@@ -137,7 +128,6 @@
             "peerNode": "ra-2",
             "peerIntf": "eth2",
             "peerIp": "172.22.50.174/30",
-            "name": "P2P A2-3",
             "kind": "serial"
         },
         {
@@ -147,7 +137,6 @@
             "peerNode": "ra-5",
             "peerIntf": "eth2",
             "peerIp": "172.22.50.178/30",
-            "name": "P2P A2-6",
             "kind": "serial"
         },
         {
@@ -157,7 +146,6 @@
             "peerNode": "ra-3",
             "peerIntf": "eth2",
             "peerIp": "172.22.50.182/30",
-            "name": "P2P A3-4",
             "kind": "serial"
         },
         {
@@ -167,7 +155,6 @@
             "peerNode": "ra-5",
             "peerIntf": "eth3",
             "peerIp": "172.22.50.186/30",
-            "name": "P2P A3-6",
             "kind": "serial"
         },
         {
@@ -177,7 +164,6 @@
             "peerNode": "ra-4",
             "peerIntf": "eth2",
             "peerIp": "172.22.50.190/30",
-            "name": "P2P A4-5",
             "kind": "serial"
         },
         {
@@ -187,7 +173,6 @@
             "peerNode": "ra-5",
             "peerIntf": "eth4",
             "peerIp": "172.22.50.194/30",
-            "name": "P2P A4-6",
             "kind": "serial"
         },
         {
@@ -207,7 +192,6 @@
             "peerNode": "rb-1",
             "peerIntf": "eth1",
             "peerIp": "172.22.17.2/30",
-            "name": "P2P B1-2",
             "kind": "serial"
         },
         {
@@ -217,7 +201,6 @@
             "peerNode": "rb-2",
             "peerIntf": "eth1",
             "peerIp": "172.22.17.6/30",
-            "name": "P2P B1-3",
             "kind": "serial"
         },
         {
@@ -227,7 +210,6 @@
             "peerNode": "rb-2",
             "peerIntf": "eth2",
             "peerIp": "172.22.17.10/30",
-            "name": "P2P B2-3",
             "kind": "serial"
         },
         {
@@ -237,7 +219,6 @@
             "peerNode": "sb-0",
             "peerIntf": "eth2",
             "peerIp": "",
-            "name": "LAN B2",
             "kind": "fastethernet"
         },
         {
@@ -247,7 +228,6 @@
             "peerNode": "sb-0",
             "peerIntf": "eth1",
             "peerIp": "",
-            "name": "LAN B2",
             "kind": "fastethernet"
         },
         {
@@ -257,7 +237,6 @@
             "peerNode": "sb-1",
             "peerIntf": "eth1",
             "peerIp": "",
-            "name": "LAN B3",
             "kind": "fastethernet"
         },
         {
@@ -267,7 +246,6 @@
             "peerNode": "sb-1",
             "peerIntf": "eth2",
             "peerIp": "",
-            "name": "LAN B3",
             "kind": "fastethernet"
         },
         {
@@ -277,7 +255,6 @@
             "peerNode": "sb-2",
             "peerIntf": "eth2",
             "peerIp": "",
-            "name": "LAN B4",
             "kind": "fastethernet"
         },
         {
@@ -287,7 +264,6 @@
             "peerNode": "sb-2",
             "peerIntf": "eth1",
             "peerIp": "",
-            "name": "LAN B4",
             "kind": "fastethernet"
         },
         {
@@ -297,7 +273,6 @@
             "peerNode": "sb-3",
             "peerIntf": "eth2",
             "peerIp": "",
-            "name": "LAN B5",
             "kind": "fastethernet"
         },
         {
@@ -307,7 +282,6 @@
             "peerNode": "sb-3",
             "peerIntf": "eth1",
             "peerIp": "",
-            "name": "LAN B5",
             "kind": "fastethernet"
         },
         {
@@ -317,7 +291,6 @@
             "peerNode": "sb-4",
             "peerIntf": "eth2",
             "peerIp": "",
-            "name": "LAN B6",
             "kind": "fastethernet"
         },
         {
@@ -327,7 +300,6 @@
             "peerNode": "sb-4",
             "peerIntf": "eth1",
             "peerIp": "",
-            "name": "LAN B6",
             "kind": "fastethernet"
         },
         {
@@ -337,7 +309,6 @@
             "peerNode": "rb-4",
             "peerIntf": "eth2",
             "peerIp": "172.22.16.194/30",
-            "name": "P2P B3-5",
             "kind": "serial"
         },
         {
@@ -347,7 +318,6 @@
             "peerNode": "rb-5",
             "peerIntf": "eth2",
             "peerIp": "172.22.16.198/30",
-            "name": "P2P B3-6",
             "kind": "serial"
         },
         {
@@ -357,7 +327,6 @@
             "peerNode": "rb-5",
             "peerIntf": "eth3",
             "peerIp": "172.22.16.202/30",
-            "name": "P2P B5-6",
             "kind": "serial"
         }
     ],
@@ -542,6 +511,86 @@
                 "border": "dashed",
                 "text_anchor": "bottom-right",
                 "z": 1
+            },
+            {
+                "id": "lan-a1",
+                "type": "note",
+                "x": -582,
+                "y": -203,
+                "width": 64,
+                "height": 22,
+                "text": "LAN A1",
+                "text_size": "sm"
+            },
+            {
+                "id": "lan-a5",
+                "type": "note",
+                "x": -583,
+                "y": -4,
+                "width": 64,
+                "height": 22,
+                "text": "LAN A5",
+                "text_size": "sm"
+            },
+            {
+                "id": "lan-a6",
+                "type": "note",
+                "x": -30,
+                "y": 280,
+                "width": 64,
+                "height": 22,
+                "text": "LAN A6",
+                "text_size": "sm"
+            },
+            {
+                "id": "lan-b2",
+                "type": "note",
+                "x": 546,
+                "y": -212,
+                "width": 64,
+                "height": 22,
+                "text": "LAN B2",
+                "text_size": "sm"
+            },
+            {
+                "id": "lan-b3",
+                "type": "note",
+                "x": 376,
+                "y": 109,
+                "width": 64,
+                "height": 22,
+                "text": "LAN B3",
+                "text_size": "sm"
+            },
+            {
+                "id": "lan-b4",
+                "type": "note",
+                "x": 135,
+                "y": 285,
+                "width": 64,
+                "height": 22,
+                "text": "LAN B4",
+                "text_size": "sm"
+            },
+            {
+                "id": "lan-b5",
+                "type": "note",
+                "x": 502,
+                "y": 285,
+                "width": 64,
+                "height": 22,
+                "text": "LAN B5",
+                "text_size": "sm"
+            },
+            {
+                "id": "lan-b6",
+                "type": "note",
+                "x": 798,
+                "y": -48,
+                "width": 64,
+                "height": 22,
+                "text": "LAN B6",
+                "text_size": "sm"
             }
         ]
     }
