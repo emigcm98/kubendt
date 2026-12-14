@@ -2,6 +2,7 @@ package drivers
 
 import (
 	"os"
+	"os/exec"
 	"reflect"
 	"regexp"
 	"strings"
@@ -70,6 +71,79 @@ func TestOpenWrtImageFollowsTheDriver(t *testing.T) {
 		}
 		if !strings.Contains(dockerfile, " frr-"+d+" ") {
 			t.Errorf("frr-%s is not installed in the image", d)
+		}
+	}
+}
+
+// What goes through UCI: one script each, that is a shell script, starts with
+// the library and leaves a device made with ip to the Linux way.
+func TestOpenWrtUCI(t *testing.T) {
+	d := NewOpenWrtRouterDriver()
+	scripts := map[string][][]string{
+		"set_ip":          d.SetIP("eth1", "192.168.1.1/24"),
+		"replace_ip":      d.ReplaceIP("eth1", "192.168.1.1/24"),
+		"remove_ip":       d.RemoveIP("eth1", "192.168.1.1/24"),
+		"adopt":           d.AdoptLinks([]string{"eth1", "eth2"}),
+		"add_subif":       d.AddVLANSubinterface("eth1", 10, "192.168.10.1/24"),
+		"add_subif_plain": d.AddVLANSubinterface("eth1", 10, ""),
+	}
+	for name, rows := range scripts {
+		if len(rows) != 1 || rows[0][0] != "sh" || rows[0][1] != "-c" || !strings.HasPrefix(rows[0][2], uciLib) {
+			t.Errorf("%s is not one script over the library: %q", name, rows)
+			continue
+		}
+		cmd := exec.Command("sh", "-n")
+		cmd.Stdin = strings.NewReader(rows[0][2])
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("%s is not a shell script: %v: %s", name, err, out)
+		}
+	}
+	body := func(rows [][]string) string { return strings.TrimPrefix(rows[0][2], uciLib) }
+	for name, c := range map[string]struct{ got, want string }{
+		"an address goes to its family's list, as netifd writes it": {body(d.SetIP("eth1", "FD00:0:0:1:0::1/64")), "i=eth1; a=fd00:0:0:1::1/64; l=ip6addr\n"},
+		"one with no prefix length is a host's":                     {body(d.SetIP("eth1", "10.0.0.1")), "i=eth1; a=10.0.0.1/32; l=ipaddr\n"},
+		"and so an IPv6 one":                                        {body(d.RemoveIP("eth1", "fd00::1")), "i=eth1; a=fd00::1/128; l=ip6addr\n"},
+		"a subinterface names its parent, itself and its VLAN":      {body(d.AddVLANSubinterface("eth1", 10, "192.168.10.1/24")), "p=eth1; i=eth1.10; v=10; a=192.168.10.1/24; l=ipaddr\n"},
+		"with no address it has none to wait for":                   {body(d.AddVLANSubinterface("eth1", 10, "")), "p=eth1; i=eth1.10; v=10; a=; l=ipaddr\n"},
+		"the links are taken in by name":                            {body(d.AdoptLinks([]string{"eth1", "eth2"})), "for i in eth1 eth2; do"},
+	} {
+		if !strings.HasPrefix(c.got, c.want) {
+			t.Errorf("%s: got %q", name, c.got[:min(len(c.got), 80)])
+		}
+	}
+	for name, script := range map[string]string{"set_ip": body(d.SetIP("eth1", "10.0.0.1/24")), "replace_ip": body(d.ReplaceIP("eth1", "10.0.0.1/24")), "remove_ip": body(d.RemoveIP("eth1", "10.0.0.1/24"))} {
+		// A bridge or a loopback made with ip is not netifd's to take.
+		if !strings.Contains(script, `if ofkernel "$i"; then`) {
+			t.Errorf("%s has no way for a device of the kernel's", name)
+		}
+	}
+	// The parent goes into UCI with its addresses before netifd starts to use
+	// it for the VLAN, or it clears them.
+	sub := body(d.AddVLANSubinterface("eth1", 10, ""))
+	if keep, made := strings.Index(sub, `keep "$p"`), strings.Index(sub, `network.$s.device="$i"`); keep < 0 || made < keep {
+		t.Errorf("the parent is not taken in ahead of its subinterface:\n%s", sub)
+	}
+	// A replace keeps the loopback's own address.
+	if !strings.Contains(body(d.ReplaceIP("lo", "10.0.0.1/32")), `[ "$i" != lo ] || uci add_list network.$s.ipaddr=127.0.0.1/8`) {
+		t.Error("replace_ip on lo takes 127.0.0.1 with it")
+	}
+
+	// Removing a subinterface, and an interface whose link went: the section
+	// first or with it, and FRR lets go as on the FRR router.
+	frr := NewFRRRouterDriver()
+	rm := d.RemoveVLANSubinterface("eth1", 10)
+	if len(rm) != 2 || !strings.Contains(rm[0][2], `i=eth1.10; s=$(sec "$i"); [ -n "$s" ] || { ip link del "$i"; exit; }`) || !reflect.DeepEqual(rm[1:], frr.ReleaseInterface("eth1.10")) {
+		t.Errorf("remove subinterface: %q", rm)
+	}
+	gone := d.ReleaseInterface("eth1")
+	if len(gone) != 2 || !reflect.DeepEqual(gone[:1], frr.ReleaseInterface("eth1")) || !strings.Contains(gone[1][2], `.device='eth1\(\.[0-9]*\)\{0,1\}'$`) || !strings.HasSuffix(gone[1][2], "apply") {
+		t.Errorf("release: %q", gone)
+	}
+	for name, rows := range map[string][][]string{"remove subinterface": rm[:1], "release": gone[1:]} {
+		cmd := exec.Command("sh", "-n")
+		cmd.Stdin = strings.NewReader(rows[0][2])
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("%s is not a shell script: %v: %s", name, err, out)
 		}
 	}
 }

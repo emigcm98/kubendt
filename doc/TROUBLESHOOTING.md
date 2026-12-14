@@ -98,6 +98,10 @@ A link between two workers has an MTU above what one of them carries without fra
 
 On the stock Meshnet a link has its two interfaces only once the plugin of one of its ends has run, so KubeNDT recreates an end of every link added between running pods and then checks, at most twice, that each interface is there. The warning says a link still lacks one after that: the change is applied and the lab is not whole. The backend's log names the links (`Heal: links with issues`); a Restart of one of their nodes runs the plugin again. A pod deployed with no link is one the stock Meshnet does not hold as alive, and KubeNDT recreates that end for its first link, since recreating the other would wire nothing.
 
+## An operation warns `links_not_adopted`
+
+An OpenWrt router keeps its interfaces in its own configuration, `/etc/config/network`, and takes in the ones that carry an address after every pass over the links: a deploy, a modify, a restart. The warning says that step failed on the node it names, with what the node answered. Its links work, since their addresses are in the kernel, but `uci show network` may not list them, and an action on one of those interfaces takes it in then. The next operation on the namespace tries again.
+
 ## A deploy or a modify warns `meshnet_links_unsettled`
 
 On a cluster running KubeNDT Meshnet the daemon wires and removes links live, and the deploy or the modify waits up to 20 seconds for the status of each Topology it touched to show them. The warning names the pod and what the daemon says, a plumbing error, a link in `failed`, a declared MTU not applied yet or, after a deploy, a link still waiting for its peer. The heal pass runs in its place unless the daemon named the cause, a failure it keeps trying on its own. `kubectl get topology -n <namespace> <pod> -o yaml` shows the same under `status`. `KUBENDT_MESHNET_PATH=stock` on the backend goes back to recreating pods to wire links.

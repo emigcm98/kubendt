@@ -235,6 +235,8 @@ func applyLinkMTU(namespace string, known map[string]map[string]int, only map[st
 		if crosses(ends) {
 			fragments = append(fragments, fragmentWarning(ends, target, NodeLinkMTUs(""))...)
 		}
+		// The daemon has set what the links declare by now.
+		fragments = append(fragments, adoptLinks(namespace, ends, pods)...)
 		ends = guestEnds(ends, pods)
 		if len(ends) == 0 {
 			setNamespaceMTU(namespace, target)
@@ -303,6 +305,9 @@ func applyLinkMTU(namespace string, known map[string]map[string]int, only map[st
 			Detail: fmt.Sprintf("platform MTU lowered from %d to %d: a VXLAN end on worker %s refused %d (set %s to choose the value)", eff, low, refused[0].Worker, eff, LinkMTUEnv),
 		})
 		eff = low
+	}
+	if !guestsOnly {
+		warnings = append(warnings, adoptLinks(namespace, ends, pods)...)
 	}
 	if warnings == nil {
 		warnings = []types.Warning{}
@@ -696,6 +701,43 @@ func setLinkMTUs(namespace string, eff int, ends []mtuEnd, current map[string]ma
 		return refused[i].Iface < refused[j].Iface
 	})
 	return changed, addressed, refused, warnings
+}
+
+// adoptLinks hands the link interfaces of the pods, as the pass leaves them,
+// to the nodes that keep them in a configuration of their own. A VM guest
+// is not one: what it holds is committed inside it.
+func adoptLinks(namespace string, ends []mtuEnd, pods map[string]*v1.Pod) []types.Warning {
+	var warnings []types.Warning
+	var mu sync.Mutex
+	forEachPod(endsByPod(ends), func(podName string, podEnds []mtuEnd) {
+		pod := pods[podName]
+		if pod == nil || IsGuestVM(pod.Labels) {
+			return
+		}
+		drv, err := GetDriverForListedPod(pod)
+		if err != nil {
+			return
+		}
+		adopter, ok := drv.(drivers_meta.LinkAdopter)
+		if !ok {
+			return
+		}
+		ifaces := make([]string, 0, len(podEnds))
+		for _, e := range podEnds {
+			ifaces = append(ifaces, e.Iface)
+		}
+		sort.Strings(ifaces)
+		for _, cmd := range adopter.AdoptLinks(ifaces) {
+			if _, stderr, err := execWhenRunning(namespace, podName, cmd); err != nil {
+				mu.Lock()
+				warnings = append(warnings, types.Warning{Node: podName, Kind: "links_not_adopted",
+					Detail: fmt.Sprintf("the node's own configuration may not show %s: %v %s", strings.Join(ifaces, ", "), err, strings.TrimSpace(stderr))})
+				mu.Unlock()
+				return
+			}
+		}
+	})
+	return warnings
 }
 
 // setGuestLinks commits inside a VM guest what its link interfaces lack, in
