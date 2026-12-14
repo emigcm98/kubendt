@@ -16,6 +16,10 @@ func TestToolClassOf(t *testing.T) {
 		{[]string{"sh", "-c", "ip link set dev eth1 mtu 1450; ip addr replace fd00::1/64 dev eth1"}, toolNetns},
 		{[]string{"sh", "-c", "iptables -t nat -C POSTROUTING -o eth0 -j MASQUERADE || iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE"}, toolIptables},
 		{[]string{"iptables", "-t", "nat", "-S", "POSTROUTING"}, toolIptables},
+		// A change of NAT forgets the tracked connections, with a tool few images ship.
+		{[]string{"sh", "-c", "iptables -t nat -C POSTROUTING -o eth0 -j MASQUERADE || { iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE && { conntrack -F >/dev/null 2>&1; true; }; }"}, toolConntrack},
+		{[]string{"conntrack", "-L"}, toolConntrack},
+		{[]string{"sh", "-c", "echo 'no conntrack here'"}, toolNone},
 		{[]string{"vtysh", "-c", "configure terminal", "-c", "no ip route 10.1.0.0/16 10.0.0.254"}, toolNone},
 		{[]string{"sh", "-c", "vtysh -c 'show running-config' | grep '^ip route 0\\.0\\.0\\.0/0 ' | while read -r l; do vtysh -c 'configure terminal' -c \"no $l\"; done"}, toolNone},
 		{[]string{"sh", "-c", "grep -q '^nameserver 8.8.8.8$' /etc/resolv.conf || echo 'nameserver 8.8.8.8' | tee -a /etc/resolv.conf > /dev/null"}, toolNone},
@@ -40,6 +44,12 @@ func TestToolClassOf(t *testing.T) {
 	rows := [][]string{{"ip", "link", "set", "eth1", "up"}, {"sh", "-c", "iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE"}}
 	if got := toolClassOfRows(rows); got != toolIptables {
 		t.Errorf("rows with iptables: got %q", got)
+	}
+	if got := toolClassOfRows(append([][]string{{"sh", "-c", "iptables -t nat -D POSTROUTING -o eth0 -j MASQUERADE && { conntrack -F; }"}}, rows...)); got != toolConntrack {
+		t.Errorf("rows with conntrack ahead of iptables: got %q", got)
+	}
+	if got := toolProbe(toolConntrack); got != "conntrack" {
+		t.Errorf("the conntrack class asks the pod for %q", got)
 	}
 	rows = append(rows, []string{"sh", "-c", "kill $(cat /tmp/kubendt-udhcpc-eth1.pid)"})
 	if got := toolClassOfRows(rows); got != toolDHCP {

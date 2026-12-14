@@ -105,13 +105,13 @@
   "disable_dnat": {
     "executor": "kubectl",
     "commands": [
-      ["iptables","-t","nat","-D","PREROUTING","-i","eth1","-p","tcp","--dport","8080","-j","DNAT","--to-destination","10.0.0.5:80"]
+      ["sh","-c","iptables -t nat -D PREROUTING -i eth1 -p tcp --dport 8080 -j DNAT --to-destination 10.0.0.5:80 \u0026\u0026 { conntrack -F \u003e/dev/null 2\u003e\u00261; true; }"]
     ]
   },
   "disable_snat": {
     "executor": "kubectl",
     "commands": [
-      ["iptables","-t","nat","-D","POSTROUTING","-o","eth0","-j","MASQUERADE"]
+      ["sh","-c","iptables -t nat -D POSTROUTING -o eth0 -j MASQUERADE \u0026\u0026 { conntrack -F \u003e/dev/null 2\u003e\u00261; true; }"]
     ]
   },
   "dns_add_host": { "unsupported": true },
@@ -121,13 +121,13 @@
   "enable_dnat": {
     "executor": "kubectl",
     "commands": [
-      ["sh","-c","iptables -t nat -C PREROUTING -i eth1 -p tcp --dport 8080 -j DNAT --to-destination 10.0.0.5:80 || iptables -t nat -A PREROUTING -i eth1 -p tcp --dport 8080 -j DNAT --to-destination 10.0.0.5:80"]
+      ["sh","-c","iptables -t nat -C PREROUTING -i eth1 -p tcp --dport 8080 -j DNAT --to-destination 10.0.0.5:80 || { iptables -t nat -A PREROUTING -i eth1 -p tcp --dport 8080 -j DNAT --to-destination 10.0.0.5:80 \u0026\u0026 { conntrack -F \u003e/dev/null 2\u003e\u00261; true; }; }"]
     ]
   },
   "enable_snat": {
     "executor": "kubectl",
     "commands": [
-      ["sh","-c","iptables -t nat -C POSTROUTING -o eth0 -j MASQUERADE || iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE"]
+      ["sh","-c","iptables -t nat -C POSTROUTING -o eth0 -j MASQUERADE || { iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE \u0026\u0026 { conntrack -F \u003e/dev/null 2\u003e\u00261; true; }; }"]
     ]
   },
   "firewall_add_rule": {
