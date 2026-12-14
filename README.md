@@ -59,6 +59,7 @@ KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRI
 - **Layer 3 operations**: IP address assignment, loopbacks, static routing, default gateway configuration, static ARP and NDP entries, DNS resolver, IPv4 and IPv6 alike (a link carries one family on both ends), IPv6 router advertisements from FRR and VyOS routers, for hosts that find their gateway and make their address by themselves, and VRRP between those routers, for a gateway address that outlives the router holding it
 - **Routing protocols**: OSPFv2, OSPFv3, RIP (RIPv2 and RIPng), BGP and IS-IS as driver actions on FRR and VyOS routers, with BFD to notice a neighbour that stopped answering, the rest of FRRouting reachable through its console
 - **Traffic control (QoS)**: Rate limiting, traffic shaping, netem (network emulation)
+- **OpenWrt routers**: OpenWrt in a container as a router node, with its own init and web interface, and FRR from its packages behind the same routing, NAT and firewall actions as an FRR router
 - **OpenFlow and SDN**: an Open vSwitch under a controller (`set_controller`, fail mode, datapath id, static flows) and a Faucet controller as a node, its configuration applied from the file manager and reloaded live
 - **P4 switches**: BMv2's `simple_switch` as a switch node, the compiled program loaded from the file manager and swapped live, its table entries, defaults and multicast groups as actions kept in the history and replayed after a restart
 - **Live reads per node**: routing table, ARP and NDP, NAT rules, MAC tables, VLAN ports, spanning tree, OpenFlow flows, OSPF, OSPFv3, RIP, BGP, IS-IS and BFD state, what a router advertises, its VRRP groups, its DHCP leases, the lease a host's client holds, a controller's datapaths and learned hosts, and a P4 switch's ports, tables, entries, multicast groups, counters and registers, through one endpoint for every driver
@@ -227,7 +228,7 @@ The VyOS image is built once with `build-vyos-qcow2.sh` and imported on the work
 
 ---
 
-Example images are pinned to version tags (FRR from `quay.io/frrouting/frr`, where the project publishes it; Open vSwitch from `ghcr.io/emigcm98/kubendt-ovs`, built in [deploy/custom_images/](deploy/custom_images/) and tagged by the Open vSwitch version, since upstream publishes no maintained image). `networkstatic/iperf3` and `docker_open5gs` have no version tags and keep their moving tag. A driver declares the images it was tried with, the node panel lists them, and a deploy warns, never refuses, on any other.
+Example images are pinned to version tags (FRR from `quay.io/frrouting/frr`, where the project publishes it; Open vSwitch from `ghcr.io/emigcm98/kubendt-ovs`, built in [deploy/custom_images/](deploy/custom_images/) and tagged by the Open vSwitch version, since upstream publishes no maintained image; OpenWrt from `ghcr.io/emigcm98/kubendt-openwrt`, built there too and tagged by OpenWrt's version). `networkstatic/iperf3` and `docker_open5gs` have no version tags and keep their moving tag. A driver declares the images it was tried with, the node panel lists them, and a deploy warns, never refuses, on any other.
 
 The measurement scripts behind the published evaluation, and the regression that runs the examples end to end, live in [experiments/](experiments/). They need a cluster and are not run in CI.
 

@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A `dhcp_leases` inspection, with the host, the pool and the time left of every lease.
 - DNS server on the VyOS router: `dns_set_server` and `dns_add_host`, with their removals, for names given by hand and those of the DHCP leases.
 - A DHCP client on hosts: `dhcp_client_enable` and `dhcp_client_disable`, for an interface that takes its address, gateway and resolver from a server, and a `dhcp_client` inspection with its lease.
+- OpenWrt as a router node: the `OpenWrtRouterDriver` and its image, `ghcr.io/emigcm98/kubendt-openwrt`, with FRR from OpenWrt's packages behind the routing, NAT and firewall actions of the FRR router.
 
 ## [1.17.0] - 2026-12-13
 

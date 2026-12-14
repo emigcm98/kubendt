@@ -15,6 +15,8 @@ permissions:
 jobs:
   images:
     name: Build & publish images
+    # A fork cannot push to this registry, so its copy of the workflow does nothing.
+    if: github.repository == 'emigcm98/kubendt'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

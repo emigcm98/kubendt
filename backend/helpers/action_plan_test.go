@@ -32,6 +32,7 @@ var plannedDrivers = []string{
 	"LinuxRouterDriver",
 	"FRRRouterDriver",
 	"VyOSRouterDriver",
+	"OpenWrtRouterDriver",
 	"EXOSSwitchDriver",
 }
 

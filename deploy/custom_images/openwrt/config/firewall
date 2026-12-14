@@ -1,0 +1,14 @@
+config defaults
+	option input 'ACCEPT'
+	option output 'ACCEPT'
+	option forward 'ACCEPT'
+
+# The pod's own interface: the web interface and whatever else listens on the
+# node are not for the cluster's network. What the lab sends out through it
+# still crosses.
+config zone
+	option name 'cluster'
+	list device 'eth0'
+	option input 'REJECT'
+	option output 'ACCEPT'
+	option forward 'ACCEPT'
