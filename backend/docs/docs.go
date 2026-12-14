@@ -4004,6 +4004,15 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "allowed_ips": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "10.8.0.2/32"
+                    ]
+                },
                 "area_type": {
                     "description": "OSPF areas and authentication. AreaType is stub, totally-stub, nssa or\ntotally-nssa (the Cisco names; FRR says stub no-summary). AuthType is\nplain (a key of up to 8 characters) or md5 (up to 16, with a key id).",
                     "type": "string",
@@ -4120,6 +4129,10 @@ const docTemplate = `{
                     "type": "integer",
                     "example": 22
                 },
+                "endpoint": {
+                    "type": "string",
+                    "example": "198.51.100.2:51820"
+                },
                 "executor": {
                     "description": "Executor names where a custom command runs, kubectl (the pod's\ncontainer) by default. ssh_qemu is a shell in a VyOS guest, vyos_ssh_cli\nan op-mode command there.",
                     "type": "string",
@@ -4210,6 +4223,10 @@ const docTemplate = `{
                     "type": "integer",
                     "example": 3600
                 },
+                "listen_port": {
+                    "type": "integer",
+                    "example": 51820
+                },
                 "local_preference": {
                     "description": "What a neighbour's import or export policy sets on its routes. 0 is a\nvalue for the preference and the MED, so pointers tell it from unset.\nPrepend is the AS numbers put ahead of the path, the same one repeated\nas a rule.",
                     "type": "integer",
@@ -4245,6 +4262,10 @@ const docTemplate = `{
                     "type": "integer",
                     "example": 2
                 },
+                "name": {
+                    "type": "string",
+                    "example": "laptop"
+                },
                 "native_vlan": {
                     "type": "integer",
                     "example": 99
@@ -4267,6 +4288,9 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "no_preempt": {
+                    "type": "boolean"
+                },
+                "no_route": {
                     "type": "boolean"
                 },
                 "options": {
@@ -4324,9 +4348,17 @@ const docTemplate = `{
                         "type": "integer"
                     }
                 },
+                "preshared_key": {
+                    "type": "string"
+                },
                 "priority": {
                     "type": "integer",
                     "example": 255
+                },
+                "private_key": {
+                    "description": "WireGuard: an interface's own key and port, and a peer by its public\nkey, with where it is, the addresses behind it, and whether those are\nleft out of the routing table. Iface, CIDR and Keepalive are shared.",
+                    "type": "string",
+                    "example": "OGGW7r4sQ0ZsYq0dHQmvV9kF1oB4yq1y2b6cQH0mXkE="
                 },
                 "protocol": {
                     "type": "string",
@@ -4335,6 +4367,10 @@ const docTemplate = `{
                 "protocols": {
                     "type": "string",
                     "example": "OpenFlow13"
+                },
+                "public_key": {
+                    "type": "string",
+                    "example": "Mz25PzvqLX5q+XEWpgveN3Hw9HL3blD9Vfcz8CdqA2I="
                 },
                 "range_end": {
                     "type": "string",

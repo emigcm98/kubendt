@@ -84,6 +84,11 @@ type DHCPClientInspector interface {
 	DHCPClient(namespace, pod string) (Rows, error)
 }
 
+type WireGuardInspector interface {
+	WGInterfaces(namespace, pod string) (Rows, error)
+	WGPeers(namespace, pod string) (Rows, error)
+}
+
 // DaemonNotRunningError is what a read answers when the daemon behind it is
 // not up on the node, a router deployed before its capability existed for
 // instance; the endpoint turns it into an empty result with a note.
@@ -187,6 +192,18 @@ func init() {
 			actions.Column{Name: "state", Label: "State"},
 			actions.Column{Name: "remaining", Label: "Remaining", Description: "Seconds until the lease ends unless the host renews it"}),
 			Run: func(c DHCPInspector, ns, pod string) (Rows, error) { return c.DHCPLeases(ns, pod) }})
+	actions.RegisterInspections[WireGuardInspector]("WireGuardCapable",
+		actions.Inspection[WireGuardInspector]{ID: "wg_interfaces", Label: "WireGuard interfaces", Columns: append(cols("interface", "Interface"),
+			actions.Column{Name: "public_key", Label: "Public key", Description: "What a peer of this node is given as its public_key"},
+			actions.Column{Name: "listen_port", Label: "Port"}, actions.Column{Name: "peers", Label: "Peers"}),
+			Run: func(c WireGuardInspector, ns, pod string) (Rows, error) { return c.WGInterfaces(ns, pod) }},
+		actions.Inspection[WireGuardInspector]{ID: "wg_peers", Label: "WireGuard peers", Columns: append(cols("interface", "Interface", "name", "Name", "public_key", "Public key"),
+			actions.Column{Name: "endpoint", Label: "Endpoint", Description: "Where its last packet came from, or where it is to be found"},
+			actions.Column{Name: "allowed_ips", Label: "Allowed IPs"},
+			actions.Column{Name: "handshake", Label: "Handshake", Description: "Seconds since the last one, renewed every two minutes while there is traffic"},
+			actions.Column{Name: "received", Label: "Received", Description: "Bytes"}, actions.Column{Name: "sent", Label: "Sent", Description: "Bytes"},
+			actions.Column{Name: "keepalive", Label: "Keepalive", Description: "Seconds between the packets that keep a NAT on the way open"}),
+			Run: func(c WireGuardInspector, ns, pod string) (Rows, error) { return c.WGPeers(ns, pod) }})
 	actions.RegisterInspections[DHCPClientInspector]("DHCPClientCapable",
 		actions.Inspection[DHCPClientInspector]{ID: "dhcp_client", Label: "DHCP client", Columns: append(cols("interface", "Interface"),
 			actions.Column{Name: "state", Label: "State", Description: "bound with a lease, asking while no server has answered"},

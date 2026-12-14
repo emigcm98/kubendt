@@ -91,6 +91,12 @@ definitions:
         items:
           type: string
         type: array
+      allowed_ips:
+        example:
+        - 10.8.0.2/32
+        items:
+          type: string
+        type: array
       area_type:
         description: |-
           OSPF areas and authentication. AreaType is stub, totally-stub, nssa or
@@ -196,6 +202,9 @@ definitions:
       dst_port:
         example: 22
         type: integer
+      endpoint:
+        example: 198.51.100.2:51820
+        type: string
       executor:
         description: |-
           Executor names where a custom command runs, kubectl (the pod's
@@ -277,6 +286,9 @@ definitions:
       lifetime:
         example: 3600
         type: integer
+      listen_port:
+        example: 51820
+        type: integer
       local_preference:
         description: |-
           What a neighbour's import or export policy sets on its routes. 0 is a
@@ -312,6 +324,9 @@ definitions:
       multihop:
         example: 2
         type: integer
+      name:
+        example: laptop
+        type: string
       native_vlan:
         example: 99
         type: integer
@@ -332,6 +347,8 @@ definitions:
         description: A neighbour's iBGP options and the password of its session.
         type: boolean
       no_preempt:
+        type: boolean
+      no_route:
         type: boolean
       options:
         $ref: '#/definitions/types.ActionOptions'
@@ -381,14 +398,26 @@ definitions:
         items:
           type: integer
         type: array
+      preshared_key:
+        type: string
       priority:
         example: 255
         type: integer
+      private_key:
+        description: |-
+          WireGuard: an interface's own key and port, and a peer by its public
+          key, with where it is, the addresses behind it, and whether those are
+          left out of the routing table. Iface, CIDR and Keepalive are shared.
+        example: OGGW7r4sQ0ZsYq0dHQmvV9kF1oB4yq1y2b6cQH0mXkE=
+        type: string
       protocol:
         example: tcp
         type: string
       protocols:
         example: OpenFlow13
+        type: string
+      public_key:
+        example: Mz25PzvqLX5q+XEWpgveN3Hw9HL3blD9Vfcz8CdqA2I=
         type: string
       range_end:
         example: 192.168.1.199

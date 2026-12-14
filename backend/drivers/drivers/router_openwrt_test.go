@@ -207,7 +207,7 @@ func TestOpenWrtDeclinesWhatItsBridgesCannotKeep(t *testing.T) {
 		delete(its, c)
 	}
 	// What it adds of its own, which the FRR router has no daemon for.
-	for _, c := range []string{"DHCPServerCapable", "DNSServerCapable"} {
+	for _, c := range []string{"DHCPServerCapable", "DNSServerCapable", "WireGuardCapable"} {
 		if !mine[c] || its[c] {
 			t.Errorf("%s: OpenWrt offers it %v, FRR %v", c, mine[c], its[c])
 		}
@@ -266,6 +266,13 @@ func TestOpenWrtNAT(t *testing.T) {
 		if !strings.Contains(c.in, c.want) {
 			t.Errorf("%s: no %q in\n%s", name, c.want, c.in)
 		}
+	}
+	// A change of NAT forgets the connections, with the tool the image carries.
+	if !strings.Contains(uciFirewallLib, `[ -z "$fchanged" ] || conntrack -F >/dev/null 2>&1`) {
+		t.Error("a change of NAT leaves the connections that began before it")
+	}
+	if raw, err := os.ReadFile("../../../deploy/custom_images/openwrt/Dockerfile"); err != nil || !strings.Contains(string(raw), " conntrack ") {
+		t.Errorf("the image's Dockerfile installs no conntrack: %v", err)
 	}
 	// A zone's name takes eleven characters, a device's fifteen.
 	if !strings.Contains(uciFirewallLib, `[ ${#zn} -le 11 ] || zn=k$(printf %s "$1" | md5sum | cut -c1-8)`) {
@@ -435,5 +442,101 @@ duid 00:01:00:01:2f:aa:bb:cc:00:11:22:33:44:55
 	}
 	if _, err := uciDHCPLeaseRows("sh: uci: not found"); err == nil {
 		t.Error("an answer that is no lease file is read as one")
+	}
+}
+
+// WireGuard is netifd's protocol: an interface section, a section for each
+// peer, and the peer set on the running interface too.
+func TestOpenWrtWireGuard(t *testing.T) {
+	d, frr := NewOpenWrtRouterDriver(), NewFRRRouterDriver()
+	const private, public = "OGGW7r4sQ0ZsYq0dHQmvV9kF1oB4yq1y2b6cQH0mXkE=", "Mz25PzvqLX5q+XEWpgveN3Hw9HL3blD9Vfcz8CdqA2I="
+	peer := capabilities.WGPeer{Iface: "wg0", Name: "laptop", PublicKey: public, EndpointHost: "2001:db8::2", EndpointPort: 51820,
+		AllowedIPs: []string{"10.8.0.2/32", "192.168.1.0/24"}, Keepalive: 25}
+	quiet := capabilities.WGPeer{Iface: "wg0", PublicKey: public, PresharedKey: private, AllowedIPs: []string{"10.8.0.2/32"}, NoRoute: true}
+	scripts := map[string][][]string{
+		"add_interface": d.WGAddInterface(capabilities.WGInterface{Iface: "wg0", PrivateKey: private, ListenPort: 51820, CIDR: "10.8.0.1/24"}),
+		"add_bare":      d.WGAddInterface(capabilities.WGInterface{Iface: "wg1"}),
+		"add_peer":      d.WGAddPeer(peer),
+		"add_quiet":     d.WGAddPeer(quiet),
+		"remove_peer":   d.WGRemovePeer("wg0", public),
+		"set_ip":        d.SetIP("wg0", "FD00:8::1/64"),
+		"replace_ip":    d.ReplaceIP("wg0", "10.9.0.1/24"),
+		"remove_ip":     d.RemoveIP("wg0", "10.8.0.1/24"),
+	}
+	gone := d.WGRemoveInterface("wg0")
+	scripts["remove_interface"] = gone[:1]
+	if len(gone) != 3 || !reflect.DeepEqual(gone[1:2], frr.ReleaseInterface("wg0")) || !reflect.DeepEqual(gone[2:], uciForgetNAT("wg0")) {
+		t.Errorf("an interface that goes does not take what FRR and the firewall held of it: %q", gone[1:])
+	}
+	for name, rows := range scripts {
+		if len(rows) != 1 || rows[0][0] != "sh" || !strings.HasPrefix(rows[0][2], uciLib) {
+			t.Errorf("%s is not one script over the library: %q", name, rows)
+			continue
+		}
+		cmd := exec.Command("sh", "-n")
+		cmd.Stdin = strings.NewReader(rows[0][2])
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("%s is not a shell script: %v: %s", name, err, out)
+		}
+	}
+	body := func(name string) string { return strings.TrimPrefix(scripts[name][0][2], uciLib) }
+	section := uciWGPeer("wg0", public)
+	for name, c := range map[string]struct {
+		in, want string
+		there    bool
+	}{
+		"the interface is a section of its protocol":      {body("add_interface"), `uci set network.$i=interface; uci set network.$i.proto=wireguard; uci set network.$i.private_key="$k"`, true},
+		"with the key it is given":                        {body("add_interface"), "k='" + private + "'\n", true},
+		"or the one it has, or one made":                  {body("add_bare"), `k=$(uci -q get network.$i.private_key); [ -n "$k" ] || k=$(wg genkey)`, true},
+		"its port":                                        {body("add_interface"), "uci set network.$i.listen_port=51820\n", true},
+		"none when it only calls":                         {body("add_bare"), "uci -q delete network.$i.listen_port\n", true},
+		"an MTU that fits the node's links":               {body("add_interface"), `m=$(cat /sys/class/net/eth*/mtu | sort -n | head -1)` + "\n" + `uci set network.$i=interface`, true},
+		"and its address, kept when sent again":           {body("add_interface"), `lists $i addresses "10.8.0.1/24" || wgaddr $i add "10.8.0.1/24"`, true},
+		"it says its public key":                          {body("add_interface"), `echo "$i: public key $(wg show "$i" public-key)"`, true},
+		"a name that is something else is refused":        {body("add_interface"), `is in the node's configuration already, and is not a WireGuard interface`, true},
+		"a peer is a section of its interface":            {body("add_peer"), "s=" + section + "; k='" + public + "'; new='10.8.0.2/32 192.168.1.0/24'\n", true},
+		"written whole":                                   {body("add_peer"), "uci -q delete network.$s; uci set network.$s=wireguard_$i\n", true},
+		"with its name, networks, endpoint and keepalive": {body("add_peer"), "uci set network.$s.description=laptop\nuci add_list network.$s.allowed_ips=10.8.0.2/32\nuci add_list network.$s.allowed_ips=192.168.1.0/24\nuci set network.$s.route_allowed_ips=1\nuci set network.$s.endpoint_host=2001:db8::2\nuci set network.$s.endpoint_port=51820\nuci set network.$s.persistent_keepalive=25\n", true},
+		"set on the running interface too":                {body("add_peer"), `wg set "$i" peer "$k" allowed-ips 10.8.0.2/32,192.168.1.0/24 endpoint [2001:db8::2]:51820 persistent-keepalive 25 preshared-key /dev/null ||`, true},
+		"and routed":                                      {body("add_peer"), `for n in $new; do ip route replace "$n" dev "$i"`, true},
+		"the routes of networks it lost go":               {body("add_peer"), uciWGUnroute, true},
+		"a peer that says not is not routed":              {body("add_quiet"), "ip route replace", false},
+		"a preshared key never shows in the process list": {body("add_quiet"), "echo '" + private + `' | wg set "$i" peer "$k" allowed-ips 10.8.0.2/32 persistent-keepalive 0 preshared-key /dev/stdin`, true},
+		"a peer on an interface that is not one":          {body("add_peer"), uciWGInterface, true},
+		"a peer removed leaves both":                      {body("remove_peer"), `uci -q delete network.$s && uci commit network; wg set "$i" peer "$k" remove`, true},
+		"an interface removed takes its peers":            {body("remove_interface"), `sed -n "s/^network\.\([^.=]*\)=wireguard_$i$/\1/p"); do uci delete network.$s; done; uci delete network.$i`, true},
+		"an address goes into the interface's one option": {body("set_ip"), `if iswg "$i"; then lists $i addresses "$a" || { wgaddr $i add "$a"; changed=1; }; else adopt "$i";`, true},
+		"written the way the kernel does":                 {body("set_ip"), "a=fd00:8::1/64;", true},
+		"replaced, the option holds it alone":             {body("replace_ip"), `uci set network.$i.addresses="$a"; changed=1; }; apply && shows "$i" "$a"`, true},
+		"removed, it leaves the option":                   {body("remove_ip"), `if iswg "$i"; then ! lists $i addresses "$a" || { wgaddr $i del "$a"; changed=1; }; else keep "$i";`, true},
+	} {
+		if strings.Contains(c.in, c.want) != c.there {
+			t.Errorf("%s: %q in it is %v\n%s", name, c.want, !c.there, c.in)
+		}
+	}
+	if a, b := uciWGPeer("wg0", public), uciWGPeer("wg1", public); a == b || !regexp.MustCompile(`^kubendt_wg0_[0-9a-f]{8}$`).MatchString(a) {
+		t.Errorf("a peer's section: %s and %s", a, b)
+	}
+
+	// The running interfaces, the clock and the configuration, which names the peers.
+	out := "wg0\t" + private + "\tPUBLIC0\t51820\toff\n" +
+		"wg0\t" + public + "\t(none)\t203.0.113.2:60142\t10.8.0.2/32\t1797268982\t1204\t988\t25\n" +
+		"---\n1797268990\n" +
+		"network.wg0=interface\nnetwork.wg0.proto='wireguard'\nnetwork.wg0.private_key='" + private + "'\n" +
+		"network." + section + "=wireguard_wg0\nnetwork." + section + ".public_key='" + public + "'\nnetwork." + section + ".description='laptop'\n"
+	interfaces, peers := uciWGParse(out)
+	if want := (capabilities.Rows{{"interface": "wg0", "public_key": "PUBLIC0", "listen_port": "51820", "peers": "1"}}); !reflect.DeepEqual(interfaces, want) {
+		t.Errorf("interfaces: %v", interfaces)
+	}
+	if len(peers) != 1 || peers[0]["name"] != "laptop" || peers[0]["handshake"] != "8" || peers[0]["endpoint"] != "203.0.113.2:60142" {
+		t.Errorf("peers: %v", peers)
+	}
+	if i, p := uciWGParse("---\n1797268990\nnetwork.loopback=interface\n"); len(i) != 0 || len(p) != 0 {
+		t.Errorf("no interface: %v %v", i, p)
+	}
+
+	// The image carries the tools the driver calls.
+	if raw, err := os.ReadFile("../../../deploy/custom_images/openwrt/Dockerfile"); err != nil || !strings.Contains(string(raw), " wireguard-tools ") {
+		t.Errorf("the image's Dockerfile installs no wireguard-tools: %v", err)
 	}
 }

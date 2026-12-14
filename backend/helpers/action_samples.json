@@ -178,5 +178,9 @@
   {"type": "vlan_set_access", "iface": "eth1", "vlan": 10},
   {"type": "vlan_set_trunk", "iface": "eth1", "vlans": [10, 20], "native_vlan": 99},
   {"type": "vrrp_add_group", "iface": "eth1", "vrid": 10, "addresses": ["10.0.1.254"], "priority": 200, "interval": 2, "no_preempt": true},
-  {"type": "vrrp_remove_group", "iface": "eth1", "vrid": 10}
+  {"type": "vrrp_remove_group", "iface": "eth1", "vrid": 10},
+  {"type": "wg_add_interface", "iface": "wg0", "private_key": "OGGW7r4sQ0ZsYq0dHQmvV9kF1oB4yq1y2b6cQH0mXkE=", "listen_port": 51820, "cidr": "10.8.0.1/24"},
+  {"type": "wg_add_peer", "iface": "wg0", "name": "laptop", "public_key": "Mz25PzvqLX5q+XEWpgveN3Hw9HL3blD9Vfcz8CdqA2I=", "allowed_ips": ["10.8.0.2/32"], "endpoint": "203.0.113.2:51820", "keepalive": 25},
+  {"type": "wg_remove_interface", "iface": "wg0"},
+  {"type": "wg_remove_peer", "iface": "wg0", "public_key": "Mz25PzvqLX5q+XEWpgveN3Hw9HL3blD9Vfcz8CdqA2I="}
 ]

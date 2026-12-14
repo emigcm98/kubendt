@@ -1071,5 +1071,9 @@
     "commands": [
       ["delete high-availability vrrp group kubendt-eth1-10"]
     ]
-  }
+  },
+  "wg_add_interface": { "unsupported": true },
+  "wg_add_peer": { "unsupported": true },
+  "wg_remove_interface": { "unsupported": true },
+  "wg_remove_peer": { "unsupported": true }
 }
