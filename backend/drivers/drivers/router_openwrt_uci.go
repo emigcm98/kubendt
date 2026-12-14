@@ -165,16 +165,17 @@ func (d OpenWrtRouterDriver) RemoveVLANSubinterface(parent string, vlan int) [][
 	return append(uciScript("i="+name+`; s=$(sec "$i"); [ -n "$s" ] || { ip link del "$i"; exit; }`+"\n"+
 		`uci delete network.$s; changed=1; apply`+"\n"+
 		`n=0; while [ -d "/sys/class/net/$i" ]; do n=$((n+1)); [ $n -gt 50 ] && { echo "$i is still there"; exit 1; }; sleep 0.1; done`),
-		d.FRRRouterDriver.ReleaseInterface(name)...)
+		append(d.FRRRouterDriver.ReleaseInterface(name), uciForgetNAT(name)...)...)
 }
 
 // ReleaseInterface is for an interface whose link went while the router
 // runs: FRR lets go of it, and its section and those of its subinterfaces
 // go, or a link of that name made later would take their addresses.
 func (d OpenWrtRouterDriver) ReleaseInterface(iface string) [][]string {
-	return append(d.FRRRouterDriver.ReleaseInterface(iface), uciScript(
+	rows := append(d.FRRRouterDriver.ReleaseInterface(iface), uciScript(
 		`for s in $(uci -q show network | sed -n "s/^network\.\([^.=]*\)\.device='`+iface+`\(\.[0-9]*\)\{0,1\}'$/\1/p"); do uci delete network.$s; changed=1; done`+"\n"+
 			`o=$(bof `+iface+`); [ -z "$o" ] || { uci del_list network.$o.ports=`+iface+`; changed=1; }; apply`)...)
+	return append(rows, uciForgetNAT(iface)...)
 }
 
 // uciPorts refuses, before anything is written, a port that is not there or
@@ -207,7 +208,7 @@ func (d OpenWrtRouterDriver) TeardownBridge(bridge string) [][]string {
 		`for s in $(uci -q show network | sed -n "s/^network\.\([^.=]*\)\.device='$b\(\.[0-9]*\)\{0,1\}'$/\1/p"); do uci delete network.$s; done`+"\n"+
 		`uci delete network.$d; changed=1; for p in $ports; do [ ! -d "/sys/class/net/$p" ] || adopt "$p"; done; apply`+"\n"+
 		`n=0; while [ -d "/sys/class/net/$b" ]; do n=$((n+1)); [ $n -gt 50 ] && { echo "$b is still there"; exit 1; }; sleep 0.1; done`),
-		d.FRRRouterDriver.ReleaseInterface(bridge)...)
+		append(d.FRRRouterDriver.ReleaseInterface(bridge), uciForgetNAT(bridge)...)...)
 }
 
 func (OpenWrtRouterDriver) AddInterfaceToBridge(iface, bridge string) [][]string {
