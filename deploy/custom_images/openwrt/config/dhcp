@@ -1,4 +1,7 @@
+# No name is answered until the node is told to: with port 0 dnsmasq serves
+# no DNS.
 config dnsmasq
+	option port '0'
 	option domainneeded '1'
 	option localise_queries '1'
 	option local '/lan/'

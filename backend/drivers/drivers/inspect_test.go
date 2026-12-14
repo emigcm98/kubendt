@@ -20,8 +20,9 @@ func TestInspectionsPerDriver(t *testing.T) {
 		"EXOSSwitchDriver":       {"SwitchCapable": {"bridge_fdb"}, "VLANCapable": {"vlan_ports"}, "STPCapable": {"stp_bridges", "stp_ports"}},
 	}
 	// An OpenWrt router reads what the FRR router it is built on reads, but
-	// the VLANs and the spanning tree of a bridge, which it leaves out.
-	want["OpenWrtRouterDriver"] = map[string][]string{}
+	// the VLANs and the spanning tree of a bridge, which it leaves out, and
+	// the leases of its own DHCP server.
+	want["OpenWrtRouterDriver"] = map[string][]string{"DHCPServerCapable": {"dhcp_leases"}}
 	for capability, reads := range want["FRRRouterDriver"] {
 		if capability != "VLANCapable" && capability != "STPCapable" {
 			want["OpenWrtRouterDriver"][capability] = reads
