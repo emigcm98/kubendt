@@ -30,9 +30,10 @@ type GuestInterfaceMapper interface {
 }
 
 // SNATInterfaceInspector is an optional interface for drivers that can say
-// which interface a pod masquerades through. Read-only, nothing persisted.
+// which interfaces a pod masquerades through, every one of them: the summary
+// picks the one that leaves the lab. Read-only, nothing persisted.
 type SNATInterfaceInspector interface {
-	GetSNATInterface(namespace, podName string) (string, error)
+	GetSNATInterfaces(namespace, podName string) ([]string, error)
 }
 
 // ReadinessProbeProvider is an optional interface for drivers that require a

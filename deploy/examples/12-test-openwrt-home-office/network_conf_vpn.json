@@ -1,0 +1,34 @@
+{
+  "targets": [
+    {
+      "pod": "office-0",
+      "actions": [
+        {
+          "type": "wg_add_interface",
+          "iface": "wg0",
+          "private_key": "QGxgwhOh+ATjjYwcuVXIymeCVCRKbpQIZtYwmLddB0s=",
+          "listen_port": 51820,
+          "cidr": "10.8.0.1/24"
+        },
+        {
+          "type": "wg_add_peer",
+          "iface": "wg0",
+          "name": "user",
+          "public_key": "xhGs/vdTOIj2TQ9oDkTMbgDS8ACXJTFpTVvuNg76eAc=",
+          "allowed_ips": [
+            "10.8.0.2/32"
+          ]
+        },
+        {
+          "type": "wg_add_peer",
+          "iface": "wg0",
+          "name": "admin",
+          "public_key": "39Rmnmp9msaiC0i2/liH2ZL8J59YtxAWt4qYkISVY0U=",
+          "allowed_ips": [
+            "10.8.0.3/32"
+          ]
+        }
+      ]
+    }
+  ]
+}

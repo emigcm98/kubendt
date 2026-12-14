@@ -212,18 +212,23 @@ func uciNATRules(out string) capabilities.Rows {
 	return rows
 }
 
-// GetSNATInterface is the first interface of a zone that masquerades IPv4,
-// for the namespace's summary.
-func (OpenWrtRouterDriver) GetSNATInterface(namespace, pod string) (string, error) {
+// GetSNATInterfaces is every interface of a zone that masquerades IPv4, for
+// the namespace's summary.
+func (OpenWrtRouterDriver) GetSNATInterfaces(namespace, pod string) ([]string, error) {
 	out, err := executor.ExecAndGetNetns(namespace, pod, uciShowFirewall)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	order, types, options := uciSections(string(out))
+	return uciSNATInterfaces(string(out)), nil
+}
+
+func uciSNATInterfaces(out string) []string {
+	order, types, options := uciSections(out)
+	var devs []string
 	for _, s := range order {
 		if types[s] == "zone" && first(options[s]["masq"]) == "1" {
-			return first(options[s]["device"]), nil
+			devs = append(devs, options[s]["device"]...)
 		}
 	}
-	return "", nil
+	return devs
 }

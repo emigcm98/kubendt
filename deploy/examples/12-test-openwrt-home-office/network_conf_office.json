@@ -1,0 +1,164 @@
+{
+  "targets": [
+    {
+      "pod": "switch-0",
+      "actions": [
+        {
+          "type": "setup_bridge",
+          "bridge": "br0",
+          "ifaces": [
+            "eth1",
+            "eth2",
+            "eth3",
+            "eth4",
+            "eth5",
+            "eth6"
+          ]
+        },
+        {
+          "type": "vlan_set_trunk",
+          "iface": "eth1",
+          "vlans": [
+            10,
+            20,
+            30
+          ]
+        },
+        {
+          "type": "vlan_set_access",
+          "iface": "eth2",
+          "vlan": 10
+        },
+        {
+          "type": "vlan_set_access",
+          "iface": "eth3",
+          "vlan": 10
+        },
+        {
+          "type": "vlan_set_access",
+          "iface": "eth4",
+          "vlan": 20
+        },
+        {
+          "type": "vlan_set_access",
+          "iface": "eth6",
+          "vlan": 20
+        },
+        {
+          "type": "vlan_set_access",
+          "iface": "eth5",
+          "vlan": 30
+        }
+      ]
+    },
+    {
+      "pod": "office-0",
+      "actions": [
+        {
+          "type": "add_vlan_subinterface",
+          "iface": "eth2",
+          "vlan": 10,
+          "cidr": "10.20.10.1/24"
+        },
+        {
+          "type": "add_vlan_subinterface",
+          "iface": "eth2",
+          "vlan": 20,
+          "cidr": "10.20.20.1/24"
+        },
+        {
+          "type": "add_vlan_subinterface",
+          "iface": "eth2",
+          "vlan": 30,
+          "cidr": "10.20.30.1/24"
+        },
+        {
+          "type": "set_default_route",
+          "gateway": "198.51.100.1"
+        },
+        {
+          "type": "enable_snat",
+          "iface": "eth1"
+        },
+        {
+          "type": "enable_dnat",
+          "iface": "eth1",
+          "externalPort": 80,
+          "internalIP": "10.20.30.10",
+          "internalPort": 80,
+          "protocol": "tcp"
+        },
+        {
+          "type": "dhcp_add_pool",
+          "cidr": "10.20.10.0/24",
+          "range_start": "10.20.10.100",
+          "range_end": "10.20.10.199",
+          "gateway": "10.20.10.1",
+          "dns_servers": [
+            "10.20.10.1"
+          ],
+          "dns_domain": "office.example"
+        },
+        {
+          "type": "dns_set_server",
+          "addresses": [
+            "10.20.10.1",
+            "10.20.20.1",
+            "10.8.0.1"
+          ],
+          "prefixes": [
+            "10.20.10.0/24",
+            "10.20.20.0/24",
+            "10.8.0.0/24"
+          ]
+        },
+        {
+          "type": "dns_add_host",
+          "hostname": "intranet.office.example",
+          "addresses": [
+            "10.20.10.10"
+          ]
+        },
+        {
+          "type": "dns_add_host",
+          "hostname": "intranet-admin.office.example",
+          "addresses": [
+            "10.20.20.10"
+          ]
+        },
+        {
+          "type": "dns_add_host",
+          "hostname": "web-admin.office.example",
+          "addresses": [
+            "10.20.20.20"
+          ]
+        },
+        {
+          "type": "dns_add_host",
+          "hostname": "www.office.example",
+          "addresses": [
+            "198.51.100.2"
+          ]
+        }
+      ]
+    },
+    {
+      "pod": "intranet-0",
+      "actions": [
+        {
+          "type": "set_default_route",
+          "gateway": "10.20.10.1"
+        }
+      ]
+    },
+    {
+      "pod": "web-0",
+      "actions": [
+        {
+          "type": "set_default_route",
+          "gateway": "10.20.30.1"
+        }
+      ]
+    }
+  ]
+}

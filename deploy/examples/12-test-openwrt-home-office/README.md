@@ -1,12 +1,17 @@
 # 12-test-openwrt-home-office
 
-A home and an office behind the same provider, each with an OpenWrt router doing what one does on a desk: hand out addresses, answer names, translate what leaves and let a port in. Every image comes from a public registry, so it deploys with nothing built beforehand. It exercises:
+Working from home: two people, each behind the router of their own home, connect to their office's VPN, and the office decides how far each one gets. A member of staff reaches the intranet; an administrator reaches that and the management network too. The routers are OpenWrt, the VPN is WireGuard, and every image comes from a public registry, so it deploys with nothing built beforehand. It exercises:
 
-- OpenWrt as a router node, configured through KubeNDT's actions and kept in its own files (`/etc/config/network`, `dhcp`, `firewall`), which its web interface shows too
-- DHCP on both routers: a pool on a LAN bridge, a second one for a guests' network, an address kept for a host by its MAC, and hosts that ask for theirs
-- DNS on both: the names of the leases, a name given by hand, and the home router asking the office's for what it does not know
-- Source NAT toward the provider, a port forward to a host of the LAN, and a firewall rule that cuts the guests from it
-- The office routed instead of translated: its OpenWrt speaks OSPF to the provider's FRR router through the FRR it carries
+- OpenWrt as a router node in three roles: two home routers with a LAN bridge, DHCP, DNS and NAT, and an office router with VLANs, a port forward, a VPN and a firewall
+- WireGuard: the office's router ends the tunnels through KubeNDT's actions, and each PC is a client set up the way a person would, from a `wg0.conf` in the file manager and `wg-quick`
+- A firewall that says who goes where by the address each client has in the tunnel, which holds whatever the client's own configuration says
+- An office split in three VLANs on a switch, staff, management and a DMZ, with two servers that each have a leg for their service and another for their management
+- A web that anyone reaches on the office router's public address, next to one that answers only from inside or through the VPN
+- The office's DNS handed to the clients by the tunnel, so the internal names resolve only while it is up
+
+## Prerequisites
+
+The two PCs install WireGuard's tools from Alpine's packages when they start, so the cluster's pods need a way out to the internet. The workers' kernel has to carry the `wireguard` module, in Linux since 5.6; see [the cluster guide](../../../doc/How-to-deploy-a-K8s-cluster.md).
 
 ## Topology Overview
 
@@ -16,47 +21,70 @@ Nodes deployed:
 
 | Node | Driver | Image | Role |
 | --- | --- | --- | --- |
-| `isp` | `FRRRouterDriver` | `quay.io/frrouting/frr:10.7.1` | The provider's router, OSPF with the office and the way out of the lab through its own `eth0` |
-| `home` | `OpenWrtRouterDriver` | `ghcr.io/emigcm98/kubendt-openwrt:25.12.6` | The home router: LAN bridge, guests' network, DHCP, DNS, NAT and a port forward |
-| `office` | `OpenWrtRouterDriver` | `ghcr.io/emigcm98/kubendt-openwrt:25.12.6` | The office router: LAN bridge, DHCP, DNS, OSPF |
-| `pc`, `guest`, `desk` | `HostDriver` | `alpine:3.24.2` | Hosts that take their address by DHCP: one on the home LAN, one on the guests' network, one in the office |
-| `nas` | `HostDriver` | `nginx:1.31.6-alpine` | A web server on the home LAN, known to the router by its MAC |
-| `srv` | `HostDriver` | `nginx:1.31.6-alpine` | The office's web server, with a fixed address |
+| `isp` | `FRRRouterDriver` | `quay.io/frrouting/frr:10.7.1` | The provider's router between the three sites, and the way out of the lab through its own `eth0` |
+| `user-home`, `admin-home` | `OpenWrtRouterDriver` | `ghcr.io/emigcm98/kubendt-openwrt:25.12.6` | The two home routers: a LAN bridge, DHCP, DNS and NAT |
+| `office` | `OpenWrtRouterDriver` | `ghcr.io/emigcm98/kubendt-openwrt:25.12.6` | The office's router: the three VLANs, NAT, the public web's port forward, DHCP and DNS, the VPN and the firewall |
+| `switch` | `OpenVSwitchDriver` | `ghcr.io/emigcm98/kubendt-ovs:3.7.1` | The office's switch: a trunk to the router and an access port per server leg and per host |
+| `user-pc`, `admin-pc` | `HostDriver` | `alpine:3.24.2` | The two people's PCs, VPN clients, one in each home |
+| `nas` | `HostDriver` | `nginx:1.31.6-alpine` | A file server on the user's home LAN, with an address kept for its MAC |
+| `printer` | `HostDriver` | `alpine:3.24.2` | A device on the admin's home LAN |
+| `staff` | `HostDriver` | `alpine:3.24.2` | A desk inside the office, on the staff VLAN |
+| `intranet` | `HostDriver` | `nginx:1.31.6-alpine` | The office's internal web: its page on the staff VLAN, its management panel on the management VLAN |
+| `web` | `HostDriver` | `nginx:1.31.6-alpine` | The office's public web: its page in the DMZ, its management panel on the management VLAN |
 
 Networks:
 
 | Network | Subnet | Router side | Hosts |
 | --- | --- | --- | --- |
-| Home LAN | `192.168.1.0/24` | `home br-lan` (`.1`), a bridge over `eth2` and `eth3` | `pc` by DHCP (`.100` to `.199`), `nas` always `.10` |
-| Guests | `192.168.2.0/24` | `home eth4` (`.1`) | `guest` by DHCP (`.100` to `.199`) |
-| Home uplink | `203.0.113.0/30` | `home eth1` (`.2`) | `isp eth1` (`.1`) |
-| Office LAN | `10.20.0.0/24` | `office br-lan` (`.1`), a bridge over `eth2` and `eth3` | `srv` (`.10`), `desk` by DHCP (`.100` to `.199`) |
-| Office uplink | `198.51.100.0/30` | `office eth1` (`.2`) | `isp eth2` (`.1`) |
+| User's home LAN | `192.168.1.0/24` | `user-home br-lan` (`.1`) | `user-pc` by DHCP, `nas` always `.10` |
+| Admin's home LAN | `192.168.2.0/24` | `admin-home br-lan` (`.1`) | `admin-pc` and `printer` by DHCP |
+| User's uplink | `203.0.113.0/30` | `user-home eth1` (`.2`) | `isp eth1` (`.1`) |
+| Admin's uplink | `203.0.113.4/30` | `admin-home eth1` (`.6`) | `isp eth2` (`.5`) |
+| Office uplink | `198.51.100.0/30` | `office eth1` (`.2`), the office's public address | `isp eth3` (`.1`) |
+| Staff, VLAN 10 | `10.20.10.0/24` | `office eth2.10` (`.1`) | `intranet` (`.10`), `staff` by DHCP |
+| Management, VLAN 20 | `10.20.20.0/24` | `office eth2.20` (`.1`) | `intranet`'s panel (`.10`), `web`'s panel (`.20`) |
+| DMZ, VLAN 30 | `10.20.30.0/24` | `office eth2.30` (`.1`) | `web` (`.10`) |
+| VPN | `10.8.0.0/24` | `office wg0` (`.1`) | the user (`.2`), the admin (`.3`) |
 
-The hosts that ask by DHCP have no address in the topology file, and the router ends of the links that go into a bridge have none either: the bridge carries it.
+Who reaches what once everything is applied:
+
+| From | Public web | Intranet | Management panels |
+| --- | --- | --- | --- |
+| Anyone, no VPN | yes, on `198.51.100.2` | no | no |
+| The user, on the VPN | yes | yes | no |
+| The admin, on the VPN | yes | yes | yes |
+| `staff`, inside the office | yes | yes | no |
 
 ## Files In This Folder
 
-- `topology-network-test-home-office.json`: the eight nodes and seven links, with the three zones drawn as annotations
-- `files/nas/index.html`, `files/srv/index.html`: the pages the two web servers mount
-- `network_conf_routers.json`: everything on the three routers. OSPF and the way out on `isp`; on `office` its bridge, OSPF, a pool, the DNS server and the name `www.office.example`; on `home` its bridge, the default route, source NAT, the port forward, two pools and the DNS server
-- `network_conf_hosts.json`: the MAC `nas` is known by, the DHCP clients of `nas`, `pc`, `guest` and `desk`, and `srv`'s default route
-- `network_conf_guests.json`: one firewall rule on `home` that drops what the guests send to the home LAN
+- `topology-network-test-home-office.json`: the twelve nodes and thirteen links, the sites and the VLANs drawn as annotations
+- `files/`: what the nodes mount from the file manager
+  - `user-pc/wg0.conf`, `admin-pc/wg0.conf`: each client's WireGuard configuration, its key, its address in the tunnel, the office's public key and address, and the networks it sends through the tunnel
+  - `intranet/`, `web/`: each server's nginx configuration, its page and its management panel
+  - `nas/index.html`: the NAS's page
+- `network_conf_homes.json`: the provider's way out and the two home routers, with their bridge, default route, NAT, DHCP pool and DNS
+- `network_conf_office.json`: the switch's VLANs, and on the office's router the three VLAN interfaces, the default route, NAT, the public web's port forward, the staff's DHCP pool and the DNS with the office's names
+- `network_conf_hosts.json`: the DHCP clients of the PCs, the NAS, the printer and the office's desk
+- `network_conf_vpn.json`: the WireGuard interface of the office's router and its two peers
+- `network_conf_connect.json`: `wg-quick up wg0` on both PCs, for whoever does not type it
+- `network_conf_firewall.json`: the office's rules, who crosses to where and what its router takes from outside, and two rules on each home router that close it to the provider's side
 
-Apply them in that order. After the first the routers serve and nobody has asked yet; after the second every host has its address, gateway and resolver; the third cuts the guests off.
+Apply them in that order. The keys in these files are the example's own, written down so that it is the same on every deploy; they open nothing else.
 
 ## Notable Characteristics
 
-- The actions are the ones of the other routers (`dhcp_add_pool`, `dns_set_server`, `enable_snat`, `enable_dnat`, `setup_bridge`), and on OpenWrt they become sections of its own configuration, applied by its own daemons: netifd, dnsmasq and its firewall. `uci show dhcp` in the router's terminal lists the pools and the names, and its web interface shows the same.
-- The LAN of each router is a bridge named `br-lan`, as OpenWrt calls it on a real device: the router's ports are the switch. A pool is tied to the interface that holds its subnet, here the bridge.
-- A pool says what its hosts are told: `home` hands out itself as gateway and resolver and `home` as the domain, so a lease named `pc` answers as `pc.home`. The guests' pool names no domain and its leases answer under OpenWrt's own, `lan`.
-- `nas` gets `192.168.1.10` because the pool keeps that address for its MAC (`static_leases`), and `set_mac` gives the interface that MAC, since a link's MAC is otherwise random. Its name, `nas.home`, comes from the lease.
-- The home pool's leases last two minutes, the least dnsmasq takes, so the renewals show in a capture and a restarted router has its leases back within a minute. The others keep OpenWrt's twelve hours.
-- `home` answers names to its two networks only (`prefixes`) and asks the office's server for the rest (`dns_servers`). The office's server answers whoever reaches the two addresses it is given.
-- Home is behind NAT and the office is not: `isp` learns `10.20.0.0/24` by OSPF and has no route to `192.168.1.0/24`, which leaves home as `203.0.113.2`. What comes in to home is the one port forwarded, 8080 toward `nas`.
-- `isp` masquerades through its own `eth0`, the pod's interface on the cluster, which is the lab's way out: a host of the home LAN reaches the cluster's network, and the internet where the cluster has it, behind two translations.
-- The firewall rule is one of the router's numbered rules (`firewall_add_rule`), in the forward chain, by interface. The guests keep their gateway, their resolver and the way out.
-- Both OpenWrt routers come from the same image. It starts with no pool, no DNS and a firewall that lets everything through except what comes in on the pod's own interface, so the web interface is reachable from the lab's networks and not from the cluster's.
+- The actions are the ones of the other routers, and on OpenWrt they become its own configuration: netifd for the interfaces and the tunnel, dnsmasq for DHCP and DNS, its nftables firewall for NAT and the rules. `uci show network`, `uci show dhcp` and `nft list ruleset` in a router's terminal show all of it.
+- WireGuard has no client and server: each end has a key pair and lists the other's public key. Here the office's router is the end with a public address and a port, and each PC calls it. A PC sits behind its home router's NAT, so it sends a keepalive every 25 seconds to keep the way back open.
+- The office's end is three actions: `wg_add_interface` with its key, port and address, and a `wg_add_peer` for each person, with the one address that person has in the tunnel. That address is who they are to the firewall.
+- The clients are not KubeNDT's: the PCs install `wireguard-tools` as they start (`commands` in the topology) and read `/etc/wireguard/wg0.conf`, mounted from the file manager. `AllowedIPs` there is what each client sends through the tunnel: the user's file names the staff VLAN, the admin's the management VLAN too.
+- A client's file is the client's to change, so it protects nothing. The firewall of the office's router is what holds: rule 20 lets the admin's address anywhere, rule 30 the user's to the staff VLAN alone, and the policy drops the rest. Step 8 shows it before and after.
+- The rules are numbered and sit in the forward chain of the router's own firewall. Rule 10 lets through the flows it already knows, so each of the others needs to say only who may begin.
+- A VLAN on OpenWrt is a subinterface of the trunk, `eth2.10`, and the switch does the access ports. The router routes between the three, which is why the firewall has to say that staff does not reach management.
+- Each server has two legs on the switch, one in the VLAN of its service and one in the management VLAN, and its nginx listens on each address apart: the page on port 80 of one, the panel on port 8080 of the other. The two management links are the ones named in the graph.
+- The public web sits in a DMZ, a VLAN of its own, so what comes in from the internet lands in a network with nothing else in it. The office router forwards its port 80 there, and rule 40 lets exactly that in.
+- The tunnel brings the office's resolver: the client's file writes it into `/etc/resolv.conf` when the tunnel comes up and puts back the one it found when it goes down. `intranet.office.example` resolves with the VPN up and not without. The file does it with two lines of its own, since `wg-quick`'s `DNS` setting wants to replace a file that a pod does not let it replace.
+- Each router refuses what comes in from the provider's side except what it answers to: the office its VPN port and pings, the homes nothing. Without those rules the web interface of each router would answer on its public address.
+- `isp` masquerades through its own `eth0`, the pod's interface on the cluster, which is the lab's way out to the internet.
 
 ## Step-By-Step (UI)
 
@@ -64,95 +92,107 @@ Apply them in that order. After the first the routers serve and nobody has asked
 
 Create a namespace (e.g. `home-office` or any name you prefer).
 
-### 2. Upload the two pages
+### 2. Upload the files
 
 - Open the Namespace File Manager.
-- Create the folders `nas/` and `srv/` and, in each, an `index.html` with the content of `files/nas/index.html` and `files/srv/index.html`.
+- Upload the content of `files/`, keeping its folders: `user-pc/`, `admin-pc/`, `intranet/`, `web/` and `nas/`.
 
 ### 3. Import topology
 
 - Go to the namespace graph view.
 - Click **Import topology**.
 - Select `topology-network-test-home-office.json`.
-- Wait until the eight nodes are running (about half a minute).
+- Wait until the twelve nodes are running. The two PCs take a little longer, they install their VPN client first.
 
-### 4. The routers
+### 4. The homes and the office
 
-- Click **Load network conf** and select `network_conf_routers.json`.
-- Panel of `office`, tab **State**, **OSPF neighbors**: `1.1.1.1`, the provider's router, in `Full`. On `isp`, **Routing table** lists `10.20.0.0/24` by OSPF.
-- Panel of `home`, **State**, **NAT rules**: `out eth1, masquerade` and the port forward, `in eth1, tcp port 8080, to 192.168.1.10:80`.
-- In `home`'s terminal, its own configuration holds what was sent:
-
-  ```bash
-  uci show dhcp | grep kubendt
-  uci show firewall | grep kubendt
-  ```
-
-### 5. The hosts ask
-
-- Load `network_conf_hosts.json`.
-- Panel of `home`, **State**, **DHCP leases**: `pc` and `nas` under `192.168.1.0/24`, `nas` on `192.168.1.10`, and `phone` (the guest) under `192.168.2.0/24`, each with the seconds it has left.
-- Panel of `pc`, **State**, **DHCP client**: its address, `192.168.1.1` as gateway and resolver, `home` as domain and a lease of 120 seconds.
-- A capture on the link between `pc` and `home` shows the client renew every minute: a DHCP request and its acknowledgement.
-
-### 6. Names
-
-- From `pc`, the NAS by the name of its lease, and the office's web by a name the home router has to ask for:
+- Click **Load network conf** and select `network_conf_homes.json`, then `network_conf_office.json`, then `network_conf_hosts.json`.
+- Panel of `user-home`, tab **State**, **DHCP leases**: `pc` and `nas`, the NAS on `192.168.1.10`. On `office`, the desk under `10.20.10.0/24`.
+- Panel of `switch`, **State**, **VLAN ports**: `eth1` a trunk of 10, 20 and 30, the others access ports.
+- From `user-pc`, its own NAS and the office's public web, and not the intranet:
 
   ```bash
   wget -qO- http://nas.home
-  nslookup www.office.example
-  wget -qO- http://www.office.example
+  wget -qO- http://198.51.100.2
+  wget -qO- -T 3 http://10.20.10.10
   ```
 
-  The second answer is `10.20.0.10`, which `home` got from `198.51.100.2`, the office's server.
+  The last one times out: nothing outside the office has a route to its private networks.
 
-- From `pc`, the router's own web interface answers on `http://192.168.1.1`.
+- From `staff`, the intranet by its name: `wget -qO- http://intranet.office.example`.
 
-### 7. In and out
+### 5. The VPN on the office's router
 
-- From `desk`, in the office, the NAS through the port home forwards:
+- Load `network_conf_vpn.json`.
+- Panel of `office`, **State**, **WireGuard interfaces**: `wg0` with its public key, the one in the PCs' files, and port 51820. **WireGuard peers**: `user` and `admin`, with no endpoint and no handshake yet. Nobody has called.
+
+### 6. Connect
+
+- In the terminal of `user-pc`, look at the file and bring the tunnel up:
 
   ```bash
-  wget -qO- http://203.0.113.2:8080
+  cat /etc/wireguard/wg0.conf
+  wg-quick up wg0
+  wg show
   ```
 
-- From `srv`, `ping 192.168.1.10` gets no answer: nothing outside home has a route to its LAN.
-- A capture on the link between `home` and `isp` while `pc` fetches the office's page shows `203.0.113.2` as the source, not `pc`'s address.
-- From `pc`, an address of the cluster's network, or of the internet where the cluster reaches it, answers through `isp`:
+  Do the same on `admin-pc`, or load `network_conf_connect.json`, which runs it on both.
+
+- **WireGuard peers** on `office` now shows each one with an endpoint, `203.0.113.2` and `203.0.113.6`, the public addresses of the two home routers and not the PCs' own, a handshake and bytes.
+- A capture on the link between `user-home` and `isp` shows UDP to port 51820 and nothing readable inside.
+
+### 7. Inside
+
+- From `user-pc`, the intranet by a name that only the office's resolver knows:
 
   ```bash
-  ping -c 3 1.1.1.1
+  cat /etc/resolv.conf
+  wget -qO- http://intranet.office.example
   ```
 
-### 8. Guests
-
-- From `guest`, `ping 192.168.1.10` answers: the router routes between its two networks.
-- Load `network_conf_guests.json`.
-- The same ping gets no answer, and the guest still opens the office's page:
+- From `admin-pc`, the two management panels:
 
   ```bash
-  ping -c 3 192.168.1.10
-  wget -qO- http://www.office.example
+  wget -qO- http://intranet-admin.office.example:8080
+  wget -qO- http://web-admin.office.example:8080
   ```
 
-- Panel of `home`, **State**, **Firewall rules**: rule 10 of the forward chain, with the packets it dropped.
+- From `user-pc`, the same panel times out: its file sends nothing for `10.20.20.0/24` into the tunnel.
+
+### 8. The firewall
+
+- The user's file is the user's. From `user-pc`, widen it by hand and reach the panel:
+
+  ```bash
+  wg set wg0 peer $(wg show wg0 peers) allowed-ips 10.8.0.1/32,10.20.10.0/24,10.20.20.0/24
+  ip route replace 10.20.20.0/24 dev wg0
+  wget -qO- http://10.20.20.10:8080
+  ```
+
+  It answers. Nothing at the office stops it yet.
+
+- Load `network_conf_firewall.json`.
+- The same `wget` from `user-pc` now times out, and the intranet still answers. From `admin-pc` both still do.
+- From `staff`, the intranet answers and `wget -qO- -T 3 http://10.20.20.10:8080` does not.
+- From `user-pc`, the public web still answers on `http://198.51.100.2`, and the router's own web interface no longer does: `nc -z -w 3 198.51.100.2 443` connected before and now waits its three seconds out.
+- Panel of `office`, **State**, **Firewall rules**: the numbered rules of the forward chain with what each has let through, the policy with what it dropped, and below them the rules the router's firewall has of its own.
 
 ## Experiments
 
-- **Restart the home router.** Restart `home` from its menu: its bridge, pools, names, NAT and the firewall rule are replayed, and the hosts keep their addresses. `nas.home` answers again once `nas` renews its lease, within a minute, since dnsmasq keeps its leases in memory.
-- **Another address for the NAS.** Send the home pool again from the panel of `home` with `192.168.1.20` in its static lease, then `dhcp_client_disable` and `dhcp_client_enable` on `nas`: it moves, and the port forward, which names the old address, stops answering until it is sent again with the new one.
-- **A guest that knows the way.** Remove the firewall rule (`firewall_remove_rule`, chain `forward`, rule 10) and the guests reach the NAS again; add it back with `dst_cidr` `192.168.1.10/32` and they are cut from the NAS only.
-- **The office's server goes quiet.** Send `dns_remove_server` to `office`: `pc` still opens `nas.home`, a name `home` knows, and no longer resolves `www.office.example`.
-- **Routed like the office.** Send `disable_snat` on `eth1` to `home`: `pc` no longer reaches the office, since `isp` has no route back to `192.168.1.0/24`. An OSPF network for the home LAN on `home` and for `203.0.113.0/30` on both ends would give it one.
+- **A third person.** Make a key pair on any node that has the tools (`wg genkey | tee key | wg pubkey`), add a peer on `office` with the public one and `10.8.0.4/32`, and a rule for that address between 30 and 40. Until the rule is there the tunnel comes up and nothing crosses: the policy drops it.
+- **The office restarts.** Restart `office` from its menu: its interfaces, tunnel, peers and rules are replayed, and each PC is back within its keepalive, half a minute, without touching it.
+- **A home router restarts.** Restart `user-home`: the NAT it kept for the PC's tunnel is gone, and the next keepalive opens it again.
+- **Disconnect.** `wg-quick down wg0` on a PC: its home's resolver is back in `/etc/resolv.conf` and `intranet.office.example` no longer resolves.
+- **Revoke.** `wg_remove_peer` on `office` with the user's public key: that tunnel dies at once and the admin's goes on.
+- **Staff into management.** Add a forward rule on `office` that accepts from `eth2.10` to `eth2.20` and the desk reaches the panels: the router was routing between the VLANs all along, the policy was what stopped it.
 
 ## Troubleshooting
 
-- A host has no address after the hosts step: its client is still asking. **DHCP client** on the host says `asking`, and **DHCP leases** on its router shows whether the pool is there. The client keeps trying and takes the address when the pool comes.
-- `nas` got an address of the range, not `192.168.1.10`: its client asked before `set_mac` gave it the MAC of the static lease, which happens when the two are sent by hand the other way round. Disable and enable its client again.
-- `wget: bad address` from `pc`: the name did not resolve. `nslookup <name> 192.168.1.1` tells whether the router answers at all; for `www.office.example`, `nslookup www.office.example 198.51.100.2` from `home` tells whether the office's server does.
-- `dhcp_add_pool` fails with "no interface of the node is on" the subnet: the pool goes on the interface that holds an address of that subnet, so the bridge and its address come first, as in the file.
-- `office` has no OSPF neighbour: its link to `isp` is `eth1` on both ends of the file's networks, `198.51.100.0/30`; **OSPF neighbors** on `isp` and `ip addr` on both show which end is missing.
-- The ping from `pc` to an outside address gets no answer: the cluster may not let its pods out, or masquerade them itself only for some networks. The lab's own checks do not depend on it.
+- A PC is not Ready: it is still installing `wireguard-tools`, or the cluster's pods have no way out to Alpine's packages. Its log says which.
+- `wg-quick up wg0` says the device type is unknown: the worker's kernel has no `wireguard` module.
+- The tunnel is up and nothing answers: **WireGuard peers** on `office` shows whether that peer has a handshake. With none, the keys of the file and of the peer do not match, or the PC has no way to `198.51.100.2`; with one, look at **Firewall rules**.
+- `intranet.office.example` does not resolve on a PC with the tunnel up: `/etc/resolv.conf` should name `10.8.0.1`. A PC that asked for its address again since has its home's resolver back; take the tunnel down and up.
+- A server does not start: it waits for the address of its management leg before nginx listens on it. `ip addr` on the server shows whether `eth2` has it.
+- `staff` gets no address: the switch's ports are not in their VLANs yet, or the pool is not on `eth2.10`. **VLAN ports** on `switch` and **DHCP leases** on `office` show which.
 
 > Last reviewed: 14 Dec 2026

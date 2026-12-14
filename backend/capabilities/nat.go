@@ -7,7 +7,7 @@ import (
 
 // NATCapable builds NAT commands for both families: SNAT takes `family`
 // (4 by default), a port forward follows its internal address. Reading the
-// SNAT interface back is a drivers_meta.SNATInterfaceInspector, NATBase
+// SNAT interfaces back is a drivers_meta.SNATInterfaceInspector, NATBase
 // provides the Linux one.
 type NATCapable interface {
 	EnableSNAT(iface string, v6 bool) [][]string

@@ -1173,41 +1173,60 @@ def ex12():
     d = f"{EX}/12-test-openwrt-home-office"; ex = Example("12-test-openwrt-home-office", "home-office"); setup(ex)
     upload_dir(ex, f"{d}/files")
     if deploy(ex, f"{d}/topology-network-test-home-office.json"):
-        web = lambda pod, url, word: contains(ex.ns, pod, f"wget -qO- -T 5 {url} 2>&1", word)  # noqa: E731
-        configure(ex, f"{d}/network_conf_routers.json", label="configure (routers: bridges, ospf, nat, dhcp and dns)")
-        ok, det, w = retry(inspect_has(ex.ns, "office-0", "ospf_neighbors", "state", "Full"), 120); ex.check("office OSPF Full with the isp", ok, det, w)
-        ok, det, w = retry(inspect_has(ex.ns, "isp-0", "routes", "destination", "10.20.0.0/24"), 90); ex.check("the isp learns the office LAN", ok, det, w)
-        # Nobody has an address until it asks: the home LAN and the guests from home, the desk from office.
+        web = lambda pod, url, word: contains(ex.ns, pod, f"wget -qO- -T 4 {url} 2>&1", word)  # noqa: E731
+        shut = lambda pod, url: negated(contains(ex.ns, pod, f"wget -qO- -T 3 {url} 2>&1", "<html>"))  # noqa: E731
+        # Two homes behind their routers' NAT and the office with its VLANs, each handing out its own addresses.
+        configure(ex, f"{d}/network_conf_homes.json", label="configure (provider and homes: bridges, nat, dhcp and dns)")
+        configure(ex, f"{d}/network_conf_office.json", label="configure (office: vlans, nat, the public web, dhcp and dns)")
         configure(ex, f"{d}/network_conf_hosts.json", label="configure (hosts ask for their addresses)")
-        for pod, want, what in (("pc-0", "inet 192.168.1.1", "an address of the home pool"), ("nas-0", "inet 192.168.1.10/24", "the address kept for its MAC"),
-                                ("guest-0", "inet 192.168.2.1", "an address of the guests' pool"), ("desk-0", "inet 10.20.0.1", "an address of the office pool")):
+        for pod, want, what in (("user-pc-0", "inet 192.168.1.1", "an address of its home's pool"), ("nas-0", "inet 192.168.1.10/24", "the address kept for its MAC"),
+                                ("admin-pc-0", "inet 192.168.2.1", "an address of its home's pool"), ("staff-0", "inet 10.20.10.1", "an address of the staff VLAN's pool")):
             ok, det, w = retry(contains(ex.ns, pod, "ip -4 -o addr show eth1", want), 60); ex.check(f"{pod} got {what}", ok, det, w)
-        ok, det, w = retry(inspect_row(ex.ns, "home-0", "dhcp_leases", hostname="nas", address="192.168.1.10", pool="192.168.1.0/24"), 30); ex.check("home lists the NAS's lease under its pool", ok, det, w)
-        ok, det, w = retry(inspect_row(ex.ns, "home-0", "dhcp_leases", hostname="phone", pool="192.168.2.0/24"), 30); ex.check("and the guest's under the other", ok, det, w)
-        ok, det, w = retry(inspect_has(ex.ns, "home-0", "nat_rules", "rule", "out eth1, masquerade"), 30); ex.check("home masquerades towards the isp", ok, det, w)
-        # Names: the NAS by its lease, the office's web by asking the office's server across the isp.
-        ok, det, w = retry(web("pc-0", "http://nas.home", "NAS"), 60); ex.check("pc opens the NAS by the name of its lease", ok, det, w)
-        ok, det, w = retry(contains(ex.ns, "pc-0", "nslookup www.office.example 2>&1", "10.20.0.10"), 60); ex.check("home asks the office's DNS for a name it does not know", ok, det, w)
-        ok, det, w = retry(web("pc-0", "http://www.office.example", "Office intranet"), 60); ex.check("pc opens the office's web through home's NAT", ok, det, w)
-        ok, det = ping(ex.ns, "srv-0", "192.168.1.10", count=2)(); ex.check("the office has no way to the home LAN itself", not ok, det)
-        ok, det, w = retry(web("desk-0", "http://203.0.113.2:8080", "NAS"), 60); ex.check("desk opens the NAS through home's port forward", ok, det, w)
-        ok, det, w = retry(web("pc-0", "http://192.168.1.1", "LuCI"), 60); ex.check("pc opens the router's own web interface", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "user-home-0", "dhcp_leases", hostname="nas", address="192.168.1.10", pool="192.168.1.0/24"), 30); ex.check("the user's router lists the NAS's lease", ok, det, w)
+        ok, det, w = retry(web("user-pc-0", "http://nas.home", "NAS"), 60); ex.check("the user's pc opens the NAS by the name of its lease", ok, det, w)
+        ok, det, w = retry(inspect_count(ex.ns, "switch-0", "vlan_ports", "mode", "access", 5), 30); ex.check("the office's switch has five access ports and a trunk", ok, det, w)
+        ok, det, w = retry(web("staff-0", "http://intranet.office.example", "Intranet"), 60); ex.check("a member of staff opens the intranet by its name", ok, det, w)
+        ok, det, w = retry(web("user-pc-0", "http://198.51.100.2", "Office web"), 60); ex.check("the office's public web answers a home on the router's address", ok, det, w)
+        ok, det = shut("user-pc-0", "http://10.20.10.10")(); ex.check("the intranet does not, with no VPN", ok, det)
         node = next((a["address"] for a in C.kubectl_json(["get", "nodes"])["items"][0]["status"]["addresses"] if a["type"] == "InternalIP"), "")
-        ok, det, w = retry(ping(ex.ns, "pc-0", node), 60); ex.check(f"pc reaches a node of the cluster ({node}) through both NATs", ok, det, w)
-        # The guests' network is cut from the home LAN, not from the rest.
-        ok, det, w = retry(ping(ex.ns, "guest-0", "192.168.1.10"), 30); ex.check("a guest reaches the NAS before the rule", ok, det, w)
-        configure(ex, f"{d}/network_conf_guests.json", label="configure (guests cut from the home LAN)")
-        ok, det, w = retry(negated(ping(ex.ns, "guest-0", "192.168.1.10", count=2)), 30); ex.check("a guest no longer reaches the NAS", ok, det, w)
-        ok, det, w = retry(web("guest-0", "http://www.office.example", "Office intranet"), 60); ex.check("and still opens the office's web", ok, det, w)
-        ok, det, w = retry(inspect_has(ex.ns, "home-0", "firewall_rules", "rule", "10"), 30); ex.check("home lists the rule", ok, det, w)
-        if restart(ex, "home-0"):
-            ok, det, w = retry(web("pc-0", "http://www.office.example", "Office intranet"), 240); ex.check("pc opens the office's web after home's restart (replay)", ok, det, w)
-            ok, det, w = retry(web("desk-0", "http://203.0.113.2:8080", "NAS"), 120); ex.check("desk opens the NAS through the port forward after it", ok, det, w)
-            ok, det, w = retry(web("pc-0", "http://nas.home", "NAS"), 180); ex.check("the NAS has its name again once it renews its lease", ok, det, w)
-            ok, det, w = retry(negated(ping(ex.ns, "guest-0", "192.168.1.10", count=2)), 30); ex.check("a guest is still cut from the NAS", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "user-pc-0", node), 60); ex.check(f"a home pc reaches a node of the cluster ({node}) through both NATs", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "staff-0", node), 60); ex.check("and so does the office's staff", ok, det, w)
+        # The office's router ends the VPN, each pc brings its own end up from its file.
+        configure(ex, f"{d}/network_conf_vpn.json", label="configure (wireguard on the office's router)")
+        ok, det, w = retry(inspect_count(ex.ns, "office-0", "wg_peers", "interface", "wg0", 2), 30); ex.check("the office lists its two peers", ok, det, w)
+        configure(ex, f"{d}/network_conf_connect.json", label="configure (both pcs bring their tunnel up)")
+        ok, det, w = retry(inspect_row(ex.ns, "office-0", "wg_peers", name="user", allowed_ips="10.8.0.2/32"), 30); ex.check("the user's peer is there by name", ok, det, w)
+        ok, det, w = retry(inspect_has(ex.ns, "office-0", "wg_peers", "endpoint", "203.0.113.2:"), 60); ex.check("the office sees the user call from its home router's address", ok, det, w)
+        ok, det, w = retry(inspect_has(ex.ns, "office-0", "wg_peers", "endpoint", "203.0.113.6:"), 60); ex.check("and the admin from the other home's", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "user-pc-0", "cat /etc/resolv.conf", "nameserver 10.8.0.1"), 30); ex.check("the tunnel brings the office's resolver", ok, det, w)
+        ok, det, w = retry(web("user-pc-0", "http://intranet.office.example", "Intranet"), 60); ex.check("the user opens the intranet by its name through the VPN", ok, det, w)
+        ok, det, w = retry(web("admin-pc-0", "http://intranet-admin.office.example:8080", "Intranet management"), 60); ex.check("the admin opens the intranet's management panel", ok, det, w)
+        ok, det, w = retry(web("admin-pc-0", "http://web-admin.office.example:8080", "Web management"), 60); ex.check("and the public web's", ok, det, w)
+        ok, det, w = retry(web("user-pc-0", "http://www.office.example", "Office web"), 60); ex.check("the public web has a name now, and its public address", ok, det, w)
+        # Before the firewall the user's own file is all that keeps it out of the management VLAN.
+        widen = "wg set wg0 peer $(wg show wg0 peers) allowed-ips 10.8.0.1/32,10.20.10.0/24,10.20.20.0/24 && ip route replace 10.20.20.0/24 dev wg0"
+        rc, out = kexec(ex.ns, "user-pc-0", widen); ex.check("the user widens its own end of the tunnel", rc == 0, out)
+        ok, det, w = retry(web("user-pc-0", "http://10.20.20.10:8080", "Intranet management"), 30); ex.check("and gets into the management panel, nothing at the office stops it yet", ok, det, w)
+        configure(ex, f"{d}/network_conf_firewall.json", label="configure (firewall: who goes where)")
+        ok, det, w = retry(shut("user-pc-0", "http://10.20.20.10:8080"), 30); ex.check("with the firewall the user is out of the management VLAN, whatever its own end says", ok, det, w)
+        ok, det, w = retry(web("user-pc-0", "http://intranet.office.example", "Intranet"), 30); ex.check("and still opens the intranet", ok, det, w)
+        ok, det, w = retry(web("admin-pc-0", "http://intranet-admin.office.example:8080", "Intranet management"), 30); ex.check("the admin still opens the management panels", ok, det, w)
+        ok, det, w = retry(web("admin-pc-0", "http://intranet.office.example", "Intranet"), 30); ex.check("and the intranet", ok, det, w)
+        ok, det, w = retry(web("user-pc-0", "http://198.51.100.2", "Office web"), 30); ex.check("the public web is still open to anyone", ok, det, w)
+        ok, det = answered(ex.ns, "user-pc-0", "198.51.100.2", 443)(); ex.check("the office router's own web interface is not, from outside", not ok, det)
+        ok, det, w = retry(web("staff-0", "http://intranet.office.example", "Intranet"), 30); ex.check("staff still opens the intranet", ok, det, w)
+        ok, det = shut("staff-0", "http://10.20.20.10:8080")(); ex.check("and not its management panel", ok, det)
+        ok, det, w = retry(ping(ex.ns, "staff-0", node), 30); ex.check("staff still gets out", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "office-0", "firewall_rules", chain="forward", rule="30", action="accept"), 30); ex.check("the office lists the user's rule", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "office-0", "firewall_rules", chain="forward", rule="policy", family="4", action="drop"), 30); ex.check("and a policy of drop on what crosses it", ok, det, w)
         if restart(ex, "office-0"):
-            ok, det, w = retry(inspect_has(ex.ns, "office-0", "ospf_neighbors", "state", "Full"), 240); ex.check("office OSPF Full again after its restart (replay)", ok, det, w)
-            ok, det, w = retry(web("pc-0", "http://www.office.example", "Office intranet"), 180); ex.check("pc opens the office's web after office's restart", ok, det, w)
+            ok, det, w = retry(web("user-pc-0", "http://intranet.office.example", "Intranet"), 240); ex.check("the user's tunnel is back after the office's restart (replay), called by its keepalive", ok, det, w)
+            ok, det, w = retry(web("admin-pc-0", "http://web-admin.office.example:8080", "Web management"), 120); ex.check("and the admin's", ok, det, w)
+            ok, det, w = retry(shut("user-pc-0", "http://10.20.20.10:8080"), 30); ex.check("the user is still out of the management VLAN", ok, det, w)
+            ok, det, w = retry(web("user-pc-0", "http://198.51.100.2", "Office web"), 60); ex.check("the public web answers after it", ok, det, w)
+        if restart(ex, "user-home-0"):
+            ok, det, w = retry(web("user-pc-0", "http://10.20.10.10", "Intranet"), 240); ex.check("the user's tunnel is back after its home router's restart, through a NAT that forgot it", ok, det, w)
+            ok, det, w = retry(web("user-pc-0", "http://192.168.1.10", "NAS"), 180); ex.check("and its home's NAS still answers at home", ok, det, w)
     teardown(ex); return ex
 
 # ---------- accounts ----------

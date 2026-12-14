@@ -5,6 +5,7 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
+	"kubendt/actions"
 	"kubendt/applog"
 	drivers_meta "kubendt/drivers/meta"
 	"kubendt/kubeclient"
@@ -16,6 +17,7 @@ import (
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 // Sentinel errors from CreateNamespace, so handlers can map them to precise
@@ -169,11 +171,49 @@ func DeleteNamespace(namespace string, deletePositions, deleteFiles bool) error 
 	return nil
 }
 
+// exitInterface is the interface a node masquerades the lab out through,
+// among the ones it masquerades: the pod's own on the cluster, or the end of
+// an external uplink. A router that translates toward another node of the
+// lab, as a home router does toward its provider, is no way out.
+func exitInterface(masqueraded []string, uplinks map[string]bool) string {
+	for _, iface := range masqueraded {
+		if iface == actions.ProtectedInterface || uplinks[iface] {
+			return iface
+		}
+	}
+	return ""
+}
+
+// externalUplinks lists, by pod, the interfaces whose link ends outside the
+// lab, on a worker's own network.
+func externalUplinks(namespace string) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	topologies, err := kubeclient.DynamicClient.Resource(TopologyGVR).Namespace(namespace).List(context.TODO(), metav1.ListOptions{})
+	if err != nil {
+		return out
+	}
+	for _, topo := range topologies.Items {
+		links, _, _ := unstructured.NestedSlice(topo.Object, "spec", "links")
+		for _, item := range links {
+			link, ok := item.(map[string]interface{})
+			if !ok || FromCRDPeerPod(fmt.Sprint(link["peer_pod"])) != externalNodeName {
+				continue
+			}
+			if out[topo.GetName()] == nil {
+				out[topo.GetName()] = map[string]bool{}
+			}
+			out[topo.GetName()][fmt.Sprint(link["local_intf"])] = true
+		}
+	}
+	return out
+}
+
 func GetInterfacesInNamespace(namespace string) (map[string]map[string]interface{}, error) {
 	pods, err := kubeclient.Clientset.CoreV1().Pods(namespace).List(context.TODO(), metav1.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("error fetching pods in namespace %s: %w", namespace, err)
 	}
+	uplinks := externalUplinks(namespace)
 
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -223,12 +263,12 @@ func GetInterfacesInNamespace(namespace string) (map[string]map[string]interface
 				intfCh <- intfResult{states: states, err: nil}
 			}()
 
-			// NAT goroutine (routers that can read their SNAT interface)
+			// NAT goroutine (routers that can read their SNAT interfaces)
 			go func() {
 				if podType == "router" && drv != nil {
 					if nat, ok := drv.(drivers_meta.SNATInterfaceInspector); ok {
-						iface, _ := nat.GetSNATInterface(namespace, podName)
-						natCh <- natResult{iface: iface}
+						ifaces, _ := nat.GetSNATInterfaces(namespace, podName)
+						natCh <- natResult{iface: exitInterface(ifaces, uplinks[podName])}
 						return
 					}
 				}

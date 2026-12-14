@@ -1,0 +1,22 @@
+{
+  "targets": [
+    {
+      "pod": "user-pc-0",
+      "actions": [
+        {
+          "type": "custom",
+          "command": "wg-quick up wg0"
+        }
+      ]
+    },
+    {
+      "pod": "admin-pc-0",
+      "actions": [
+        {
+          "type": "custom",
+          "command": "wg-quick up wg0"
+        }
+      ]
+    }
+  ]
+}

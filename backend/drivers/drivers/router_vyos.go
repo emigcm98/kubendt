@@ -479,33 +479,33 @@ func (VyOSRouterDriver) DisableDNAT(iface string, externalPort int, internalIP s
 	}
 }
 
-// GetSNATInterface returns the interface with an active MASQUERADE rule, or
-// "" when no NAT is configured. Read from the cached /retrieve config JSON,
-// which replaced the ~1.8s `show nat source rules` op-mode call.
-func (d *VyOSRouterDriver) GetSNATInterface(namespace, podName string) (string, error) {
+// GetSNATInterfaces returns the interfaces with an active MASQUERADE rule.
+// Read from the cached /retrieve config JSON, which replaced the ~1.8s
+// `show nat source rules` op-mode call.
+func (d *VyOSRouterDriver) GetSNATInterfaces(namespace, podName string) ([]string, error) {
 	cfg, err := vyosRetrieveConfig(namespace, podName)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return vyosSNATInterfaceFromConfig(cfg), nil
+	return vyosSNATInterfacesFromConfig(cfg), nil
 }
 
-// vyosSNATInterfaceFromConfig walks nat.source.rule.* looking for the first
-// rule whose translation address is "masquerade" and returns its outbound
-// interface. Handles both the current schema (outbound-interface { name X })
-// and the pre-1.4 flat form (outbound-interface X).
-func vyosSNATInterfaceFromConfig(cfg map[string]interface{}) string {
+// vyosSNATInterfacesFromConfig walks nat.source.rule.* for the rules whose
+// translation address is "masquerade" and returns their outbound interfaces,
+// each once, in the order of the rule numbers. Handles both the current
+// schema (outbound-interface { name X }) and the pre-1.4 flat form
+// (outbound-interface X).
+func vyosSNATInterfacesFromConfig(cfg map[string]interface{}) []string {
 	rules, ok := cfgChild(cfg, "nat", "source", "rule")
 	if !ok {
-		return ""
+		return nil
 	}
-	// Iterate rule numbers in sorted order so the result is deterministic
-	// when several masquerade rules exist.
 	nums := make([]string, 0, len(rules))
 	for n := range rules {
 		nums = append(nums, n)
 	}
 	sort.Strings(nums)
+	var out []string
 	for _, n := range nums {
 		rule, ok := rules[n].(map[string]interface{})
 		if !ok {
@@ -514,14 +514,15 @@ func vyosSNATInterfaceFromConfig(cfg map[string]interface{}) string {
 		if addr, _ := cfgLeaf(rule, "translation", "address"); addr != "masquerade" {
 			continue
 		}
-		if name, ok := cfgLeaf(rule, "outbound-interface", "name"); ok {
-			return name
+		name, ok := cfgLeaf(rule, "outbound-interface", "name")
+		if !ok {
+			name, ok = cfgLeaf(rule, "outbound-interface")
 		}
-		if name, ok := cfgLeaf(rule, "outbound-interface"); ok {
-			return name
+		if ok && !slices.Contains(out, name) {
+			out = append(out, name)
 		}
 	}
-	return ""
+	return out
 }
 
 // ─── L2 ──────────────────────────────────────────────────────────────────────
