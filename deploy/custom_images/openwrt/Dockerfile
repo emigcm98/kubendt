@@ -32,4 +32,8 @@ RUN mkdir -p /var/lock /var/run \
 COPY config/ /etc/config/
 COPY uci-defaults/ /etc/uci-defaults/
 
+# logd would read the worker's kernel log, see the script.
+COPY init.d/ /etc/init.d/
+RUN /etc/init.d/nokmsg enable
+
 CMD ["/sbin/init"]

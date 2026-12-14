@@ -1,0 +1,57 @@
+{
+  "targets": [
+    {
+      "pod": "nas-0",
+      "actions": [
+        {
+          "type": "set_mac",
+          "iface": "eth1",
+          "mac": "02:00:00:00:01:10"
+        },
+        {
+          "type": "dhcp_client_enable",
+          "iface": "eth1"
+        }
+      ]
+    },
+    {
+      "pod": "pc-0",
+      "actions": [
+        {
+          "type": "dhcp_client_enable",
+          "iface": "eth1",
+          "hostname": "pc"
+        }
+      ]
+    },
+    {
+      "pod": "guest-0",
+      "actions": [
+        {
+          "type": "dhcp_client_enable",
+          "iface": "eth1",
+          "hostname": "phone"
+        }
+      ]
+    },
+    {
+      "pod": "desk-0",
+      "actions": [
+        {
+          "type": "dhcp_client_enable",
+          "iface": "eth1",
+          "hostname": "desk"
+        }
+      ]
+    },
+    {
+      "pod": "srv-0",
+      "actions": [
+        {
+          "type": "set_default_route",
+          "gateway": "10.20.0.1"
+        }
+      ]
+    }
+  ]
+}

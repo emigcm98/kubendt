@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An OpenWrt router keeps its interfaces in its own configuration: the addresses its links declare, the ones set on them, its VLAN subinterfaces and its bridges are sections of `/etc/config/network`. Its bridges take no VLAN filtering or spanning tree.
 - NAT on an OpenWrt router is its own firewall's: source NAT and port forwards are zones and redirects of `/etc/config/firewall`.
 - DHCP and DNS servers on the OpenWrt router, with the actions and the `dhcp_leases` inspection of the VyOS ones, kept as sections of `/etc/config/dhcp` for its dnsmasq.
+- Example 12, a home and an office behind a provider with OpenWrt routers: DHCP, DNS, NAT, a port forward and a guests' network, all from public images.
 
 ## [1.17.0] - 2026-12-13
 
