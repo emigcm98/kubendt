@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A shell, a capture or a log stream opens only from the backend's own host or an origin named in `CORS_ALLOWED_ORIGINS`. A `*` there no longer lets any site's page open one.
 
+- An account that may only view a lab is not shown its secrets: an action's keys and passwords come masked in the history and the exported configuration, and a file marked sensitive is not served.
+
 ### Fixed
 
 - The toolbox lives as long as its pod. It ended a day after its injection and took a router's NAT64 or a host's DHCP client with it.

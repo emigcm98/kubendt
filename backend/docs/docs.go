@@ -783,7 +783,7 @@ const docTemplate = `{
         },
         "/drivers/history/{namespace}": {
             "get": {
-                "description": "Returns all persisted driver operations for the namespace across all pods in execution order (oldest first). Each entry includes action payload, execution timestamp, pod name, and equivalent shell commands reconstructed from current driver capabilities when available.",
+                "description": "Returns all persisted driver operations for the namespace across all pods in execution order (oldest first). Each entry includes action payload, execution timestamp, pod name, and equivalent shell commands reconstructed from current driver capabilities when available. An account that may only view the lab gets the actions' secrets masked.",
                 "produces": [
                     "application/json"
                 ],
@@ -907,7 +907,7 @@ const docTemplate = `{
         },
         "/file-ops/{namespace}/export": {
             "get": {
-                "description": "Downloads all files for a namespace as an archive. The format is chosen with the ` + "`" + `format` + "`" + ` query param.",
+                "description": "Downloads all files for a namespace as an archive. The format is chosen with the ` + "`" + `format` + "`" + ` query param. The files marked sensitive are left out for an account that may only view the lab.",
                 "produces": [
                     "application/zip",
                     "application/gzip"
@@ -1313,6 +1313,12 @@ const docTemplate = `{
                         "description": "File content",
                         "schema": {
                             "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "A sensitive file, for an account that may only view the lab (SENSITIVE_FILE)",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
                         }
                     },
                     "404": {
@@ -2226,7 +2232,7 @@ const docTemplate = `{
         },
         "/network/export-conf/{namespace}": {
             "get": {
-                "description": "Returns the operations persisted for the pods of a namespace as a configure request (one target per pod, actions in the order they were applied), ready to be loaded again with POST /network/configure.",
+                "description": "Returns the operations persisted for the pods of a namespace as a configure request (one target per pod, actions in the order they were applied), ready to be loaded again with POST /network/configure. An account that may only view the lab gets the actions' secrets masked.",
                 "produces": [
                     "application/json"
                 ],

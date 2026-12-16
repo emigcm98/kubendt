@@ -247,6 +247,9 @@ func GetPodDriverOperationHistory(c *gin.Context) {
 		return
 	}
 
+	if !seesSecrets(c, namespace) {
+		ops = helpers.HideHistorySecrets(ops)
+	}
 	entries := buildDriverOperationHistoryEntries(namespace, ops)
 
 	c.JSON(http.StatusOK, gin.H{
@@ -266,6 +269,9 @@ func GetNamespaceDriverOperationHistory(c *gin.Context) {
 		return
 	}
 
+	if !seesSecrets(c, namespace) {
+		ops = helpers.HideHistorySecrets(ops)
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"namespace":  namespace,
 		"operations": buildDriverOperationHistoryEntries(namespace, ops),

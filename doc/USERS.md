@@ -20,7 +20,7 @@ The owner of a namespace invites other accounts and gives each a level. An admin
 
 | Level | May |
 |---|---|
-| `viewer` | See the lab: topology, pods, links, files, history. |
+| `viewer` | See the lab: topology, pods, links, files, history. Not its secrets: the keys and passwords of an action come masked, a file marked sensitive is not served. |
 | `operator` | Also work on the pods without changing the lab: shells, captures, traces, throughput tests. |
 | `editor` | Also change the lab: deploy, modify, configure, restart, files, layout, icons, history. |
 | owner | Also delete the namespace, clear it, share it and hand it over, and open its state browser. |

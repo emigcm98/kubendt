@@ -988,6 +988,24 @@ def ex8():
         ok, det, w = retry(lambda: ("IA 172.22.16.64/26" in ia("rb-1")[1] and "IA 172.22.16.128/25" in ia("rb-1")[1] and "172.22.16.96/27" not in ia("rb-1")[1], ia("rb-1")[1][-300:]), 120); ex.check("rb-1 (RB2) sees the area 2 and 3 aggregates, not their subnets", ok, det, w)
         # DR and BDR, area types, cost, ranges and keys.
         configure(ex, f"{d}/network_conf_ospf_advanced.json", label="configure (ospf advanced: dr, areas, cost, ranges, md5)")
+        # The areas' MD5 key is in the history, masked for an account that may only look at the lab.
+        st, me = api("GET", "/auth/me")
+        if st == 200 and me.get("enabled") and me.get("role") in ("owner", "admin") and not client.token:
+            api("DELETE", "/users/reg-guest"); st, r = api("POST", "/users", body={"username": "reg-guest", "role": "user"})
+            first = r.get("password") if isinstance(r, dict) else ""
+            C.Client(client.base, first, username="reg-guest").api("PUT", "/auth/password", body={"current_password": first, "new_password": "guest-regression"})
+            st, acc = api("GET", f"/namespaces/access/{ex.ns}"); owner = acc.get("owner") if isinstance(acc, dict) else None
+            api("PUT", f"/namespaces/access/{ex.ns}", body={"owner": owner, "guests": {"reg-guest": "viewer"}})
+            g = C.Client(client.base, "guest-regression", username="reg-guest")
+            retry(lambda: (g.api("GET", f"/drivers/history/{ex.ns}")[0] == 200, "no access yet"), 30, every=2)
+            st, r = g.api("GET", f"/drivers/history/{ex.ns}"); text = json.dumps(r)
+            ex.check("a viewer reads the history with the OSPF key masked", st == 200 and "area0key" not in text and "********" in text, st)
+            st, r = g.api("GET", f"/network/export-conf/{ex.ns}"); text = json.dumps(r)
+            ex.check("and the exported configuration too", st == 200 and "area0key" not in text and "********" in text, st)
+            st, r = api("GET", f"/drivers/history/{ex.ns}"); ex.check("whoever runs the lab reads the key", st == 200 and "area0key" in json.dumps(r), st)
+            api("PUT", f"/namespaces/access/{ex.ns}", body={"owner": owner, "guests": {}}); api("DELETE", "/users/reg-guest")
+        else:
+            ex.note("auth is off or the run uses a token, the masking for a viewer not exercised")
         ok, det, w = retry(lambda: ("State DR" in kexec(ex.ns, "rb-3", 'vtysh -c "show ip ospf interface eth1"')[1] and "State Backup" in kexec(ex.ns, "rb-2", 'vtysh -c "show ip ospf interface eth3"')[1], kexec(ex.ns, "rb-2", 'vtysh -c "show ip ospf interface eth3"')[1][-200:]), 120); ex.check("LAN B3: rb-3 (RB4) is DR and rb-2 (RB3) is BDR", ok, det, w)
         # FRR floods the aggregates of the ABR's other areas into a totally stubby area too, so area 3's /25 stays next to the default.
         tstub = lambda: (set(ia("rb-3")[0]) == {"0.0.0.0/0", "172.22.16.128/25"}, ia("rb-3")[1][-300:])
@@ -1403,14 +1421,19 @@ def users():
         share = lambda level: a.api("PUT", f"/namespaces/access/{ns}", body={"owner": alice, "guests": {bob: level}})
         level_of = lambda: next((n.get("level") for n in (b.api("GET", "/namespaces/")[1].get("namespaces") or []) if n["name"] == ns), None)
         conf = {"targets": [{"pod": "pc-0", "actions": [{"type": "custom", "command": "true"}]}]}
+        # A file marked sensitive: its content is not for an account that may only look.
+        body, ct = C.multipart({"path": "keys/app.env"}, "app.env", b"TOKEN=regression\n")
+        a.api("POST", f"/files/{ns}/", raw=body, ctype=ct); a.api("PUT", f"/file-meta/{ns}/keys/app.env", body={"sensitive": True})
         st, r = share("viewer"); ex.check("alice shares it with bob as a viewer", st == 200, r)
         # The backend caches a namespace's access for a few seconds.
         ok, det, w = retry(lambda: (level_of() == "viewer", level_of()), 30, every=2); ex.check("bob sees it as a viewer", ok, det, w)
+        st, r = b.api("GET", f"/files/{ns}/keys/app.env"); ex.check("a viewer does not read a sensitive file", st == 403 and code(r) == "SENSITIVE_FILE", r)
         st, r = b.api("GET", f"/network/get-network/{ns}"); ex.check("a viewer reads the topology", st == 200, r if st != 200 else "")
         st, r = b.api("GET", f"/trace/run/{ns}/pc-0?dest=10.9.0.2"); ex.check("a viewer runs no tool", st == 403, r)
         st, r = b.api("POST", f"/network/configure/{ns}", body=conf); ex.check("a viewer configures nothing", st == 403, r)
         st, r = share("operator"); ex.check("bob raised to operator", st == 200, r)
         ok, det, w = retry(lambda: (level_of() == "operator", level_of()), 30, every=2); ex.check("bob sees it as an operator", ok, det, w)
+        st, r = b.api("GET", f"/files/{ns}/keys/app.env"); ex.check("an operator reads it", st == 200 and "TOKEN=regression" in str(r), st)
         st, r = b.api("GET", f"/trace/run/{ns}/pc-0?dest=10.9.0.2", timeout=180); ex.check("an operator runs a trace", st == 200, r if st != 200 else "")
         st, r = b.api("POST", f"/network/configure/{ns}", body=conf); ex.check("an operator configures nothing", st == 403, r)
         st, r = share("editor"); ex.check("bob raised to editor", st == 200, r)

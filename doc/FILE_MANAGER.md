@@ -46,6 +46,8 @@ Setting the flag:
 - Via the file manager, Mark as sensitive in the open file's menu or the tree's, or `PUT /file-meta/:namespace/*filename`. Accepts true or false.
 - Via the topology JSON on `deploy-network` or `modify-network`: any mount with `"sensitive": true` makes the file a Secret before the pods are created. Cannot unmark from JSON (`omitempty` makes absent and false indistinguishable).
 
+A sensitive file is also kept from the accounts that may only view the lab: its name shows in the tree, reading it answers `403` (`SENSITIVE_FILE`) and the archive they export leaves it out. Whoever may operate the pods reads it, as a shell on a pod that mounts it would show it anyway.
+
 Flipping the flag moves the content to an object of the other kind at once. Pods that mount the file keep the object they mounted until they are redeployed, the old one staying for them as a mount; the response says so with `redeploy_required: true` and the count of mounting pods.
 
 ## API surface

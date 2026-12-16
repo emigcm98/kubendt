@@ -480,6 +480,7 @@ func swaggerListFiles() {}
 //	@Param        namespace  path      string  true  "Namespace name"
 //	@Param        filename   path      string  true  "File path (relative to namespace root)"
 //	@Success      200        {string}  string  "File content"
+//	@Failure      403        {object}  types.ErrorResponse  "A sensitive file, for an account that may only view the lab (SENSITIVE_FILE)"
 //	@Failure      404        {object}  types.ErrorResponse
 //	@Failure      500        {object}  types.ErrorResponse
 //	@Router       /files/{namespace}/{filename} [get]
@@ -596,7 +597,7 @@ func swaggerRenameFile() {}
 // swaggerExportArchive godoc
 //
 //	@Summary      Export as archive
-//	@Description  Downloads all files for a namespace as an archive. The format is chosen with the `format` query param.
+//	@Description  Downloads all files for a namespace as an archive. The format is chosen with the `format` query param. The files marked sensitive are left out for an account that may only view the lab.
 //	@Tags         files
 //	@Produce      application/zip
 //	@Produce      application/gzip
@@ -696,7 +697,7 @@ func swaggerGetDriver() {}
 // swaggerGetNamespaceDriverOperationHistory godoc
 //
 //	@Summary      List persisted driver history by namespace
-//	@Description  Returns all persisted driver operations for the namespace across all pods in execution order (oldest first). Each entry includes action payload, execution timestamp, pod name, and equivalent shell commands reconstructed from current driver capabilities when available.
+//	@Description  Returns all persisted driver operations for the namespace across all pods in execution order (oldest first). Each entry includes action payload, execution timestamp, pod name, and equivalent shell commands reconstructed from current driver capabilities when available. An account that may only view the lab gets the actions' secrets masked.
 //	@Tags         drivers
 //	@Produce      json
 //	@Param        namespace  path      string  true  "Namespace name"
@@ -1262,7 +1263,7 @@ var _ = types.SaveSettingsRequest{}
 // swaggerExportNetworkConf godoc
 //
 //	@Summary      Export the applied network configuration
-//	@Description  Returns the operations persisted for the pods of a namespace as a configure request (one target per pod, actions in the order they were applied), ready to be loaded again with POST /network/configure.
+//	@Description  Returns the operations persisted for the pods of a namespace as a configure request (one target per pod, actions in the order they were applied), ready to be loaded again with POST /network/configure. An account that may only view the lab gets the actions' secrets masked.
 //	@Tags         network
 //	@Produce      json
 //	@Param        namespace  path      string  true  "Namespace name"

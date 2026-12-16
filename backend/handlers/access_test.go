@@ -119,3 +119,39 @@ func identityOf(p *auth.Principal) string {
 	}
 	return p.Identity
 }
+
+// Who is shown a lab's secrets: whoever may operate its pods, never an
+// account that may only look.
+func TestSeesSecretsByLevel(t *testing.T) {
+	t.Setenv("KUBENDT_AUTH_DISABLED", "")
+	if !auth.Enabled() {
+		t.Setenv("KUBENDT_ADMIN_PASSWORD", "pw")
+		_ = auth.Init()
+	}
+	user := func(name string) *auth.Principal {
+		return &auth.Principal{Identity: name, Role: auth.RoleUser, Roles: []string{auth.RoleUser}}
+	}
+	admin := &auth.Principal{Identity: "adm", Role: auth.RoleAdmin, Roles: []string{auth.RoleAdmin}}
+	for name, tc := range map[string]struct {
+		who   *auth.Principal
+		level string
+		want  bool
+	}{
+		"a viewer":        {user("vic"), auth.LevelViewer, false},
+		"an operator":     {user("ops"), auth.LevelOperator, true},
+		"an editor":       {user("ed"), auth.LevelEditor, true},
+		"the lab's owner": {user("own"), auth.LevelOwner, true},
+		"an admin":        {admin, "", true},
+		"a stranger":      {user("out"), "", false},
+		"nobody, auth on": {nil, "", false},
+	} {
+		accessRouter(t, tc.who, map[string]string{"lab": tc.level})
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		if tc.who != nil {
+			c.Set("principal", tc.who)
+		}
+		if got := seesSecrets(c, "lab"); got != tc.want {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
+	}
+}
