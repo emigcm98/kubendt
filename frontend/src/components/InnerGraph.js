@@ -191,6 +191,9 @@ const InnerGraph = ({
   // (and open the shell instead, without opening the panel underneath).
   const nodeClickTimerRef = useRef(null);
   const NODE_CLICK_DELAY_MS = 220;
+  // The press that may turn out a click on a node: where the pointer went
+  // down and on which node, and what React Flow made of it.
+  const pressRef = useRef(null);
   const { getViewport, setViewport, setCenter, zoomIn, zoomOut, fitView, getNodes, getEdges } =
     useReactFlow();
 
@@ -687,12 +690,79 @@ const InnerGraph = ({
     }
   }, [matchedNodeIds, nodes, getViewport, setCenter]);
 
+  // A click on a node, from React Flow's own event or from the press below.
+  const nodeClicked = (event, node) => {
+    if (isBusy) return;
+    // The link tool: a first pod, then the one at the other end; a
+    // second click on the first lets it go.
+    if (tool === 'link') {
+      if (node.type === 'annotation' || node.data?.type === 'external') return;
+      if (!linkFrom || linkFrom === node.id) {
+        setLinkFrom(linkFrom ? null : node.id);
+        return;
+      }
+      onAddLink?.(linkFrom, node.id);
+      setTool('select');
+      return;
+    }
+    // The delete tool takes the shape it clicks, a locked one stays.
+    if (tool === 'delete') {
+      if (node.type === 'annotation' && !node.data?.locked) onDeleteAnnotations?.([node.id]);
+      return;
+    }
+    if (node.type === 'annotation') return;
+    // Shift or Ctrl and a click adds the node to the selection, React
+    // Flow handles that; the info panel stays as it is.
+    if (event?.shiftKey || event?.ctrlKey || event?.metaKey) return;
+    // External nodes don't have a shell, open the info panel immediately.
+    if (node.data?.type === 'external') {
+      setSelectedNodeInfo(node.data.fullInfo || null);
+      if (setSelectedLink) setSelectedLink(null);
+      setContextMenu(null);
+      setEdgeContextMenu(null);
+      setInterfaceContextMenu(null);
+      return;
+    }
+    // Defer so a follow-up double-click can cancel and open the shell instead.
+    if (nodeClickTimerRef.current) clearTimeout(nodeClickTimerRef.current);
+    nodeClickTimerRef.current = setTimeout(() => {
+      nodeClickTimerRef.current = null;
+      setSelectedNodeInfo(node.data.fullInfo || null);
+      if (setSelectedLink) setSelectedLink(null);
+      setContextMenu(null);
+      setEdgeContextMenu(null);
+      setInterfaceContextMenu(null);
+    }, NODE_CLICK_DELAY_MS);
+  };
+
   return (
     <div
       ref={containerRef}
       className={`graph-container${selecting ? ' selecting' : ''}${tool === 'delete' ? ' tool-delete' : ''}`}
       onPointerDownCapture={(event) => {
         pointerIdRef.current = event.pointerId;
+        const on = event.button === 0 ? event.target.closest?.('.react-flow__node') : null;
+        pressRef.current = on
+          ? { id: on.getAttribute('data-id'), x: event.clientX, y: event.clientY }
+          : null;
+      }}
+      onPointerUpCapture={(event) => {
+        // React Flow drags with d3, which swallows the click as soon as the
+        // mouse travels a pixel, and starts no drag under its threshold: a
+        // hand that is not perfectly still would get nothing. The press is
+        // taken for the click it was once the events of this release are out.
+        const press = pressRef.current;
+        if (!press || event.button !== 0) return;
+        const travel = Math.hypot(event.clientX - press.x, event.clientY - press.y);
+        const keys = { shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey };
+        setTimeout(() => {
+          if (press.clicked || press.dragged || travel >= CLICK_TRAVEL) return;
+          const node = getNodes().find((n) => n.id === press.id);
+          if (!node) return;
+          // The click would have picked it too, an annotation has nothing else.
+          if (tool === 'select') storeApi.getState().addSelectedNodes([node.id]);
+          nodeClicked(keys, node);
+        }, 0);
       }}
       onWheel={zoomWhileSelecting}
     >
@@ -746,49 +816,12 @@ const InnerGraph = ({
         proOptions={{ hideAttribution: true }}
         onPaneContextMenu={(e) => e.preventDefault()}
         onNodeClick={(event, node) => {
-          if (isBusy) return;
-          // The link tool: a first pod, then the one at the other end; a
-          // second click on the first lets it go.
-          if (tool === 'link') {
-            if (node.type === 'annotation' || node.data?.type === 'external') return;
-            if (!linkFrom || linkFrom === node.id) {
-              setLinkFrom(linkFrom ? null : node.id);
-              return;
-            }
-            onAddLink?.(linkFrom, node.id);
-            setTool('select');
-            return;
-          }
-          // The delete tool takes the shape it clicks, a locked one stays.
-          if (tool === 'delete') {
-            if (node.type === 'annotation' && !node.data?.locked) onDeleteAnnotations?.([node.id]);
-            return;
-          }
-          if (node.type === 'annotation') return;
-          // Shift or Ctrl and a click adds the node to the selection, React
-          // Flow handles that; the info panel stays as it is.
-          if (event?.shiftKey || event?.ctrlKey || event?.metaKey) return;
-          // External nodes don't have a shell, open the info panel immediately.
-          if (node.data?.type === 'external') {
-            setSelectedNodeInfo(node.data.fullInfo || null);
-            if (setSelectedLink) setSelectedLink(null);
-            setContextMenu(null);
-            setEdgeContextMenu(null);
-            setInterfaceContextMenu(null);
-            return;
-          }
-          // Defer so a follow-up double-click can cancel and open the shell instead.
-          if (nodeClickTimerRef.current) clearTimeout(nodeClickTimerRef.current);
-          nodeClickTimerRef.current = setTimeout(() => {
-            nodeClickTimerRef.current = null;
-            setSelectedNodeInfo(node.data.fullInfo || null);
-            if (setSelectedLink) setSelectedLink(null);
-            setContextMenu(null);
-            setEdgeContextMenu(null);
-            setInterfaceContextMenu(null);
-          }, NODE_CLICK_DELAY_MS);
+          if (pressRef.current) pressRef.current.clicked = true;
+          nodeClicked(event, node);
         }}
         onNodeDoubleClick={(_, node) => {
+          // The second press of the pair is no click of its own.
+          if (pressRef.current) pressRef.current.clicked = true;
           if (nodeClickTimerRef.current) {
             clearTimeout(nodeClickTimerRef.current);
             nodeClickTimerRef.current = null;
@@ -851,6 +884,7 @@ const InnerGraph = ({
         }}
         onPaneClick={closePanels}
         onNodeDragStart={(_, node) => {
+          if (pressRef.current) pressRef.current.dragged = true;
           if (!node) return;
           setContextMenu(null);
           setEdgeContextMenu(null);
@@ -875,8 +909,15 @@ const InnerGraph = ({
           const dist = Math.sqrt(dx * dx + dy * dy);
           const elapsed = Date.now() - info.time;
 
-          // Momentum-click protection: short + small drag → revert and treat as click.
-          if (elapsed < 250 && dist < 25) {
+          // A drag that went less than a click's travel was a click, however
+          // long it took, and so was a short flick. Both read on screen: the
+          // graph's own units grow and shrink with the zoom, a hand does not.
+          const press = pressRef.current;
+          const travel =
+            press && Number.isFinite(dragEvent?.clientX)
+              ? Math.hypot(dragEvent.clientX - press.x, dragEvent.clientY - press.y)
+              : dist;
+          if (travel < CLICK_TRAVEL || (elapsed < 250 && travel < 25)) {
             onNodesChange([{ id: node.id, type: 'position', position: info.position }]);
             if (dragEvent?.shiftKey || dragEvent?.ctrlKey || dragEvent?.metaKey) return;
             setSelectedNodeInfo(node.data?.fullInfo || null);
