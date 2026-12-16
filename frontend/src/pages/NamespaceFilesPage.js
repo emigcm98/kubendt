@@ -401,8 +401,8 @@ function NamespaceFilesPage() {
         setTargetFolder('');
         await fetchFiles();
       } else {
-        const text = await res.text();
-        showToast(`Error: ${text}`, 'error');
+        const payload = await res.json().catch(() => null);
+        showToast(payload?.error || `HTTP ${res.status}`, 'error');
       }
     } catch (err) {
       console.error('❌ Error creating folder:', err);
@@ -664,8 +664,8 @@ function NamespaceFilesPage() {
         }
         await fetchFiles();
       } else {
-        const text = await res.text();
-        showToast(`Error: ${text}`, 'error');
+        const payload = await res.json().catch(() => null);
+        showToast(payload?.error || `HTTP ${res.status}`, 'error');
       }
     } catch (err) {
       console.error('❌ Error renaming:', err);

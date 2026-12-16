@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"kubendt/applog"
@@ -574,15 +576,15 @@ func MountResourceNameForFile(namespace, fileName string) (string, bool) {
 	return SanitizeMountConfigMapName(fileName), false
 }
 
+// SanitizeVolumeName is the pod's volume of a mounted file, a DNS label: a
+// path too long for one is cut and told apart by a hash.
 func SanitizeVolumeName(name string) string {
-	sanitizedFileName := strings.ToLower(
-		strings.ReplaceAll(
-			strings.ReplaceAll(
-				strings.ReplaceAll(name, "_", "-"),
-				".", "-"),
-			"/", "-"),
-	)
-	return fmt.Sprintf("vol-%s", sanitizedFileName)
+	v := "vol-" + sanitizeMountFileSuffix(name)
+	if len(v) <= 63 {
+		return v
+	}
+	sum := sha256.Sum256([]byte(name))
+	return v[:54] + "-" + hex.EncodeToString(sum[:4])
 }
 
 func SanitizeConfigMapDataKey(name string) string {

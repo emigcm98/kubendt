@@ -326,3 +326,117 @@ func TestFilesMigrateFromDisk(t *testing.T) {
 		t.Error("deleted stays deleted")
 	}
 }
+
+func tryUpload(ns, p, content string) error {
+	var f multipart.File = multipartFile{bytes.NewReader([]byte(content))}
+	return UploadFile(ns, p, f)
+}
+
+// A file's object is named after its path with '/', '.' and '_' read as '-'
+// and no capitals, so two paths can ask for one object: the second is
+// refused, where it used to replace the first with no word.
+func TestAFileNameAnotherFileHoldsIsRefused(t *testing.T) {
+	fakeFileStore(t)
+	upload(t, "lab", "r1/frr.conf", "first")
+	for _, p := range []string{"r1-frr.conf", "r1_frr.conf", "r1/frr_conf", "R1/FRR.conf"} {
+		err := tryUpload("lab", p, "second")
+		if !IsFileNameTaken(err) || !strings.Contains(err.Error(), `"r1/frr.conf"`) {
+			t.Errorf("%s: should be refused naming the file that holds the object, got %v", p, err)
+		}
+	}
+	if data, _ := GetFileContent("lab", "r1/frr.conf"); string(data) != "first" {
+		t.Errorf("the first file should be untouched, got %q", data)
+	}
+	// Its own path is still a plain replace.
+	upload(t, "lab", "r1/frr.conf", "first again")
+	if data, _ := GetFileContent("lab", "r1/frr.conf"); string(data) != "first again" {
+		t.Errorf("replace: %q", data)
+	}
+
+	upload(t, "lab", "notes.txt", "n")
+	if err := RenameFile("lab", "notes.txt", "r1-frr.conf"); !IsFileNameTaken(err) {
+		t.Errorf("a rename onto the name should be refused, got %v", err)
+	}
+	if data, _ := GetFileContent("lab", "notes.txt"); string(data) != "n" {
+		t.Errorf("a refused rename should leave the file where it was, got %q", data)
+	}
+
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	for _, name := range []string{"r1_frr.conf", "r2/frr.conf", "r2-frr.conf"} {
+		e, _ := w.Create(name)
+		_, _ = e.Write([]byte(name))
+	}
+	_ = w.Close()
+	report, err := ExtractZip("lab", multipartFile{bytes.NewReader(buf.Bytes())})
+	if err != nil || report.Imported != 1 || len(report.Skipped) != 2 {
+		t.Fatalf("an archive should bring what fits and say what it skipped: %+v %v", report, err)
+	}
+	if data, _ := GetFileContent("lab", "r2/frr.conf"); string(data) != "r2/frr.conf" {
+		t.Errorf("imported: %q", data)
+	}
+}
+
+func TestATakenNameCountsSecretsAndMounts(t *testing.T) {
+	cs := fakeFileStore(t)
+	upload(t, "lab", "keys/wg.key", "k")
+	if err := SetFileSensitive("lab", "keys/wg.key", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := tryUpload("lab", "keys_wg.key", "other"); !IsFileNameTaken(err) {
+		t.Errorf("a Secret holds the name too, got %v", err)
+	}
+
+	// A deleted file a pod still mounts keeps its object.
+	upload(t, "lab", "web/index.html", "page")
+	if _, err := cs.AppsV1().StatefulSets("lab").Create(context.TODO(), mountingStatefulSet("lab", "web", "kubendt-file-web-index-html", ""), metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteFile("lab", "web/index.html"); err != nil {
+		t.Fatal(err)
+	}
+	err := tryUpload("lab", "web_index.html", "another page")
+	if !IsFileNameTaken(err) || !strings.Contains(err.Error(), "a pod still mounts it") {
+		t.Errorf("the mount's object should not be taken by another path, got %v", err)
+	}
+	// The path itself takes its mount over, as before.
+	upload(t, "lab", "web/index.html", "page again")
+}
+
+func TestNamesAnObjectCannotCarryAreRefused(t *testing.T) {
+	fakeFileStore(t)
+	for p, want := range map[string]string{
+		"notes_":                              "has to end in a letter or a digit",
+		"conf/frr.":                           "has to end in a letter or a digit",
+		"d/" + strings.Repeat("x", 250) + "a": "characters long",
+	} {
+		if err := tryUpload("lab", p, "x"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%.20s: want %q, got %v", p, want, err)
+		}
+	}
+	if err := CreateDirectory("lab", "drafts_"); err == nil {
+		t.Error("a folder's marker is an object too")
+	}
+	upload(t, "lab", "_notes", "x")
+}
+
+func TestFolderNamesThatFoldIntoOne(t *testing.T) {
+	fakeFileStore(t)
+	if err := CreateDirectory("lab", "site_a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateDirectory("lab", "site.a"); !IsFileNameTaken(err) {
+		t.Errorf("the second folder should be refused, got %v", err)
+	}
+}
+
+func TestVolumeNameOfALongPath(t *testing.T) {
+	if got := SanitizeVolumeName("web_public/index_public.html"); got != "vol-web-public-index-public-html" {
+		t.Errorf("a short path keeps its name, got %s", got)
+	}
+	long := "configs/" + strings.Repeat("site-a-building-2/", 3)
+	a, b := SanitizeVolumeName(long+"frr.conf"), SanitizeVolumeName(long+"ospf.conf")
+	if len(a) != 63 || len(b) != 63 || a == b || a != SanitizeVolumeName(long+"frr.conf") {
+		t.Errorf("long paths need a label of 63, each its own and always the same: %s %s", a, b)
+	}
+}

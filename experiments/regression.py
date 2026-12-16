@@ -586,7 +586,12 @@ def ex4_firewall(ex, d):
 def ex4():
     d = f"{EX}/4-test-medium-allfeatures"; ex = Example("4-test-medium-allfeatures", "allfeatures"); setup(ex)
     upload_dir(ex, f"{d}/files")
+    # A name that would be the same object as a file already there is refused, and that file stays.
+    body, ct = C.multipart({"path": "web_public-index_public.html"}, "x.html", b"another page")
+    st, r = api("POST", f"/files/{ex.ns}/", raw=body, ctype=ct)
+    ex.check("a file name another file holds in the cluster is refused", st == 409 and isinstance(r, dict) and r.get("code") == "FILE_NAME_TAKEN", r)
     if deploy(ex, f"{d}/topology-network-test-allfeatures.json"):
+        ok, det, w = retry(contains(ex.ns, "web-public-0", "cat /usr/share/nginx/html/index.html", open(f"{d}/files/web_public/index_public.html").read().strip().splitlines()[0][:40]), 30); ex.check("web-public mounts its own page", ok, det, w)
         configure(ex, f"{d}/network_conf.json")
         def two_full():
             rc, out = kexec(ex.ns, "edge-router-0", 'vtysh -c "show ip ospf neighbor"')

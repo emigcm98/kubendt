@@ -497,6 +497,7 @@ func swaggerGetFileContent() {}
 //	@Param        path       formData  string  false "Target sub-path"
 //	@Success      200        {object}  types.MessageResponse
 //	@Failure      400        {object}  types.ErrorResponse
+//	@Failure      409        {object}  types.ErrorResponse  "The name is another file's in the cluster (FILE_NAME_TAKEN)"
 //	@Failure      500        {object}  types.ErrorResponse
 //	@Router       /files/{namespace}/ [post]
 func swaggerUploadFile() {}
@@ -555,6 +556,7 @@ func swaggerDeleteAllNamespaceFiles() {}
 //	@Param        body       body      types.CreateFolderRequest  true  "Folder path to create"
 //	@Success      200        {object}  types.MessageResponse
 //	@Failure      400        {object}  types.ErrorResponse
+//	@Failure      409        {object}  types.ErrorResponse  "The name is another folder's in the cluster (FILE_NAME_TAKEN)"
 //	@Failure      500        {object}  types.ErrorResponse
 //	@Router       /file-ops/{namespace}/folder [post]
 func swaggerCreateFolder() {}
@@ -586,6 +588,7 @@ func swaggerImportArchive() {}
 //	@Param        body       body      types.RenameFileRequest   true  "Old and new paths"
 //	@Success      200        {object}  types.MessageResponse
 //	@Failure      400        {object}  types.ErrorResponse
+//	@Failure      409        {object}  types.ErrorResponse  "The new name is another file's in the cluster (FILE_NAME_TAKEN)"
 //	@Failure      500        {object}  types.ErrorResponse
 //	@Router       /file-ops/{namespace}/rename [post]
 func swaggerRenameFile() {}

@@ -1002,6 +1002,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/types.ErrorResponse"
                         }
                     },
+                    "409": {
+                        "description": "The name is another folder's in the cluster (FILE_NAME_TAKEN)",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -1108,6 +1114,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "The new name is another file's in the cluster (FILE_NAME_TAKEN)",
                         "schema": {
                             "$ref": "#/definitions/types.ErrorResponse"
                         }
@@ -1251,6 +1263,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "The name is another file's in the cluster (FILE_NAME_TAKEN)",
                         "schema": {
                             "$ref": "#/definitions/types.ErrorResponse"
                         }
