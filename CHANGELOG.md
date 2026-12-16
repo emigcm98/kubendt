@@ -17,6 +17,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A file whose name is another file's in the cluster is refused with a `409`, where it replaced that file and answered 200.
 - A file with a long path can be mounted, and reading a file that is not there answers `404`.
 - The login limit counts each client behind the UI's nginx or a site's proxy, where eight wrong passwords from one of them locked everybody out.
+- The UI's nginx takes uploads of up to 64 MB. Its megabyte refused a file of the size the backend allows and most archives.
+- An idle shell or a quiet log stream is no longer cut after five minutes behind the UI's nginx: the backend pings them.
 
 ## [1.18.0] - 2026-12-16
 

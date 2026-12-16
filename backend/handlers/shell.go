@@ -142,6 +142,7 @@ func InteractiveShellWebSocket(c *gin.Context) {
 	// shell asked to exit, and the stream cancelled if it stays.
 	streamCtx, stopStream := context.WithCancel(context.Background())
 	defer stopStream()
+	go keepAlive(ws, streamCtx.Done())
 
 	// Channel to handle resize changes
 	sizeChan := make(chan remotecommand.TerminalSize, 10)

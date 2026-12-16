@@ -184,6 +184,7 @@ func PodLogsWebSocket(c *gin.Context) {
 			}
 		}
 	}()
+	go keepAlive(ws, ctx.Done())
 
 	scanner := bufio.NewScanner(stream)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
