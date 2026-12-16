@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `KUBENDT_TRUSTED_PROXIES`, the proxies whose `X-Forwarded-For` the backend believes: loopback and the private ranges by default, `none` for a backend reached directly.
 
+### Changed
+
+- A shell, a capture or a log stream opens only from the backend's own host or an origin named in `CORS_ALLOWED_ORIGINS`. A `*` there no longer lets any site's page open one.
+
 ### Fixed
 
 - The toolbox lives as long as its pod. It ended a day after its injection and took a router's NAT64 or a host's DHCP client with it.
@@ -21,6 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An idle shell or a quiet log stream is no longer cut after five minutes behind the UI's nginx: the backend pings them.
 - Every exec into a pod ends at `KUBECTL_EXEC_TIMEOUT_SECONDS`, the reads and probes too, which could hang for good.
 - A namespace's lock is not renewed past thirty minutes, so an operation that never ends no longer holds its namespace until the backend restarts.
+- A refresh that fails keeps the lab on screen under a notice. It replaced the page, its shells and captures included, with the error page.
+- A link toggle the backend refuses says why, and the State page's pointer no longer shows on the pod panel's rows.
 
 ## [1.18.0] - 2026-12-16
 

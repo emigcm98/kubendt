@@ -19,6 +19,7 @@ import {
   rateToBits,
   timeToMs,
 } from './tcUnits';
+import { configureOutcome } from './configureOutcome';
 
 // The panel keeps numbers and units apart. The API speaks tc strings ("50ms",
 // "500Kbit", "4Kb"), so a read-back is parsed on the way in and formatted on
@@ -420,25 +421,6 @@ const validateHTB = (qd) => {
   return errors;
 };
 
-// Outcome of a configure call. The endpoint answers 200 even when an action
-// failed, so the statuses inside are what count; a 400 carries its own error.
-const actionOutcome = async (res) => {
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
-  const results = data?.action_results || [];
-  if (results.length === 0) throw new Error('the backend returned no result');
-  const failed = results.filter((r) => r.status === 'failed');
-  if (failed.length > 0) {
-    throw new Error(
-      failed.map((r) => `${r.resolved_pod || r.pod}: ${r.error || 'rejected'}`).join('; ')
-    );
-  }
-  // What the daemon refused of a declared shaping comes apart from the actions.
-  const refused = (data?.errors || []).map((e) => e.error).filter(Boolean);
-  if (refused.length > 0) throw new Error(refused.join('; '));
-  return { ...results[0], warnings: data?.warnings || [] };
-};
-
 const postConfigure = (namespace, body) =>
   fetch(`${API_BASE_URL}/network/configure/${namespace}`, {
     method: 'POST',
@@ -707,7 +689,7 @@ const TCPanel = ({
     const withPeer = bothEnds && !!peer;
     try {
       const res = await postShaping(namespace, pod, selected, toApi(qdiscData), withPeer);
-      const outcome = await actionOutcome(res);
+      const outcome = await configureOutcome(res);
       // Read the new state before leaving draft mode, so the form switches
       // straight to what was applied instead of flashing the old state.
       await fetchStates();
@@ -738,7 +720,7 @@ const TCPanel = ({
     const withPeer = bothEnds && !!peer;
     try {
       const res = await postRemoval(namespace, pod, selected, withPeer);
-      await actionOutcome(res);
+      await configureOutcome(res);
       setIsDraft(false);
       setNewQdiscType('netem');
       const where = withPeer ? `${selected} and ${peer.node}:${peer.iface}` : selected;

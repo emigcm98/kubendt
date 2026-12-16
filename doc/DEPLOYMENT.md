@@ -148,7 +148,7 @@ The owner may override some of these from the portal's settings: the password's 
 - `KUBECONFIG`: kubeconfig path, read and never written.
 - `KUBE_CONTEXT`: optional kube context override, the context a restart comes back to.
 - `PORT`: API port (default `8080`).
-- `CORS_ALLOWED_ORIGINS`: comma-separated list of allowed frontend origins (default: `http://localhost:3000`).
+- `CORS_ALLOWED_ORIGINS`: comma-separated list of allowed frontend origins (default: `http://localhost:3000`). A request from any other origin than these and the backend's own host is refused with a `403`. A shell, a capture or a log stream opens only from an origin named here, a `*` in the list does not count for them.
 - `FILES_BASE_PATH`: the folder an older backend kept the namespace files in (default: `files` relative to cwd). The files live in the cluster now, as ConfigMaps and Secrets of the namespace; what is on disk moves there the first time a namespace is touched and stays behind a marker, so the variable and its volume are only needed to migrate.
 - `KUBENDT_DB_PATH`: SQLite database path. Optional: the backend runs without one, the state lives in the cluster, and a file is only read to move what an older backend kept in it (its layouts, history, link attributes, file flags, admin password and API tokens). Unset, a `kubendt.db` in the working directory is still opened when there is one.
 - `KUBENDT_SYSTEM_NAMESPACE`: the namespace the platform keeps its own objects in, created at start (default `kubendt-system`): the admin password hash, the API tokens, the key the sessions are signed with, and the layouts of deleted namespaces waiting for a namespace of the same name. The cluster in use holds them, and a switch to another cluster takes that cluster's.

@@ -38,6 +38,7 @@ import { ReactComponent as UnlockIcon } from '../assets/images/icons/unlock.svg'
 import { ReactComponent as MagnetIcon } from '../assets/images/icons/magnet.svg';
 
 import CustomNode, { NODE_SIZE } from './CustomNode';
+import { configureOutcome } from './configureOutcome';
 // Keys that add to the selection with a click. Module level on purpose: React
 // Flow re-registers its key listeners whenever this prop changes identity and
 // a Shift release that lands mid re-render gets lost, leaving multi-select on.
@@ -514,7 +515,7 @@ const InnerGraph = ({
     setLoadingInterfaces((prev) => new Set([...prev, key]));
     const actionType = currentStatus ? 'link_down' : 'link_up';
     try {
-      await fetch(`${API_BASE_URL}/network/configure/${namespace}`, {
+      const toggled = await fetch(`${API_BASE_URL}/network/configure/${namespace}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -532,6 +533,7 @@ const InnerGraph = ({
           ],
         }),
       });
+      await configureOutcome(toggled);
       // Targeted refresh: only fetch the affected pod/interface instead of the full namespace
       const res = await fetch(
         `${API_BASE_URL}/pods/ips/${namespace}/${pod}?intf=${encodeURIComponent(iface)}`
@@ -546,8 +548,10 @@ const InnerGraph = ({
         await fetchTopology();
       }
     } catch (err) {
-      if (onShowError) onShowError(`Could not toggle interface state on ${pod}:${iface}.`);
-      else console.error('Error toggling interface state:', err);
+      if (onShowError) {
+        const why = err?.message ? ` ${err.message}` : '';
+        onShowError(`Could not toggle interface state on ${pod}:${iface}.${why}`);
+      } else console.error('Error toggling interface state:', err);
     } finally {
       setLoadingInterfaces((prev) => {
         const next = new Set(prev);
