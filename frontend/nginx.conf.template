@@ -6,6 +6,15 @@ resolver ${NGINX_LOCAL_RESOLVERS} valid=10s;
 server {
     listen 8080;
 
+    # nginx's megabyte is under an archive of the file manager, and under one
+    # file of the size the backend takes once it is wrapped in a form.
+    client_max_body_size 64m;
+    error_page 413 = @too_large;
+    location @too_large {
+        default_type application/json;
+        return 413 '{"error":"The upload is over 64 MB, the most this server takes.","code":"UPLOAD_TOO_LARGE"}';
+    }
+
     location /api/ {
         set $backend ${BACKEND_HOST};
         rewrite ^/api/?(.*)$ /$1 break;

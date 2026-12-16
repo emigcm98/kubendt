@@ -28,7 +28,7 @@ Backends before this one kept the files on disk under `FILES_BASE_PATH` and made
 
 ## Limits
 
-- **Size**: 1 MiB max, what a ConfigMap or a Secret holds in etcd. Larger uploads are rejected with `400`.
+- **Size**: 1 MiB max, what a ConfigMap or a Secret holds in etcd. Larger uploads are rejected with `400`. An archive to import may be up to 64 MB, what the UI's nginx lets through.
 - **Encoding**: UTF-8 text only. Binary uploads are rejected with `400`, since `ConfigMap.Data` is a string field and casting bytes corrupts content silently. Use a PVC or an init container to ship binaries into a pod.
 - **Names**: each part of a path may hold letters, digits, `-`, `_` and `.`, since the path is also a ConfigMap data key. A path ends in a letter or a digit and is 233 characters at most, as its object is named after it.
 
