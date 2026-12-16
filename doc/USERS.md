@@ -35,6 +35,8 @@ An account carries three limits, each `0` for none: the namespaces it may own, t
 
 A lab counts against its owner, whoever deploys into it. The check runs before anything is created, on a new namespace, a deploy, a modify and a scale, and answers `403` with the code `QUOTA_EXCEEDED`.
 
+A node's port opened on the workers is a NodePort with no login, so editing a namespace is not enough to open one: `KUBENDT_EXPOSE_PORTS` keeps it to admins (`admin`, the default), gives it to whoever may edit the namespace (`editor`) or to nobody (`off`), and answers `403` with the code `EXPOSE_REFUSED`, to a deploy that declares ports too. Whoever may edit the namespace may close one. A namespace holds up to `KUBENDT_QUOTA_EXPOSED_PORTS` of them (default `8`, `0` for no limit), admins included.
+
 With `KUBENDT_POD_CPU_REQUEST`, `KUBENDT_POD_MEMORY_REQUEST`, `KUBENDT_POD_CPU_LIMIT` and `KUBENDT_POD_MEMORY_LIMIT` set, every new lab namespace gets a LimitRange with those defaults, so the scheduler counts the pods and one lab cannot starve a worker.
 
 ## Passwords and sign-in

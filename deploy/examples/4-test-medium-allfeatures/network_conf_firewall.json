@@ -40,6 +40,17 @@
         {
           "type": "firewall_add_rule",
           "chain": "forward",
+          "rule": 45,
+          "action": "accept",
+          "in_iface": "eth0",
+          "out_iface": "eth3",
+          "dst_cidr": "10.0.254.20/32",
+          "protocol": "tcp",
+          "dst_port": 80
+        },
+        {
+          "type": "firewall_add_rule",
+          "chain": "forward",
           "rule": 50,
           "action": "accept",
           "in_iface": "eth1",

@@ -352,6 +352,7 @@ func GetExistingNodes(namespace string) ([]types.NodeSpec, error) {
 			Type:                          sts.Spec.Template.Labels["kubendt/type"],
 			Driver:                        sts.Spec.Template.Labels["kubendt/driver"],
 			Icon:                          sts.Annotations[NodeIconAnnotation],
+			Expose:                        ExposeFromAnnotation(sts.Annotations[ExposeAnnotation]),
 			Qemu:                          IsGuestVM(sts.Spec.Template.Labels),
 			TerminationGracePeriodSeconds: gracePeriod,
 			NodeSelector:                  sts.Spec.Template.Spec.NodeSelector,

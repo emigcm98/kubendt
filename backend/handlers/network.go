@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"kubendt/applog"
+	"kubendt/auth"
 	"kubendt/helpers"
 	"kubendt/kubeclient"
 	"kubendt/types"
@@ -123,6 +124,9 @@ func ModifyNetwork(c *gin.Context) {
 	}
 	forkPath := meshnetPath == helpers.MeshnetPathFork
 	if linkKindsRefused(c, meshnet, request.Add.Links) {
+		return
+	}
+	if !normalizeExpose(c, request.Add.Nodes) {
 		return
 	}
 
@@ -271,6 +275,17 @@ func ModifyNetwork(c *gin.Context) {
 			err = fmt.Errorf("%s", strings.TrimPrefix(err.Error(), "VALIDATION:"))
 		}
 		c.JSON(status, gin.H{"error": err.Error()})
+		return
+	}
+	// A new node's ports and the ones a new replica inherits are opened by
+	// this request, so its account answers for them.
+	opened := helpers.DeclaredPorts(request.Add.Nodes)
+	for _, plan := range scalePlans {
+		if grown := plan.NewReplicas - plan.CurrentReplicas; grown > 0 {
+			opened += grown * len(plan.Node.Expose)
+		}
+	}
+	if exposeRefused(c, namespace, opened) {
 		return
 	}
 	scaleDowns, scaleUps := helpers.SplitScalePlans(scalePlans)
@@ -797,6 +812,20 @@ func ModifyNetwork(c *gin.Context) {
 		}
 	}
 
+	// The ports of the pods that went are closed and the new pods get what
+	// their nodes declare.
+	helpers.PruneExposedPorts(namespace, finalNodes)
+	if len(newPodsToWait) > 0 {
+		newPods := make([]string, 0, len(newPodsToWait))
+		for p := range newPodsToWait {
+			newPods = append(newPods, p)
+		}
+		if err := helpers.ExposeDeclared(namespace, finalNodes, newPods); err != nil {
+			applog.Warnf("Could not expose the ports of namespace '%s': %v", namespace, err)
+			warnings = append(warnings, types.Warning{Kind: "ports_not_exposed", Detail: err.Error()})
+		}
+	}
+
 	// A recreated or new node whose process ended restarts forever; the
 	// modify is applied, the response says which node is not usable.
 	if len(waitSet) > 0 {
@@ -1094,6 +1123,9 @@ func DeployNetwork(c *gin.Context) {
 			return
 		}
 	}
+	if !normalizeExpose(c, request.Nodes) {
+		return
+	}
 
 	// 5a. Placement constraints are checked against the cluster now. A bad
 	// nodeName or selector would otherwise leave pods Pending until the
@@ -1104,6 +1136,9 @@ func DeployNetwork(c *gin.Context) {
 		return
 	}
 	if quotaExceeded(c, namespace, helpers.PodsAfterModify(nil, nil, nil, request.Nodes)) {
+		return
+	}
+	if exposeRefused(c, namespace, helpers.DeclaredPorts(request.Nodes)) {
 		return
 	}
 	placement, err := helpers.ResolvePlacement(request.Placement)
@@ -1261,6 +1296,13 @@ func DeployNetwork(c *gin.Context) {
 			applog.Warnf("Could not save the layout of namespace '%s': %v", namespace, err)
 			warnings = append(warnings, types.Warning{Kind: "layout_not_saved", Detail: err.Error()})
 		}
+	}
+
+	// The ports the nodes declare open now that their pods are there. Like
+	// the layout, a failure is a warning.
+	if err := helpers.ExposeDeclared(namespace, request.Nodes, helpers.PodNamesForNodes(request.Nodes)); err != nil {
+		applog.Warnf("Could not expose the ports of namespace '%s': %v", namespace, err)
+		warnings = append(warnings, types.Warning{Kind: "ports_not_exposed", Detail: err.Error()})
 	}
 
 	nodeRunningDur := time.Since(nodeWaitAt)
@@ -1637,6 +1679,7 @@ func GetNetwork(c *gin.Context) {
 			Replicas:                      replicas,
 			Driver:                        driver,
 			Icon:                          sts.Annotations[helpers.NodeIconAnnotation],
+			Expose:                        helpers.ExposeFromAnnotation(sts.Annotations[helpers.ExposeAnnotation]),
 			TerminationGracePeriodSeconds: gracePeriod,
 			NodeSelector:                  sts.Spec.Template.Spec.NodeSelector,
 			NodeName:                      sts.Spec.Template.Spec.NodeName,
@@ -1772,6 +1815,53 @@ func ExportNetworkConf(c *gin.Context) {
 
 // quotaExceeded answers the request when the namespace's owner has no room
 // for the pods planned, and says so.
+// normalizeExpose checks the ports the nodes declare and fills in their
+// protocol, answering 400 for a bad one.
+func normalizeExpose(c *gin.Context, nodes []types.NodeSpec) bool {
+	for i := range nodes {
+		specs, err := helpers.NormalizeExpose(nodes[i].Expose)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("node '%s': %v", nodes[i].Name, err)})
+			return false
+		}
+		nodes[i].Expose = specs
+	}
+	return true
+}
+
+// mayExpose says whether the request's account may open a port: whoever
+// reaches the route may edit the namespace, the setting decides the rest.
+func mayExpose(c *gin.Context) error {
+	p := PrincipalOf(c)
+	return helpers.MayExpose(!auth.Enabled() || p == nil || p.IsAdmin())
+}
+
+// exposeRefused answers the request that would open ports its account may
+// not open, or more than the namespace may hold.
+func exposeRefused(c *gin.Context, namespace string, ports int) bool {
+	if ports <= 0 {
+		return false
+	}
+	err := mayExpose(c)
+	if err == nil {
+		err = helpers.CheckExposeQuota(namespace, ports)
+	}
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, helpers.ErrExposeRefused):
+		applog.Warnf("%s: %v", namespace, err)
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error(), "code": "EXPOSE_REFUSED"})
+	case errors.Is(err, helpers.ErrQuotaExceeded):
+		applog.Warnf("%s: %v", namespace, err)
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error(), "code": "QUOTA_EXCEEDED"})
+	default:
+		applog.Warnf("Could not check the exposed ports of %s: %v", namespace, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	}
+	return true
+}
+
 func quotaExceeded(c *gin.Context, namespace string, planned int) bool {
 	err := helpers.CheckPodQuota(namespace, planned)
 	if err == nil {

@@ -44,6 +44,7 @@ func ClearNamespaceTopologyResources(namespace string, deletePositions, deleteFi
 	}
 
 	DropPodClaims(namespace)
+	PruneExposedPorts(namespace, nil)
 
 	configMapsToDelete := make(map[string]struct{})
 	secretsToDelete := make(map[string]struct{})

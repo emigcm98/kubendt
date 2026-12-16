@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { API_BASE_URL } from '../../config';
 import { capabilityShortLabel } from './history';
+import ExposedPorts from './ExposedPorts';
 import { ReactComponent as RefreshIcon } from '../../assets/images/icons/refresh.svg';
 import { ReactComponent as ChevronDown } from '../../assets/images/icons/chevron-down.svg';
 import { ReactComponent as ChevronRight } from '../../assets/images/icons/chevron-right.svg';
@@ -10,7 +11,7 @@ import { ReactComponent as ChevronRight } from '../../assets/images/icons/chevro
 // when opened and on demand, never on a timer. Each row shows its first
 // column as the headline and the rest as small fields, which is what fits
 // the panel's width.
-const StateTab = ({ namespace, pod, driverCaps }) => {
+const StateTab = ({ namespace, pod, driverCaps, isBusy }) => {
   const [inspections, setInspections] = useState([]);
   const [loadingList, setLoadingList] = useState(false);
   const [errorList, setErrorList] = useState(null);
@@ -136,6 +137,7 @@ const StateTab = ({ namespace, pod, driverCaps }) => {
         </button>
       </div>
       <div className="state-body">
+        <ExposedPorts namespace={namespace} pod={pod} isBusy={isBusy} />
         {loadingList && <p className="links-loading">Loading...</p>}
         {errorList && <p className="links-error">{errorList}</p>}
         {!loadingList && !errorList && inspections.length === 0 && (

@@ -119,6 +119,9 @@ func SetupRoutes(router *gin.Engine) {
 		// A verb of its own, not /logs/ws: a namespace named "ws" could not read
 		// its logs through /logs/:namespace otherwise (gin takes the static branch).
 		podGroup.GET("/logstream/:namespace/:podName", handlers.PodLogsWebSocket)
+		// 8. A port of the pod opened on the workers, and closed
+		podGroup.POST("/expose/:namespace/:podName", handlers.ExposePodPort)
+		podGroup.DELETE("/expose/:namespace/:podName/:port", handlers.UnexposePodPort)
 	}
 
 	nsGroup := router.Group("/namespaces")

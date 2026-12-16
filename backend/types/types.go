@@ -220,6 +220,26 @@ type NodeSpec struct {
 	// node, and both are validated against the cluster before deploying.
 	NodeSelector map[string]string `json:"nodeSelector,omitempty"`
 	NodeName     string            `json:"nodeName,omitempty" example:"k8s-worker1"`
+	// Expose opens these ports of every replica on the workers, each on a
+	// port the cluster picks. Whoever reaches a worker reaches them, so the
+	// deploy is refused for an account that may not open ports.
+	Expose []ExposeSpec `json:"expose,omitempty"`
+}
+
+// ExposeSpec is a port of a node to open on the workers.
+type ExposeSpec struct {
+	Port int `json:"port" example:"80"`
+	// tcp when empty.
+	Protocol string `json:"protocol,omitempty" example:"tcp" enums:"tcp,udp"`
+}
+
+// ExposedPort is a port of a pod open on the workers: any worker's address
+// and nodePort reach it, host being the worker the pod runs on.
+type ExposedPort struct {
+	Port     int    `json:"port" example:"80"`
+	Protocol string `json:"protocol" example:"tcp"`
+	NodePort int    `json:"nodePort" example:"31742"`
+	Host     string `json:"host,omitempty" example:"10.0.0.21"`
 }
 
 // Structure for a network link (CRD Topology) in the JSON request

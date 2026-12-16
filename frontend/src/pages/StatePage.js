@@ -20,6 +20,7 @@ const ROLE_LABELS = {
   node: 'Node',
   pod: 'Pod',
   topology: 'Links',
+  'exposed-port': 'Exposed port',
   env: 'Environment',
   file: 'File',
   folder: 'Folder',

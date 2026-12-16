@@ -666,7 +666,7 @@ const PodInfoPanel = ({
             />
           )}
           {activeTab === 'state' && (
-            <StateTab namespace={namespace} pod={pod} driverCaps={driverCaps} />
+            <StateTab namespace={namespace} pod={pod} driverCaps={driverCaps} isBusy={isBusy} />
           )}
           {activeTab === 'config' && (
             <ConfigTab

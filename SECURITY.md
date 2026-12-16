@@ -48,6 +48,7 @@ Understanding what KubeNDT is helps set expectations:
 - **Use TLS when exposed.** The stock compose serves plain HTTP behind nginx. For anything beyond a trusted local network, terminate TLS in front and set `KUBENDT_COOKIE_SECURE=true`.
 - **Run on a trusted network**, or front KubeNDT with an authenticating proxy (e.g. oauth2-proxy) or SSO for stronger, per-user access control.
 - `KUBENDT_AUTH_DISABLED=true` turns off authentication entirely. Use it only on a trusted, isolated network.
+- **A port opened on the workers has no login.** A node's port exposed through KubeNDT is a NodePort of the cluster: whoever reaches a worker reaches it, past any proxy in front of KubeNDT. Only admins may open one by default, and `KUBENDT_EXPOSE_PORTS=off` turns it off.
 
 ## Known Limitations
 

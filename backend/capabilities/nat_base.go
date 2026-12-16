@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"kubendt/actions"
 	"kubendt/executor"
 )
 
@@ -76,6 +77,20 @@ func (NATBase) DisableSNAT(iface string, v6 bool) [][]string {
 	return [][]string{{"sh", "-c", fmt.Sprintf("%s -t nat -D POSTROUTING -o %s -j MASQUERADE && %s", natTool(v6), iface, natForget)}}
 }
 
+// natIn is the rule that masquerades, on their way in, the connections a port
+// forward on the pod's own interface took. They come from the cluster's
+// network, which the server behind answers through its own pod interface,
+// past the node: coming from the node, the answer returns through it. The
+// rule matches what was sent to the pod's address, read when it runs.
+func natIn(t string, v6 bool) (address, rule string) {
+	family := "-4"
+	if v6 {
+		family = "-6"
+	}
+	address = fmt.Sprintf(`a=$(ip %s -o addr show dev %s scope global | awk '{print $4; exit}' | cut -d/ -f1)`, family, actions.ProtectedInterface)
+	return address, t + " -t nat %s POSTROUTING -m conntrack --ctstate DNAT --ctorigdst $a -j MASQUERADE"
+}
+
 // DNAT (port-forward) idempotent
 func (NATBase) EnableDNAT(iface string, externalPort int, internalIP string, internalPort int, protocol string, v6 bool) [][]string {
 	t := natTool(v6)
@@ -86,10 +101,24 @@ func (NATBase) EnableDNAT(iface string, externalPort int, internalIP string, int
 		t, iface, protocol, externalPort, to,
 		t, iface, protocol, externalPort, to, natForget,
 	)
+	if iface == actions.ProtectedInterface {
+		address, rule := natIn(t, v6)
+		cmd = fmt.Sprintf(`%s; [ -n "$a" ] || { echo "%s has no address of this family"; exit 1; }; %s 2>/dev/null || %s || exit 1; `,
+			address, iface, fmt.Sprintf(rule, "-C"), fmt.Sprintf(rule, "-A")) + cmd
+	}
 	return [][]string{{"sh", "-c", cmd}}
 }
 
+// DisableDNAT takes the masquerade of natIn with the last forward on the
+// pod's own interface.
 func (NATBase) DisableDNAT(iface string, externalPort int, internalIP string, internalPort int, protocol string, v6 bool) [][]string {
-	return [][]string{{"sh", "-c", fmt.Sprintf("%s -t nat -D PREROUTING -i %s -p %s --dport %d -j DNAT --to-destination %s && %s",
-		natTool(v6), iface, protocol, externalPort, natDestination(internalIP, internalPort, v6), natForget)}}
+	t := natTool(v6)
+	cmd := fmt.Sprintf("%s -t nat -D PREROUTING -i %s -p %s --dport %d -j DNAT --to-destination %s && %s",
+		t, iface, protocol, externalPort, natDestination(internalIP, internalPort, v6), natForget)
+	if iface == actions.ProtectedInterface {
+		address, rule := natIn(t, v6)
+		cmd += fmt.Sprintf(` && { %s -t nat -S PREROUTING | grep -q -- "-i %s .*-j DNAT" || { %s; %s 2>/dev/null; true; }; }`,
+			t, iface, address, fmt.Sprintf(rule, "-D"))
+	}
+	return [][]string{{"sh", "-c", cmd}}
 }

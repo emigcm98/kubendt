@@ -18,7 +18,15 @@
     {
       "name": "office",
       "image": "ghcr.io/emigcm98/kubendt-openwrt:25.12.6",
-      "driver": "OpenWrtRouterDriver"
+      "driver": "OpenWrtRouterDriver",
+      "expose": [
+        {
+          "port": 80
+        },
+        {
+          "port": 8080
+        }
+      ]
     },
     {
       "name": "switch",

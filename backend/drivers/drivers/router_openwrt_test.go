@@ -248,7 +248,9 @@ func TestOpenWrtNAT(t *testing.T) {
 			t.Errorf("%s is not a shell script: %v: %s", name, err, out)
 		}
 	}
-	body := func(name string) string { return strings.TrimPrefix(scripts[name][0][2], uciFirewallLib) }
+	body := func(name string) string {
+		return strings.TrimPrefix(strings.TrimPrefix(scripts[name][0][2], uciFirewallLib), uciNATIn)
+	}
 	for name, c := range map[string]struct{ in, want string }{
 		"a family masquerades by its own option":              {body("enable_snat"), "i=eth2; o=masq\n"},
 		"and the other by its own":                            {body("enable_snat6"), "i=eth2; o=masq6\n"},
@@ -259,7 +261,12 @@ func TestOpenWrtNAT(t *testing.T) {
 		"and is another section than the IPv4 one":            {body("enable_dnat6"), "r=kubendt_dnat_eth2_tcp_8080_6\n"},
 		"an interface that is not there takes no zone":        {body("enable_snat"), "o=masq\n" + uciNoInterface + `zoned "$i"`},
 		"nor a port forward":                                  {body("enable_dnat"), "_4\n" + uciNoInterface + `zoned "$i"`},
-		"removed, its zone goes when nothing is left":         {body("disable_dnat"), `unzone "$i"; fapply`},
+		"removed, its zone goes when nothing is left":         {body("disable_dnat"), `unzone "$i"; natin; fapply`},
+		"a forward settles what the cluster interface's need": {body("enable_dnat"), `natin; fapply; nft list chain inet fw4 dstnat_$zn`},
+		"which masquerade what they send in":                  {uciNATIn, `echo 'iifname "eth0" ct status dnat masquerade comment "kubendt-forwarded-in"' > $f`},
+		"as a rule the firewall includes in its own chain":    {uciNATIn, `uci set $s.position=chain-prepend; uci set $s.chain=srcnat; fchanged=1`},
+		"while a forward from that interface's zone is there": {uciNATIn, `if [ -n "$zi" ] && uci -X -q show firewall | grep -q "\.src='$zi'$"; then`},
+		"and no longer": {uciNATIn, `[ -z "$(uci -q get $s)" ] || { uci delete $s; rm -f $f; fchanged=1; }`},
 		"a device that went takes only the zones made for it": {body("forget_device"), `s/^firewall\.\(kubendt_[^.=]*\)=zone$/\1/p`},
 		"its subinterfaces' with it":                          {body("forget_device"), `in *" $i "*|*" $i."*) ;;`},
 	} {

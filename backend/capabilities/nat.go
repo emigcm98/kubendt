@@ -17,7 +17,9 @@ type NATCapable interface {
 }
 
 // The SNAT toggles may name eth0, as a firewall rule may: masquerading the
-// cluster interface is how a topology gets internet access.
+// cluster interface is how a topology gets internet access. A port forward
+// may too, for a port of the pod opened on the workers to reach a server
+// behind the node.
 func init() {
 	snat := actions.P(actions.Iface, actions.Family)
 	dnat := actions.P(actions.Iface, actions.ExternalPort, actions.InternalIP, actions.InternalPort, actions.Protocol)
@@ -31,11 +33,11 @@ func init() {
 			Run: func(c NATCapable, a types.ActionEntry) ([][]string, error) {
 				return c.DisableSNAT(a.Iface, a.Family == "6"), nil
 			}},
-		actions.Action[NATCapable]{Type: "enable_dnat", Label: "Add port forward", Params: dnat, State: "dnat", Key: keyPortForward,
+		actions.Action[NATCapable]{Type: "enable_dnat", Label: "Add port forward", Params: dnat, AllowProtectedIface: true, State: "dnat", Key: keyPortForward,
 			Run: func(c NATCapable, a types.ActionEntry) ([][]string, error) {
 				return c.EnableDNAT(a.Iface, a.ExternalPort, a.InternalIP, a.InternalPort, a.Protocol, IsIPv6(a.InternalIP)), nil
 			}},
-		actions.Action[NATCapable]{Type: "disable_dnat", Label: "Remove port forward", Params: dnat, State: "dnat", Key: keyPortForward, Clears: true,
+		actions.Action[NATCapable]{Type: "disable_dnat", Label: "Remove port forward", Params: dnat, AllowProtectedIface: true, State: "dnat", Key: keyPortForward, Clears: true,
 			Run: func(c NATCapable, a types.ActionEntry) ([][]string, error) {
 				return c.DisableDNAT(a.Iface, a.ExternalPort, a.InternalIP, a.InternalPort, a.Protocol, IsIPv6(a.InternalIP)), nil
 			}},

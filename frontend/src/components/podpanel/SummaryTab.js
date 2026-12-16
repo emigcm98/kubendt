@@ -225,6 +225,14 @@ const SummaryTab = ({
           )}
         </span>
       </div>
+      {pod.exposed?.length > 0 && (
+        <div className="pod-line" title="Ports open on the workers, listed in the State tab">
+          <span className="pod-label">Exposed:</span>
+          <span className="pod-value pod-value-exposed">
+            {pod.exposed.map((p) => `${p.port}/${p.protocol}`).join(', ')}
+          </span>
+        </div>
+      )}
     </>
   );
 };

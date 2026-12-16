@@ -8,7 +8,7 @@
    <a href="https://doi.org/10.5281/zenodo.21276320"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.21276320.svg" alt="DOI" /></a>
 </p>
 
-> Last reviewed: 14 Dec 2026
+> Last reviewed: 16 Dec 2026
 
 **KubeNDT** is a platform for deploying and operating virtual network topologies on Kubernetes.
 
@@ -64,6 +64,7 @@ KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRI
 - **P4 switches**: BMv2's `simple_switch` as a switch node, the compiled program loaded from the file manager and swapped live, its table entries, defaults and multicast groups as actions kept in the history and replayed after a restart
 - **Live reads per node**: routing table, ARP and NDP, NAT rules, MAC tables, VLAN ports, spanning tree, OpenFlow flows, OSPF, OSPFv3, RIP, BGP, IS-IS and BFD state, what a router advertises, its VRRP groups, its DHCP leases, its WireGuard peers, the lease a host's client holds, a controller's datapaths and learned hosts, and a P4 switch's ports, tables, entries, multicast groups, counters and registers, through one endpoint for every driver
 - **NAT/Port forwarding**: Source NAT (SNAT) and Destination NAT (DNAT) for both families, and NAT64 for IPv6-only hosts reaching IPv4
+- **Ports opened to the browser**: a port of a node opened on the cluster's workers, on a port the cluster picks, from the node's panel, the API or the topology, so a router's web interface or a server behind it opens in a browser
 - **DHCP and DNS**: servers on VyOS and OpenWrt routers, pools with their range, the gateway and resolvers their hosts are told and the addresses kept for known MACs, and a DNS server for the LAN that answers the names it is given and those of the leases; and a DHCP client on hosts, whose interface takes its address, gateway and resolver from a server
 - **WireGuard**: tunnels that end on an OpenWrt router, an interface with its key and its peers, with what is behind each routed through it and the peers' handshakes and traffic as a read; a host joins as a client with its own tools
 - **Network diagnostics**: Real-time interface status, IP address tracking, traffic analysis
@@ -264,6 +265,16 @@ Nodes get a 2 s termination grace period instead of the Kubernetes default of 30
 Nodes accept `nodeSelector` (labels a worker must carry, e.g. `{"kubendt/kvm": "true"}` for QEMU nodes) and `nodeName` (one worker, by name) in the topology JSON. Both are checked against the cluster before deploying, so a typo or an unlabelled cluster fails fast with a `400` instead of pods sitting Pending. Placement lives in the StatefulSet template and applies to every replica of the node: with `nodeSelector` the scheduler still spreads replicas over the matching workers, with `nodeName` all of them land on that one worker. To pin instances to different workers, declare them as separate nodes. Where the two ends of a link land decides how Meshnet realizes it, veth on the same worker or VXLAN across workers, so pinning also makes that choice part of the specification. Kubernetes does not know which workers have `/dev/kvm`, so the label has to be put there, by hand or by a labeler of your choice.
 
 A topology can also say how the whole lab spreads with a top-level `placement`: `pack` prefers one worker for every pod of the namespace, so a lab that fits lands together with every link a veth at the full MTU and no VXLAN in the path, and `spread` prefers a different worker per pod. Both are preferences, a lab that does not fit on one worker still deploys, and a node's own `nodeName` or `nodeSelector` wins over them. `KUBENDT_PLACEMENT` on the backend is the default when the file says nothing. The placement is kept on the namespace, so nodes added later by a modify follow it and the export carries it.
+
+### Exposed ports
+
+A node's `expose` lists ports of its pods to open on the workers, `[{"port": 80}, {"port": 53, "protocol": "udp"}]`. Each replica gets, per port, a NodePort Service of the lab's namespace on a port the cluster picks, and any worker's address reaches it. The node's panel lists them in its **State** tab, under **Exposed ports**, with the worker's address as a link, and opens and closes ports while the lab runs; `POST /pods/expose/{namespace}/{pod}` and its `DELETE` do the same.
+
+An open port has no login in front of it. `KUBENDT_EXPOSE_PORTS` says who may open one: `admin` (the default), `editor` for whoever may edit the namespace, or `off`. A deploy that declares ports is refused to an account that may not open them, and `KUBENDT_QUOTA_EXPOSED_PORTS` caps the open ports of a namespace (default `8`).
+
+The port lands on the pod's own interface, `eth0`. A service of the node itself answers as it is. For a server behind a router, add a port forward on the router's `eth0` (`enable_dnat`) and expose the router's port. A node that filters its `eth0`, as OpenWrt does, needs a firewall rule that lets the port in. A node whose default route points into the lab answers through the route to the cluster's network its pod keeps, which flannel leaves in every pod.
+
+Examples 5 and 12 declare a port in their topology, and example 4 opens one from the panel.
 
 ### Mounted files (namespace file manager)
 

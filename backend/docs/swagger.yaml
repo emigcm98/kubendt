@@ -1214,6 +1214,34 @@ definitions:
         example: descriptive error message
         type: string
     type: object
+  types.ExposeSpec:
+    properties:
+      port:
+        example: 80
+        type: integer
+      protocol:
+        description: tcp when empty.
+        enum:
+        - tcp
+        - udp
+        example: tcp
+        type: string
+    type: object
+  types.ExposedPort:
+    properties:
+      host:
+        example: 10.0.0.21
+        type: string
+      nodePort:
+        example: 31742
+        type: integer
+      port:
+        example: 80
+        type: integer
+      protocol:
+        example: tcp
+        type: string
+    type: object
   types.FileEntry:
     properties:
       modTime:
@@ -2672,6 +2700,14 @@ definitions:
         additionalProperties:
           type: string
         type: object
+      expose:
+        description: |-
+          Expose opens these ports of every replica on the workers, each on a
+          port the cluster picks. Whoever reaches a worker reaches them, so the
+          deploy is refused for an account that may not open ports.
+        items:
+          $ref: '#/definitions/types.ExposeSpec'
+        type: array
       icon:
         description: |-
           Icon is the drawing the graph shows the node with, by name from
@@ -2855,6 +2891,11 @@ definitions:
       driver:
         example: frr-router
         type: string
+      exposed:
+        description: Exposed lists the pod's ports open on the workers.
+        items:
+          $ref: '#/definitions/types.ExposedPort'
+        type: array
       image:
         example: quay.io/frrouting/frr:10.7.1
         type: string
@@ -3116,6 +3157,12 @@ definitions:
     type: object
   types.PodsListResponse:
     properties:
+      exposePorts:
+        description: |-
+          ExposePorts says whether the account asking may open a port of a pod
+          of this namespace on the workers.
+        example: false
+        type: boolean
       pods:
         items:
           $ref: '#/definitions/types.PodInfo'
@@ -5912,6 +5959,97 @@ paths:
           schema:
             $ref: '#/definitions/types.ErrorResponse'
       summary: Interface counters of a pod
+      tags:
+      - pods
+  /pods/expose/{namespace}/{podName}:
+    post:
+      consumes:
+      - application/json
+      description: 'Makes a NodePort Service for one port of the pod, on a port the
+        cluster picks, so a browser or a client outside the cluster reaches it at
+        any worker''s address. The port has no login: KUBENDT_EXPOSE_PORTS says who
+        may open one (admins by default, `EXPOSE_REFUSED` otherwise) and KUBENDT_QUOTA_EXPOSED_PORTS
+        how many a namespace may hold (`QUOTA_EXCEEDED`). Opening a port that is already
+        open answers it again.'
+      parameters:
+      - description: Namespace name
+        in: path
+        name: namespace
+        required: true
+        type: string
+      - description: Pod name
+        in: path
+        name: podName
+        required: true
+        type: string
+      - description: Port and protocol
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/types.ExposeSpec'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/types.ExposedPort'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+      summary: Open a port of a pod on the workers
+      tags:
+      - pods
+  /pods/expose/{namespace}/{podName}/{port}:
+    delete:
+      description: Deletes the Service that opened the port. A port that is not open
+        is no error.
+      parameters:
+      - description: Namespace name
+        in: path
+        name: namespace
+        required: true
+        type: string
+      - description: Pod name
+        in: path
+        name: podName
+        required: true
+        type: string
+      - description: The pod's port
+        in: path
+        name: port
+        required: true
+        type: integer
+      - description: tcp (default) or udp
+        in: query
+        name: protocol
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/types.MessageResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+      summary: Close a port of a pod opened on the workers
       tags:
       - pods
   /pods/inspect/{namespace}/{podName}:

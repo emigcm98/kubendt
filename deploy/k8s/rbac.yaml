@@ -53,6 +53,10 @@ rules:
   - apiGroups: [""]
     resources: [limitranges]
     verbs: [get, list, create, delete]
+  # A node's port opened on the workers, a NodePort Service of the lab.
+  - apiGroups: [""]
+    resources: [services]
+    verbs: [get, list, create, delete]
   # Meshnet's links, and the skip entries written to a peer's status so the
   # stock daemon wires a pod added next to a running one.
   - apiGroups: [networkop.co.uk]

@@ -42,7 +42,8 @@ Nodes deployed:
 | `ue` | `HostDriver` | `gradiant/ueransim:3.3.0` | 3 | UERANSIM UEs, each registers with its own IMSI (the pod's ordinal added to `MSISDN`) and establishes a PDU session |
 | `air` | `LinuxSwitchDriver` | `alpine:3.24.2` | 1 | The wireless segment: one bridge joining the gNB's radio side and the three UEs |
 | `switch` | `LinuxSwitchDriver` | `alpine:3.24.2` | 4 | Linux bridges: `switch-0` control plane, `switch-1` N4 (SMF–UPF), `switch-2` UPF uplink, `switch-3` WebUI |
-| `router` | `FRRRouterDriver` | `quay.io/frrouting/frr:10.7.1` | 2 | `router-0`: edge router with the external uplink and the WebUI DNAT; `router-1`: internet gateway (SNAT) |
+| `edge-router` | `FRRRouterDriver` | `quay.io/frrouting/frr:10.7.1` | 1 | Edge router with the external uplink and the WebUI DNAT |
+| `inet-router` | `FRRRouterDriver` | `quay.io/frrouting/frr:10.7.1` | 1 | Internet gateway (SNAT) |
 
 Each node names its driver, which gives its type, and each host the icon the graph draws it with (`icon`, one of `GET /network/node-icons`).
 
@@ -52,12 +53,12 @@ Network segments:
 
 | Segment | Subnet | Purpose |
 | --- | --- | --- |
-| Control plane | `10.5.0.0/24` | All 5GC NFs + MongoDB, gateway `router-0 eth2` (`.1`) |
-| N4 / UPF control | `10.5.1.0/24` | SMF–UPF N4 interface, `switch-1`, gateway `router-0 eth3` (`.1`) |
-| UPF uplink | `10.5.2.0/24` | UPF `eth2` (`.10`) toward `router-1 eth1` (`.1`), UE data path |
-| WebUI | `10.5.3.0/24` | `webui-0` (`.10`), gateway `router-0 eth4` (`.1`) |
-| Router interconnect | `10.5.254.0/30` | `router-0 eth5` (`.1`) ↔ `router-1 eth2` (`.2`) |
-| External uplink | `10.208.x.x/16` | `router-0 eth1` and `gnb-0 eth1`, **host external network** (the physical underlay the K8s nodes are connected to; labeled "External Network" in the topology, subnet and gateway are environment-specific) |
+| Control plane | `10.5.0.0/24` | All 5GC NFs + MongoDB, gateway `edge-router-0 eth2` (`.1`) |
+| N4 / UPF control | `10.5.1.0/24` | SMF–UPF N4 interface, `switch-1`, gateway `edge-router-0 eth3` (`.1`) |
+| UPF uplink | `10.5.2.0/24` | UPF `eth2` (`.10`) toward `inet-router-0 eth1` (`.1`), UE data path |
+| WebUI | `10.5.3.0/24` | `webui-0` (`.10`), gateway `edge-router-0 eth4` (`.1`) |
+| Router interconnect | `10.5.254.0/30` | `edge-router-0 eth5` (`.1`) ↔ `inet-router-0 eth2` (`.2`) |
+| External uplink | `10.208.x.x/16` | `edge-router-0 eth1` and `gnb-0 eth1`, **host external network** (the physical underlay the K8s nodes are connected to; labeled "External Network" in the topology, subnet and gateway are environment-specific) |
 | Radio | `10.6.0.0/24` | `gnb-0 eth2` (`.1`) and `ue-0` to `ue-2` (`.2` to `.4`) on `air-0`, UERANSIM's simulated radio |
 | UE internet pool | `192.168.10.0/24` | Allocated by UPF via `ogstun` TUN interface |
 
@@ -82,13 +83,13 @@ Network segments:
 | `ue-0` | `eth1` (radio) | `10.6.0.2/24` |
 | `ue-1` | `eth1` (radio) | `10.6.0.3/24` |
 | `ue-2` | `eth1` (radio) | `10.6.0.4/24` |
-| `router-0` | `eth1` (external) | lab-specific (`10.208.x.x/16`) |
-| `router-0` | `eth2` | `10.5.0.1/24` |
-| `router-0` | `eth3` | `10.5.1.1/24` |
-| `router-0` | `eth4` | `10.5.3.1/24` |
-| `router-0` | `eth5` | `10.5.254.1/30` |
-| `router-1` | `eth1` | `10.5.2.1/24` |
-| `router-1` | `eth2` | `10.5.254.2/30` |
+| `edge-router-0` | `eth1` (external) | lab-specific (`10.208.x.x/16`) |
+| `edge-router-0` | `eth2` | `10.5.0.1/24` |
+| `edge-router-0` | `eth3` | `10.5.1.1/24` |
+| `edge-router-0` | `eth4` | `10.5.3.1/24` |
+| `edge-router-0` | `eth5` | `10.5.254.1/30` |
+| `inet-router-0` | `eth1` | `10.5.2.1/24` |
+| `inet-router-0` | `eth2` | `10.5.254.2/30` |
 
 ## Files In This Folder
 
@@ -154,10 +155,11 @@ Each NF node mounts its own `<nf>.yaml` and `<nf>_init.sh` from the correspondin
 - `udsf-0` runs MongoDB and acts as the data store for UDR and PCF. It is named `udsf` to fit the topology naming convention but it is a plain MongoDB instance.
 - `udm-0` consumes two keys (`udm/curve25519-1.key`, `udm/secp256r1-2.key`) used by Open5GS to decrypt the SUCI sent by the UE during 5G registration. The topology JSON declares these two mounts with `"sensitive": true`, so they are materialised as `Secret`s instead of `ConfigMap`s. Other Open5GS files stay as ConfigMaps.
 - `upf-0` requires the `/dev/net/tun` device to create TUN interfaces (`ogstun` for internet APN, `ogstun2` for IMS APN). The node spec includes a device mount for this.
-- `router-1` provides internet access for UE data traffic: it has SNAT enabled on `eth0` (the K8s network interface) and static routes pointing UE subnets toward `upf-0`. UE packets exit via `router-1`'s default K8s route.
-- `router-0` and `gnb-0` each have one interface connected to the **host's external network** (labeled "External Network" in the topology). This is the physical underlay network that the Kubernetes worker nodes are connected to, the reference lab uses addresses in the `10.208.0.0/16` range. In your environment the subnet and gateway will differ; the two `replace_ip` entries in `network_conf.json` must be updated accordingly.
-- `router-0` additionally exposes the WebUI externally via a DNAT rule: external TCP `9999` is forwarded to `webui-0` (`10.5.3.10:9999`).
-- The Open5GS WebUI runs on `webui-0` port `9999`. After deployment it is reachable at `http://<router-0-external-ip>:9999` from the physical network (via the DNAT), or directly at `http://10.5.3.10:9999` from any node on the `10.5.3.0/24` segment.
+- `inet-router-0` provides internet access for UE data traffic: it has SNAT enabled on `eth0` (the K8s network interface) and static routes pointing UE subnets toward `upf-0`. UE packets exit via `inet-router-0`'s default K8s route.
+- `edge-router-0` and `gnb-0` each have one interface connected to the **host's external network** (labeled "External Network" in the topology). This is the physical underlay network that the Kubernetes worker nodes are connected to, the reference lab uses addresses in the `10.208.0.0/16` range. In your environment the subnet and gateway will differ; the two `replace_ip` entries in `network_conf.json` must be updated accordingly.
+- `edge-router-0` additionally exposes the WebUI externally via a DNAT rule: external TCP `9999` is forwarded to `webui-0` (`10.5.3.10:9999`), on the uplink `eth1` and on the pod's own `eth0`, the second for the router's port opened on the workers.
+- The topology declares that port on `edge-router` (`"expose": [{ "port": 9999 }]`), so the deploy opens it on the workers. A declared port is opened on every replica of its node, which is why the two routers are nodes of their own and not two replicas of one.
+- The Open5GS WebUI runs on `webui-0` port `9999`. After deployment it is reachable through a worker by the port the topology declares on `edge-router` (step 9), at `http://<edge-router-0-external-ip>:9999` from the physical network, or directly at `http://10.5.3.10:9999` from any node on the `10.5.3.0/24` segment.
 - Default MCC/MNC is `999/30`, TAC `1`. These values are set as environment variables in the topology file and can be adjusted before importing.
 - FRR routers run `quay.io/frrouting/frr:10.7.1` with no startup command: the `FRRRouterDriver` enables the routing daemons and creates the files vtysh expects before the image's own init (`watchfrr` under `tini`) starts FRR, and `iptables`, which the NAT actions need and the image does not ship, runs from the pod's toolbox. A router is Ready only when zebra and the enabled daemons answer on their vty socket.
 
@@ -194,25 +196,27 @@ The Secret commands should return `Opaque` Secrets; the ConfigMap should return 
 - Wait until all nodes reach `Running` state. NF nodes run multi-step init scripts that take longer than typical containers, allow 30–60 seconds after the pod shows `Running` for the process inside to complete.
 - Optionally arrange and save the layout with **Save layout**.
 
+The topology asks for a port of `edge-router` opened on the workers, which by default only an admin of the platform may do (`KUBENDT_EXPOSE_PORTS`). Any other account gets the import refused with `EXPOSE_REFUSED`: delete the `expose` block of `edge-router` and import again, the other two ways to the WebUI of step 9 work without it.
+
 ### 4. Edit `network_conf.json` for your environment
 
 Two entries contain lab-specific IPs that must be adjusted before applying:
 
-- `router-0`: `replace_ip` on `eth1` → set the correct IP for `router-0` on the host external network (default: `10.208.11.101/16`).
-- `gnb-0`: `replace_ip` on `eth1` → set the correct IP for `gnb-0` on the host external network (default: `10.208.11.103/16`). The `set_default_route` gateway (`10.208.11.101`) must point to `router-0`'s external IP, this is the path N2/N3 traffic uses to reach AMF and UPF.
+- `edge-router-0`: `replace_ip` on `eth1` → set the correct IP for `edge-router-0` on the host external network (default: `10.208.11.101/16`).
+- `gnb-0`: `replace_ip` on `eth1` → set the correct IP for `gnb-0` on the host external network (default: `10.208.11.103/16`). The `set_default_route` gateway (`10.208.11.101`) must point to `edge-router-0`'s external IP, this is the path N2/N3 traffic uses to reach AMF and UPF.
 
-`router-0`'s own default route points to `router-1` (`10.5.254.2`), which translates outbound traffic on its Kubernetes interface, so it does not depend on your physical gateway.
+`edge-router-0`'s own default route points to `inet-router-0` (`10.5.254.2`), which translates outbound traffic on its Kubernetes interface, so it does not depend on your physical gateway.
 
 ### 5. Apply network configuration
 
 - Click **Load network conf** and select `network_conf.json`.
 - Confirm all actions succeed. This applies:
   - Linux bridges on all four switches
-  - External IP on `router-0 eth1`, DNAT TCP 9999 → `webui-0`, default route via physical gateway
-  - SNAT on `router-1 eth0`, static routes for 5GC subnets and `192.168.10.0/24`
-  - Default routes on all NF nodes toward `router-0`
-  - Default route on `upf-0` toward `router-1`, plus static routes back to the control-plane and WebUI subnets
-  - Default route on `webui-0` toward `router-0`
+  - External IP on `edge-router-0 eth1`, DNAT TCP 9999 → `webui-0` on `eth1` and `eth0`, default route via physical gateway
+  - SNAT on `inet-router-0 eth0`, static routes for 5GC subnets and `192.168.10.0/24`
+  - Default routes on all NF nodes toward `edge-router-0`
+  - Default route on `upf-0` toward `inet-router-0`, plus static routes back to the control-plane and WebUI subnets
+  - Default route on `webui-0` toward `edge-router-0`
 
 ### 6. Validate control-plane reachability
 
@@ -254,12 +258,14 @@ Alternatively, open the WebUI (step 9) which shows all registered NFs in the das
 
 ### 9. Access the Open5GS Web UI
 
-The WebUI is reachable in two ways:
+The WebUI is reachable in three ways:
 
-**From the physical network** (via DNAT on `router-0`):
+**Through a worker**, by the port the topology declares on `edge-router` and the deploy opened on the cluster's nodes: open the panel of `edge-router-0`, tab **State**, and look under **Exposed ports**. The row of `9999/tcp` shows the worker's address and the port the cluster picked, a link that opens the WebUI. The DNAT on the router's `eth0` forwards it to `webui-0`. The port has no login of KubeNDT's in front of it, and **close** on its row takes it away.
+
+**From the physical network** (via DNAT on `edge-router-0`'s uplink):
 
 ```
-http://<router-0-external-ip>:9999
+http://<edge-router-0-external-ip>:9999
 ```
 
 **From inside the lab** (directly from `webui-0`'s subnet):
@@ -272,13 +278,13 @@ Default credentials: `admin` / `1423`. Log in and verify the dashboard shows the
 
 ### 10. Validate internet path (requires internet access from the cluster network)
 
-From a shell on any NF node, test that the default route through `router-0` and back via `router-1` reaches the internet:
+From a shell on any NF node, test that the default route through `edge-router-0` and back via `inet-router-0` reaches the internet:
 
 ```bash
 ping -c 3 8.8.8.8
 ```
 
-Expected: replies routed via `router-0 → router-1 (SNAT) → internet`.
+Expected: replies routed via `edge-router-0 → inet-router-0 (SNAT) → internet`.
 
 ## RAN and UE, UERANSIM
 
@@ -304,7 +310,7 @@ Each UE adds its ordinal to `MSISDN`, so the three are `999300000000001`, `99930
 
 #### Option B, Manual via Web UI
 
-Open `http://<router-0-external-ip>:9999` and log in with `admin` / `1423`.
+Open the WebUI as in [step 9](#9-access-the-open5gs-web-ui) and log in with `admin` / `1423`.
 
 Create a new subscriber with the same values shown in the table above.
 
@@ -356,7 +362,7 @@ ip addr show uesimtun0          # should have an IP from 192.168.10.0/24
 ip route                        # default route should point to uesimtun0
 ```
 
-**Ping by IP (tests GTP-U path through UPF and SNAT on router-1):**
+**Ping by IP (tests GTP-U path through UPF and SNAT on inet-router-0):**
 
 ```bash
 ping -c 3 8.8.8.8
@@ -374,7 +380,7 @@ ping -c 3 google.com
 curl -s --max-time 5 https://httpbin.org/ip
 ```
 
-The returned IP should be the external IP of `router-1` (or your NAT gateway), not the UE's `192.168.10.x` address.
+The returned IP should be the external IP of `inet-router-0` (or your NAT gateway), not the UE's `192.168.10.x` address.
 
 **Confirm traffic exits via the tunnel (not eth0):**
 
@@ -385,15 +391,16 @@ ping -c 1 -I eth1 8.8.8.8        # direct path, will fail if default route is on
 
 ## Troubleshooting
 
+- **Import refused with `EXPOSE_REFUSED`**: the account may not open ports on the workers. Import as an admin, or without the `expose` block of `edge-router`.
 - **NF node crash-loops or stays in `Init`**: the most common cause is a missing file in the Namespace File Manager. Verify all folders and files from the zip were imported correctly. Check the node logs (KubeNDT shell or `kubectl logs`) for the exact missing path.
 - **UPF fails to create TUN interfaces**: `upf-0` requires the `/dev/net/tun` device. Verify the Kubernetes node has TUN capabilities and that the device mount appears in the pod spec. The init script logs will show a permission error if the device is unavailable.
 - **NFs not registering with NRF**: check that `nrf-0` is `Running` and reachable at `10.5.0.12` from the other NF nodes. If the NRF came up after other NFs, those NFs may need to be restarted to retry registration.
-- **WebUI not accessible externally**: verify the DNAT rule is active on `router-0` with `iptables -t nat -L PREROUTING -n`. Also confirm `router-0` has the correct external IP on `eth1`.
+- **WebUI not accessible externally**: verify the DNAT rules in the panel of `edge-router-0`, tab **State**, **NAT rules**. Through the uplink, also confirm `edge-router-0` has the correct external IP on `eth1`.
 - **SMF cannot reach UPF over N4**: verify `upf-0 eth1` (`10.5.1.10`) is reachable from `smf-0` (`ping 10.5.1.10` from `smf-0`). The N4 link goes through `switch-1`.
-- **UE data traffic does not reach internet after attach**: verify `router-1` has static routes for `192.168.10.0/24` via `10.5.2.10` and that SNAT is active on `router-1 eth0`. Also confirm `upf-0` has a default route via `10.5.2.1`.
-- **gNB cannot connect to AMF (`NG Setup` never completes)**: verify that `gnb-0 eth1` has its external network IP assigned (`ip addr show eth1` on the pod), that the default route points to `router-0` (e.g. `10.208.11.101`), and that `amf-0` is reachable from `gnb-0` (`ping 10.5.0.10`). AMF must be `Running` and its NGAP port `38412` must be open.
+- **UE data traffic does not reach internet after attach**: verify `inet-router-0` has static routes for `192.168.10.0/24` via `10.5.2.10` and that SNAT is active on `inet-router-0 eth0`. Also confirm `upf-0` has a default route via `10.5.2.1`.
+- **gNB cannot connect to AMF (`NG Setup` never completes)**: verify that `gnb-0 eth1` has its external network IP assigned (`ip addr show eth1` on the pod), that the default route points to `edge-router-0` (e.g. `10.208.11.101`), and that `amf-0` is reachable from `gnb-0` (`ping 10.5.0.10`). AMF must be `Running` and its NGAP port `38412` must be open.
 - **UE stuck at `PLMN selection failure` or `PLMN_NOT_ALLOWED`**: the subscriber IMSI is not registered in MongoDB, or the PLMN (MCC/MNC) in the UE config does not match the AMF. Verify the subscriber exists in the WebUI and that `MCC=999`, `MNC=30` match across AMF, gNB, and UE configs.
 - **`uesimtun0` never appears on `ue-0`**: the PDU session failed. Check `ue-0` logs for NAS errors. Common causes: SMF cannot reach UPF over N4 (`ping 10.5.1.10` from `smf-0`), or UPF TUN interfaces are not up (`ip link show ogstun` on `upf-0`).
 - **DNS resolution fails on `ue-0` after tunnel is up**: verify the default route is set to `uesimtun0` (`ip route` on `ue-0`). If the route is still via `eth1`, the init script may not have run yet, check the logs. You can also manually run `ip route replace default dev uesimtun0` from the pod shell.
 
-> Last reviewed: 3 Dec 2026
+> Last reviewed: 16 Dec 2026

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"kubendt/actions"
 	"kubendt/capabilities"
 	drivers_meta "kubendt/drivers/meta"
 	"kubendt/executor"
@@ -98,6 +99,22 @@ func uciRedirect(iface string, externalPort int, protocol string, v6 bool) strin
 	}, name)
 }
 
+// uciNATIn masquerades, on their way in, the connections a port forward on the
+// pod's own interface took, so the server behind answers through the router
+// and not through its own pod interface. A rule of nftables the firewall
+// includes, there while a forward on that interface is.
+const uciNATIn = `natin() {
+	f=/etc/kubendt-nat-in.nft; s=firewall.kubendt_nat_in; zi=$(uci -q get firewall.$(zone ` + actions.ProtectedInterface + `).name)
+	if [ -n "$zi" ] && uci -X -q show firewall | grep -q "\.src='$zi'$"; then
+		[ -n "$(uci -q get $s)" ] && return 0
+		echo 'iifname "` + actions.ProtectedInterface + `" ct status dnat masquerade comment "kubendt-forwarded-in"' > $f
+		uci set $s=include; uci set $s.type=nftables; uci set $s.path=$f; uci set $s.position=chain-prepend; uci set $s.chain=srcnat; fchanged=1
+	else
+		[ -z "$(uci -q get $s)" ] || { uci delete $s; rm -f $f; fchanged=1; }
+	fi
+}
+`
+
 // EnableDNAT is a redirect from the zone of the interface. Sent again with
 // another destination it is rewritten, where the Linux router adds a rule.
 func (OpenWrtRouterDriver) EnableDNAT(iface string, externalPort int, internalIP string, internalPort int, protocol string, v6 bool) [][]string {
@@ -109,17 +126,17 @@ func (OpenWrtRouterDriver) EnableDNAT(iface string, externalPort int, internalIP
 		internalIP = ip.String()
 	}
 	port, to := strconv.Itoa(externalPort), strconv.Itoa(internalPort)
-	return uciFirewall("i=" + iface + "; r=" + uciRedirect(iface, externalPort, protocol, v6) + "\n" + uciNoInterface +
+	return uciFirewall(uciNATIn + "i=" + iface + "; r=" + uciRedirect(iface, externalPort, protocol, v6) + "\n" + uciNoInterface +
 		`zoned "$i"; want="DNAT $zn ` + family + " " + protocol + " " + port + " " + internalIP + " " + to + `"` + "\n" +
 		`have="$(uci -q get firewall.$r.target) $(uci -q get firewall.$r.src) $(uci -q get firewall.$r.family) $(uci -q get firewall.$r.proto) $(uci -q get firewall.$r.src_dport) $(uci -q get firewall.$r.dest_ip) $(uci -q get firewall.$r.dest_port)"` + "\n" +
 		`[ "$have" = "$want" ] || { uci set firewall.$r=redirect; uci set firewall.$r.name="$i ` + protocol + " " + port + `"; uci set firewall.$r.target=DNAT; uci set firewall.$r.src=$zn; uci set firewall.$r.family=` + family + "\n" +
 		`	uci set firewall.$r.proto=` + protocol + `; uci set firewall.$r.src_dport=` + port + `; uci set firewall.$r.dest_ip=` + internalIP + `; uci set firewall.$r.dest_port=` + to + `; uci set firewall.$r.reflection=0; fchanged=1; }` + "\n" +
-		`fapply; nft list chain inet fw4 dstnat_$zn 2>/dev/null | grep -q "nfproto ` + family + " " + protocol + " dport " + port + ` .*dnat" || { echo "the firewall did not take the port forward on $i"; exit 1; }`)
+		`natin; fapply; nft list chain inet fw4 dstnat_$zn 2>/dev/null | grep -q "nfproto ` + family + " " + protocol + " dport " + port + ` .*dnat" || { echo "the firewall did not take the port forward on $i"; exit 1; }`)
 }
 
 func (OpenWrtRouterDriver) DisableDNAT(iface string, externalPort int, _ string, _ int, protocol string, v6 bool) [][]string {
-	return uciFirewall("i=" + iface + "; r=" + uciRedirect(iface, externalPort, protocol, v6) + "\n" +
-		`[ -z "$(uci -q get firewall.$r)" ] || { uci delete firewall.$r; fchanged=1; }; unzone "$i"; fapply`)
+	return uciFirewall(uciNATIn + "i=" + iface + "; r=" + uciRedirect(iface, externalPort, protocol, v6) + "\n" +
+		`[ -z "$(uci -q get firewall.$r)" ] || { uci delete firewall.$r; fchanged=1; }; unzone "$i"; natin; fapply`)
 }
 
 // uciForgetNAT takes what the firewall holds of a device that went and of

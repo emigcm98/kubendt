@@ -461,7 +461,7 @@ The pod's primary CNI interface (`eth0`, flannel) is passed through to the guest
 What this buys
 
 - The router is **reachable at the pod's cluster IP** from other pods. MACs are identical on both sides, so ARP and conntrack behave as if the guest were the pod, and a Kubernetes `Service` in front works too.
-- `enable_snat eth0` works like on the native-container routers, so a VyOS node can be the twin's internet gateway. The backend guard allows `enable_snat`/`disable_snat` and a firewall rule on `eth0` and rejects everything else.
+- `enable_snat eth0` works like on the native-container routers, so a VyOS node can be the twin's internet gateway. The backend guard allows `enable_snat`/`disable_snat`, a port forward and a firewall rule on `eth0` and rejects everything else.
 - Guest DNS/NTP go out of `eth0` like any pod's.
 
 The PCI slot layout is fixed, so a NIC always sits at the same slot: the passthrough NIC at `0x05`, data NICs from `0x06` to `0x1e` (which caps them at 25) and the controller of the management port at `0x1f`. Without the passthrough (no `eth0` or no IPv4 in the pod) the guest has no `eth0` and no default route.
@@ -667,6 +667,7 @@ The VyOS driver implements the `NATCapable` interface. This means:
 
 - `enable_snat` / `disable_snat` configure `nat source` rules (MASQUERADE) via `vyos_api_apply`.
 - `enable_dnat` / `disable_dnat` configure `nat destination` rules (port-forward) via `vyos_api_apply`.
+- A port forward on `eth0`, for a port of the pod opened on the workers, comes with a `nat source` rule that masquerades what goes to that address and port, so the server answers through the router. VyOS cannot tell a forwarded connection apart there, so the lab's own connections to that address and port through the router are masqueraded too.
 - The backend's namespace IP poller reads the `nat source` rules from the cached `/retrieve` config JSON to detect whether a pod has internet access, and populates the `internet` field shown in the UI.
 
 Rule numbers are derived deterministically from the interface name to avoid collisions and stay idempotent across re-runs.

@@ -93,7 +93,7 @@ Drivers can override methods (e.g., HostDriver overrides ReplaceIP with idempote
 **ResolveDriverExecutionPlanForPod(namespace, podName, driver, action) → (executor, [][]string, error)**:
 
 1. `actions.Lookup(action.type)`: an unknown type is an error
-2. `Validate`: required fields, kinds (iface, cidr, ip, port, executor) and the protected interface "eth0", which only the SNAT toggles may name
+2. `Validate`: required fields, kinds (iface, cidr, ip, port, executor) and the protected interface "eth0", which only the SNAT toggles, a port forward and a firewall rule may name
 3. `Supports`: the driver must implement the action's capability interface. Universal actions (`custom`, `add_qdisc`, `del_qdisc`) match every driver, and a pod without a driver label
 4. `GuestInterfaceMapper`, when the driver implements it: every interface param is translated to the guest name before the action runs
 5. `Run`: the capability method builds the rows, e.g. `["ip", "addr", "add", "10.0.0.1/24", "dev", "eth1"]`
@@ -263,6 +263,7 @@ Right after the heal pass of a deploy, and on a restart or a modify before the h
     - Routers/switches: net.ipv4.ip_forward and net.ipv6.conf.all.forwarding sysctls = 1
 
 12. Wait for pods ready (watch on pod events, 180s timeout)
+    - Then open the ports the nodes declare (`expose`): a NodePort Service per replica and port
 
 13. Heal missing interfaces (bounded, 2 rounds)
     - Detects and recovers missing network interfaces
