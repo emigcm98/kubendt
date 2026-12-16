@@ -26,8 +26,8 @@ import (
 
 // The toolbox is the ephemeral container capture, traceroute and traffic
 // control inject into a pod when they need a tool its image lacks. It shares
-// the pod's network namespace, one per pod, reused by every tool. Kubernetes
-// never removes an ephemeral container, so the sleeper bounds its lifetime.
+// the pod's network namespace, one per pod, reused by every tool, and lives as
+// long as the pod: a NAT64 translator or a DHCP client may be running in it.
 
 // DefaultToolboxImage is KubeNDT's own, built from deploy/custom_images/toolbox
 // and published with every release under the release's version, since the
@@ -42,7 +42,10 @@ func DefaultToolboxImage() string {
 	return "ghcr.io/emigcm98/kubendt-toolbox:" + version
 }
 
-const toolboxSleeperSeconds = "86400"
+// toolboxKeeper waits for ever and ends at once on the pod's deletion, which
+// a bare sleep as the first process would sit out. A loop and not `sleep
+// infinity`, which not every image's sleep takes.
+const toolboxKeeper = `trap 'exit 0' TERM INT; while :; do sleep 86400 & wait $!; done`
 
 // toolboxStartTimeout bounds the wait for a fresh toolbox. The first pull of
 // the image on a worker dominates it.
@@ -57,11 +60,11 @@ var toolboxNameRe = regexp.MustCompile(`^(toolbox|capture)-[a-z0-9]{8,16}$`)
 var toolboxLocks sync.Map // "namespace/pod" -> *sync.Mutex
 
 // toolboxCommand keeps the container alive under tini, which reaps what the
-// tools leave behind (a tayga killed by a disable would stay a zombie under
-// a bare sleep); an image without tini, netshoot or an older toolbox, gets
-// the sleep alone.
+// tools leave behind (a tayga killed by a disable would stay a zombie
+// otherwise); an image without tini, netshoot or an older toolbox, gets the
+// keeper alone.
 func toolboxCommand() []string {
-	return []string{"sh", "-c", "command -v tini >/dev/null && exec tini -- sleep " + toolboxSleeperSeconds + "; exec sleep " + toolboxSleeperSeconds}
+	return []string{"sh", "-c", `command -v tini >/dev/null && exec tini -- sh -c "$1"; eval "$1"`, "toolbox", toolboxKeeper}
 }
 
 // toolboxPullPolicy pulls a moving tag afresh, since :latest changes with
@@ -148,12 +151,18 @@ func findRunningToolbox(namespace, podName string) string {
 	if err != nil {
 		return ""
 	}
+	name, _ := runningToolbox(pod)
+	return name
+}
+
+// runningToolbox is the pod's running toolbox and when it started.
+func runningToolbox(pod *v1.Pod) (string, time.Time) {
 	for _, cs := range pod.Status.EphemeralContainerStatuses {
 		if ValidToolboxName(cs.Name) && cs.State.Running != nil {
-			return cs.Name
+			return cs.Name, cs.State.Running.StartedAt.Time
 		}
 	}
-	return ""
+	return "", time.Time{}
 }
 
 // injectToolbox adds the sleeper container to the pod. NET_RAW opens the

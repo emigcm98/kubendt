@@ -219,7 +219,7 @@ func ConfigureNetwork(c *gin.Context) {
 			if p.Desc != nil && p.Desc.Repeatable {
 				continue
 			}
-			if history.AppliedSince(driverType, p.Action, podCreated) && !slices.ContainsFunc(earlier, func(e types.ActionEntry) bool { return helpers.ClearsStateOf(e, p.Action, history.Operations()) }) {
+			if history.AppliedSince(driverType, p.Action, helpers.AppliedNoEarlierThan(namespace, podName, p.Commands, podCreated)) && !slices.ContainsFunc(earlier, func(e types.ActionEntry) bool { return helpers.ClearsStateOf(e, p.Action, history.Operations()) }) {
 				p.Skip = "duplicate operation: already applied to this pod with the same payload"
 				continue
 			}

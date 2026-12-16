@@ -1,12 +1,18 @@
 package helpers
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"kubendt/executor"
+	"kubendt/kubeclient"
+
+	v1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // The netns tools (ip, bridge, tc, iptables) run where the pod has them: in
@@ -126,24 +132,57 @@ func toolProbe(class toolClass) string {
 
 // NetnsContainer is the container that runs commands of the class on the pod:
 // "" for the pod's own, the toolbox's name otherwise, injected when the pod
-// has none yet. The first call for a class asks the pod once.
+// has none yet.
 func NetnsContainer(namespace, podName string, class toolClass) (string, error) {
-	if class == toolNone {
+	if class == toolNone || !runsInToolbox(namespace, podName, class) {
 		return "", nil
 	}
+	return toolboxFor(namespace, podName)
+}
+
+// runsInToolbox says whether the pod's image lacks the tool of the class. The
+// first call for a class asks the pod once.
+func runsInToolbox(namespace, podName string, class toolClass) bool {
 	key := namespace + "/" + podName + "/" + string(class)
 	if v, ok := toolInToolbox.Load(key); ok {
-		if !v.(bool) {
-			return "", nil
-		}
-		return toolboxFor(namespace, podName)
+		return v.(bool)
 	}
-	if _, _, err := ExecInPod(namespace, podName, []string{"sh", "-c", "command -v " + toolProbe(class)}); err == nil {
-		toolInToolbox.Store(key, false)
-		return "", nil
+	_, _, err := ExecInPod(namespace, podName, []string{"sh", "-c", "command -v " + toolProbe(class)})
+	toolInToolbox.Store(key, err != nil)
+	return err != nil
+}
+
+// AppliedNoEarlierThan narrows how far back the history counts for an action
+// of these commands. One that leaves a process in the toolbox, the NAT64
+// translator or the DHCP client, went with the toolbox it ran in, so it has
+// to be as new as the one running now, and nothing counts when none runs.
+func AppliedNoEarlierThan(namespace, podName string, commands [][]string, podCreated time.Time) time.Time {
+	class := toolClassOfRows(commands)
+	if (class != toolTayga && class != toolDHCP) || !runsInToolbox(namespace, podName, class) {
+		return podCreated
 	}
-	toolInToolbox.Store(key, true)
-	return toolboxFor(namespace, podName)
+	pod, err := kubeclient.Clientset.CoreV1().Pods(namespace).Get(context.TODO(), podName, metav1.GetOptions{})
+	if err != nil {
+		return podCreated
+	}
+	return toolboxEpoch(pod, podCreated, time.Now())
+}
+
+// toolboxClockSlack covers a worker's clock ahead of the backend's: the
+// toolbox's start is the kubelet's time, an action's stamp is ours.
+const toolboxClockSlack = time.Minute
+
+// toolboxEpoch is when the pod's running toolbox started, now when it has
+// none, and never before the pod itself.
+func toolboxEpoch(pod *v1.Pod, podCreated, now time.Time) time.Time {
+	_, started := runningToolbox(pod)
+	if started.IsZero() {
+		return now
+	}
+	if epoch := started.Add(-toolboxClockSlack); epoch.After(podCreated) {
+		return epoch
+	}
+	return podCreated
 }
 
 func toolboxFor(namespace, podName string) (string, error) {

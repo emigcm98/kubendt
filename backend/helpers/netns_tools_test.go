@@ -1,6 +1,9 @@
 package helpers
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestToolClassOf(t *testing.T) {
 	cases := []struct {
@@ -74,5 +77,21 @@ func TestDefaultToolboxImageFollowsTheVersion(t *testing.T) {
 	t.Setenv("KUBENDT_TOOLBOX_IMAGE", "nicolaka/netshoot:v0.16")
 	if got := ToolboxImage(); got != "nicolaka/netshoot:v0.16" {
 		t.Errorf("override: %s", got)
+	}
+}
+
+// Only what leaves a process in the toolbox is tied to it: the rest never
+// asks the cluster.
+func TestAppliedNoEarlierThanLeavesOtherActionsAlone(t *testing.T) {
+	created := time.Now().Add(-time.Hour)
+	for _, rows := range [][][]string{
+		nil,
+		{{"ip", "addr", "replace", "10.0.0.1/24", "dev", "eth1"}},
+		{{"sh", "-c", "iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE && conntrack -D"}},
+		{{"vtysh", "-c", "show running-config"}},
+	} {
+		if got := AppliedNoEarlierThan("lab", "r-0", rows, created); !got.Equal(created) {
+			t.Errorf("%v: %s, want the pod's creation", rows, got)
+		}
 	}
 }
