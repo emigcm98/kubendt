@@ -853,6 +853,18 @@ def ex6():
             for ip, what in (("10.255.0.2", "its lo"), ("10.0.50.1", "its added loopback")):
                 ok, det, w = retry(ping(ex.ns, "host-0", ip), 120); ex.check(f"host-0 ping {ip} after router-1 restart ({what}, replayed)", ok, det, w)
             ok, det, w = retry(contains(ex.ns, "host-3", "wget -qO- -T 5 http://web.lab 2>&1", "web-server"), 300); ex.check("host-3 opens the web server by its name after router-1 restart (pool and names replayed)", ok, det, w)
+        # A forward on a VyOS router's own eth0, for a port opened on the workers: the
+        # image masquerades what it sends in, and nothing of the lab's own.
+        configure(ex, body={"targets": [{"pod": "router-0", "actions": [
+            {"type": "enable_dnat", "iface": "eth0", "externalPort": 8080, "internalIP": "10.0.4.10", "internalPort": 80, "protocol": "tcp"},
+            {"type": "firewall_add_rule", "chain": "forward", "rule": 65, "action": "accept", "in_iface": "eth0", "dst_cidr": "10.0.4.10/32", "protocol": "tcp", "dst_port": 80}]}]},
+                  label="configure (the web server forwarded on router-0's eth0)")
+        worker = open_port(ex, "router-0", 8080)
+        if worker:
+            ok, det, w = retry(worker_page(worker, "web-server"), 60); ex.check("the web server answers on a worker's port through the VyOS router", ok, det, w)
+        kexec(ex.ns, "host-0", "wget -qO- -T 5 http://10.0.4.10 >/dev/null 2>&1")
+        rc, out, _ = C.kubectl(["-n", ex.ns, "logs", "web-server-0", "--tail=1"], 30)
+        ex.check("and a lab's own connection through that router keeps its address", out.startswith("10.0.0.10 "), out[:120])
     teardown(ex); return ex
 
 

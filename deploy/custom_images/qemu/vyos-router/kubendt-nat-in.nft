@@ -1,0 +1,13 @@
+#!/usr/sbin/nft -f
+# What a port forward on eth0, the cluster's interface, sends into the lab
+# leaves masqueraded, so the server behind answers through this router and
+# not through its own pod interface. VyOS's NAT rules cannot say "came in
+# forwarded", and a table of our own outlives its commits.
+table inet kubendt_nat
+delete table inet kubendt_nat
+table inet kubendt_nat {
+	chain postrouting {
+		type nat hook postrouting priority srcnat - 1; policy accept;
+		iifname "eth0" ct status dnat masquerade
+	}
+}
