@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-16
+
 ### Added
 
 - DHCP server on the VyOS router: `dhcp_add_pool` and `dhcp_remove_pool`, a pool with its range, what its hosts are told and the addresses kept for known MACs.
@@ -657,7 +659,8 @@ Initial public release. KubeNDT deploys and operates virtual network topologies 
 - Health, readiness and version endpoints, and Swagger docs at `/swagger`.
 - Container images published to GHCR and a Docker Compose deployment.
 
-[Unreleased]: https://github.com/emigcm98/kubendt/compare/v1.17.0...HEAD
+[Unreleased]: https://github.com/emigcm98/kubendt/compare/v1.18.0...HEAD
+[1.18.0]: https://github.com/emigcm98/kubendt/compare/v1.17.0...v1.18.0
 [1.17.0]: https://github.com/emigcm98/kubendt/compare/v1.16.0...v1.17.0
 [1.16.0]: https://github.com/emigcm98/kubendt/compare/v1.15.0...v1.16.0
 [1.15.0]: https://github.com/emigcm98/kubendt/compare/v1.14.0...v1.15.0
