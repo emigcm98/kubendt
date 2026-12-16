@@ -17,6 +17,8 @@
 #   - /usr/local/bin/kubendt-sshd-port, its unit, enabled, and
 #       /etc/kubendt/sshd_config: the sshd behind the virtio-serial port that
 #       the pod's ssh_qemu uses
+#   - /etc/kubendt/nat-in.nft and the unit that loads it, enabled: what a
+#       port forward on eth0 sends into the lab leaves masqueraded
 #   - /usr/local/bin/iperf3                   (the static iperf3 the throughput
 #       test needs, built by Dockerfile.kubendt; VyOS's own is too old)
 #   - the en_US.UTF-8 locale and the UTC time zone, as a first boot leaves
@@ -40,7 +42,7 @@ if [ ! -f "$QCOW2" ]; then
     exit 1
 fi
 
-for f in kubendt-seed kubendt-seed.service kubendt-sshd-port kubendt-sshd-port.service kubendt-sshd_config iperf3 locale-archive locale.gen; do
+for f in kubendt-seed kubendt-seed.service kubendt-sshd-port kubendt-sshd-port.service kubendt-sshd_config kubendt-nat-in.nft kubendt-nat-in.service iperf3 locale-archive locale.gen; do
     if [ ! -f "$f" ]; then
         echo "ERROR: asset not found in CWD: $f" >&2
         exit 1
@@ -119,6 +121,8 @@ chmod 0755 ${RW}/usr/local/bin/iperf3
 mkdir-p ${RW}/etc/kubendt
 upload kubendt-sshd_config ${RW}/etc/kubendt/sshd_config
 chmod 0644 ${RW}/etc/kubendt/sshd_config
+upload kubendt-nat-in.nft ${RW}/etc/kubendt/nat-in.nft
+chmod 0644 ${RW}/etc/kubendt/nat-in.nft
 
 mkdir-p ${RW}/etc/systemd/system/sysinit.target.wants
 mkdir-p ${RW}/etc/systemd/system/multi-user.target.wants
@@ -128,6 +132,9 @@ ln-sf /etc/systemd/system/kubendt-seed.service ${RW}/etc/systemd/system/sysinit.
 upload kubendt-sshd-port.service ${RW}/etc/systemd/system/kubendt-sshd-port.service
 chmod 0644 ${RW}/etc/systemd/system/kubendt-sshd-port.service
 ln-sf /etc/systemd/system/kubendt-sshd-port.service ${RW}/etc/systemd/system/multi-user.target.wants/kubendt-sshd-port.service
+upload kubendt-nat-in.service ${RW}/etc/systemd/system/kubendt-nat-in.service
+chmod 0644 ${RW}/etc/systemd/system/kubendt-nat-in.service
+ln-sf /etc/systemd/system/kubendt-nat-in.service ${RW}/etc/systemd/system/multi-user.target.wants/kubendt-nat-in.service
 
 ${GRUB_UPLOADS}
 upload ${TMPDIR}/version.cfg ${VERCFG}

@@ -182,7 +182,7 @@ Which file would you like as boot config? (Default: 1) <Enter>
 
 Once installation completes, shut the VM down (`poweroff` from inside, or `Ctrl-A X` on the QEMU monitor). The resulting `vyos.qcow2` is your **virgin** image, no further manual edits are needed.
 
-> [!IMPORTANT] Everything the image adds to this qcow2, the seed unit, the sshd of the management port and the guest tools, is injected by `customize-qcow2.sh` (a `guestfish` wrapper) during the Docker build (see [Phase 3](#phase-3-create-dockerfile)). Drop `vyos.qcow2` straight into the build context and the customizer stage will produce the final image.
+> [!IMPORTANT] Everything the image adds to this qcow2, the seed unit, the sshd of the management port, the masquerade of a forward on `eth0` and the guest tools, is injected by `customize-qcow2.sh` (a `guestfish` wrapper) during the Docker build (see [Phase 3](#phase-3-create-dockerfile)). Drop `vyos.qcow2` straight into the build context and the customizer stage will produce the final image.
 
 #### Phase 2: Create Launch Script
 
@@ -232,6 +232,7 @@ The build is split into **two stages** so libguestfs only lives in the build env
 - **Stage 1 (`customizer`)** runs [`customize-qcow2.sh`](customize-qcow2.sh) inside a Debian builder. The script uses `guestfish` (from `libguestfs-tools`) to inject into the qcow2:
   - `kubendt-seed` → `/usr/local/bin/` and its unit, enabled (the per-pod config before the NICs are named, see [Interface Naming Inside The Guest](#interface-naming-inside-the-guest))
   - `kubendt-sshd-port` → `/usr/local/bin/`, its unit, enabled, and `kubendt-sshd_config` → `/etc/kubendt/sshd_config` (see [The Management Port](#the-management-port))
+  - `kubendt-nat-in.nft` → `/etc/kubendt/nat-in.nft` and the unit that loads it, enabled (see [Cluster Passthrough (eth0)](#cluster-passthrough-eth0))
   - the static `iperf3` → `/usr/local/bin/` (see [Guest tools](#guest-tools))
 
   It also patches the stock image: the GRUB boot-menu timeout goes to 0 (5 seconds of dead time per pod start, and the file that holds it moved to `grub.cfg.d/20-vyos-defaults-autoload.cfg` in recent releases, so both locations are handled).
@@ -264,6 +265,8 @@ COPY kubendt-seed.service            /work/kubendt-seed.service
 COPY kubendt-sshd-port               /work/kubendt-sshd-port
 COPY kubendt-sshd-port.service       /work/kubendt-sshd-port.service
 COPY kubendt-sshd_config             /work/kubendt-sshd_config
+COPY kubendt-nat-in.nft              /work/kubendt-nat-in.nft
+COPY kubendt-nat-in.service          /work/kubendt-nat-in.service
 COPY customize-qcow2.sh              /work/customize-qcow2.sh
 
 RUN chmod +x /work/customize-qcow2.sh \
@@ -325,6 +328,7 @@ cp /path/to/startup.cfg.tpl                   ./
 cp /path/to/customize-qcow2.sh                ./
 cp /path/to/kubendt-seed*                     ./
 cp /path/to/kubendt-sshd*                     ./
+cp /path/to/kubendt-nat-in*                   ./
 cp /path/to/kubendt-port-connect              ./
 cp /path/to/kubendt-hotplug                   ./
 
@@ -667,7 +671,7 @@ The VyOS driver implements the `NATCapable` interface. This means:
 
 - `enable_snat` / `disable_snat` configure `nat source` rules (MASQUERADE) via `vyos_api_apply`.
 - `enable_dnat` / `disable_dnat` configure `nat destination` rules (port-forward) via `vyos_api_apply`.
-- A port forward on `eth0`, for a port of the pod opened on the workers, comes with a `nat source` rule that masquerades what goes to that address and port, so the server answers through the router. VyOS cannot tell a forwarded connection apart there, so the lab's own connections to that address and port through the router are masqueraded too.
+- A port forward on `eth0`, for a port of the pod opened on the workers, leaves masqueraded what it sends into the lab, so the server answers through the router. VyOS's NAT rules cannot tell a forwarded connection apart, so the image does it: `kubendt-nat-in.service` loads a table of its own, `inet kubendt_nat`, with one rule for what came in by `eth0` and was translated. `sudo nft list table inet kubendt_nat` shows it, and VyOS's commits leave it alone.
 - The backend's namespace IP poller reads the `nat source` rules from the cached `/retrieve` config JSON to detect whether a pod has internet access, and populates the `internet` field shown in the UI.
 
 Rule numbers are derived deterministically from the interface name to avoid collisions and stay idempotent across re-runs.

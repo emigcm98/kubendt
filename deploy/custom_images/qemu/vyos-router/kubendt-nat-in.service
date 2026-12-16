@@ -1,0 +1,11 @@
+[Unit]
+Description=KubeNDT masquerade of what a port forward on eth0 sends in
+Before=vyos-router.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/kubendt/nat-in.nft
+
+[Install]
+WantedBy=multi-user.target

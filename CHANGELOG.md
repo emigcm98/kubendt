@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Examples 8 to 11 name only the links that matter and mark their LANs and zones with annotations.
 - The backend's ClusterRole lists `services`, for the ports opened on the workers.
 - Example 5's two routers are nodes of their own, `edge-router` and `inet-router`, no longer two replicas of `router`.
+- The VyOS image masquerades what a port forward on `eth0` sends into the lab, from a table of its own, so the image has to be rebuilt.
 
 ### Fixed
 

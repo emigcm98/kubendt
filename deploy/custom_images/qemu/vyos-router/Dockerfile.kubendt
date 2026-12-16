@@ -64,6 +64,8 @@ COPY kubendt-seed.service            /work/kubendt-seed.service
 COPY kubendt-sshd-port               /work/kubendt-sshd-port
 COPY kubendt-sshd-port.service       /work/kubendt-sshd-port.service
 COPY kubendt-sshd_config             /work/kubendt-sshd_config
+COPY kubendt-nat-in.nft              /work/kubendt-nat-in.nft
+COPY kubendt-nat-in.service          /work/kubendt-nat-in.service
 COPY customize-qcow2.sh              /work/customize-qcow2.sh
 COPY --from=tools /iperf3            /work/iperf3
 RUN cp /usr/lib/locale/locale-archive /etc/locale.gen /work/
