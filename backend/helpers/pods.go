@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"kubendt/applog"
 	drivers_meta "kubendt/drivers/meta"
@@ -541,6 +542,13 @@ func CreateNetworkStatefulSet(namespace string, node types.NodeSpec, validMounts
 
 	_, err := kubeclient.Clientset.AppsV1().StatefulSets(namespace).Create(context.TODO(), statefulSet, metav1.CreateOptions{})
 	if err != nil {
+		// Its env ConfigMap was made for it alone, and a clear finds those
+		// through the StatefulSets, so it goes here or stays for good.
+		if !apierrors.IsAlreadyExists(err) {
+			if delErr := kubeclient.Clientset.CoreV1().ConfigMaps(namespace).Delete(context.TODO(), configMapName, metav1.DeleteOptions{}); delErr != nil && !apierrors.IsNotFound(delErr) {
+				applog.Warnf("Could not remove the env ConfigMap %s/%s of a StatefulSet that was not created: %v", namespace, configMapName, delErr)
+			}
+		}
 		return fmt.Errorf("error creating StatefulSet %s: %w", node.Name, err)
 	}
 
@@ -653,6 +661,13 @@ func CreateMountResourceForFile(namespace, fileName string) (name string, isSecr
 	return f.Name, f.Sensitive, nil
 }
 
+// What a restart is refused for, told apart by the handler without reading
+// the message.
+var (
+	ErrPodNotFound       = errors.New("not found")
+	ErrPodNotRestartable = errors.New("does not belong to a StatefulSet and cannot be restarted")
+)
+
 // RestartPod deletes a pod of a StatefulSet, which recreates it. On the stock
 // Meshnet the neighbours' ends die with the pod, so they are prepared first.
 // keepPeers leaves them alone: KubeNDT Meshnet keeps a neighbour's end, with
@@ -660,7 +675,7 @@ func CreateMountResourceForFile(namespace, fileName string) (name string, isSecr
 func RestartPod(namespace, podName string, keepPeers bool) error {
 	pod, err := kubeclient.Clientset.CoreV1().Pods(namespace).Get(context.TODO(), podName, metav1.GetOptions{})
 	if err != nil {
-		return fmt.Errorf("pod '%s' not found in namespace '%s'", podName, namespace)
+		return fmt.Errorf("pod '%s' %w in namespace '%s'", podName, ErrPodNotFound, namespace)
 	}
 
 	// Only accept restarting if it's under a StatefulSet
@@ -677,7 +692,7 @@ func RestartPod(namespace, podName string, keepPeers bool) error {
 		}
 	}
 
-	return fmt.Errorf("pod '%s' does not belong to a StatefulSet and cannot be restarted", podName)
+	return fmt.Errorf("pod '%s' %w", podName, ErrPodNotRestartable)
 }
 
 // preparePeersForRestart is what the stock Meshnet needs on the neighbours

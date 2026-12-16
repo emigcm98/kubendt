@@ -363,8 +363,22 @@ def upload_dir(ex, files_dir):
 def ex1():
     d = f"{EX}/1-test-small"; ex = Example("1-test-small", "small"); setup(ex)
     upload_dir(ex, f"{d}/files")
+    # A deploy the cluster refuses half way, here by a quota of one StatefulSet, is taken back and says why.
+    quota = '{"apiVersion":"v1","kind":"ResourceQuota","metadata":{"name":"one-statefulset"},"spec":{"hard":{"count/statefulsets.apps":"1"}}}'
+    C.kubectl(["-n", ex.ns, "apply", "-f", "-"], input_text=quota); time.sleep(3)
+    st, r = api("POST", f"/network/deploy-network/{ex.ns}", body=json.load(open(f"{d}/topology-network-test-small.json")))
+    ex.check("a deploy the cluster's quota refuses says why and is rolled back", st == 500 and isinstance(r, dict) and r.get("rolledBack") is True and "quota" in r.get("error", ""), r)
+    rc, out, _ = C.kubectl(["-n", ex.ns, "get", "statefulsets,topologies.networkop.co.uk", "--no-headers", "-o", "name"], 30)
+    ex.check("and leaves no node or link behind", rc == 0 and not out.strip(), out[:200])
+    C.kubectl(["-n", ex.ns, "delete", "resourcequota", "one-statefulset"])
     if deploy(ex, f"{d}/topology-network-test-small.json"):
         configure(ex, f"{d}/network_conf.json")
+        # A pod of the namespace that no node of the lab owns cannot be restarted, and the answer says so.
+        C.kubectl(["-n", ex.ns, "run", "loose", "--image=alpine:3.24.2", "--restart=Never", "--command", "--", "sleep", "infinity"])
+        retry(lambda: (C.kubectl(["-n", ex.ns, "get", "pod", "loose"])[0] == 0, "no pod yet"), 30)
+        st, r = api("PATCH", f"/pods/restart/{ex.ns}/loose")
+        ex.check("a pod with no StatefulSet is refused a restart with a 400", st == 400 and isinstance(r, dict) and r.get("code") == "POD_NOT_RESTARTABLE", r)
+        C.kubectl(["-n", ex.ns, "delete", "pod", "loose", "--grace-period=0", "--force"])
         # The layout lives in the namespace: positions saved the old way show in the document and in the ConfigMap.
         st, r = api("POST", f"/network/positions/{ex.ns}", body={"r1-0": {"x": 120.4, "y": 80}}); ex.check("save a position", st == 204, r if st != 204 else "")
         st, r = api("GET", f"/network/layout/{ex.ns}"); ex.check("the layout holds it, rounded", st == 200 and (r.get("positions") or {}).get("r1-0") == {"x": 120, "y": 80} and r.get("annotations") == [], r)

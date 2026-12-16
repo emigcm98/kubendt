@@ -1168,11 +1168,19 @@ func DeployNetwork(c *gin.Context) {
 
 	resourcesAt := time.Now()
 
+	// From here on the deploy creates objects. A step the cluster refuses
+	// takes them back and says why: left there, half a lab is what the next
+	// deploy finds, and refuses.
+	undo := func(err error) {
+		applog.Errorf("Deploy of '%s' failed, rolling back created resources: %v", namespace, err)
+		helpers.RollbackNamespaceTopology(namespace)
+		c.JSON(http.StatusInternalServerError, rolledBack(err, nil))
+	}
+
 	// 6. Create topology for each real pod, with or without links
 	for _, node := range request.Nodes {
 		if err := helpers.CreateTopologyObject(namespace, node, request.Links, request.Nodes); err != nil {
-			applog.Errorf("Topology: %v", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			undo(err)
 			return
 		}
 	}
@@ -1210,10 +1218,7 @@ func DeployNetwork(c *gin.Context) {
 					})
 					continue
 				} else {
-					applog.Errorf("Error creating ConfigMap for %s: %v", mount.File, err)
-					c.JSON(http.StatusInternalServerError, gin.H{
-						"error": fmt.Sprintf("Error creating ConfigMap for file %s on node %s", mount.File, node.Name),
-					})
+					undo(fmt.Errorf("could not prepare file %s for node %s: %w", mount.File, node.Name, err))
 					return
 				}
 
@@ -1251,18 +1256,13 @@ func DeployNetwork(c *gin.Context) {
 	// 8. The placement goes on the namespace first, the pod templates read it
 	// from there; then a StatefulSet for each node.
 	if err := helpers.SetNamespacePlacement(namespace, placement); err != nil {
-		applog.Errorf("Could not set the placement of namespace '%s': %v", namespace, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Could not set the placement of namespace '%s': %v", namespace, err)})
+		undo(fmt.Errorf("could not set the placement of namespace '%s': %w", namespace, err))
 		return
 	}
 	for _, node := range request.Nodes {
 		mounts := validMountsMap[node.Name]
-		err := helpers.CreateNetworkStatefulSet(namespace, node, mounts, request.Links)
-		if err != nil {
-			applog.Errorf("Error creating StatefulSet %s: %v", node.Name, err)
-			c.JSON(http.StatusInternalServerError, gin.H{
-				"error": fmt.Sprintf("Error creating StatefulSet %s", node.Name),
-			})
+		if err := helpers.CreateNetworkStatefulSet(namespace, node, mounts, request.Links); err != nil {
+			undo(err)
 			return
 		}
 	}
