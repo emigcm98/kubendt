@@ -99,6 +99,9 @@ var routePermissions = []routeRule{
 
 	// Changing the lab.
 	{"PATCH", "/pods/restart/:namespace/:podName", auth.PermEdit},
+	// Opening one also answers to KUBENDT_EXPOSE_PORTS, in the handler.
+	{"POST", "/pods/expose/:namespace/:podName", auth.PermEdit},
+	{"DELETE", "/pods/expose/:namespace/:podName/:port", auth.PermEdit},
 	{"POST", "/network/deploy-network/:namespace", auth.PermEdit},
 	{"POST", "/network/modify-network/:namespace", auth.PermEdit},
 	{"POST", "/network/positions/:namespace", auth.PermEdit},

@@ -1,6 +1,7 @@
 package capabilities
 
 import (
+	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
@@ -14,8 +15,8 @@ func TestNATBaseStructuredCommands(t *testing.T) {
 		t.Errorf("DisableSNAT:\n got  %v\n want %v", got, want)
 	}
 
-	if got, want := nat.DisableDNAT("eth0", 8080, "10.0.0.5", 80, "tcp", false),
-		[][]string{{"sh", "-c", "iptables -t nat -D PREROUTING -i eth0 -p tcp --dport 8080 -j DNAT --to-destination 10.0.0.5:80 && " + natForget}}; !reflect.DeepEqual(got, want) {
+	if got, want := nat.DisableDNAT("eth1", 8080, "10.0.0.5", 80, "tcp", false),
+		[][]string{{"sh", "-c", "iptables -t nat -D PREROUTING -i eth1 -p tcp --dport 8080 -j DNAT --to-destination 10.0.0.5:80 && " + natForget}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("DisableDNAT:\n got  %v\n want %v", got, want)
 	}
 }
@@ -36,13 +37,46 @@ func TestNATBaseIdempotentCommands(t *testing.T) {
 		t.Errorf("EnableSNAT missing idempotent check/add: %q", snat[0][2])
 	}
 
-	dnat := nat.EnableDNAT("eth0", 8080, "10.0.0.5", 80, "tcp", false)
+	dnat := nat.EnableDNAT("eth1", 8080, "10.0.0.5", 80, "tcp", false)
 	if len(dnat) != 1 || dnat[0][0] != "sh" {
 		t.Fatalf("EnableDNAT shape unexpected: %v", dnat)
 	}
 	if !strings.Contains(dnat[0][2], "--to-destination 10.0.0.5:80") ||
 		!strings.Contains(dnat[0][2], "--dport 8080") {
 		t.Errorf("EnableDNAT missing expected rule: %q", dnat[0][2])
+	}
+}
+
+// A forward on the pod's own interface masquerades what it sends in, by the
+// address the pod has when the rule is made, and the last one takes it.
+func TestNATBaseForwardOnTheClusterInterface(t *testing.T) {
+	var nat NATBase
+	masq := "POSTROUTING -m conntrack --ctstate DNAT --ctorigdst $a -j MASQUERADE"
+	on := nat.EnableDNAT("eth0", 8080, "10.0.0.5", 80, "tcp", false)[0][2]
+	off := nat.DisableDNAT("eth0", 8080, "10.0.0.5", 80, "tcp", false)[0][2]
+	for name, c := range map[string]struct{ in, want string }{
+		"the pod's address is read when it runs":      {on, "a=$(ip -4 -o addr show dev eth0 scope global"},
+		"without one nothing is made":                 {on, `[ -n "$a" ] || { echo "eth0 has no address of this family"; exit 1; }`},
+		"the masquerade is added once":                {on, "iptables -t nat -C " + masq + " 2>/dev/null || iptables -t nat -A " + masq + " || exit 1; "},
+		"before the forward":                          {on, "|| exit 1; iptables -t nat -C PREROUTING -i eth0"},
+		"removed, the forward goes first":             {off, "iptables -t nat -D PREROUTING -i eth0 -p tcp --dport 8080 -j DNAT --to-destination 10.0.0.5:80 && " + natForget + " && {"},
+		"and the masquerade if no forward is left":    {off, `iptables -t nat -S PREROUTING | grep -q -- "-i eth0 .*-j DNAT" || {`},
+		"by the same rule":                            {off, "iptables -t nat -D " + masq + " 2>/dev/null; true; }"},
+		"an IPv6 one reads the address of its family": {nat.EnableDNAT("eth0", 8080, "fd00::5", 80, "tcp", true)[0][2], "a=$(ip -6 -o addr show dev eth0 scope global"},
+	} {
+		if !strings.Contains(c.in, c.want) {
+			t.Errorf("%s: no %q in\n%s", name, c.want, c.in)
+		}
+	}
+	for name, script := range map[string]string{"enable": on, "disable": off} {
+		cmd := exec.Command("sh", "-n")
+		cmd.Stdin = strings.NewReader(script)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("%s is not a shell script: %v: %s", name, err, out)
+		}
+	}
+	if other := nat.EnableDNAT("eth1", 8080, "10.0.0.5", 80, "tcp", false)[0][2]; strings.Contains(other, "MASQUERADE") {
+		t.Errorf("a forward on a link masquerades nothing: %s", other)
 	}
 }
 

@@ -116,6 +116,7 @@ These files are mounted into the corresponding nodes at deploy time:
 - `edge-router-0` has SNAT on `eth0`, the pod's Kubernetes interface, so every node reaches the internet through the cluster network, and two DNAT rules on the external uplink `eth1`:
   - TCP/UDP `5201` → `iperf-server-0` (`10.0.254.10:5201`) for external iperf3 tests.
   - TCP `80` → `web-public-0` (`10.0.254.20:80`) for external web access.
+- The same web is forwarded on `eth0` too, TCP `80`, for the router's port opened on the workers in [step 11](#11-validate-external-web-access-via-dnat): a way in that needs no physical network.
 - The DMZ hangs from `edge-router-0` alone, on `eth3` and a subnet of its own, so everything between the DMZ and the rest of the lab crosses the edge, where the firewall of step 14 decides. The edge announces the DMZ by OSPF with the interface passive, so no hello reaches the servers.
 - The room, DMZ and services switches are Linux bridges from the default `LinuxSwitchDriver` (set up by `setup_bridge`), since the topology declares no `driver` for them. `core-sw-0` and `dist-sw-0` run the Open vSwitch image, whose entrypoint starts its daemons, and declare `OpenVSwitchDriver`, so the same `setup_bridge` goes through `ovs-vsctl` there.
 - `iperf-server-*` nodes auto-start `iperf3 -s -p 5201` on boot. No manual server startup needed.
@@ -158,7 +159,7 @@ Alternatively, if the File Manager supports zip import, you can zip the `files/`
 
 - Click **Load network conf** and select `network_conf.json`.
 - Confirm all actions succeed. This applies:
-  - External IP and DNAT on `edge-router-0 eth1`, SNAT on its `eth0`
+  - External IP and DNAT on `edge-router-0 eth1`, SNAT and the web's DNAT on its `eth0`
   - OSPF on all three routers
   - Default routes on `iperf-server-*`, `web-*`, `dns-server-0`, `user-*` nodes
   - DNS resolver (`192.168.10.15`) and search domain (`kubendt.local`) on `user-*` nodes
@@ -242,19 +243,26 @@ iperf3 -c <edge-router-0-external-ip> -p 5201 -t 5
 
 Expected: successful test, traffic forwarded through the DNAT rule on `edge-router-0 eth1`.
 
-To verify the DNAT rules are active, open the panel of `edge-router-0`, tab **State**, section **NAT rules**: the three port forwards on `eth1` and the masquerade on `eth0`. The router's shell opens FRR's container, which has no `iptables`; the rules live in the pod's network namespace and KubeNDT writes them from its toolbox.
+To verify the DNAT rules are active, open the panel of `edge-router-0`, tab **State**, section **NAT rules**: the three port forwards on `eth1`, the one on `eth0` with the masquerade of what it sends in, and the masquerade on `eth0`. The router's shell opens FRR's container, which has no `iptables`; the rules live in the pod's network namespace and KubeNDT writes them from its toolbox.
 
-### 11. Validate external web access via DNAT (optional)
+### 11. Validate external web access via DNAT
 
-From a machine on the physical network:
+The public web is published twice on `edge-router-0`, and both ways end at the same page, `web_public/index_public.html`.
+
+**Through a worker**, with the router's port opened on the cluster's nodes:
+
+- Open the panel of `edge-router-0`, tab **State**. Under **Exposed ports**, type `80` and press **Expose**.
+- The row shows the worker's address and the port the cluster picked. Open it in the browser, or `curl http://<worker-ip>:<port>`.
+
+The connection reaches the router's `eth0` on port 80 and the DNAT rule on `eth0` forwards it to `10.0.254.20:80`. A port opened this way has no login, so by default only an admin of the platform may open one (`KUBENDT_EXPOSE_PORTS`), and **close** on its row takes it away. Examples 5 and 12 declare theirs in the topology instead, and the deploy opens it.
+
+**Through the physical network** (optional, needs the external uplink), from a machine on it:
 
 ```bash
 curl http://<edge-router-0-external-ip>
 ```
 
-Expected: the HTML content from `web_public/index_public.html`, forwarded by the DNAT rule TCP 80 → `10.0.254.20:80`.
-
-The worker that runs `edge-router-0` gets no answer: the uplink is a macvlan on that worker's interface, and a macvlan does not talk to its own parent. Any other machine that reaches the address does.
+Forwarded by the DNAT rule on `eth1`, TCP 80 → `10.0.254.20:80`. The worker that runs `edge-router-0` gets no answer: the uplink is a macvlan on that worker's interface, and a macvlan does not talk to its own parent. Any other machine that reaches the address does.
 
 ### 12. Validate internet access (requires internet access from the cluster network)
 
@@ -422,6 +430,7 @@ Before loading it, note what is open: from `web-public-0`, `wget -qO- -T 5 http:
   | `forward` | 20 | The inside (`eth2`) to the internet (`eth0`) |
   | `forward` | 30 | The inside to the DMZ (`eth3`) |
   | `forward` | 40 | The outside (`eth1`) to `10.0.254.20`, TCP 80, the published web |
+  | `forward` | 45 | The cluster's side (`eth0`) to the same, for the port opened on the workers |
   | `forward` | 50, 60 | The outside to `10.0.254.10`, TCP and UDP 5201, the published iperf |
   | `input` | 10 | Loopback |
   | `input` | 20 | The replies of the router's own connections |
@@ -439,7 +448,7 @@ Before loading it, note what is open: from `web-public-0`, `wget -qO- -T 5 http:
   | 60 | The rooms to `iperf-server-1`, TCP 5201 |
   | 70 | ICMP |
 
-- What still works, from `user-0`: `nslookup web-internal`, `wget -qO- http://web-internal`, `wget -qO- http://web-public`, the iperf3 test of step 9, `ping 8.8.8.8` when the cluster has a way out, and from outside the published web and iperf of steps 10 and 11.
+- What still works, from `user-0`: `nslookup web-internal`, `wget -qO- http://web-internal`, `wget -qO- http://web-public`, the iperf3 test of step 9, `ping 8.8.8.8` when the cluster has a way out, and from outside the published web and iperf of steps 10 and 11, the web through a worker included.
 - What no longer does:
   - From `web-public-0`, the internal page and `ping -c 2 192.168.0.10`: the DMZ starts nothing toward the inside.
   - From `user-0`, `nc -z -w 3 192.168.10.20 22` now waits three seconds and fails: a port of the services that no rule names is dropped.
@@ -456,7 +465,7 @@ Notes on the rules:
 - A rule is `firewall_add_rule` with a chain (`forward`, `input` or `output`), a number and an action (`accept`, `drop` or `reject`), and what it matches: interfaces in and out, source and destination, protocol (`tcp`, `udp` or `icmp`), destination port and connection state. The chain is checked from the lowest number up and the first match decides; nothing matching, the policy does (`firewall_set_policy`). A rule sent again with the same number replaces it in place, and `firewall_remove_rule` takes it by number.
 - The number lives in the rule's iptables comment (`kubendt-30`), so a rule numbered 25 sent later lands between 20 and 30. A rule written by hand is left where it is and shows with no number.
 - The FRR image ships no `iptables`, so the node's own shell does not see these rules. **Tools**, **Network tools shell** on the router does: `iptables -S` and `nft list ruleset` read them there, and a rule can be written by hand.
-- A port forward changes the destination before the forward chain sees the packet, so rules 40 to 60 name the servers' own addresses, not the uplink's.
+- A port forward changes the destination before the forward chain sees the packet, so rules 40 to 60 name the servers' own addresses, not the uplink's or the pod's.
 - OSPF is protocol 89, not one a rule takes, so input 30 lets it in by its interface. Without that rule the edge's adjacencies go down once the dead interval passes without hellos.
 - An iptables `LOG` rule in a pod writes nothing on a usual worker, whose kernel logs netfilter for the host's namespace alone, so the counters are what tells which rule hit.
 
@@ -471,4 +480,4 @@ Notes on the rules:
 - **Internet access not working**: verify the masquerade on `edge-router-0 eth0` in **NAT rules** and that pods in the cluster can reach the internet at all; the external IP on `eth1` only matters for the DNAT tests.
 - **A path stops after step 14**: **Firewall rules** on `edge-router-0` and `svc-router-0` shows each rule with its counter; a rule that should match and stays at zero has its interfaces swapped (`in_iface` is where the packet came in) or names the address the packet had before the DNAT. Setting the policies back to `accept` opens a router while looking.
 
-> Last reviewed: 11 Dec 2026
+> Last reviewed: 16 Dec 2026

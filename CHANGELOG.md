@@ -20,10 +20,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - WireGuard on the OpenWrt router: `wg_add_interface` and `wg_add_peer`, with their removals, and the `wg_interfaces` and `wg_peers` inspections. The workers' kernel has to carry the `wireguard` module.
 - Firewall rules on an OpenWrt router are rules of its own firewall, nftables, at the head of its chains, with counters its reloads do not empty.
 - Example 6 ends with a DHCP pool and a DNS server on a VyOS router, a host that takes its address from it and names for the lab.
+- A node's port opened on the workers, on a port the cluster picks, from its panel, `POST /pods/expose/{namespace}/{pod}` or `expose` in the topology. Admins only unless `KUBENDT_EXPOSE_PORTS` says otherwise, up to `KUBENDT_QUOTA_EXPOSED_PORTS` per namespace.
+- `enable_dnat` on a node's own `eth0`, so a router's exposed port reaches a server behind it. Examples 4, 5 and 12 gain a step that opens a page of theirs in the browser.
 
 ### Changed
 
 - Examples 8 to 11 name only the links that matter and mark their LANs and zones with annotations.
+- The backend's ClusterRole lists `services`, for the ports opened on the workers.
+- Example 5's two routers are nodes of their own, `edge-router` and `inet-router`, no longer two replicas of `router`.
 
 ### Fixed
 

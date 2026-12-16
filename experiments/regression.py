@@ -134,6 +134,28 @@ def answered(ns, pod, ip, port):
         return bool(m) and int(m.group(1)) <= 1, out[-120:]
     return f
 
+def open_port(ex, pod, port):
+    """Open a pod's TCP port on the workers. Returns (worker, port) or None."""
+    st, r = api("POST", f"/pods/expose/{ex.ns}/{pod}", body={"port": port})
+    ok = st == 200 and isinstance(r, dict) and bool(r.get("nodePort")) and bool(r.get("host"))
+    ex.check(f"{pod} opens its port {port} on the workers", ok, r if not ok else "")
+    return (r["host"], r["nodePort"]) if ok else None
+
+def declared_port(ex, pod, port):
+    """The port a node's `expose` had the deploy open. Returns (worker, port) or None."""
+    st, r = api("GET", f"/pods/{ex.ns}")
+    rows = next((p.get("exposed") or [] for p in (r.get("pods") or []) if p["name"] == pod), []) if st == 200 and isinstance(r, dict) else []
+    row = next((e for e in rows if e.get("port") == port and e.get("nodePort") and e.get("host")), None)
+    ex.check(f"the deploy opened {pod}'s declared port {port} on the workers", bool(row), rows if not row else "")
+    return (row["host"], row["nodePort"]) if row else None
+
+def worker_page(at, word="<", scheme="http"):
+    """What a port opened on the workers serves, fetched from this machine."""
+    def f():
+        p = subprocess.run(["curl", "-s", "-k", "-L", "-m", "5", f"{scheme}://{at[0]}:{at[1]}/"], capture_output=True, text=True)
+        return p.returncode == 0 and word in p.stdout, (p.stdout or p.stderr)[:200] or f"curl rc {p.returncode}"
+    return f
+
 def external(uplink, port=80, answer=False):
     """From outside an uplink: the published web's page, a connect to another
     published port, or with answer any reply at once, a refusal included."""
@@ -487,7 +509,7 @@ def ex4_firewall(ex, d):
         got = rows(pod, chain)
         return any(r.get("rule") == rule and int(r.get("packets") or 0) > 0 for r in got), got
     tens = lambda n: [str(10 * i) for i in range(1, n + 1)]
-    sets = (("edge-router-0", "forward", tens(6)), ("edge-router-0", "input", tens(4)), ("svc-router-0", "forward", tens(7)))
+    sets = (("edge-router-0", "forward", ["10", "20", "30", "40", "45", "50", "60"]), ("edge-router-0", "input", tens(4)), ("svc-router-0", "forward", tens(7)))
 
     ok, det, w = retry(page("web-public-0", "http://192.168.10.20/"), 60); ex.check("web-public reaches web-internal, no firewall yet", ok, det, w)
     ok, det, w = retry(ping(ns, "web-public-0", "192.168.0.10"), 60); ex.check("web-public pings user-0, no firewall yet", ok, det, w)
@@ -504,6 +526,10 @@ def ex4_firewall(ex, d):
         ok, det, w = retry(external(uplink, 5201), 30); ex.check("the published iperf port connects from outside, no firewall yet", ok, det, w)
     else:
         ex.note("EXTERNAL_FROM unset, the published web is not reached from outside")
+    # README step 11: the same web through a worker, by the edge's forward on eth0.
+    worker = open_port(ex, "edge-router-0", 80)
+    if worker:
+        ok, det, w = retry(worker_page(worker, "Hello from public"), 30); ex.check("the published web answers on a worker's port, no firewall yet", ok, det, w)
 
     configure(ex, f"{d}/network_conf_firewall.json", label="configure (firewall on edge-router and svc-router)")
     for pod, chain, want in sets:
@@ -523,6 +549,9 @@ def ex4_firewall(ex, d):
     if outside:
         ok, det, w = retry(external(uplink), 60); ex.check("the published web still answers from outside (edge 40)", ok, det, w)
         ok, det, w = retry(external(uplink, 5201), 30); ex.check("the published iperf port still connects from outside (edge 50)", ok, det, w)
+    if worker:
+        ok, det, w = retry(worker_page(worker, "Hello from public"), 30); ex.check("the published web still answers on the worker's port (edge 45)", ok, det, w)
+        ok, det = counted("edge-router-0", "forward", "45"); ex.check("edge-router counted it (forward 45)", ok, det)
     ok, det = counted("edge-router-0", "forward", "30"); ex.check("edge-router counted the inside's connections to the dmz (forward 30)", ok, det)
     ok, det = counted("svc-router-0", "forward", "50"); ex.check("svc-router counted the users' connections to web-internal (forward 50)", ok, det)
 
@@ -537,6 +566,8 @@ def ex4_firewall(ex, d):
             ok, det, w = retry(ping(ns, "user-0", "8.8.8.8"), 60); ex.check("user-0 reaches the internet after the edge's restart (snat)", ok, det, w)
         if outside:
             ok, det, w = retry(external(uplink), 90); ex.check("the published web answers from outside after the edge's restart", ok, det, w)
+        if worker:
+            ok, det, w = retry(worker_page(worker, "Hello from public"), 90); ex.check("the published web answers on the same worker's port after the edge's restart", ok, det, w)
 
 def ex4():
     d = f"{EX}/4-test-medium-allfeatures"; ex = Example("4-test-medium-allfeatures", "allfeatures"); setup(ex)
@@ -659,8 +690,18 @@ def ex5():
                 evidence(ex, [ue, "gnb-0", "air-0", "amf-0", "smf-0", "upf-0"])
         # Restart a node without 5G session state. Restarting amf-0 drops the NGAP
         # association and strands the UE with a tunnel the gNB no longer knows.
+        # README step 9: the WebUI through a worker, by the port the topology declares
+        # on the edge router and its forward on eth0.
+        worker = declared_port(ex, "edge-router-0", 9999)
+        if worker:
+            ok, det, w = retry(worker_page(worker), 90); ex.check("the WebUI answers on a worker's port", ok, det, w)
+        st, r = api("GET", f"/state/{ex.ns}")
+        rows = [o for o in (r.get("objects") or []) if o.get("kind") == "Service"] if st == 200 and isinstance(r, dict) else []
+        ex.check("the state page lists the port's Service and nothing left over", len(rows) == 1 and rows[0].get("role") == "exposed-port" and rows[0].get("node") == "edge-router" and not rows[0].get("orphan"), rows or r)
         if restart(ex, "webui-0"):
             ok, det, w = retry(ping(ex.ns, "webui-0", "10.5.3.1"), 90); ex.check("webui-0 ping its gateway after restart (replay)", ok, det, w)
+            if worker:
+                ok, det, w = retry(worker_page(worker), 120); ex.check("the WebUI answers on the worker's port after its restart", ok, det, w)
     teardown(ex); return ex
 
 def wait_vyos_api(ex, pods, timeout=120):
@@ -1227,11 +1268,23 @@ def ex12():
         ok, det, w = retry(ping(ex.ns, "staff-0", node), 30); ex.check("staff still gets out", ok, det, w)
         ok, det, w = retry(inspect_row(ex.ns, "office-0", "firewall_rules", chain="forward", rule="30", action="accept"), 30); ex.check("the office lists the user's rule", ok, det, w)
         ok, det, w = retry(inspect_row(ex.ns, "office-0", "firewall_rules", chain="forward", rule="policy", family="4", action="drop"), 30); ex.check("and a policy of drop on what crosses it", ok, det, w)
+        # README step 9: the router's web interface and the office's web through a
+        # worker, by the two ports the topology declares, once the router lets them in on eth0.
+        worker, public = declared_port(ex, "office-0", 80), declared_port(ex, "office-0", 8080)
+        if worker and public:
+            ok, det = worker_page(worker, "LuCI")(); ex.check("the office router's web interface stays shut on the worker's port without its rule", not ok, det)
+            ok, det = worker_page(public, "Office web")(); ex.check("and so does the office's web on the second port", not ok, det)
+            configure(ex, f"{d}/network_conf_expose.json", label="configure (the web interface and the public web let in on eth0)")
+            ok, det, w = retry(worker_page(worker, "LuCI"), 30); ex.check("the web interface answers on its port with the rule", ok, det, w)
+            ok, det, w = retry(worker_page(public, "Office web"), 30); ex.check("and the office's web on the second, by the forward on eth0", ok, det, w)
         if restart(ex, "office-0"):
             ok, det, w = retry(web("user-pc-0", "http://intranet.office.example", "Intranet"), 240); ex.check("the user's tunnel is back after the office's restart (replay), called by its keepalive", ok, det, w)
             ok, det, w = retry(web("admin-pc-0", "http://web-admin.office.example:8080", "Web management"), 120); ex.check("and the admin's", ok, det, w)
             ok, det, w = retry(shut("user-pc-0", "http://10.20.20.10:8080"), 30); ex.check("the user is still out of the management VLAN", ok, det, w)
             ok, det, w = retry(web("user-pc-0", "http://198.51.100.2", "Office web"), 60); ex.check("the public web answers after it", ok, det, w)
+            if worker and public:
+                ok, det, w = retry(worker_page(worker, "LuCI"), 60); ex.check("and the router's web interface on the same worker's port", ok, det, w)
+                ok, det, w = retry(worker_page(public, "Office web"), 60); ex.check("and the office's web on its own", ok, det, w)
         if restart(ex, "user-home-0"):
             ok, det, w = retry(web("user-pc-0", "http://10.20.10.10", "Intranet"), 240); ex.check("the user's tunnel is back after its home router's restart, through a NAT that forgot it", ok, det, w)
             ok, det, w = retry(web("user-pc-0", "http://192.168.1.10", "NAS"), 180); ex.check("and its home's NAS still answers at home", ok, det, w)
@@ -1306,6 +1359,17 @@ def users():
         st, r = share("editor"); ex.check("bob raised to editor", st == 200, r)
         ok, det, w = retry(lambda: (level_of() == "editor", level_of()), 30, every=2); ex.check("bob sees it as an editor", ok, det, w)
         st, r = b.api("POST", f"/network/configure/{ns}", body=conf); ex.check("an editor configures", st == 200 and r.get("failures") == 0, r if st != 200 else "")
+        # A port on the workers has no login, so it is the admins' unless the platform says otherwise.
+        port = {"port": 80}
+        st, r = b.api("POST", f"/pods/expose/{ns}/pc-0", body=port); ex.check("an editor opens no port on the workers", st == 403 and code(r) == "EXPOSE_REFUSED", r)
+        st, r = a.api("POST", f"/pods/expose/{ns}/pc-0", body=port); ex.check("nor does the namespace's owner", st == 403 and code(r) == "EXPOSE_REFUSED", r)
+        st, r = b.api("GET", f"/pods/{ns}"); ex.check("and the pods' listing tells them so", st == 200 and r.get("exposePorts") is False, r if st != 200 else r.get("exposePorts"))
+        st, r = a.api("POST", f"/network/modify-network/{ns}", body={"add": {"nodes": [{"name": "srv", "image": "alpine:3.24.2", "type": "host", "expose": [port]}]}})
+        ex.check("a node that declares a port is refused to them too, and nothing is made", st == 403 and code(r) == "EXPOSE_REFUSED" and "srv-0" not in C.kubectl(["-n", ns, "get", "pods", "--no-headers"])[1], r)
+        st, r = api("POST", f"/pods/expose/{ns}/pc-0", body=port); ex.check("an admin opens one", st == 200 and bool(r.get("nodePort")), r)
+        st, r = b.api("GET", f"/pods/{ns}"); seen = next((p.get("exposed") for p in (r.get("pods") or []) if p["name"] == "pc-0"), None) if st == 200 else None
+        ex.check("which the editor sees", bool(seen) and seen[0]["port"] == 80, seen)
+        st, r = b.api("DELETE", f"/pods/expose/{ns}/pc-0/80"); ex.check("and may close", st == 200, r)
         st, r = b.api("PUT", f"/namespaces/access/{ns}", body={"owner": bob, "guests": {}}); ex.check("an editor does not share or take the namespace", st == 403, r)
         st, r = b.api("DELETE", f"/namespaces/{ns}"); ex.check("nor deletes it", st == 403, r)
         st, r = b.api("GET", f"/state/{ns}"); ex.check("nor opens its state", st == 403, r)

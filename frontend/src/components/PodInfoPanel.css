@@ -192,6 +192,74 @@
   text-decoration: underline;
 }
 
+/* The pod's ports opened on the workers, a group of the State tab: one row
+   per port and the form that opens one. */
+.exposed-port,
+.exposed-port-form {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  font-size: 0.82rem;
+}
+
+.exposed-port {
+  flex-wrap: wrap;
+}
+
+.exposed-port-name {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.exposed-port a {
+  color: var(--primary);
+}
+
+.exposed-port .pod-value-more {
+  margin-left: auto;
+}
+
+.exposed-port-input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  font: inherit;
+  color: var(--text-body);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.exposed-port-input:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+
+.exposed-port-protocol,
+.exposed-port-open {
+  flex: 0 0 auto;
+}
+
+.exposed-port-open:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* The Summary's line of open ports stays on one line. */
+.pod-value-exposed {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.exposed-port-error {
+  margin: 0;
+  padding: 0.4rem 0.55rem;
+}
+
 /* Subtle group divider inside the panel body (replaces the default black <hr>). */
 .pod-body hr {
   border: none;

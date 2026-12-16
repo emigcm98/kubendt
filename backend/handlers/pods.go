@@ -41,6 +41,12 @@ func ListPods(c *gin.Context) {
 		}
 	}
 
+	// A backend whose role cannot list Services yet still lists the pods.
+	exposed, err := helpers.ExposedPorts(namespace)
+	if err != nil {
+		applog.Debugf("%v", err)
+	}
+
 	var podList []map[string]interface{}
 	for _, pod := range pods.Items {
 		createdAt := pod.CreationTimestamp.Time
@@ -108,10 +114,17 @@ func ListPods(c *gin.Context) {
 				podInfo["recoveryError"] = why
 			}
 		}
+		if ports := exposed[name]; len(ports) > 0 {
+			for i := range ports {
+				ports[i].Host = pod.Status.HostIP
+			}
+			podInfo["exposed"] = ports
+		}
 		podList = append(podList, podInfo)
 	}
 
-	c.JSON(http.StatusOK, gin.H{"pods": podList})
+	// exposePorts tells the panel whether this account may open one.
+	c.JSON(http.StatusOK, gin.H{"pods": podList, "exposePorts": mayExpose(c) == nil && mayEdit(c, namespace)})
 }
 
 func RestartPod(c *gin.Context) {

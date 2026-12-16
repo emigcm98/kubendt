@@ -299,6 +299,34 @@ func TestVyOSNAT66(t *testing.T) {
 	}
 }
 
+// A forward on the guest's cluster interface brings a source rule that
+// masquerades what it sends to the server, and takes it when it goes.
+func TestVyOSForwardOnTheClusterInterface(t *testing.T) {
+	var d VyOSRouterDriver
+	on := d.EnableDNAT("eth0", 8080, "10.0.8.10", 80, "tcp", false)
+	in := "set nat source rule " + vyosNATRuleNum("eth08080tcp", 1000) + " "
+	want := []string{in + "destination address 10.0.8.10", in + "protocol tcp", in + "destination port 80", in + "translation address masquerade"}
+	if len(on) != 9 {
+		t.Fatalf("a forward on eth0 is the forward and its masquerade: %v", on)
+	}
+	for i, w := range want {
+		if on[5+i][0] != w {
+			t.Errorf("line %d: got %q, want %q", 5+i, on[5+i][0], w)
+		}
+	}
+	off := d.DisableDNAT("eth0", 8080, "10.0.8.10", 80, "tcp", false)
+	if len(off) != 2 || off[1][0] != "delete nat source rule "+vyosNATRuleNum("eth08080tcp", 1000) {
+		t.Errorf("removed, the masquerade goes with it: %v", off)
+	}
+	if other := d.EnableDNAT("eth1", 8080, "10.0.8.10", 80, "tcp", false); len(other) != 5 {
+		t.Errorf("a forward on a link masquerades nothing: %v", other)
+	}
+	// Its numbers stay clear of the ones SNAT takes in the same tree.
+	if n := vyosNATRuleNum("eth08080tcp", 1000); len(n) != 4 {
+		t.Errorf("rule number %s is in the range of the interfaces' masquerades", n)
+	}
+}
+
 func TestVyOSNAT64(t *testing.T) {
 	var d VyOSRouterDriver
 	if got := d.NAT64Enable("64:ff9b::/96", "172.22.19.0/24"); len(got) != 3 || got[0][0] != "set nat64 source rule 1 source prefix 64:ff9b::/96" || got[1][0] != "set nat64 source rule 1 translation pool 1 address 172.22.19.0/24" || got[2][0] != "set nat64 source rule 1 translation pool 1 port 1024-32767" {

@@ -2716,6 +2716,133 @@
                 }
             }
         },
+        "/pods/expose/{namespace}/{podName}": {
+            "post": {
+                "description": "Makes a NodePort Service for one port of the pod, on a port the cluster picks, so a browser or a client outside the cluster reaches it at any worker's address. The port has no login: KUBENDT_EXPOSE_PORTS says who may open one (admins by default, `EXPOSE_REFUSED` otherwise) and KUBENDT_QUOTA_EXPOSED_PORTS how many a namespace may hold (`QUOTA_EXCEEDED`). Opening a port that is already open answers it again.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "pods"
+                ],
+                "summary": "Open a port of a pod on the workers",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Namespace name",
+                        "name": "namespace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Pod name",
+                        "name": "podName",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Port and protocol",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.ExposeSpec"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.ExposedPort"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/pods/expose/{namespace}/{podName}/{port}": {
+            "delete": {
+                "description": "Deletes the Service that opened the port. A port that is not open is no error.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "pods"
+                ],
+                "summary": "Close a port of a pod opened on the workers",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Namespace name",
+                        "name": "namespace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Pod name",
+                        "name": "podName",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "The pod's port",
+                        "name": "port",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "tcp (default) or udp",
+                        "name": "protocol",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.MessageResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/pods/inspect/{namespace}/{podName}": {
             "get": {
                 "description": "Runs one live read of the pod's driver, named by `what` (routes, neighbors, nat_rules, firewall_rules, bridge_fdb, ospf_neighbors, ospf_interfaces, ospf6_neighbors, rip_routes, bgp_summary, isis_neighbors, as GET /drivers lists them per capability), and returns its rows with their columns. Without `what` it lists the inspections the pod's driver offers. Nothing of it goes to the history.",
@@ -5427,6 +5554,45 @@
                 }
             }
         },
+        "types.ExposeSpec": {
+            "type": "object",
+            "properties": {
+                "port": {
+                    "type": "integer",
+                    "example": 80
+                },
+                "protocol": {
+                    "description": "tcp when empty.",
+                    "type": "string",
+                    "enum": [
+                        "tcp",
+                        "udp"
+                    ],
+                    "example": "tcp"
+                }
+            }
+        },
+        "types.ExposedPort": {
+            "type": "object",
+            "properties": {
+                "host": {
+                    "type": "string",
+                    "example": "10.0.0.21"
+                },
+                "nodePort": {
+                    "type": "integer",
+                    "example": 31742
+                },
+                "port": {
+                    "type": "integer",
+                    "example": 80
+                },
+                "protocol": {
+                    "type": "string",
+                    "example": "tcp"
+                }
+            }
+        },
         "types.FileEntry": {
             "type": "object",
             "properties": {
@@ -7378,6 +7544,13 @@
                         "type": "string"
                     }
                 },
+                "expose": {
+                    "description": "Expose opens these ports of every replica on the workers, each on a\nport the cluster picks. Whoever reaches a worker reaches them, so the\ndeploy is refused for an account that may not open ports.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.ExposeSpec"
+                    }
+                },
                 "icon": {
                     "description": "Icon is the drawing the graph shows the node with, by name from\nGET /network/node-icons. Without it the node's type decides.",
                     "type": "string",
@@ -7602,6 +7775,13 @@
                 "driver": {
                     "type": "string",
                     "example": "frr-router"
+                },
+                "exposed": {
+                    "description": "Exposed lists the pod's ports open on the workers.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.ExposedPort"
+                    }
                 },
                 "image": {
                     "type": "string",
@@ -7936,6 +8116,11 @@
         "types.PodsListResponse": {
             "type": "object",
             "properties": {
+                "exposePorts": {
+                    "description": "ExposePorts says whether the account asking may open a port of a pod\nof this namespace on the workers.",
+                    "type": "boolean",
+                    "example": false
+                },
                 "pods": {
                     "type": "array",
                     "items": {

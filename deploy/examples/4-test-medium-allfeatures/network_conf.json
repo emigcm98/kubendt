@@ -36,6 +36,14 @@
           "internalPort": 80,
           "protocol": "tcp"
         },
+        {
+          "type": "enable_dnat",
+          "iface": "eth0",
+          "externalPort": 80,
+          "internalIP": "10.0.254.20",
+          "internalPort": 80,
+          "protocol": "tcp"
+        },
         { "type": "ospf_set_router_id", "router_id": "10.0.255.254" },
         { "type": "ospf_passive_default" },
         { "type": "ospf_no_passive", "iface": "eth2" },

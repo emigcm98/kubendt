@@ -133,11 +133,16 @@ type PodInfo struct {
 	// with why in recoveryError. A Restart of the pod tries again.
 	Recovery      string `json:"recovery,omitempty" example:"failed"`
 	RecoveryError string `json:"recoveryError,omitempty"`
+	// Exposed lists the pod's ports open on the workers.
+	Exposed []ExposedPort `json:"exposed,omitempty"`
 }
 
 // PodsListResponse is returned by GET /pods/:namespace.
 type PodsListResponse struct {
 	Pods []PodInfo `json:"pods"`
+	// ExposePorts says whether the account asking may open a port of a pod
+	// of this namespace on the workers.
+	ExposePorts bool `json:"exposePorts" example:"false"`
 }
 
 // PodInterfaceEntry holds one interface entry returned by GET /pods/ips/:ns/:pod.

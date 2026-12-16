@@ -85,9 +85,9 @@ var (
 // roleRank orders the rows the way a namespace is read: what the lab is,
 // then what the platform keeps about it.
 var roleRank = map[string]int{
-	"namespace": 0, "node": 1, "pod": 2, "topology": 3, "env": 4,
-	"file": 5, "folder": 6, "mount": 7, "history": 8, "layout": 9, "layout-attic": 10,
-	"lock": 11, "claim": 11, "iface-counts": 12, "limits": 13, "user": 14, "token": 15, "session-key": 16,
+	"namespace": 0, "node": 1, "pod": 2, "topology": 3, "exposed-port": 4, "env": 5,
+	"file": 6, "folder": 7, "mount": 8, "history": 9, "layout": 10, "layout-attic": 11,
+	"lock": 12, "claim": 12, "iface-counts": 13, "limits": 14, "user": 15, "token": 16, "session-key": 17,
 }
 
 func rankOf(role string) int {
@@ -257,6 +257,17 @@ func listStateObjects(namespace string, underLock bool) ([]StateObject, error) {
 		}
 	}
 
+	// A ClusterRole from before the exposed ports may not list Services.
+	services, err := exposeServices(namespace).List(ctx, metav1.ListOptions{LabelSelector: exposedPodLabel})
+	if err != nil && !apierrors.IsForbidden(err) {
+		return nil, fmt.Errorf("could not list the Services of %s: %w", namespace, err)
+	}
+	if services != nil {
+		for i := range services.Items {
+			rows = append(rows, serviceRow(&services.Items[i]))
+		}
+	}
+
 	cms, err := stateConfigMaps(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("could not list the ConfigMaps of %s: %w", namespace, err)
@@ -348,8 +359,8 @@ func (l labShape) gone(pod string) bool {
 }
 
 // markOrphans says which rows are left over, by what the platform's own
-// operations do: deleting a node or scaling it down takes the Topology and
-// the history of each pod with it. An expired Lease is marked on its own row,
+// operations do: deleting a node or scaling it down takes the Topology, the
+// history and the exposed ports of each pod with it. An expired Lease is marked on its own row,
 // and the layout the attic keeps is marked as what it is, kept.
 func markOrphans(rows []StateObject, lab labShape) {
 	for i := range rows {
@@ -361,6 +372,10 @@ func markOrphans(rows []StateObject, lab labShape) {
 			}
 		case "history":
 			if pod := r.Labels[historyPodLabel]; pod != "" && lab.gone(pod) {
+				r.Orphan = "no node of the lab has the pod " + pod
+			}
+		case "exposed-port":
+			if pod := r.Labels[exposedPodLabel]; pod != "" && lab.gone(pod) {
 				r.Orphan = "no node of the lab has the pod " + pod
 			}
 		case "layout-attic":
@@ -378,6 +393,20 @@ func markOrphans(rows []StateObject, lab labShape) {
 				r.Orphan = "left behind, the namespace " + kept + " exists again"
 			}
 		}
+	}
+}
+
+// serviceRow is a port of a pod opened on the workers.
+func serviceRow(svc *corev1.Service) StateObject {
+	pod := svc.Labels[exposedPodLabel]
+	var parts []string
+	for _, p := range svc.Spec.Ports {
+		parts = append(parts, fmt.Sprintf("%d/%s of %s on the workers' %d", p.Port, strings.ToLower(string(p.Protocol)), pod, p.NodePort))
+	}
+	return StateObject{
+		Kind: "Service", Name: svc.Name, Namespace: svc.Namespace, Role: "exposed-port", Node: nodeOfPod(pod),
+		Detail: strings.Join(parts, ", "), Size: jsonSize(svc),
+		CreatedAt: stamp(svc.CreationTimestamp), ResourceVersion: svc.ResourceVersion, Labels: svc.Labels,
 	}
 }
 
@@ -585,6 +614,9 @@ func GetStateObject(namespace, kind, name string) (map[string]any, string, error
 	case "limitrange":
 		obj, err = stateLimitRanges(namespace).Get(ctx, name, metav1.GetOptions{})
 		typed = "LimitRange"
+	case "service":
+		obj, err = exposeServices(namespace).Get(ctx, name, metav1.GetOptions{})
+		typed = "Service"
 	case "topology":
 		var u *unstructured.Unstructured
 		u, err = stateTopologies(namespace).Get(ctx, name, metav1.GetOptions{})
@@ -680,6 +712,8 @@ func DeleteStateOrphan(namespace, kind, name string) (StateObject, error) {
 		err = stateConfigMaps(namespace).Delete(ctx, name, opts)
 	case "Lease":
 		err = stateLeases(namespace).Delete(ctx, name, opts)
+	case "Service":
+		err = exposeServices(namespace).Delete(ctx, name, opts)
 	default:
 		return StateObject{}, ErrNotOrphan
 	}

@@ -80,7 +80,9 @@ const NODE_SPEC_FIELDS = new Set([
   'terminationGracePeriodSeconds',
   'nodeSelector',
   'nodeName',
+  'expose',
 ]);
+const EXPOSE_SPEC_FIELDS = new Set(['port', 'protocol']);
 const LINK_SPEC_FIELDS = new Set([
   'localIntf',
   'node',
@@ -206,6 +208,20 @@ const validateNodeSpecFields = (node, label) => {
         throw new Error(`${ml}: 'mountTo' must be a non-empty string.`);
       if (m.sensitive !== undefined && typeof m.sensitive !== 'boolean') {
         throw new Error(`${ml}: 'sensitive' must be a boolean.`);
+      }
+    });
+  }
+  if (node.expose !== undefined && node.expose !== null) {
+    if (!Array.isArray(node.expose)) throw new Error(`${label}: 'expose' must be an array.`);
+    node.expose.forEach((e, ei) => {
+      const el = `${label}.expose[${ei}]`;
+      if (!isPlainObject(e)) throw new Error(`${el}: must be an object.`);
+      ensureAllowedFields(e, EXPOSE_SPEC_FIELDS, el);
+      if (!Number.isInteger(e.port) || e.port < 1 || e.port > 65535) {
+        throw new Error(`${el}: 'port' must be a number from 1 to 65535.`);
+      }
+      if (e.protocol !== undefined && !['tcp', 'udp'].includes(String(e.protocol).toLowerCase())) {
+        throw new Error(`${el}: 'protocol' must be tcp or udp.`);
       }
     });
   }

@@ -68,6 +68,7 @@ Who reaches what once everything is applied:
 - `network_conf_vpn.json`: the WireGuard interface of the office's router and its two peers
 - `network_conf_connect.json`: `wg-quick up wg0` on both PCs, for whoever does not type it
 - `network_conf_firewall.json`: the office's rules, who crosses to where and what its router takes from outside, and two rules on each home router that close it to the provider's side
+- `network_conf_expose.json`: what lets the office router's web interface and the office's public web in from the cluster's side, for the last step
 
 Apply them in that order. The keys in these files are the example's own, written down so that it is the same on every deploy; they open nothing else.
 
@@ -103,6 +104,8 @@ Create a namespace (e.g. `home-office` or any name you prefer).
 - Click **Import topology**.
 - Select `topology-network-test-home-office.json`.
 - Wait until the twelve nodes are running. The two PCs take a little longer, they install their VPN client first.
+
+The topology asks for ports 80 and 8080 of `office` opened on the workers (`"expose": [{ "port": 80 }, { "port": 8080 }]`), for the last step. By default only an admin of the platform may do that (`KUBENDT_EXPOSE_PORTS`), and any other account gets the import refused with `EXPOSE_REFUSED`: delete the `expose` block of `office` and import again, every step but the last works without it.
 
 ### 4. The homes and the office
 
@@ -177,6 +180,17 @@ Create a namespace (e.g. `home-office` or any name you prefer).
 - From `user-pc`, the public web still answers on `http://198.51.100.2`, and the router's own web interface no longer does: `nc -z -w 3 198.51.100.2 443` connected before and now waits its three seconds out.
 - Panel of `office`, **State**, **Firewall rules**: the numbered rules of the forward chain with what each has let through, the policy with what it dropped, and below them the rules the router's firewall has of its own.
 
+### 9. Two pages in your browser
+
+The topology declares two ports on `office`, so the deploy opened both on the workers: 80, where OpenWrt's own web interface, LuCI, listens, and 8080, which nothing answers yet. The router has kept both shut all along, since it rejects what comes in from the cluster's network.
+
+- Open the panel of `office`, tab **State**. Under **Exposed ports**, the rows of `80/tcp` and `8080/tcp` show a worker's address and the port the cluster picked for each. Open them: nothing answers.
+- Load `network_conf_expose.json`. Rule 40 of `office`'s input chain accepts TCP 80 on `eth0`, the pod's own interface. A port forward on `eth0` sends 8080 to the public web, `10.20.30.10:80`, and rule 45 of the forward chain lets it through, as rule 40 did for what comes from the provider.
+- Open the address of `80/tcp` again: LuCI's login, user `root` with no password.
+- Open the address of `8080/tcp`: the office's public web, the page the homes see on `198.51.100.2`.
+
+Neither port has a login of KubeNDT's in front of it, and from here on whoever reaches a worker reaches the router as root. When done, **close** on a row takes its port away, and typing the port and pressing **Expose** would open it again.
+
 ## Experiments
 
 - **A third person.** Make a key pair on any node that has the tools (`wg genkey | tee key | wg pubkey`), add a peer on `office` with the public one and `10.8.0.4/32`, and a rule for that address between 30 and 40. Until the rule is there the tunnel comes up and nothing crosses: the policy drops it.
@@ -188,6 +202,7 @@ Create a namespace (e.g. `home-office` or any name you prefer).
 
 ## Troubleshooting
 
+- The import is refused with `EXPOSE_REFUSED`: the account may not open ports on the workers. Import as an admin, or without the `expose` block of `office`.
 - A PC is not Ready: it is still installing `wireguard-tools`, or the cluster's pods have no way out to Alpine's packages. Its log says which.
 - `wg-quick up wg0` says the device type is unknown: the worker's kernel has no `wireguard` module.
 - The tunnel is up and nothing answers: **WireGuard peers** on `office` shows whether that peer has a handshake. With none, the keys of the file and of the peer do not match, or the PC has no way to `198.51.100.2`; with one, look at **Firewall rules**.
@@ -195,4 +210,4 @@ Create a namespace (e.g. `home-office` or any name you prefer).
 - A server does not start: it waits for the address of its management leg before nginx listens on it. `ip addr` on the server shows whether `eth2` has it.
 - `staff` gets no address: the switch's ports are not in their VLANs yet, or the pool is not on `eth2.10`. **VLAN ports** on `switch` and **DHCP leases** on `office` show which.
 
-> Last reviewed: 14 Dec 2026
+> Last reviewed: 16 Dec 2026

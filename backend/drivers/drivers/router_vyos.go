@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"kubendt/actions"
 	"kubendt/capabilities"
 	drivers_meta "kubendt/drivers/meta"
 	"kubendt/executor"
@@ -459,24 +460,50 @@ func (VyOSRouterDriver) DisableSNAT(iface string, v6 bool) [][]string {
 	}
 }
 
+// vyosNATIn is the source rule that goes with a port forward on the guest's
+// cluster interface: what is forwarded to that address and port leaves
+// masqueraded, so the server behind answers through the router and not
+// through its own pod interface. VyOS has no match for "came in forwarded",
+// so the rule takes every connection to that address and port.
+func vyosNATIn(key string, v6 bool) string {
+	return vyosNAT(v6) + " source rule " + vyosNATRuleNum(key, 1000)
+}
+
 // EnableDNAT configures DNAT port-forwarding on VyOS.
 func (VyOSRouterDriver) EnableDNAT(iface string, externalPort int, internalIP string, internalPort int, protocol string, v6 bool) [][]string {
-	rule := vyosNATRuleNum(fmt.Sprintf("%s%d%s", iface, externalPort, protocol), 200)
-	p := "set " + vyosNAT(v6) + " destination rule " + rule + " "
-	return [][]string{
+	key := fmt.Sprintf("%s%d%s", iface, externalPort, protocol)
+	p := "set " + vyosNAT(v6) + " destination rule " + vyosNATRuleNum(key, 200) + " "
+	cmds := [][]string{
 		{p + "inbound-interface name " + iface},
 		{p + "protocol " + protocol},
 		{p + "destination port " + strconv.Itoa(externalPort)},
 		{p + "translation address " + internalIP},
 		{p + "translation port " + strconv.Itoa(internalPort)},
 	}
+	if iface == actions.ProtectedInterface {
+		in := "set " + vyosNATIn(key, v6) + " "
+		to := "destination address " + internalIP
+		if v6 {
+			to = "destination prefix " + internalIP + "/128"
+		}
+		cmds = append(cmds, [][]string{
+			{in + to},
+			{in + "protocol " + protocol},
+			{in + "destination port " + strconv.Itoa(internalPort)},
+			{in + "translation address masquerade"},
+		}...)
+	}
+	return cmds
 }
 
 // DisableDNAT removes a DNAT rule on VyOS.
 func (VyOSRouterDriver) DisableDNAT(iface string, externalPort int, internalIP string, internalPort int, protocol string, v6 bool) [][]string {
-	return [][]string{
-		{"delete " + vyosNAT(v6) + " destination rule " + vyosNATRuleNum(fmt.Sprintf("%s%d%s", iface, externalPort, protocol), 200)},
+	key := fmt.Sprintf("%s%d%s", iface, externalPort, protocol)
+	cmds := [][]string{{"delete " + vyosNAT(v6) + " destination rule " + vyosNATRuleNum(key, 200)}}
+	if iface == actions.ProtectedInterface {
+		cmds = append(cmds, []string{"delete " + vyosNATIn(key, v6)})
 	}
+	return cmds
 }
 
 // GetSNATInterfaces returns the interfaces with an active MASQUERADE rule.
@@ -1006,7 +1033,7 @@ func (d *VyOSRouterDriver) NATRules(namespace, pod string) (capabilities.Rows, e
 			for _, n := range nums {
 				rule, _ := rules[n].(map[string]interface{})
 				var parts []string
-				for _, path := range [][]string{{"inbound-interface", "name"}, {"outbound-interface", "name"}, {"source", "address"}, {"source", "prefix"}, {"protocol"}, {"destination", "port"}, {"translation", "address"}, {"translation", "port"}} {
+				for _, path := range [][]string{{"inbound-interface", "name"}, {"outbound-interface", "name"}, {"source", "address"}, {"source", "prefix"}, {"protocol"}, {"destination", "address"}, {"destination", "prefix"}, {"destination", "port"}, {"translation", "address"}, {"translation", "port"}} {
 					if v, ok := cfgLeaf(rule, path...); ok {
 						parts = append(parts, strings.Join(path, " ")+" "+v)
 					}

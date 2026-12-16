@@ -76,7 +76,7 @@
       ]
     },
     {
-      "pod": "router-0",
+      "pod": "edge-router-0",
       "actions": [
         {
           "type": "replace_ip",
@@ -92,13 +92,21 @@
           "protocol": "tcp"
         },
         {
+          "type": "enable_dnat",
+          "iface": "eth0",
+          "externalPort": 9999,
+          "internalIP": "10.5.3.10",
+          "internalPort": 9999,
+          "protocol": "tcp"
+        },
+        {
           "type": "set_default_route",
           "gateway": "10.5.254.2"
         }
       ]
     },
     {
-      "pod": "router-1",
+      "pod": "inet-router-0",
       "actions": [
         {
           "type": "enable_snat",

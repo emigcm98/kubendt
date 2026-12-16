@@ -137,6 +137,39 @@ func swaggerGetNamespaceOperation() {}
 //	@Router       /pods/{namespace} [get]
 func swaggerListPods() {}
 
+// swaggerExposePodPort godoc
+//
+//	@Summary      Open a port of a pod on the workers
+//	@Description  Makes a NodePort Service for one port of the pod, on a port the cluster picks, so a browser or a client outside the cluster reaches it at any worker's address. The port has no login: KUBENDT_EXPOSE_PORTS says who may open one (admins by default, `EXPOSE_REFUSED` otherwise) and KUBENDT_QUOTA_EXPOSED_PORTS how many a namespace may hold (`QUOTA_EXCEEDED`). Opening a port that is already open answers it again.
+//	@Tags         pods
+//	@Accept       json
+//	@Produce      json
+//	@Param        namespace  path      string            true  "Namespace name"
+//	@Param        podName    path      string            true  "Pod name"
+//	@Param        request    body      types.ExposeSpec  true  "Port and protocol"
+//	@Success      200        {object}  types.ExposedPort
+//	@Failure      400        {object}  types.ErrorResponse
+//	@Failure      403        {object}  types.ErrorResponse
+//	@Failure      500        {object}  types.ErrorResponse
+//	@Router       /pods/expose/{namespace}/{podName} [post]
+func swaggerExposePodPort() {}
+
+// swaggerUnexposePodPort godoc
+//
+//	@Summary      Close a port of a pod opened on the workers
+//	@Description  Deletes the Service that opened the port. A port that is not open is no error.
+//	@Tags         pods
+//	@Produce      json
+//	@Param        namespace  path      string  true   "Namespace name"
+//	@Param        podName    path      string  true   "Pod name"
+//	@Param        port       path      int     true   "The pod's port"
+//	@Param        protocol   query     string  false  "tcp (default) or udp"
+//	@Success      200        {object}  types.MessageResponse
+//	@Failure      400        {object}  types.ErrorResponse
+//	@Failure      500        {object}  types.ErrorResponse
+//	@Router       /pods/expose/{namespace}/{podName}/{port} [delete]
+func swaggerUnexposePodPort() {}
+
 // swaggerRestartPod godoc
 //
 //	@Summary      Restart pod
@@ -1174,6 +1207,8 @@ var _ = types.NamespaceInfo{}
 var _ = types.NamespacesListResponse{}
 var _ = types.PodInfo{}
 var _ = types.PodsListResponse{}
+var _ = types.ExposeSpec{}
+var _ = types.ExposedPort{}
 var _ = types.PodInterfaceEntry{}
 var _ = types.PodInterfacesResponse{}
 var _ = types.PodInterfaceInfo{}

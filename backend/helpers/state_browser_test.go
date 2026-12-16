@@ -35,6 +35,9 @@ func fakeStateClusterWith(t *testing.T, topologies []runtime.Object, objs ...run
 	cs := fake.NewClientset(objs...)
 	prevNS, prevSTS, prevPods, prevCM, prevSec, prevLease, prevTopo, prevLR := stateNamespaces, stateStatefulSets, statePods, stateConfigMaps, stateSecrets, stateLeases, stateTopologies, stateLimitRanges
 	stateLimitRanges = func(ns string) corev1client.LimitRangeInterface { return cs.CoreV1().LimitRanges(ns) }
+	prevSvc := exposeServices
+	exposeServices = func(ns string) corev1client.ServiceInterface { return cs.CoreV1().Services(ns) }
+	t.Cleanup(func() { exposeServices = prevSvc })
 	stateNamespaces = func() corev1client.NamespaceInterface { return cs.CoreV1().Namespaces() }
 	stateStatefulSets = func(ns string) appsv1client.StatefulSetInterface { return cs.AppsV1().StatefulSets(ns) }
 	statePods = func(ns string) corev1client.PodInterface { return cs.CoreV1().Pods(ns) }
@@ -380,5 +383,54 @@ func TestDeleteStateOrphanJudgesAgain(t *testing.T) {
 	}
 	if _, err := cs.CoordinationV1().Leases("kubendt-system").Get(ctx, LockLeaseName, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
 		t.Errorf("a lock in the system namespace: %v", err)
+	}
+}
+
+func TestStateBrowserListsExposedPorts(t *testing.T) {
+	cs := orphanFixture(t)
+	ctx := context.TODO()
+	port := func(name, pod string, nodePort int32) {
+		svc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "lab"},
+			Spec: corev1.ServiceSpec{Type: corev1.ServiceTypeNodePort, Ports: []corev1.ServicePort{{Port: 80, Protocol: corev1.ProtocolTCP, NodePort: nodePort}}}}
+		if pod != "" {
+			svc.Labels = map[string]string{exposedPodLabel: pod}
+		}
+		if _, err := cs.CoreV1().Services("lab").Create(ctx, svc, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	port("expose-r1-0-80-tcp", "r1-0", 31080)
+	port("expose-r1-2-80-tcp", "r1-2", 31082)
+	// A Service by another hand is none of the browser's.
+	port("someone-else", "", 31099)
+
+	rows, err := ListStateObjects("lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := rowsByName(rows)
+	live, left := byName["Service/expose-r1-0-80-tcp"], byName["Service/expose-r1-2-80-tcp"]
+	if live.Role != "exposed-port" || live.Node != "r1" || live.Detail != "80/tcp of r1-0 on the workers' 31080" || live.Orphan != "" {
+		t.Errorf("the open port's row: %+v", live)
+	}
+	if !strings.Contains(left.Orphan, "r1-2") {
+		t.Errorf("the port of a pod that went is not marked: %+v", left)
+	}
+	if _, ok := byName["Service/someone-else"]; ok {
+		t.Error("a Service that is not an exposed port is listed")
+	}
+
+	doc, _, err := GetStateObject("lab", "service", "expose-r1-0-80-tcp")
+	if err != nil || doc["kind"] != "Service" {
+		t.Errorf("reading the Service: %v, %v", doc["kind"], err)
+	}
+	if _, err := DeleteStateOrphan("lab", "service", "expose-r1-0-80-tcp"); !errors.Is(err, ErrNotOrphan) {
+		t.Errorf("an open port deleted as left over: %v", err)
+	}
+	if _, err := DeleteStateOrphan("lab", "service", "expose-r1-2-80-tcp"); err != nil {
+		t.Errorf("the left-over port: %v", err)
+	}
+	if _, err := cs.CoreV1().Services("lab").Get(ctx, "expose-r1-2-80-tcp", metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Errorf("the left-over port is still there: %v", err)
 	}
 }

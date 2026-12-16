@@ -33,6 +33,10 @@ data:
   KUBENDT_QUOTA_NAMESPACES: "0"
   KUBENDT_QUOTA_PODS: "0"
   KUBENDT_QUOTA_PODS_PER_NAMESPACE: "0"
+  # Who may open a node's port on the workers: admin, editor or off. Such a
+  # port has no login. And how many a namespace may hold.
+  KUBENDT_EXPOSE_PORTS: admin
+  KUBENDT_QUOTA_EXPOSED_PORTS: "8"
   # Defaults a LimitRange gives each container of a new lab namespace.
   # Uncomment to have one written; a VM node needs memory for its guest.
   # KUBENDT_POD_CPU_REQUEST: 50m

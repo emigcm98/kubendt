@@ -505,9 +505,12 @@ func CreateNetworkStatefulSet(namespace string, node types.NodeSpec, validMounts
 
 	replicas := int32(node.Replicas)
 
-	var stsAnnotations map[string]string
+	stsAnnotations := map[string]string{}
 	if node.Icon != "" {
-		stsAnnotations = map[string]string{NodeIconAnnotation: node.Icon}
+		stsAnnotations[NodeIconAnnotation] = node.Icon
+	}
+	if len(node.Expose) > 0 {
+		stsAnnotations[ExposeAnnotation] = exposeAnnotationValue(node.Expose)
 	}
 	statefulSet := &appsv1.StatefulSet{
 		ObjectMeta: metav1.ObjectMeta{
