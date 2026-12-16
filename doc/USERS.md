@@ -42,7 +42,7 @@ With `KUBENDT_POD_CPU_REQUEST`, `KUBENDT_POD_MEMORY_REQUEST`, `KUBENDT_POD_CPU_L
 ## Passwords and sign-in
 
 - A chosen password has at least eight characters (`KUBENDT_PASSWORD_MIN_LENGTH`), is not the account's name and, on a change, is not the current one. A refusal is `400` with the code `WEAK_PASSWORD`.
-- Failed sign-ins are counted per client address and per account. After 8 from one address or 12 on one account within 15 minutes, further attempts get `429` with `Retry-After`. One address alone never locks an account out. API tokens are not sign-ins and keep working.
+- Failed sign-ins are counted per client address and per account. After 8 from one address or 12 on one account within 15 minutes, further attempts get `429` with `Retry-After`. One address alone never locks an account out. The address is the one the UI's nginx and a site's proxy forward (`KUBENDT_TRUSTED_PROXIES`), so users a NAT puts behind one address share that limit. API tokens are not sign-ins and keep working.
 - Changing or resetting a password ends the account's sessions. So does disabling it, which also stops its tokens.
 - The owner's lost password is reset from the cluster: delete the Secret `kubendt-user-admin` of the system namespace and restart the backend, which sets it from `KUBENDT_ADMIN_PASSWORD` or generates one.
 - A session is a signed cookie that holds for the idle and absolute lifetimes of [DEPLOYMENT.md](DEPLOYMENT.md#authentication). The role is read from the account at every request, so a change applies within seconds.

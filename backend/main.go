@@ -89,9 +89,14 @@ func main() {
 
 	router.MaxMultipartMemory = 2 << 20
 
-	// Trust only direct connections (no reverse proxy in front)
-	if err := router.SetTrustedProxies(nil); err != nil {
-		applog.Warnf("Failed to set trusted proxies: %v", err)
+	// A wrong value stops the start: falling back would trust somebody the
+	// operator meant to leave out.
+	proxies, err := trustedProxies(os.Getenv(trustedProxiesEnv))
+	if err == nil {
+		err = router.SetTrustedProxies(proxies)
+	}
+	if err != nil {
+		applog.Fatalf("%s: %v", trustedProxiesEnv, err)
 	}
 
 	// Configure CORS

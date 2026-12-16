@@ -26,6 +26,10 @@ data:
   KUBENDT_SESSION_MAX_HOURS: "168"
   # Set to "true" behind HTTPS so the session cookie only travels over TLS.
   KUBENDT_COOKIE_SECURE: "false"
+  # Whose X-Forwarded-For is believed, for the login limit: private (the
+  # default), none, or addresses and prefixes. A proxy that reaches the
+  # cluster from a public address goes here: "private,203.0.113.7".
+  KUBENDT_TRUSTED_PROXIES: private
   # The least a chosen password may be long.
   KUBENDT_PASSWORD_MIN_LENGTH: "8"
   # The quota of an account without figures of its own, "0" for none:

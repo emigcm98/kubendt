@@ -25,6 +25,8 @@ import re
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 
 import common as C
 
@@ -1425,6 +1427,24 @@ def users():
 
     st, r = api("PUT", f"/users/{bob}", body={"disabled": True}); ex.check("the admin disables bob", st == 200, r)
     st, r = b.api("GET", "/namespaces/"); ex.check("bob's session ends", st == 401, r)
+
+    # The login limit is per client address, the one a trusted proxy forwards. From this
+    # machine the header is believed, from elsewhere the tries would count on the run itself.
+    owner_pw = os.environ.get("KUBENDT_PASSWORD")
+    if owner_pw and re.match(r"https?://(localhost|127\.0\.0\.1)[:/]", client.base + "/"):
+        def sign_in(user, password, addr):
+            req = urllib.request.Request(client.base + "/auth/login", data=json.dumps({"username": user, "password": password}).encode(), method="POST")
+            req.add_header("Content-Type", "application/json"); req.add_header("X-Forwarded-For", addr)
+            try:
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    return resp.status
+            except urllib.error.HTTPError as e:
+                return e.code
+        codes = [sign_in("reg-nobody", "wrong", "203.0.113.5") for _ in range(9)]
+        ex.check("the ninth wrong password from one client is told to wait", codes == [401] * 8 + [429], codes)
+        st = sign_in("", owner_pw, "198.51.100.7"); ex.check("another client signs in meanwhile", st == 200, st)
+    else:
+        ex.note("the backend is not on this machine, the login limit per client not exercised")
 
     if ex.name in os.environ.get("KEEP", "").split(","):
         ex.note(f"namespace {ns} and the accounts left on request"); ex.timing("total_s", round(time.time() - ex.t0, 1)); return ex
