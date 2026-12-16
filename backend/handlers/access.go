@@ -229,6 +229,25 @@ func RequireAccess() gin.HandlerFunc {
 	}
 }
 
+// seesSecrets says whether the request's account is shown the secrets of a
+// lab: an action's keys and passwords, a file marked sensitive. Whoever may
+// operate its pods can read them from a shell anyway, so it is the accounts
+// that may only look that get them masked.
+func seesSecrets(c *gin.Context, namespace string) bool {
+	if !auth.Enabled() {
+		return true
+	}
+	p := PrincipalOf(c)
+	if p == nil {
+		return false
+	}
+	if p.GrantsPlatform(auth.PermOperate) {
+		return true
+	}
+	level, err := levelFor(namespace, p)
+	return err == nil && auth.LevelGrants(level, auth.PermOperate)
+}
+
 // namespaceOfRequest is the namespace a route works on: its :namespace
 // parameter, or the one the history entry of a DELETE by id belongs to; ""
 // for a route of the platform. The second value is false when the route

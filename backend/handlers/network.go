@@ -1810,6 +1810,9 @@ func ExportNetworkConf(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	if !seesSecrets(c, namespace) {
+		helpers.HideConfigSecrets(&conf)
+	}
 	c.JSON(http.StatusOK, conf)
 }
 

@@ -924,7 +924,7 @@ func ExtractTarGz(namespace string, tarGzFile multipart.File) (ImportReport, err
 }
 
 // sortedFiles is the namespace's files by path, for the archives.
-func sortedFiles(namespace string) ([]namespaceFile, map[string]bool, error) {
+func sortedFiles(namespace string, withSensitive bool) ([]namespaceFile, map[string]bool, error) {
 	if err := migrateNamespaceFiles(namespace); err != nil {
 		return nil, nil, err
 	}
@@ -938,15 +938,19 @@ func sortedFiles(namespace string) ([]namespaceFile, map[string]bool, error) {
 	}
 	out := make([]namespaceFile, 0, len(files))
 	for _, f := range files {
+		if f.Sensitive && !withSensitive {
+			continue
+		}
 		out = append(out, f)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out, folders, nil
 }
 
-// ExportAsZip streams the namespace's files as a zip.
-func ExportAsZip(namespace string, out io.Writer) error {
-	files, folders, err := sortedFiles(namespace)
+// ExportAsZip streams the namespace's files as a zip, the sensitive ones
+// only when asked: an account that may only look gets the rest.
+func ExportAsZip(namespace string, out io.Writer, withSensitive bool) error {
+	files, folders, err := sortedFiles(namespace, withSensitive)
 	if err != nil {
 		return err
 	}
@@ -972,8 +976,8 @@ func ExportAsZip(namespace string, out io.Writer) error {
 }
 
 // ExportAsTarGz streams the namespace's files as a gzip-compressed tar.
-func ExportAsTarGz(namespace string, out io.Writer) error {
-	files, folders, err := sortedFiles(namespace)
+func ExportAsTarGz(namespace string, out io.Writer, withSensitive bool) error {
+	files, folders, err := sortedFiles(namespace, withSensitive)
 	if err != nil {
 		return err
 	}

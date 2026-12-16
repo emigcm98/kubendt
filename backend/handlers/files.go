@@ -60,6 +60,13 @@ func GetFileContent(c *gin.Context) {
 	namespace := c.Param("namespace")
 	filename := strings.TrimPrefix(c.Param("filename"), "/")
 
+	// A file marked sensitive holds what a pod needs and a guest who may only
+	// look does not: its name stays in the tree, its content is not served.
+	if meta, _ := helpers.GetFileMeta(namespace, filename); meta.Sensitive && !seesSecrets(c, namespace) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "This file is marked sensitive: an account that may only view the lab cannot read it.", "code": "SENSITIVE_FILE"})
+		return
+	}
+
 	data, err := helpers.GetFileContent(namespace, filename)
 	if err != nil {
 		applog.Errorf("Error reading file %s in namespace %s: %v", filename, namespace, err)
@@ -342,7 +349,7 @@ func ExportArchive(c *gin.Context) {
 	format := c.DefaultQuery("format", "zip")
 
 	var contentType, ext string
-	var stream func(string, io.Writer) error
+	var stream func(string, io.Writer, bool) error
 	switch format {
 	case "zip":
 		contentType, ext, stream = "application/zip", "zip", helpers.ExportAsZip
@@ -359,7 +366,7 @@ func ExportArchive(c *gin.Context) {
 
 	// Headers are already on the wire; a mid-stream failure truncates the
 	// archive and the client sees a corrupt download.
-	if err := stream(namespace, c.Writer); err != nil {
+	if err := stream(namespace, c.Writer, seesSecrets(c, namespace)); err != nil {
 		applog.Errorf("Error exporting namespace '%s': %v", namespace, err)
 		return
 	}

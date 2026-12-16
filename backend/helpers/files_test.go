@@ -226,7 +226,7 @@ func TestFoldersRenamesAndArchives(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	if err := ExportAsZip("lab", &buf); err != nil {
+	if err := ExportAsZip("lab", &buf, true); err != nil {
 		t.Fatal(err)
 	}
 	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
@@ -438,5 +438,37 @@ func TestVolumeNameOfALongPath(t *testing.T) {
 	a, b := SanitizeVolumeName(long+"frr.conf"), SanitizeVolumeName(long+"ospf.conf")
 	if len(a) != 63 || len(b) != 63 || a == b || a != SanitizeVolumeName(long+"frr.conf") {
 		t.Errorf("long paths need a label of 63, each its own and always the same: %s %s", a, b)
+	}
+}
+
+// The archive an account that may only look downloads leaves the sensitive
+// files out.
+func TestArchiveWithoutSensitiveFiles(t *testing.T) {
+	fakeFileStore(t)
+	upload(t, "lab", "web/index.html", "page")
+	upload(t, "lab", "keys/app.env", "TOKEN=x")
+	if err := SetFileSensitive("lab", "keys/app.env", true); err != nil {
+		t.Fatal(err)
+	}
+	names := func(withSensitive bool) string {
+		var buf bytes.Buffer
+		if err := ExportAsZip("lab", &buf, withSensitive); err != nil {
+			t.Fatal(err)
+		}
+		r, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, f := range r.File {
+			out = append(out, f.Name)
+		}
+		return strings.Join(out, ",")
+	}
+	if got := names(true); got != "keys/app.env,web/index.html" {
+		t.Errorf("with the sensitive ones: %s", got)
+	}
+	if got := names(false); got != "web/index.html" {
+		t.Errorf("without them: %s", got)
 	}
 }

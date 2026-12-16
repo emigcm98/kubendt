@@ -135,6 +135,13 @@ function NamespaceFilesPage() {
   const fetchFileContent = async (filename) => {
     try {
       const res = await fetch(`${API_BASE_URL}/files/${namespace}/${filename}`);
+      if (!res.ok) {
+        // Not its content: shown as such it could be saved over the file.
+        const payload = await res.json().catch(() => null);
+        showToast(payload?.error || `Could not read ${filename} (HTTP ${res.status})`, 'error');
+        setSelectedFile('');
+        return;
+      }
       const data = await res.text();
       setFileContent(data);
       setEditedByFile((prev) => ({ ...prev, [filename]: data }));
