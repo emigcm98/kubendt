@@ -13,8 +13,9 @@ import (
 // locks an account out, only a spread attack does. API tokens are not logins
 // and keep working meanwhile.
 //
-// Behind a reverse proxy the client address is the proxy's unless trusted
-// proxies are configured, so that limit is effectively global in that case.
+// The client address is the one a trusted proxy forwards (KUBENDT_TRUSTED_PROXIES
+// in main). Clients a NAT or an untrusted proxy hides share one address, and
+// so one limit.
 const (
 	loginMaxAttempts   = 8
 	accountMaxAttempts = 12

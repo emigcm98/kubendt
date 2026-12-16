@@ -35,7 +35,7 @@ Understanding what KubeNDT is helps set expectations:
 - Sessions are signed cookies that expire after inactivity (`KUBENDT_SESSION_IDLE_HOURS`, default 12h) and an absolute lifetime (`KUBENDT_SESSION_MAX_HOURS`, default 7d). A changed or reset password, or a disabled account, ends them.
 - Programmatic access uses **API tokens** (`Authorization: Bearer <token>`), which are revocable and can be given an expiry. A token acts as the account that minted it and cannot be used to mint or revoke other tokens (that requires a session or the password).
 - Chosen passwords meet a minimum length (`KUBENDT_PASSWORD_MIN_LENGTH`, default 8).
-- Login has in-memory rate limiting per client address and per account (lockout after repeated failures). Behind a reverse proxy the client IP is the proxy's, so the address limit is effectively global unless trusted proxies are configured.
+- Login has in-memory rate limiting per client address and per account (lockout after repeated failures). The client address is the one a trusted proxy forwards: loopback and the private ranges by default, `KUBENDT_TRUSTED_PROXIES` to change that. A client on a private address in front of those proxies can write the header itself, so a site whose users sit on one lists its proxies exactly.
 
 ### Hardening already in place
 
@@ -55,4 +55,4 @@ Understanding what KubeNDT is helps set expectations:
 - **Users are trusted people, not tenants.** Access is enforced by KubeNDT's API over one kubeconfig. An account with a shell in a privileged lab node can reach the worker, and labs are not confined from each other on the cluster network. See the trust model in [doc/USERS.md](doc/USERS.md).
 - **No single sign-on.** Accounts are KubeNDT's own, there is no identity provider login yet.
 - **API tokens carry their account's whole scope.** There are no per-token permission scopes.
-- **Login rate limiting is coarse behind a proxy** (see above).
+- **Clients behind one address share the login's address limit**: a NAT, a NodePort reached with no proxy in front (the cluster hides who connects), or a proxy that is not trusted.
