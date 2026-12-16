@@ -13,6 +13,7 @@ import { ReactComponent as RefreshIcon } from '../assets/images/icons/refresh.sv
 import { ReactComponent as CopyIcon } from '../assets/images/icons/copy.svg';
 import { ReactComponent as CloseIcon } from '../assets/images/icons/close.svg';
 import { ReactComponent as TrashIcon } from '../assets/images/icons/trash.svg';
+import { copyToClipboard } from '../components/clipboard';
 
 // What each role is to KubeNDT, in the words of the table.
 const ROLE_LABELS = {
@@ -205,13 +206,9 @@ const StatePage = () => {
 
   const copyYaml = async () => {
     if (!detail?.yaml) return;
-    try {
-      await navigator.clipboard.writeText(detail.yaml);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      setCopied(false);
-    }
+    if (!(await copyToClipboard(detail.yaml))) return;
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
   };
 
   // The backend judges the object again, so a row gone stale is refused

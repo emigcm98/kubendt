@@ -40,7 +40,7 @@ Understanding what KubeNDT is helps set expectations:
 
 ### Hardening already in place
 
-- Both containers run as **non-root**.
+- The UI's container runs as **non-root**. The backend's starts as root to copy the mounted kubeconfig and take its volumes, then drops to an unprivileged user before the server runs.
 - Build/runtime images exclude local artifacts (`.dockerignore`), so a developer's database or binaries are never baked into a published image.
 
 ### Operator responsibilities

@@ -10,22 +10,9 @@ import { ReactComponent as PowerIcon } from '../assets/images/icons/power.svg';
 import { ReactComponent as ChevronIcon } from '../assets/images/icons/chevron-right.svg';
 import { ReactComponent as UserIcon } from '../assets/images/icons/user.svg';
 import './ProfilePage.css';
+import { copyToClipboard } from '../components/clipboard';
 
 const when = (secs) => (secs ? new Date(secs * 1000).toLocaleDateString() : '');
-
-const copyText = async (text) => {
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text);
-    return;
-  }
-  // Plain HTTP has no clipboard API, so a hidden textarea does it.
-  const ta = document.createElement('textarea');
-  ta.value = text;
-  document.body.appendChild(ta);
-  ta.select();
-  document.execCommand('copy');
-  document.body.removeChild(ta);
-};
 
 // One's own password: the current one, the new one twice. The other sessions
 // end; this one goes on with a fresh cookie.
@@ -170,7 +157,7 @@ const TokensCard = ({ admin }) => {
 
   const copy = async () => {
     try {
-      await copyText(fresh);
+      await copyToClipboard(fresh);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {

@@ -6,6 +6,7 @@ import { ReactComponent as DownloadIcon } from '../assets/images/icons/download.
 import { ReactComponent as CopyIcon } from '../assets/images/icons/copy.svg';
 import ToolWindowHead from './ToolWindowHead';
 import './PodLogsModal.css';
+import { copyToClipboard } from './clipboard';
 
 // A floating viewer of a pod's container log, of the same family as the
 // shell window but a viewer, not a terminal: the stream from
@@ -151,9 +152,7 @@ const PodLogsModal = ({
     URL.revokeObjectURL(url);
   };
 
-  const copy = () => {
-    navigator.clipboard?.writeText(visible.join('\n')).catch(() => {});
-  };
+  const copy = () => copyToClipboard(visible.join('\n'));
 
   const statusText = {
     connecting: 'connecting…',

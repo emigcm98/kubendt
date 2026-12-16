@@ -1,7 +1,7 @@
-// Copy text to the clipboard with a graceful fallback. navigator.clipboard
-// is only available in secure contexts (HTTPS or localhost), so production
-// deployments served over plain HTTP must fall back to the legacy
-// execCommand('copy') trick via a hidden textarea.
+// Copy text to the clipboard, and say whether it went. navigator.clipboard
+// exists only in secure contexts (HTTPS or localhost), so an install served
+// over plain HTTP falls back to execCommand('copy') on a hidden textarea.
+// Every copy button goes through here: a direct call does nothing over HTTP.
 export const copyToClipboard = async (text) => {
   if (text == null) return false;
   if (navigator.clipboard && window.isSecureContext) {

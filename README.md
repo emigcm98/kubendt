@@ -8,7 +8,7 @@
    <a href="https://doi.org/10.5281/zenodo.21276320"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.21276320.svg" alt="DOI" /></a>
 </p>
 
-> Last reviewed: 16 Dec 2026
+> Last reviewed: 17 Dec 2026
 
 **KubeNDT** is a platform for deploying and operating virtual network topologies on Kubernetes.
 
@@ -74,12 +74,11 @@ KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRI
 
 ### Enterprise Features
 
-- **Multi-namespace support** - isolate topologies per namespace
+- **Multi-namespace support** - a lab per namespace, each with its own files, history, layout and access
 - **Authentication** - password login, browser sessions and revocable API tokens
 - **Users and workspaces** - accounts with a role, namespaces owned and shared by level (viewer, operator, editor), quotas per account
 - **State browser** - every Kubernetes object KubeNDT keeps in the cluster, told for what it is, per namespace or cluster-wide, with the orphans marked
 - **Horizontal scaling** - support for large clusters with many pods
-- **Prometheus-compatible** - database-backed state for monitoring integration
 - **RESTful API** - Swagger-documented API for programmatic topology management
 - **File management** - upload, organize, and mount configuration files into pods
 
@@ -195,7 +194,7 @@ The full technical details were moved out of this top-level README to keep first
 
 ## Use Cases & Examples
 
-KubeNDT ships **11 reference deployments** in `deploy/examples/`, numbered in the order worth trying them. Each one has a README with the steps and the checks, and the regression in [experiments/](experiments/) runs them all end to end, with a restart in each to exercise the replay.
+KubeNDT ships **12 reference deployments** in `deploy/examples/`, numbered in the order worth trying them. Each one has a README with the steps and the checks, and the regression in [experiments/](experiments/) runs them all end to end, with a restart in each to exercise the replay.
 
 | Example | Guide | What it exercises | Needs beyond the cluster | Complexity |
 | --- | --- | --- | --- | --- |

@@ -31,31 +31,30 @@ Once approved and CI is green, merge the PR into `main` and delete the branch.
 
 ## Releasing a New Version
 
-`main` is always releasable, so a release is just a tag on top of it:
+A release is a pull request and then a tag. The version is written in several files, and `.github/scripts/check-versions.sh` fails the CI when they disagree.
 
-```bash
-git checkout main
-git pull
-git tag v1.2.0
-git push origin v1.2.0
-```
+1. On a branch `release/vX.Y.Z`:
+   - `CITATION.cff`: `version` and `date-released`. The `doi` is the concept DOI and stays.
+   - `deploy/k8s/kustomization.yaml`: `newTag` of both images, without the `v`.
+   - `CHANGELOG.md`: `## [Unreleased]` becomes `## [X.Y.Z] - YYYY-MM-DD` under a new empty `## [Unreleased]`, and the compare links at the end follow.
+   - `?ref=vX.Y.Z` in `README.md`, `doc/DEPLOYMENT.md` and `doc/How-to-deploy-a-K8s-cluster.md`, and the `KUBENDT_TAG` examples in `README.md`, `doc/DEPLOYMENT.md` and `deploy/compose/compose.yaml`.
+2. Merge it into `main`, so the tag carries those files.
+3. Tag `main` and push the tag, which is what starts `.github/workflows/release.yml`:
 
-Pushing the tag triggers `.github/workflows/release.yml`, which builds and publishes the backend and frontend images to GHCR. The workflow strips the leading `v`, so tag `v1.2.0` publishes `ghcr.io/emigcm98/kubendt-backend:1.2.0` (and moves `:latest`).
+   ```bash
+   git checkout main && git pull
+   git tag -a v1.2.0 -m "v1.2.0"
+   git push origin v1.2.0
+   ```
 
-Then create the GitHub release from the tag with a short changelog.
+   The workflow builds the backend, UI and toolbox images and publishes them to GHCR without the leading `v`, so `v1.2.0` is `ghcr.io/emigcm98/kubendt-backend:1.2.0`, and moves `:latest`.
+4. Create the GitHub release from that tag: the generated notes, with the release's block of the CHANGELOG above them. Publishing it has Zenodo mint the version's DOI.
 
-### If a tag points at the wrong commit
+### A tag is not moved
 
-A tag is just a movable pointer. Before anyone depends on it you can delete and recreate it:
+Once pushed, a tag is what `?ref=vX.Y.Z` installs fetch, what the images are named after and what Zenodo archived under a DOI. Deleting it and making it again leaves those pointing at something else, so a mistake in a release goes out as the next patch release.
 
-```bash
-git push origin :refs/tags/v1.2.0   # delete the remote tag
-git tag -d v1.2.0                    # delete it locally
-git tag v1.2.0 <correct-commit>      # recreate
-git push origin v1.2.0
-```
-
-If a GitHub release or published images already exist for that tag, remove/redo them too, they are not cleaned up automatically.
+If `release.yml` fails on a network error while downloading modules, run its failed jobs again: the tag and the release stay as they are.
 
 ## Keeping `main` Clean
 
