@@ -31,6 +31,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A link toggle the backend refuses says why, and the State page's pointer no longer shows on the pod panel's rows.
 - A deploy the cluster refuses half way is rolled back and says why. It left half a lab that the next deploy answered 409 to.
 - A restart of a pod that is no node's answers `400` with its reason, not a bare 500.
+- A click on a node counts when the mouse travels a few pixels between press and release. It opened nothing, which is what a hand moving on to the next node does.
+- The same for picking an annotation and for the link tool, and a slow click no longer nudges the node.
 
 ## [1.18.0] - 2026-12-16
 
