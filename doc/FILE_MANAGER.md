@@ -30,7 +30,7 @@ Backends before this one kept the files on disk under `FILES_BASE_PATH` and made
 
 - **Size**: 1 MiB max, what a ConfigMap or a Secret holds in etcd. Larger uploads are rejected with `400`.
 - **Encoding**: UTF-8 text only. Binary uploads are rejected with `400`, since `ConfigMap.Data` is a string field and casting bytes corrupts content silently. Use a PVC or an init container to ship binaries into a pod.
-- **Names**: each part of a path may hold letters, digits, `-`, `_` and `.`, since the path is also a ConfigMap data key.
+- **Names**: each part of a path may hold letters, digits, `-`, `_` and `.`, since the path is also a ConfigMap data key. A path ends in a letter or a digit and is 233 characters at most, as its object is named after it.
 
 ## ConfigMap vs Secret: the `sensitive` flag
 
@@ -70,7 +70,7 @@ Responses from upload and update carry hints when pods mount the file:
 - `pods_mounting` (int): how many pods mount the file. They need a restart to see the new content.
 - `redeploy_required` (bool, only on a flag flip): the file is the other kind now and the mounting pods still reference the previous one.
 
-An import answers `imported` with the count of files written and, when an archive entry could not become a file (too big, binary, a name that cannot be a mount key), `skipped` with the reasons; the rest is imported.
+An import answers `imported` with the count of files written and, when an archive entry could not become a file (too big, binary, a name that cannot be a mount key or that another file holds), `skipped` with the reasons; the rest is imported.
 
 ## Garbage collection
 
@@ -82,5 +82,5 @@ When a node is deleted via `modify-network`, its env ConfigMap (`<node>-env`) go
 - **Pods must be restarted to see changes** (SubPath mount limitation). The file manager surfaces an "N pods need restart" hint after each save.
 - **The `sensitive` field in a mount declaration can mark a file as sensitive on import**, it cannot unmark it: omitting the field is indistinguishable from `false`, so use the file manager toggle to clear the flag. `get-network` emits the field per mount when the file is sensitive, so export → import roundtrips correctly.
 - **Deleted sources are flagged, not hidden.** If a mounted file is removed from the file manager, the pod's Mounted Files panel shows it with a warning and disables the link. The pod keeps serving the old content until it is redeployed.
-- **Path sanitization can collide.** Files whose paths sanitize to the same name share one object: `web-server/index.html` and a root file literally named `web-server_index.html` both map to `kubendt-file-web-server-index-html`. The second upload replaces the first. Avoid file names that mimic a folder separator with `_`.
+- **Two paths can ask for one object.** An object's name reads `/`, `.` and `_` as `-` and has no capitals, so `web-server/index.html` and a root file named `web-server_index.html` are both `kubendt-file-web-server-index-html`. The second one is refused with a `409` (`FILE_NAME_TAKEN`) that names the first, on upload, rename and import alike.
 - **Internal state is not a file.** `kubendt-internal-iface-counts`, `kubendt-internal-layout` and the rest of the platform's own objects carry the `kubendt-internal-` prefix and their own `kubendt/kind`, so they never appear in the file manager nor in a pod's Mounted Files list.

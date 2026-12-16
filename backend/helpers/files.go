@@ -257,6 +257,66 @@ func configMapFile(cm *v1.ConfigMap) *namespaceFile {
 	return f
 }
 
+// FileNameTakenError says the object a path is stored in holds another file.
+type FileNameTakenError struct {
+	Path, By string
+	Mounted  bool
+}
+
+func (e *FileNameTakenError) Error() string {
+	by := fmt.Sprintf("%q", e.By)
+	if e.Mounted {
+		by += " (deleted, a pod still mounts it)"
+	}
+	return fmt.Sprintf("%q cannot be kept next to %s: the cluster names a file reading '/', '.' and '_' as '-' and without capitals, so both are one name. Rename one of them", e.Path, by)
+}
+
+// IsFileNameTaken says whether err is a path refused for another's object.
+func IsFileNameTaken(err error) bool {
+	var taken *FileNameTakenError
+	return errors.As(err, &taken)
+}
+
+// maxFilePathLen leaves room for the longest prefix in an object's name.
+const maxFilePathLen = 253 - len("kubendt-secret-file-")
+
+// storableFileName refuses a path its object could not be named after.
+func storableFileName(p string) error {
+	if len(p) > maxFilePathLen {
+		return fmt.Errorf("the path %q... is %d characters long, the limit is %d", p[:40], len(p), maxFilePathLen)
+	}
+	if c := p[len(p)-1]; (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+		return fmt.Errorf("the name %q has to end in a letter or a digit", p)
+	}
+	return nil
+}
+
+// claimFileName refuses a path whose object, of either kind, belongs to
+// another path: written anyway it would replace that file with no word.
+func claimFileName(namespace, p string) error {
+	if err := storableFileName(p); err != nil {
+		return err
+	}
+	ctx := context.TODO()
+	cm, err := fileConfigMaps(namespace).Get(ctx, SanitizeMountConfigMapName(p), metav1.GetOptions{})
+	if err == nil {
+		if by := cm.Annotations[MountFilePathAnnotation]; by != "" && by != p {
+			return &FileNameTakenError{Path: p, By: by, Mounted: cm.Labels[FileKindLabel] == orphanKind}
+		}
+	} else if !apierrors.IsNotFound(err) {
+		return fmt.Errorf("could not read file %s: %w", p, err)
+	}
+	sec, err := fileSecrets(namespace).Get(ctx, SanitizeMountSecretName(p), metav1.GetOptions{})
+	if err == nil {
+		if by := sec.Annotations[MountFilePathAnnotation]; by != "" && by != p {
+			return &FileNameTakenError{Path: p, By: by, Mounted: sec.Labels[FileKindLabel] == orphanKind}
+		}
+	} else if !apierrors.IsNotFound(err) {
+		return fmt.Errorf("could not read file %s: %w", p, err)
+	}
+	return nil
+}
+
 // writeNamespaceFile creates or replaces the object of a path with the
 // content and kind asked. An orphaned mount of the path is taken over, the
 // pods using it get the new content on their next restart, as they always
@@ -265,6 +325,9 @@ func configMapFile(cm *v1.ConfigMap) *namespaceFile {
 func writeNamespaceFile(namespace, p string, content []byte, sensitive bool) error {
 	ctx := context.TODO()
 	if err := fileStoreReady(); err != nil {
+		return err
+	}
+	if err := claimFileName(namespace, p); err != nil {
 		return err
 	}
 	key := SanitizeConfigMapDataKey(p)
@@ -587,8 +650,21 @@ func CreateDirectory(namespace, folderPath string) error {
 		}
 		return fmt.Errorf("folder '%s' already exists", folderPath)
 	}
+	if err := storableFileName(p); err != nil {
+		return err
+	}
 	cm := &v1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: folderMarkerName(p), Namespace: namespace, Labels: folderLabels(), Annotations: map[string]string{MountFilePathAnnotation: p}}}
-	if _, err := fileConfigMaps(namespace).Create(context.TODO(), cm, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
+	_, err = fileConfigMaps(namespace).Create(context.TODO(), cm, metav1.CreateOptions{})
+	if apierrors.IsAlreadyExists(err) {
+		// The marker of another folder whose name folds into this one.
+		if other, getErr := fileConfigMaps(namespace).Get(context.TODO(), cm.Name, metav1.GetOptions{}); getErr == nil {
+			if by := other.Annotations[MountFilePathAnnotation]; by != "" && by != p {
+				return &FileNameTakenError{Path: p, By: by}
+			}
+		}
+		return nil
+	}
+	if err != nil {
 		return fmt.Errorf("could not create folder: %w", err)
 	}
 	return nil
@@ -738,13 +814,23 @@ func importEntry(namespace, name string, isDir bool, content []byte) (skipped st
 		return fmt.Sprintf("%s: %v", name, err), nil
 	}
 	if isDir {
-		if err := CreateDirectory(namespace, p); err != nil && !strings.Contains(err.Error(), "already exists") {
+		err := CreateDirectory(namespace, p)
+		if IsFileNameTaken(err) || (err != nil && storableFileName(p) != nil) {
+			return err.Error(), nil
+		}
+		if err != nil && !strings.Contains(err.Error(), "already exists") {
 			return "", err
 		}
 		return "", nil
 	}
 	if err := validateMountableContent(p, content); err != nil {
 		return err.Error(), nil
+	}
+	if err := claimFileName(namespace, p); err != nil {
+		if IsFileNameTaken(err) || storableFileName(p) != nil {
+			return err.Error(), nil
+		}
+		return "", err
 	}
 	existing, err := getNamespaceFile(namespace, p, false)
 	if err != nil {
@@ -1053,6 +1139,10 @@ func migrateNamespaceFiles(namespace string) error {
 			return err
 		}
 		if err := validateMountableContent(p, data); err != nil {
+			applog.Warnf("Files of %s: %s left on disk, %v", namespace, rel, err)
+			return nil
+		}
+		if err := claimFileName(namespace, p); IsFileNameTaken(err) || storableFileName(p) != nil {
 			applog.Warnf("Files of %s: %s left on disk, %v", namespace, rel, err)
 			return nil
 		}

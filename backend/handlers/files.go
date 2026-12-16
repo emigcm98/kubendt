@@ -2,6 +2,7 @@
 package handlers
 
 import (
+	"errors"
 	"io"
 	"kubendt/applog"
 	"kubendt/helpers"
@@ -41,6 +42,20 @@ func ListFiles(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"files": files})
 }
 
+// fileFailure answers a refused file operation: a name another file holds is
+// a conflict and a file that is not there is not found, the rest keep the
+// status the handler gives them.
+func fileFailure(c *gin.Context, err error, status int) {
+	body := gin.H{"error": err.Error()}
+	switch {
+	case helpers.IsFileNameTaken(err):
+		status, body["code"] = http.StatusConflict, "FILE_NAME_TAKEN"
+	case errors.Is(err, helpers.ErrFileMissing):
+		status, body["code"] = http.StatusNotFound, "FILE_NOT_FOUND"
+	}
+	c.JSON(status, body)
+}
+
 func GetFileContent(c *gin.Context) {
 	namespace := c.Param("namespace")
 	filename := strings.TrimPrefix(c.Param("filename"), "/")
@@ -48,7 +63,7 @@ func GetFileContent(c *gin.Context) {
 	data, err := helpers.GetFileContent(namespace, filename)
 	if err != nil {
 		applog.Errorf("Error reading file %s in namespace %s: %v", filename, namespace, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		fileFailure(c, err, http.StatusInternalServerError)
 		return
 	}
 
@@ -81,7 +96,7 @@ func UploadFile(c *gin.Context) {
 
 	if err := helpers.UploadFile(namespace, filename, file); err != nil {
 		applog.Errorf("Error saving file: %v", err)
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		fileFailure(c, err, http.StatusBadRequest)
 		return
 	}
 
@@ -158,7 +173,7 @@ func CreateFolder(c *gin.Context) {
 
 	if err := helpers.CreateDirectory(namespace, body.Path); err != nil {
 		applog.Errorf("Error creating folder '%s' in '%s': %v", body.Path, namespace, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		fileFailure(c, err, http.StatusInternalServerError)
 		return
 	}
 
@@ -272,7 +287,7 @@ func RenameFile(c *gin.Context) {
 
 	if err := helpers.RenameFile(namespace, body.OldPath, body.NewPath); err != nil {
 		applog.Errorf("Error renaming %s to %s: %v", body.OldPath, body.NewPath, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		fileFailure(c, err, http.StatusInternalServerError)
 		return
 	}
 
@@ -301,7 +316,7 @@ func UpdateFileMeta(c *gin.Context) {
 
 	if err := helpers.SetFileSensitive(namespace, filename, *body.Sensitive); err != nil {
 		applog.Errorf("could not set sensitive flag on '%s' in '%s': %v", filename, namespace, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		fileFailure(c, err, http.StatusInternalServerError)
 		return
 	}
 

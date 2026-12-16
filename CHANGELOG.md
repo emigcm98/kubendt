@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The toolbox lives as long as its pod. It ended a day after its injection and took a router's NAT64 or a host's DHCP client with it.
 - An action whose process went with its toolbox is no longer skipped as a duplicate when sent again.
+- A file whose name is another file's in the cluster is refused with a `409`, where it replaced that file and answered 200.
+- A file with a long path can be mounted, and reading a file that is not there answers `404`.
 
 ## [1.18.0] - 2026-12-16
 
