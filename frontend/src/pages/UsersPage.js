@@ -10,6 +10,7 @@ import { ReactComponent as CopyIcon } from '../assets/images/icons/copy.svg';
 import { ReactComponent as CloseIcon } from '../assets/images/icons/close.svg';
 import { ReactComponent as TrashIcon } from '../assets/images/icons/trash.svg';
 import { ReactComponent as UsersIcon } from '../assets/images/icons/users.svg';
+import { copyToClipboard } from '../components/clipboard';
 
 const ROLES = ['user', 'admin'];
 const LEVELS = ['viewer', 'operator', 'editor'];
@@ -18,15 +19,6 @@ const quotaText = (n) => (n > 0 ? String(n) : 'default');
 
 const standingOf = (u) =>
   u.disabled ? 'disabled' : u.must_change_password ? 'password to change' : 'active';
-
-const copy = async (text) => {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 const COLUMNS = [
   { key: 'username', label: 'Account' },
@@ -62,7 +54,8 @@ const UsersPage = () => {
   const [error, setError] = useState('');
   const [selected, setSelected] = useState('');
   const [shown, setShown] = useState(null); // {username, password} shown once
-  const [copied, setCopied] = useState(false);
+  // Whether the password shown went to the clipboard: '', 'yes' or 'no'.
+  const [copied, setCopied] = useState('');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState({ key: 'username', dir: 1 });
 
@@ -109,7 +102,7 @@ const UsersPage = () => {
 
   const showPassword = async (username, password) => {
     setShown({ username, password });
-    setCopied(await copy(password));
+    setCopied((await copyToClipboard(password)) ? 'yes' : 'no');
   };
 
   const sortBy = (key) => setSort((s) => ({ key, dir: s.key === key ? -s.dir : 1 }));
@@ -235,10 +228,12 @@ const UsersPage = () => {
             <button
               type="button"
               className="users-btn"
-              onClick={async () => setCopied(await copy(shown.password))}
+              onClick={async () =>
+                setCopied((await copyToClipboard(shown.password)) ? 'yes' : 'no')
+              }
             >
               <CopyIcon className="app-icon" aria-hidden="true" />
-              {copied ? 'Copied' : 'Copy'}
+              {copied === 'yes' ? 'Copied' : copied === 'no' ? 'Not copied, select it' : 'Copy'}
             </button>
             <button type="button" className="users-btn" onClick={() => setShown(null)}>
               <CloseIcon className="app-icon" aria-hidden="true" />

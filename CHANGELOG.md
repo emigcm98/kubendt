@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A restart of a pod that is no node's answers `400` with its reason, not a bare 500.
 - A click on a node counts when the mouse travels a few pixels between press and release. It opened nothing, which is what a hand moving on to the next node does.
 - The same for picking an annotation and for the link tool, and a slow click no longer nudges the node.
+- Every copy button works over plain HTTP, the generated password of a new account first. It copied nothing there, so what was pasted to the user was something else.
 
 ## [1.18.0] - 2026-12-16
 

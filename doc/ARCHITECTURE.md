@@ -27,7 +27,7 @@ Three middlewares run before any handler:
 - `RequireAuth`: needs a valid session cookie or API token, else 401. Allowlist: `/healthz`, `/readyz`, `/version`, `/auth/*`.
 - `RequireKubeconfig`: cluster operations return 503 `NO_KUBECONFIG` while the backend has no cluster, neither a kubeconfig nor a ServiceAccount.
 
-Login checks the admin password (bcrypt) and issues an HttpOnly session cookie. Sessions are opaque tokens in SQLite, expire by idle/absolute timeout, and are cleared on restart. API tokens are long-lived bearer tokens for scripts, revocable and optionally expiring. Token management (create/revoke) needs a session or the password, not a token. Credential checks go through an `Authenticator` interface, so another backend such as LDAP can be added later.
+Login checks the account's password (bcrypt) and issues an HttpOnly session cookie. A session is the cookie itself, signed with a key kept in the system namespace: it expires by idle and absolute timeout and outlives a restart of the backend. API tokens are long-lived bearer tokens for scripts, revocable and optionally expiring. Token management (create/revoke) needs a session or the password, not a token. Credential checks go through an `Authenticator` interface, so another backend such as LDAP can be added later.
 
 ## Drivers and Capabilities
 

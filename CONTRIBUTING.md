@@ -27,7 +27,7 @@ Install the following tools locally before starting:
 go run .
 ```
 
-The backend regenerates Swagger docs automatically on startup. If you add or change routes, regenerate manually:
+The Swagger files in `backend/docs` are generated and committed, and the CI fails when they are out of date. If you add or change routes, regenerate them:
 
 ```bash
 go run github.com/swaggo/swag/cmd/swag@v1.16.6 init -g main.go
@@ -137,7 +137,7 @@ Both suites also run in CI on every pull request.
 **Backend** (from `backend/`), standard Go tests:
 
 ```bash
-go test ./...             # all packages
+go test -race ./...       # all packages, as in CI
 go test ./auth/ -v        # a single package, verbose
 ```
 

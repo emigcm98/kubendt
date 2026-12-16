@@ -5,6 +5,7 @@ import './ErrorModal.css';
 import { ReactComponent as ErrorIcon } from '../assets/images/icons/error.svg';
 import { ReactComponent as CloseIcon } from '../assets/images/icons/close.svg';
 import { ReactComponent as CopyIcon } from '../assets/images/icons/copy.svg';
+import { copyToClipboard } from './clipboard';
 
 Modal.setAppElement('#root');
 
@@ -15,13 +16,9 @@ const ErrorModal = ({ isOpen, message, details, note, onClose, title = 'Error' }
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(details || '');
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* clipboard unavailable, ignore */
-    }
+    if (!(await copyToClipboard(details || ''))) return;
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
   };
 
   return (

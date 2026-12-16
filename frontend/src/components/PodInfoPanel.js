@@ -8,7 +8,7 @@ import InterfaceContextMenu from './InterfaceContextMenu';
 import usePanelClose from './usePanelClose';
 import { API_BASE_URL } from '../config';
 import { useCounters } from './counters';
-import { copyToClipboard } from './podpanel/clipboard';
+import { copyToClipboard } from './clipboard';
 import SummaryTab from './podpanel/SummaryTab';
 import StateTab from './podpanel/StateTab';
 import ConfigTab from './podpanel/ConfigTab';

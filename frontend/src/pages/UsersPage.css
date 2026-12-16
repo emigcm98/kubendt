@@ -420,6 +420,8 @@
   font-family: var(--font-mono);
   font-size: 0.9rem;
   word-break: break-all;
+  /* One click picks it whole, for when the copy button could not. */
+  user-select: all;
 }
 
 .users-once-actions {

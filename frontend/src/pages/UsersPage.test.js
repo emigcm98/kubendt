@@ -97,6 +97,21 @@ describe('UsersPage', () => {
     expect(JSON.parse(post[1].body)).toMatchObject({ username: 'bob', role: 'user' });
   });
 
+  test('says so when the generated password could not be copied', async () => {
+    // Plain HTTP: no clipboard API, and here the fallback fails too.
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    document.execCommand = jest.fn(() => false);
+    asOwner(<UsersPage />);
+    await screen.findByText('alice');
+    fireEvent.change(screen.getByLabelText('Account'), { target: { value: 'bob' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(await screen.findByText('generated-one')).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: 'Not copied, select it' })
+    ).toBeInTheDocument();
+    delete document.execCommand;
+  });
+
   test('a picked account opens with its namespaces and settings', async () => {
     asOwner(<UsersPage />);
     fireEvent.click(await screen.findByText('alice'));

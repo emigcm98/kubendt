@@ -51,8 +51,31 @@ jobs:
       - name: go build
         run: go build ./...
 
+      # With the race detector: the handlers, the locks and the recovery
+      # watcher share state between goroutines.
       - name: go test
-        run: go test ./...
+        run: go test -race ./...
+
+      # The Swagger files are generated and committed. A route or a contract
+      # changed without regenerating them fails here.
+      - name: Swagger is up to date
+        run: |
+          go run github.com/swaggo/swag/cmd/swag@v1.16.6 init -g main.go
+          if ! git diff --quiet -- docs; then
+            echo "backend/docs is out of date. Run in backend/:"
+            echo "  go run github.com/swaggo/swag/cmd/swag@v1.16.6 init -g main.go"
+            git diff --stat -- docs
+            exit 1
+          fi
+
+  versions:
+    name: Version strings
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Every file names the last release
+        run: bash .github/scripts/check-versions.sh
 
   frontend:
     name: Frontend (lint & build)

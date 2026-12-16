@@ -6,6 +6,7 @@ import { ReactComponent as CopyIcon } from '../assets/images/icons/copy.svg';
 import '../components/ToolWindow.css';
 import '../components/PodLogsModal.css';
 import './BackendLogs.css';
+import { copyToClipboard } from '../components/clipboard';
 
 const LEVELS = ['debug', 'info', 'warn', 'error'];
 const SHOW = [
@@ -125,7 +126,7 @@ const BackendLogs = ({ canSetLevel }) => {
   };
 
   const text = () => visible.map(asText).join('\n');
-  const copy = () => navigator.clipboard?.writeText(text());
+  const copy = () => copyToClipboard(text());
   const download = () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text() + '\n'], { type: 'text/plain' }));
