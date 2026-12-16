@@ -3,8 +3,10 @@ package helpers
 import (
 	"strings"
 	"testing"
+	"time"
 
 	v1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func TestValidToolboxName(t *testing.T) {
@@ -57,10 +59,43 @@ func TestToolboxPullPolicy(t *testing.T) {
 
 func TestToolboxCommandFallsBackWithoutTini(t *testing.T) {
 	cmd := toolboxCommand()
-	if len(cmd) != 3 || cmd[0] != "sh" || cmd[1] != "-c" {
+	if len(cmd) != 5 || cmd[0] != "sh" || cmd[1] != "-c" || cmd[4] != toolboxKeeper {
 		t.Fatalf("shape: %v", cmd)
 	}
-	if !strings.Contains(cmd[2], "exec tini -- sleep "+toolboxSleeperSeconds) || !strings.HasSuffix(cmd[2], "; exec sleep "+toolboxSleeperSeconds) {
+	if !strings.Contains(cmd[2], `exec tini -- sh -c "$1"`) || !strings.HasSuffix(cmd[2], `; eval "$1"`) {
 		t.Errorf("command: %s", cmd[2])
+	}
+}
+
+// The toolbox has to outlive whatever was started in it, so its keeper never
+// ends by itself, and ends at once when the pod goes.
+func TestToolboxKeeperNeverEndsByItself(t *testing.T) {
+	if !strings.Contains(toolboxKeeper, "while :; do") || !strings.HasPrefix(toolboxKeeper, "trap 'exit 0' TERM") {
+		t.Errorf("keeper: %s", toolboxKeeper)
+	}
+}
+
+func TestToolboxEpoch(t *testing.T) {
+	created := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	now := created.Add(48 * time.Hour)
+	running := func(started time.Time) v1.ContainerStatus {
+		return v1.ContainerStatus{Name: "toolbox-0123abcdef", State: v1.ContainerState{Running: &v1.ContainerStateRunning{StartedAt: metav1.NewTime(started)}}}
+	}
+	ended := v1.ContainerStatus{Name: "toolbox-fedcba9876", State: v1.ContainerState{Terminated: &v1.ContainerStateTerminated{}}}
+	second := created.Add(30 * time.Hour)
+	for name, tc := range map[string]struct {
+		statuses []v1.ContainerStatus
+		want     time.Time
+	}{
+		"no toolbox at all":           {nil, now},
+		"its only toolbox ended":      {[]v1.ContainerStatus{ended}, now},
+		"a second one runs":           {[]v1.ContainerStatus{ended, running(second)}, second.Add(-toolboxClockSlack)},
+		"the first one, with the pod": {[]v1.ContainerStatus{running(created.Add(10 * time.Second))}, created},
+		"somebody else's container":   {[]v1.ContainerStatus{{Name: "debugger-1", State: v1.ContainerState{Running: &v1.ContainerStateRunning{StartedAt: metav1.NewTime(second)}}}}, now},
+	} {
+		pod := &v1.Pod{Status: v1.PodStatus{EphemeralContainerStatuses: tc.statuses}}
+		if got := toolboxEpoch(pod, created, now); !got.Equal(tc.want) {
+			t.Errorf("%s: %s, want %s", name, got, tc.want)
+		}
 	}
 }

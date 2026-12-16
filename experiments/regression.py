@@ -69,6 +69,20 @@ def ping(ns, pod, ip, count=3):
         return rc == 0 and " 0% packet loss" in out, out.splitlines()[-2:] if out else out
     return f
 
+def end_toolbox(ns, pod):
+    """Ends the pod's running toolbox from inside and waits for the pod to say so."""
+    def running():
+        st = C.kubectl_json(["-n", ns, "get", "pod", pod]).get("status", {}).get("ephemeralContainerStatuses", [])
+        return [s["name"] for s in st if "running" in s["state"]]
+    names = running()
+    for n in names:
+        C.kexec(ns, pod, "kill 1", container=n)
+    for _ in range(30):
+        if not running():
+            return bool(names)
+        time.sleep(1)
+    return False
+
 def inspect(ns, pod, what):
     """Rows of one inspection of a pod, None when the endpoint fails."""
     st, r = api("GET", f"/pods/inspect/{ns}/{pod}?what={what}", timeout=60)
@@ -1024,6 +1038,16 @@ def ex9():
             ok, det, w = retry(ping(ex.ns, pod, ip), 90); ex.check(f"{pod} ping {ip} ({what})", ok, det, w)
         ok, det, w = retry(ping(ex.ns, "hd-0", "64:ff9b::172.16.1.10"), 120); ex.check("hd-0 (IPv6 only) ping ha-0 through NAT64", ok, det, w)
         ok, det, w = retry(ping(ex.ns, "hd-1", "64:ff9b::172.18.2.10"), 90); ex.check("hd-1 ping hc-1 through NAT64", ok, det, w)
+        # The translator runs in rd-0's toolbox and goes with it. The same action sent again is then no duplicate.
+        ex.check("rd-0's toolbox ended", end_toolbox(ex.ns, "rd-0"))
+        ex.check("hd-0 no longer reaches ha-0 through NAT64", not ping(ex.ns, "hd-0", "64:ff9b::172.16.1.10", count=2)()[0])
+        st, r = api("POST", f"/network/configure/{ex.ns}", body={"targets": [{"pod": "rd-0", "actions": [{"type": "nat64_enable", "pool": "172.19.0.0/24"}]}]})
+        res = (r.get("action_results") or [{}])[0] if isinstance(r, dict) else {}
+        ex.check("nat64_enable sent again runs, not skipped as a duplicate", st == 200 and res.get("status") == "success", res.get("status") or r)
+        ok, det, w = retry(ping(ex.ns, "hd-0", "64:ff9b::172.16.1.10"), 120); ex.check("hd-0 ping ha-0 through NAT64 again", ok, det, w)
+        st, r = api("POST", f"/network/configure/{ex.ns}", body={"targets": [{"pod": "rd-0", "actions": [{"type": "nat64_enable", "pool": "172.19.0.0/24"}]}]})
+        res = (r.get("action_results") or [{}])[0] if isinstance(r, dict) else {}
+        ex.check("and once more is a duplicate, its toolbox running", st == 200 and res.get("status") == "skipped", res.get("status") or r)
         iperf_check(ex, "ha-0 iperf3 to hc-1 across the ring (managed server)", f"/iperf/run/{ex.ns}/ha-0?dest=172.18.2.10&duration=3", server_pod="hc-1")
         # B's router IDs become addresses on lo, and rb-2 gets a loopback with a network of its own.
         configure(ex, f"{d}/network_conf_b_loopbacks.json", label="configure (loopbacks in organization B)")

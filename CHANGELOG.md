@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- The toolbox lives as long as its pod. It ended a day after its injection and took a router's NAT64 or a host's DHCP client with it.
+- An action whose process went with its toolbox is no longer skipped as a duplicate when sent again.
+
 ## [1.18.0] - 2026-12-16
 
 ### Added
