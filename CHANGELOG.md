@@ -27,6 +27,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A namespace's lock is not renewed past thirty minutes, so an operation that never ends no longer holds its namespace until the backend restarts.
 - A refresh that fails keeps the lab on screen under a notice. It replaced the page, its shells and captures included, with the error page.
 - A link toggle the backend refuses says why, and the State page's pointer no longer shows on the pod panel's rows.
+- A deploy the cluster refuses half way is rolled back and says why. It left half a lab that the next deploy answered 409 to.
+- A restart of a pod that is no node's answers `400` with its reason, not a bare 500.
 
 ## [1.18.0] - 2026-12-16
 

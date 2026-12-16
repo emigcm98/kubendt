@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	drivers_meta "kubendt/drivers/meta"
 	"net/http"
@@ -191,11 +192,11 @@ func RestartPod(c *gin.Context) {
 
 	err = helpers.RestartPod(namespace, podName, forkPath)
 	if err != nil {
-		if strings.Contains(err.Error(), "no pertenece a un StatefulSet") {
+		if errors.Is(err, helpers.ErrPodNotRestartable) {
 			applog.Warnf("%v", err)
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		} else if strings.Contains(err.Error(), "not found") {
-			applog.Errorf("%v", err)
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": "POD_NOT_RESTARTABLE"})
+		} else if errors.Is(err, helpers.ErrPodNotFound) {
+			applog.Warnf("%v", err)
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 		} else {
 			applog.Errorf("Error restarting pod %s: %v", podName, err)
