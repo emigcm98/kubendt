@@ -151,3 +151,35 @@ func TestPodClaim(t *testing.T) {
 	}
 	_ = ReleaseNamespaceOperationLock("lab")
 }
+
+// An operation that never ends would renew its lock for ever and hold the
+// namespace until the backend restarts. Past the ceiling the lease is left
+// to expire, and whoever comes next takes it.
+func TestALockHeldTooLongStopsBeingRenewed(t *testing.T) {
+	cs := fakeLockStore(t)
+	now := time.Now()
+	lockNow = func() time.Time { return now }
+	if _, acquired, err := AcquireNamespaceOperationLock("lab", "deploy-network"); err != nil || !acquired {
+		t.Fatalf("acquire: %v %v", acquired, err)
+	}
+	now = now.Add(10 * time.Minute)
+	if !renewLease("lab", LockLeaseName) {
+		t.Fatal("a lock ten minutes old is still renewed")
+	}
+	renewedAt := now
+	now = now.Add(lockMaxAge)
+	if renewLease("lab", LockLeaseName) {
+		t.Fatal("past the ceiling the lock should not be renewed")
+	}
+	l, _ := cs.CoordinationV1().Leases("lab").Get(context.TODO(), LockLeaseName, metav1.GetOptions{})
+	if !l.Spec.RenewTime.Time.Equal(renewedAt.UTC()) {
+		t.Errorf("the lease should keep its last renewal, got %s", l.Spec.RenewTime)
+	}
+	if got, _ := GetNamespaceOperationLock("lab"); got != nil {
+		t.Errorf("left alone, the lease is no lock a minute later, got %+v", got)
+	}
+	lock, acquired, err := AcquireNamespaceOperationLock("lab", "modify-network")
+	if err != nil || !acquired || lock.OperationType != "modify-network" {
+		t.Fatalf("the next operation should take it: %+v %v %v", lock, acquired, err)
+	}
+}

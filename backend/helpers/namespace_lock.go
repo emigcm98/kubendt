@@ -24,9 +24,13 @@ import (
 // whoever comes once it expires, so a backend that died mid-operation never
 // leaves a namespace wedged and two backends can share a cluster.
 const (
-	LockLeaseName           = "kubendt-internal-lock"
-	lockLeaseSeconds        = int32(60)
-	lockRenewEvery          = 20 * time.Second
+	LockLeaseName    = "kubendt-internal-lock"
+	lockLeaseSeconds = int32(60)
+	lockRenewEvery   = 20 * time.Second
+	// lockMaxAge is how long a lease is renewed for. Nothing takes this
+	// long: past it the operation is stuck, and its lease is left to expire
+	// so the namespace is not held until the backend restarts.
+	lockMaxAge              = 30 * time.Minute
 	lockOperationAnnotation = "kubendt/operation"
 	lockStartedAnnotation   = "kubendt/started-at"
 )
@@ -237,6 +241,10 @@ func renewLease(namespace, name string) bool {
 		return !apierrors.IsNotFound(err)
 	}
 	if ptr.Deref(current.Spec.HolderIdentity, "") != lockHolder {
+		return false
+	}
+	if since := current.Spec.AcquireTime; since != nil && lockNow().Sub(since.Time) > lockMaxAge {
+		applog.Errorf("%s of '%s' has been held for over %s by '%s', which looks stuck: it is no longer renewed and expires in a minute", name, namespace, lockMaxAge, current.Annotations[lockOperationAnnotation])
 		return false
 	}
 	current.Spec.RenewTime = &metav1.MicroTime{Time: lockNow().UTC()}

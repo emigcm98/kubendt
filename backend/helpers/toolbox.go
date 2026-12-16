@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"kubendt/executor"
 	"kubendt/kubeclient"
 
 	v1 "k8s.io/api/core/v1"
@@ -321,9 +322,14 @@ func ExecInContainer(namespace, podName, container string, command []string) (st
 	if err != nil {
 		return "", "", fmt.Errorf("exec init error: %w", err)
 	}
-	err = exec.StreamWithContext(context.TODO(), remotecommand.StreamOptions{
+	ctx, cancel := executor.Bounded()
+	defer cancel()
+	err = exec.StreamWithContext(ctx, remotecommand.StreamOptions{
 		Stdout: &outBuf,
 		Stderr: &errBuf,
 	})
+	if late := executor.TimedOut(ctx, err); late != nil {
+		err = late
+	}
 	return outBuf.String(), errBuf.String(), err
 }

@@ -19,6 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The login limit counts each client behind the UI's nginx or a site's proxy, where eight wrong passwords from one of them locked everybody out.
 - The UI's nginx takes uploads of up to 64 MB. Its megabyte refused a file of the size the backend allows and most archives.
 - An idle shell or a quiet log stream is no longer cut after five minutes behind the UI's nginx: the backend pings them.
+- Every exec into a pod ends at `KUBECTL_EXEC_TIMEOUT_SECONDS`, the reads and probes too, which could hang for good.
+- A namespace's lock is not renewed past thirty minutes, so an operation that never ends no longer holds its namespace until the backend restarts.
 
 ## [1.18.0] - 2026-12-16
 

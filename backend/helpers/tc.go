@@ -2,7 +2,6 @@ package helpers
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"net"
 	"regexp"
@@ -117,7 +116,12 @@ func execTC(namespace, podName, container string, args []string, stdin string) (
 	if stdin != "" {
 		opts.Stdin = strings.NewReader(stdin)
 	}
-	err = exec.StreamWithContext(context.TODO(), opts)
+	ctx, cancel := executor.Bounded()
+	defer cancel()
+	err = exec.StreamWithContext(ctx, opts)
+	if late := executor.TimedOut(ctx, err); late != nil {
+		err = late
+	}
 	return strings.TrimSpace(outBuf.String()), strings.TrimSpace(errBuf.String()), err
 }
 
