@@ -176,7 +176,8 @@
   vertical-align: top;
 }
 
-.state-row {
+/* Under the table: the pod panel has rows of the same class that open nothing. */
+.state-table .state-row {
   cursor: pointer;
 }
 

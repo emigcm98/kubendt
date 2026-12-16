@@ -815,6 +815,22 @@ const storedHideAnnotations = (namespace) => {
   }
 };
 
+// What a failed refresh says under the graph: the backend's own error when
+// the answer carries one, a line for no answer at all.
+const refreshFailure = (err) => {
+  const text = String(err?.message || '').trim();
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed?.error) return String(parsed.error);
+  } catch {
+    // not JSON, the text itself is the reason
+  }
+  if (!text || /failed to fetch|networkerror|load failed/i.test(text)) {
+    return 'The backend did not answer.';
+  }
+  return text.length > 200 ? `${text.slice(0, 200)}...` : text;
+};
+
 const NetworkGraph = ({
   namespace,
   onError,
@@ -977,6 +993,11 @@ const NetworkGraph = ({
   const knownLinkUidsRef = useRef(new Set());
   const knownNodeNamesRef = useRef(new Set());
   const isFirstTopologyFetchRef = useRef(true);
+  // Set once the backend has answered for this namespace: from then on a
+  // refresh that fails keeps the lab on screen under a notice, and only a
+  // first load that fails is an error page.
+  const loadedOnceRef = useRef(false);
+  const [refreshError, setRefreshError] = useState(null);
   const creatingUidsRef = useRef(new Set());
   const creatingTimersRef = useRef(new Map());
   const creatingNodeNamesRef = useRef(new Set());
@@ -2074,6 +2095,8 @@ const NetworkGraph = ({
       const topologyData = await checkResponse(topologyRes);
       const podsData = await checkResponse(podsRes);
       const rawInterfacesData = await checkResponse(ipRes);
+      loadedOnceRef.current = true;
+      setRefreshError(null);
       let linkStatusByUid = new Map();
       if (linksRes && linksRes.ok) {
         try {
@@ -2258,7 +2281,10 @@ const NetworkGraph = ({
       setInitialLoading(false); // Disable initial loading after first fetch
     } catch (err) {
       console.error('❌ Error fetching topology:', err);
-      if (onError) onError(err);
+      // A namespace that is gone or closed to this account is no lab to keep.
+      const gone = [401, 403, 404].includes(err?.status);
+      if (loadedOnceRef.current && !gone) setRefreshError(refreshFailure(err));
+      else if (onError) onError(err);
       setInitialLoading(false); // Also disable on error
     } finally {
       topologyFetchInFlightRef.current = false;
@@ -3838,6 +3864,7 @@ const NetworkGraph = ({
             (payload.nodes || []).filter((n) => n.data?.type !== 'external').map((n) => n.id)
           );
           isFirstTopologyFetchRef.current = false;
+          loadedOnceRef.current = true;
 
           sessionStorage.removeItem(restoreFlag);
           return;
@@ -3860,6 +3887,8 @@ const NetworkGraph = ({
     knownLinkUidsRef.current = new Set();
     knownNodeNamesRef.current = new Set();
     isFirstTopologyFetchRef.current = true;
+    loadedOnceRef.current = false;
+    setRefreshError(null);
     creatingUidsRef.current = new Set();
     creatingTimersRef.current.forEach((t) => clearTimeout(t));
     creatingTimersRef.current = new Map();
@@ -4096,6 +4125,11 @@ const NetworkGraph = ({
       )}
 
       <div style={{ flex: 1, position: 'relative' }}>
+        {refreshError && (
+          <div className="graph-stale" role="status" aria-live="polite">
+            <strong>Could not refresh this lab.</strong> Showing it as last read. {refreshError}
+          </div>
+        )}
         {/* Subtle initial loading animation */}
         {initialLoading && !hasGraph && (
           <div

@@ -18,11 +18,9 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
-	"github.com/gin-contrib/cors"
 	"github.com/gin-contrib/gzip"
 	"github.com/gin-gonic/gin"
 )
@@ -99,29 +97,7 @@ func main() {
 		applog.Fatalf("%s: %v", trustedProxiesEnv, err)
 	}
 
-	// Configure CORS
-	allowedOrigins := []string{"http://localhost:3000"}
-	if envOrigins := os.Getenv("CORS_ALLOWED_ORIGINS"); envOrigins != "" {
-		parts := strings.Split(envOrigins, ",")
-		allowedOrigins = []string{}
-		for _, part := range parts {
-			origin := strings.TrimSpace(part)
-			if origin != "" {
-				allowedOrigins = append(allowedOrigins, origin)
-			}
-		}
-		if len(allowedOrigins) == 0 {
-			allowedOrigins = []string{"http://localhost:3000"}
-		}
-	}
-
-	router.Use(cors.New(cors.Config{
-		AllowOrigins:     allowedOrigins, // Allowed frontend origins
-		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"},
-		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization"},
-		AllowCredentials: true,
-		MaxAge:           12 * time.Hour,
-	}))
+	useCORS(router)
 
 	SetupRoutes(router)
 
