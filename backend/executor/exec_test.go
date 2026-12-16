@@ -1,7 +1,9 @@
 package executor
 
 import (
+	"context"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -24,5 +26,23 @@ func TestMissingProgram(t *testing.T) {
 		if got := missingProgram(c.command, errors.New(c.err), c.output); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+func TestTimedOutTellsTheDeadlineFromOtherErrors(t *testing.T) {
+	live, cancel := Bounded()
+	defer cancel()
+	if err := TimedOut(live, errors.New("command terminated with exit code 1")); err != nil {
+		t.Errorf("an error before the deadline is its own, got %v", err)
+	}
+	ended, stop := context.WithTimeout(context.Background(), 0)
+	defer stop()
+	<-ended.Done()
+	if err := TimedOut(ended, nil); err != nil {
+		t.Errorf("an exec that answered in time has no error, got %v", err)
+	}
+	err := TimedOut(ended, errors.New("context deadline exceeded"))
+	if err == nil || !strings.Contains(err.Error(), "exec timeout after") {
+		t.Errorf("the deadline should read as a timeout, got %v", err)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"kubendt/applog"
 	drivers_meta "kubendt/drivers/meta"
 	drvers_registry "kubendt/drivers/registry"
+	"kubendt/executor"
 	"kubendt/kubeclient"
 	"kubendt/types"
 	"path/filepath"
@@ -51,11 +52,16 @@ func ExecInPod(namespace, podName string, command []string) (stdout, stderr stri
 		return "", "", fmt.Errorf("exec init error: %w", err)
 	}
 
+	ctx, cancel := executor.Bounded()
+	defer cancel()
 	var outBuf, errBuf bytes.Buffer
-	err = exec.StreamWithContext(context.TODO(), remotecommand.StreamOptions{
+	err = exec.StreamWithContext(ctx, remotecommand.StreamOptions{
 		Stdout: &outBuf,
 		Stderr: &errBuf,
 	})
+	if late := executor.TimedOut(ctx, err); late != nil {
+		err = late
+	}
 	return strings.TrimSpace(outBuf.String()), strings.TrimSpace(errBuf.String()), err
 }
 

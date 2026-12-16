@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"kubendt/applog"
+	"kubendt/executor"
 	"kubendt/helpers"
 	"kubendt/kubeclient"
 	"net/http"
@@ -117,10 +118,12 @@ func InteractiveShellWebSocket(c *gin.Context) {
 		checkExec, err := kubeclient.NewExecutor("POST", checkReq.URL())
 		if err == nil {
 			checkOut := &strings.Builder{}
-			checkErr := checkExec.StreamWithContext(context.TODO(), remotecommand.StreamOptions{
+			checkCtx, checkDone := executor.Bounded()
+			checkErr := checkExec.StreamWithContext(checkCtx, remotecommand.StreamOptions{
 				Stdout: checkOut,
 				Stderr: checkOut,
 			})
+			checkDone()
 			if checkErr == nil && strings.Contains(checkOut.String(), "bash") {
 				shellToUse = "bash"
 			}

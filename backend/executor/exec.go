@@ -117,6 +117,22 @@ var execTimeout = func() time.Duration {
 	return 30 * time.Second
 }()
 
+// Bounded is a context that ends at the exec deadline, for the execs outside
+// the executors: a read, a probe, a copy. One that never answers would hold
+// its request for good, and with it the lock of the namespace it works on.
+func Bounded() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), execTimeout)
+}
+
+// TimedOut is the error of an exec the deadline ended, nil when err is
+// another's or there is none.
+func TimedOut(ctx context.Context, err error) error {
+	if err == nil || ctx.Err() != context.DeadlineExceeded {
+		return nil
+	}
+	return fmt.Errorf("exec timeout after %s", execTimeout)
+}
+
 // execDeadlines are the executors allowed longer than the global deadline:
 // a guest whose API takes seconds per command runs a batch of actions as
 // one exec of many commands. The global one still applies when larger.
@@ -283,11 +299,16 @@ func ExecAndGet(namespace, pod string, command []string) ([]byte, error) {
 		return nil, fmt.Errorf("exec init error: %w", err)
 	}
 
+	ctx, cancel := Bounded()
+	defer cancel()
 	var outBuf, errBuf bytes.Buffer
-	if err := exec.StreamWithContext(context.TODO(), remotecommand.StreamOptions{
+	if err := exec.StreamWithContext(ctx, remotecommand.StreamOptions{
 		Stdout: &outBuf,
 		Stderr: &errBuf,
 	}); err != nil {
+		if late := TimedOut(ctx, err); late != nil {
+			return nil, late
+		}
 		return nil, fmt.Errorf("exec error: %v\n%s", err, errBuf.String())
 	}
 	return outBuf.Bytes(), nil
@@ -320,11 +341,16 @@ func CopyToPod(pod, namespace, localPath, remotePath string) error {
 		return fmt.Errorf("exec init error for cp: %w", err)
 	}
 
+	ctx, cancel := Bounded()
+	defer cancel()
 	var errBuf bytes.Buffer
-	if err := exec.StreamWithContext(context.TODO(), remotecommand.StreamOptions{
+	if err := exec.StreamWithContext(ctx, remotecommand.StreamOptions{
 		Stdin:  io.NopCloser(f),
 		Stderr: &errBuf,
 	}); err != nil {
+		if late := TimedOut(ctx, err); late != nil {
+			return late
+		}
 		return fmt.Errorf("error copying to pod: %v\n%s", err, errBuf.String())
 	}
 	return nil
