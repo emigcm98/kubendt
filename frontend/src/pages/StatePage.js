@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import AlertModal from '../components/AlertModal';
 import AppHeader from '../components/AppHeader';
@@ -61,9 +61,8 @@ export const formatAge = (iso, now = Date.now()) => {
 // Every object KubeNDT creates or uses, in one namespace or across the
 // cluster, each told for what it is. Read-only, kubectl get from the UI, but
 // for the orphans: what the backend marks as left over the owner may delete.
-const StatePage = () => {
+const StateView = ({ namespace }) => {
   const navigate = useNavigate();
-  const { namespace } = useParams();
   const auth = useAuth();
   const [namespaces, setNamespaces] = useState(null);
   const [error, setError] = useState('');
@@ -80,6 +79,15 @@ const StatePage = () => {
   const [deleteError, setDeleteError] = useState('');
   const mayDelete = !auth.enabled || auth.role === 'owner';
 
+  // The answer of a view that is gone is dropped: the cluster's listing takes
+  // longer than a namespace's and would land on the page that replaced it.
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    []
+  );
   const load = useCallback(async () => {
     setError('');
     try {
@@ -87,6 +95,7 @@ const StatePage = () => {
         namespace ? `${API_BASE_URL}/state/${namespace}` : `${API_BASE_URL}/state`
       );
       const data = await res.json().catch(() => null);
+      if (!mounted.current) return;
       if (!res.ok) throw new Error(data?.error || `Error ${res.status}`);
       if (namespace) {
         setNamespaces([{ name: namespace, role: data.role, objects: data.objects || [] }]);
@@ -94,8 +103,10 @@ const StatePage = () => {
         setNamespaces(Array.isArray(data.namespaces) ? data.namespaces : []);
       }
     } catch (e) {
+      if (!mounted.current) return;
       setError(e.message || 'Could not read the state');
-      setNamespaces([]);
+      // What was read before stays under the error, a first load has nothing.
+      setNamespaces((prev) => prev || []);
     }
   }, [namespace]);
 
@@ -151,6 +162,9 @@ const StatePage = () => {
     }
     return out;
   }, [namespaces, picked, role, query, orphansOnly]);
+
+  // What the rows on show weigh together, a namespace's own when it is the view.
+  const totalSize = useMemo(() => rows.reduce((sum, o) => sum + (o.size || 0), 0), [rows]);
 
   const orphans = useMemo(() => {
     let n = 0;
@@ -377,6 +391,14 @@ const StatePage = () => {
               {namespaces === null
                 ? 'Loading…'
                 : `${rows.length} object${rows.length === 1 ? '' : 's'}`}
+              {namespaces !== null && rows.length > 0 && (
+                <span
+                  className="state-toolbar-size"
+                  title="What the objects on show weigh together"
+                >
+                  {formatSize(totalSize)}
+                </span>
+              )}
             </span>
           </div>
           {error && <p className="state-note state-error">{error}</p>}
@@ -523,6 +545,15 @@ const StatePage = () => {
       />
     </div>
   );
+};
+
+// One view per address. The whole cluster's and each namespace's are the same
+// component, and React Router would keep its state from one to the next: a
+// namespace picked in the cluster's list, a role, a search, which then
+// filtered another namespace down to nothing.
+const StatePage = () => {
+  const { namespace } = useParams();
+  return <StateView key={namespace || ''} namespace={namespace} />;
 };
 
 export default StatePage;

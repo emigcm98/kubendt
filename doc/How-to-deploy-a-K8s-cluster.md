@@ -200,7 +200,7 @@ This section assumes Ubuntu/Debian-like systems. Unlike Minikube and kind, kubea
 
 ### 6.1 Prepare both nodes
 
-Run on both control-plane and worker. A machine that ran Docker (the compose of KubeNDT, for one) carries Docker's own containerd, built with its CRI plugin disabled, which kubeadm cannot use: remove Docker and that containerd first (`sudo apt-get purge docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin`, then `/etc/containerd/config.toml` goes, as the steps below write it again).
+Run on both control-plane and worker, on machines with no container runtime installed yet.
 
 ```bash
 sudo swapoff -a
@@ -417,6 +417,7 @@ Most common root causes:
 
 - Wrong kubeconfig context selected
 - Nodes `NotReady` on a kubeadm cluster, no pod network installed (§6.4)
+- `kubeadm init` or `join` stops at the container runtime (`unknown service runtime.v1.RuntimeService`) on a machine that has Docker: the containerd Docker installs comes with its CRI plugin disabled, which kubeadm cannot use. Take a machine without Docker for the node, or put the distribution's containerd of §6.1 in its place
 - Meshnet not running on all nodes
 - On k3s, Meshnet out of the CNI chain and its DaemonSet never ready, installed from `deploy/meshnet` and not from `deploy/meshnet-k3s` (§7.2)
 - Missing CRDs required by networking components
