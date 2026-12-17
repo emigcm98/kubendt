@@ -197,7 +197,7 @@ func driverCapsToResponse(d helpers.DriverCaps) DriverWithCapabilities {
 	}
 }
 
-// GET /drivers/  -> ahora incluye capabilities para cada driver
+// GET /drivers/: every driver with its capabilities.
 func GetDrivers(c *gin.Context) {
 	all, err := helpers.ListAllDriversCaps()
 	if err != nil {

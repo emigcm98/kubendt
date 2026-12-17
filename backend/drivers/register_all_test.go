@@ -8,6 +8,23 @@ import (
 	drivers_registry "kubendt/drivers/registry"
 )
 
+// A driver still being written is registered only when asked for. First in
+// the file on purpose: the tests below register it for their own checks, and
+// the registry keeps what it is given.
+func TestExperimentalDriversStayOutUnlessAsked(t *testing.T) {
+	t.Setenv(ExperimentalDriversEnv, "")
+	RegisterAllDrivers()
+	stable := len(drivers_registry.ListAll())
+	if stable != 10 {
+		t.Fatalf("expected the ten finished drivers, got %d", stable)
+	}
+	t.Setenv(ExperimentalDriversEnv, "true")
+	RegisterAllDrivers()
+	if got := len(drivers_registry.ListAll()); got <= stable {
+		t.Errorf("with %s=true the unfinished ones should be registered too, got %d", ExperimentalDriversEnv, got)
+	}
+}
+
 // TestRegisterAllDriversSatisfyContract ensures every real driver registers
 // without tripping the per-type capability contract enforced in Register (which
 // panics on violation), and pins the minimums: all drivers speak L2, routers
@@ -15,8 +32,9 @@ import (
 // switch may also route (an SVI on a VLAN).
 func TestRegisterAllDriversSatisfyContract(t *testing.T) {
 	// Register panics on a contract violation; a clean call is itself the
-	// baseline assertion.
+	// baseline assertion. The unfinished drivers are held to it as well.
 	RegisterAllDrivers()
+	registerExperimental()
 
 	for _, d := range drivers_registry.ListAll() {
 		inst, err := drivers_registry.NewByName(d.Name)
@@ -52,6 +70,7 @@ func TestRegisterAllDriversSatisfyContract(t *testing.T) {
 // helper, which is why it attaches, releases and is probed.
 func TestLiveLinksPerDriver(t *testing.T) {
 	RegisterAllDrivers()
+	registerExperimental()
 	notLive := map[string]bool{"EXOSSwitchDriver": true, "XRDRouterDriver": true}
 	for _, d := range drivers_registry.ListAll() {
 		inst, err := drivers_registry.NewByName(d.Name)

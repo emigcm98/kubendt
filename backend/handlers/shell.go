@@ -37,9 +37,9 @@ const (
 )
 
 type WSMessage struct {
-	Type string        `json:"type"` // "input" o "resize"
-	Data string        `json:"data"` // Para input
-	Size *TerminalSize `json:"size"` // Para resize
+	Type string        `json:"type"` // "input" or "resize"
+	Data string        `json:"data"` // for input
+	Size *TerminalSize `json:"size"` // for resize
 }
 
 func InteractiveShellWebSocket(c *gin.Context) {
@@ -259,10 +259,9 @@ func InteractiveShellWebSocket(c *gin.Context) {
 				return
 			}
 
-			// Intentar parsear como mensaje estructurado JSON
+			// A structured message when it parses as JSON.
 			var msg WSMessage
 			if err := json.Unmarshal(data, &msg); err == nil {
-				// Es un mensaje JSON estructurado
 				if msg.Type == "resize" && msg.Size != nil {
 					// Mark first size as received
 					if !firstSizeReceived {
@@ -276,7 +275,7 @@ func InteractiveShellWebSocket(c *gin.Context) {
 						Height: msg.Size.Rows,
 					}:
 					default:
-						// Vaciar el canal y enviar el nuevo
+						// The channel is full: drop the oldest size for this one.
 						select {
 						case <-sizeChan:
 						default:
@@ -296,7 +295,7 @@ func InteractiveShellWebSocket(c *gin.Context) {
 				}
 			}
 
-			// Si no es JSON o el parse falla, tratarlo como input raw (compatibilidad)
+			// Anything else is raw input, as the first clients sent it.
 			if _, err := stdinWriter.Write(data); err != nil {
 				return
 			}
