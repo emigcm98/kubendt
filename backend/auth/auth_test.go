@@ -469,7 +469,7 @@ func TestBindMovesTheRowsOfAnOlderBackend(t *testing.T) {
 	t.Setenv("KUBENDT_DB_PATH", filepath.Join(t.TempDir(), "old.db"))
 	database.InitDB()
 	defer func() { _ = database.DB.Close() }()
-	h, _ := bcrypt.GenerateFromPassword([]byte("old-pw"), bcrypt.DefaultCost)
+	h, _ := bcrypt.GenerateFromPassword([]byte("old-pw"), bcrypt.MinCost)
 	if _, err := database.DB.Exec(`INSERT INTO auth_config (id, password_hash) VALUES (1, ?)`, string(h)); err != nil {
 		t.Fatal(err)
 	}

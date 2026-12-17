@@ -85,8 +85,13 @@ func mayManage(actor *Principal, target *userRecord) bool {
 	return false
 }
 
+// passwordCost is bcrypt's work factor for a stored password. A variable so
+// the tests can lower it: they hash dozens of passwords, and under the race
+// detector each one at this cost takes most of a second.
+var passwordCost = bcrypt.DefaultCost
+
 func hashPassword(password string) (string, error) {
-	h, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	h, err := bcrypt.GenerateFromPassword([]byte(password), passwordCost)
 	if err != nil {
 		return "", err
 	}

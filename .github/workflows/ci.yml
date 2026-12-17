@@ -24,10 +24,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The cache holds what this job builds, the race-instrumented packages
+      # and the Swagger generator included, so its key follows this file too:
+      # a step that builds something new gets a cache with it.
       - uses: actions/setup-go@v5
         with:
           go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
+          cache-dependency-path: |
+            backend/go.sum
+            .github/workflows/ci.yml
 
       - name: Check gofmt
         run: |
