@@ -18,7 +18,7 @@ Install the following tools locally before starting:
 | Node.js | 24 LTS | frontend; version pinned in `frontend/.nvmrc` |
 | npm | 11+ | bundled with Node |
 | kubectl | any recent | cluster access |
-| golangci-lint | v2.12.2 | Go linting (backend); pinned to the CI version. Install with `GOTOOLCHAIN=go1.26.1 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2` |
+| golangci-lint | v2.12.2 | Go linting (backend); pinned to the CI version. Install with `GOTOOLCHAIN=go1.26.12 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2` |
 | Prettier | 3.x | frontend formatting; installed with the frontend dependencies (devDependency) |
 
 **Backend** (from `backend/`):

@@ -18,7 +18,7 @@
 # tayga, the NAT64 of the Linux routers, built from source: no Alpine release
 # carries it. Static, so the binary does not care which libc the final
 # stage has.
-FROM alpine:3.20 AS tayga
+FROM alpine:3.24 AS tayga
 ARG TAYGA_VERSION=0.9.6
 ARG TAYGA_SHA256=64da04887e59207be0f62082e63dca98b1e770283fa37102ccb0a3e8d2acedc5
 RUN apk add --no-cache build-base linux-headers curl \
@@ -28,7 +28,7 @@ RUN apk add --no-cache build-base linux-headers curl \
  && make -s -C "tayga-${TAYGA_VERSION}" GIT=true TAYGA_VERSION="${TAYGA_VERSION}" LDFLAGS=-static \
  && install -D -m 755 "tayga-${TAYGA_VERSION}/tayga" /usr/local/sbin/tayga
 
-FROM alpine:3.20
+FROM alpine:3.24
 
 RUN apk add --no-cache tini tshark iproute2 traceroute tcptraceroute mtr iperf3 iptables conntrack-tools nftables
 COPY --from=tayga /usr/local/sbin/tayga /usr/sbin/tayga
