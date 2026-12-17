@@ -216,7 +216,7 @@ func RequireAccess() gin.HandlerFunc {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Not allowed for this account.", "code": "FORBIDDEN"})
 			return
 		}
-		if c.Request.Method != http.MethodGet {
+		if leavesTrace(c.Request.Method, pattern) {
 			who := p.Identity
 			if level != "" {
 				who += " (" + level + ")"
@@ -227,6 +227,26 @@ func RequireAccess() gin.HandlerFunc {
 		}
 		c.Next()
 	}
+}
+
+// tracedReads are the GETs that leave a line in the log as a change does:
+// they open a shell or a tool on a pod, or take a lab's configuration or its
+// files out. One packet of a capture already opened is not one of them.
+var tracedReads = map[string]bool{
+	"/shell/ws/:namespace/:podName":                true,
+	"/capture/ws/:namespace/:podName/:interface":   true,
+	"/capture/pcap/:namespace/:podName/:container": true,
+	"/trace/ws/:namespace/:podName":                true,
+	"/trace/run/:namespace/:podName":               true,
+	"/iperf/ws/:namespace/:podName":                true,
+	"/iperf/run/:namespace/:podName":               true,
+	"/network/export-conf/:namespace":              true,
+	"/file-ops/:namespace/export":                  true,
+}
+
+// leavesTrace says whether a request is written to the log with who made it.
+func leavesTrace(method, pattern string) bool {
+	return method != http.MethodGet || tracedReads[pattern]
 }
 
 // seesSecrets says whether the request's account is shown the secrets of a

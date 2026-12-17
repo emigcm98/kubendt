@@ -19,6 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The UI's nginx compresses the build and lets browsers keep its hashed files: the page's first load is under a third of what it was.
 - The backend's Deployment replaces its pod where it rolled, so an upgrade no longer runs two backends at once.
+- A driver still in development is registered only with `KUBENDT_EXPERIMENTAL_DRIVERS=true`: without it, it is not in the catalogue and a topology that names it is refused.
+- A shell or a tool opened on a pod, and a lab's configuration or files exported, leave a line in the log with their account.
 
 ### Fixed
 
@@ -39,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The same for picking an annotation and for the link tool, and a slow click no longer nudges the node.
 - Every copy button works over plain HTTP, the generated password of a new account first. It copied nothing there, so what was pasted to the user was something else.
 - The State page no longer keeps a filter, or takes a late answer, from the view it came from: a namespace's objects showed as none, or as the whole cluster's.
+- A page that fails while it draws shows the error page, where the window went blank.
 
 ## [1.18.0] - 2026-12-16
 

@@ -155,3 +155,33 @@ func TestSeesSecretsByLevel(t *testing.T) {
 		}
 	}
 }
+
+// What is written to the log with its account: every change, and the reads
+// that open a shell or a tool on a pod or take a lab's data out.
+func TestLeavesTrace(t *testing.T) {
+	for _, tc := range []struct {
+		method, pattern string
+		want            bool
+	}{
+		{"POST", "/network/configure/:namespace", true},
+		{"DELETE", "/namespaces/:namespace", true},
+		{"GET", "/shell/ws/:namespace/:podName", true},
+		{"GET", "/capture/ws/:namespace/:podName/:interface", true},
+		{"GET", "/capture/pcap/:namespace/:podName/:container", true},
+		{"GET", "/network/export-conf/:namespace", true},
+		{"GET", "/file-ops/:namespace/export", true},
+		{"GET", "/capture/packet/:namespace/:podName/:container/:num", false},
+		{"GET", "/network/get-network/:namespace", false},
+		{"GET", "/pods/:namespace", false},
+	} {
+		if got := leavesTrace(tc.method, tc.pattern); got != tc.want {
+			t.Errorf("%s %s: %v, want %v", tc.method, tc.pattern, got, tc.want)
+		}
+	}
+	// A traced read has to be a route that exists, or it traces nothing.
+	for pattern := range tracedReads {
+		if _, ok := RoutePermission("GET", pattern); !ok {
+			t.Errorf("%s is traced and is no GET route", pattern)
+		}
+	}
+}
