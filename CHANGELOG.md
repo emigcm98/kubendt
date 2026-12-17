@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `KUBENDT_TRUSTED_PROXIES`, the proxies whose `X-Forwarded-For` the backend believes: loopback and the private ranges by default, `none` for a backend reached directly.
+- The State page says what the objects on show weigh together, next to their count.
 
 ### Changed
 
@@ -34,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A click on a node counts when the mouse travels a few pixels between press and release. It opened nothing, which is what a hand moving on to the next node does.
 - The same for picking an annotation and for the link tool, and a slow click no longer nudges the node.
 - Every copy button works over plain HTTP, the generated password of a new account first. It copied nothing there, so what was pasted to the user was something else.
+- The State page no longer keeps a filter, or takes a late answer, from the view it came from: a namespace's objects showed as none, or as the whole cluster's.
 
 ## [1.18.0] - 2026-12-16
 

@@ -153,6 +153,12 @@
   color: var(--text-subtle);
 }
 
+.state-toolbar-size {
+  margin-left: 10px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+}
+
 .state-table {
   width: 100%;
   border-collapse: collapse;

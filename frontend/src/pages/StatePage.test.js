@@ -122,6 +122,57 @@ describe('StatePage', () => {
     expect(screen.getByText('admin, password hash')).toBeInTheDocument();
   });
 
+  test('the toolbar says what the objects on show weigh together', async () => {
+    mockParams = {};
+    render(<StatePage />);
+    await screen.findByText('5 objects');
+    expect(screen.getByText('4.2 kB')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /kubendt-system/ }));
+    expect(screen.getByText('800 B')).toBeInTheDocument();
+  });
+
+  test("a namespace picked in the cluster's view does not filter another namespace's", async () => {
+    mockParams = {};
+    const { rerender } = render(<StatePage />);
+    await screen.findByText('5 objects');
+    fireEvent.click(screen.getByRole('button', { name: /kubendt-system/ }));
+    expect(screen.getByText('2 objects')).toBeInTheDocument();
+    // The browser's Back, to the view of the lab: the same component under another address.
+    mockParams = { namespace: 'lab' };
+    rerender(<StatePage />);
+    expect(await screen.findByText('3 objects')).toBeInTheDocument();
+    expect(screen.getByText('router FRRRouterDriver, 1 replica')).toBeInTheDocument();
+  });
+
+  test("the cluster's listing answering late does not land on a namespace's view", async () => {
+    let answerCluster;
+    global.fetch.mockImplementation((url) => {
+      if (String(url).endsWith('/state')) {
+        return new Promise((resolve) => {
+          answerCluster = () => resolve({ ok: true, json: async () => cluster });
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          namespace: 'lab',
+          role: 'lab',
+          objects: cluster.namespaces[0].objects,
+        }),
+      });
+    });
+    mockParams = {};
+    const { rerender } = render(<StatePage />);
+    await waitFor(() => expect(answerCluster).toBeDefined());
+    mockParams = { namespace: 'lab' };
+    rerender(<StatePage />);
+    expect(await screen.findByText('3 objects')).toBeInTheDocument();
+    answerCluster();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.getByText('3 objects')).toBeInTheDocument();
+    expect(screen.queryByText('admin, password hash')).not.toBeInTheDocument();
+  });
+
   test('a row opens the object as YAML', async () => {
     mockParams = {};
     render(<StatePage />);
