@@ -8,6 +8,13 @@ metadata:
     app.kubernetes.io/name: kubendt-backend
 spec:
   replicas: 1
+  # One backend at a time: a rolling update would run the old and the new
+  # side by side for a while, each watching the labs and recovering pods.
+  strategy:
+    type: Recreate
+    # Said out loud for the Deployment an earlier release left rolling: some
+    # clusters refuse the change while its rolling parameters are still set.
+    rollingUpdate: null
   selector:
     matchLabels:
       app.kubernetes.io/name: kubendt-backend

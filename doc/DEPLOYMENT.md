@@ -48,7 +48,7 @@ kubectl -n kubendt-system create configmap kubendt-backend-config \
 kubectl -n kubendt-system rollout restart deploy/kubendt-backend
 ```
 
-The UI's only variable is `BACKEND_HOST`, set in `frontend.yaml` to the backend's Service. Its nginx resolves that name through the pod's own DNS server when a request needs it, so the UI starts whether or not the backend's Service answers yet. It takes request bodies of up to 64 MB, an archive of the file manager being the largest thing sent, and answers `413` with `UPLOAD_TOO_LARGE` over that.
+The UI's only variable is `BACKEND_HOST`, set in `frontend.yaml` to the backend's Service. Its nginx resolves that name through the pod's own DNS server when a request needs it, so the UI starts whether or not the backend's Service answers yet. It takes request bodies of up to 64 MB, an archive of the file manager being the largest thing sent, and answers `413` with `UPLOAD_TOO_LARGE` over that. It compresses the build it serves and lets browsers keep the files under `/static`, whose names change with their content, while the page itself is asked for again at every load.
 
 Meshnet (`deploy/meshnet`, one command in the cluster guide) and, for VM nodes, `/dev/kvm` on the workers are the cluster's side, as for any install; metrics-server is optional.
 
@@ -56,7 +56,7 @@ A compose install of 1.11 or older moving to this version keeps its `backend-db`
 
 For a reverse proxy outside the cluster, `deploy/k8s/optional/nodeport.yaml` puts the UI on port 30080 of every node, so the proxy's upstream can be the workers; behind HTTPS set `KUBENDT_COOKIE_SECURE=true` in the ConfigMap. The proxy must pass WebSockets (`proxy_http_version 1.1`, the `Upgrade` and `Connection` headers) with read and send timeouts of a minute or more, as the shells and captures are open connections the backend pings every 30 seconds, and no limit on the body under the UI's own, and the `Host` header as it came, which the backend compares a request's Origin with. It also has to send the client's address in `X-Forwarded-For`, and when it reaches the cluster from a public address that address goes in `KUBENDT_TRUSTED_PROXIES`.
 
-To upgrade, apply the kustomization of the newer release the same way: the backend and the UI roll to its images, and the accounts, the labs and the settings stay, since they live in the cluster. If you applied `optional/nodeport.yaml`, apply it again right after. It is the UI's own Service under another type, and the kustomization puts it back as a ClusterIP, which closes port 30080. When the release pins a newer KubeNDT Meshnet, apply `deploy/meshnet` as well ([cluster guide](How-to-deploy-a-K8s-cluster.md), §13).
+To upgrade, apply the kustomization of the newer release the same way: the UI rolls to its image and the backend is replaced, its pod stopped before the new one starts so that two never work on the labs at once, which leaves the API unanswered for a few seconds. The accounts, the labs and the settings stay, since they live in the cluster. If you applied `optional/nodeport.yaml`, apply it again right after. It is the UI's own Service under another type, and the kustomization puts it back as a ClusterIP, which closes port 30080. When the release pins a newer KubeNDT Meshnet, apply `deploy/meshnet` as well ([cluster guide](How-to-deploy-a-K8s-cluster.md), §13).
 
 ## Deployment with Docker Compose
 
