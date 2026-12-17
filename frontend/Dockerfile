@@ -1,7 +1,7 @@
 # The UI image: the React build served by an unprivileged nginx that proxies
 # /api to the backend. Built from this directory, as the backend's is from
 # backend/.
-FROM node:24.13-alpine AS build
+FROM node:24.24-alpine AS build
 
 WORKDIR /app
 
