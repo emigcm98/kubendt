@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-17
+
 ### Added
 
 - `KUBENDT_TRUSTED_PROXIES`, the proxies whose `X-Forwarded-For` the backend believes: loopback and the private ranges by default, `none` for a backend reached directly.
@@ -696,7 +698,8 @@ Initial public release. KubeNDT deploys and operates virtual network topologies 
 - Health, readiness and version endpoints, and Swagger docs at `/swagger`.
 - Container images published to GHCR and a Docker Compose deployment.
 
-[Unreleased]: https://github.com/emigcm98/kubendt/compare/v1.18.0...HEAD
+[Unreleased]: https://github.com/emigcm98/kubendt/compare/v1.19.0...HEAD
+[1.19.0]: https://github.com/emigcm98/kubendt/compare/v1.18.0...v1.19.0
 [1.18.0]: https://github.com/emigcm98/kubendt/compare/v1.17.0...v1.18.0
 [1.17.0]: https://github.com/emigcm98/kubendt/compare/v1.16.0...v1.17.0
 [1.16.0]: https://github.com/emigcm98/kubendt/compare/v1.15.0...v1.16.0

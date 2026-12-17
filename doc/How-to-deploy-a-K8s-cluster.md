@@ -10,7 +10,7 @@ This document provides a practical and formal procedure to prepare a Kubernetes 
 The same Meshnet installation method is used in all scenarios. Each option below tells you when to install it, always after the cluster is created (see §4.2, §5.3, §6.5 and §7.2). The method is always one command, either of these:
 
 ```bash
-kubectl apply -k "https://github.com/emigcm98/kubendt/deploy/meshnet?ref=v1.18.0"   # a release of KubeNDT: the Meshnet it pins
+kubectl apply -k "https://github.com/emigcm98/kubendt/deploy/meshnet?ref=v1.19.0"   # a release of KubeNDT: the Meshnet it pins
 kubectl apply -k deploy/meshnet                                                     # the same from a checkout of KubeNDT
 ```
 
