@@ -17,6 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - An account that may only view a lab is not shown its secrets: an action's keys and passwords come masked in the history and the exported configuration, and a file marked sensitive is not served.
 
+- The UI's nginx compresses the build and lets browsers keep its hashed files: the page's first load is under a third of what it was.
+- The backend's Deployment replaces its pod where it rolled, so an upgrade no longer runs two backends at once.
+
 ### Fixed
 
 - The toolbox lives as long as its pod. It ended a day after its injection and took a router's NAT64 or a host's DHCP client with it.
