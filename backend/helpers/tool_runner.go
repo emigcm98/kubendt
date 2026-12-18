@@ -42,14 +42,9 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-func isGuestVM(driver any) bool {
-	rp, ok := driver.(drivers_meta.RuntimeProvider)
-	return ok && rp.Runtime() == drivers_meta.RuntimeQEMU
-}
-
 // DriverTools lists the tools a driver's nodes offer.
 func DriverTools(driver any) []string {
-	if !isGuestVM(driver) {
+	if !drivers_meta.IsGuest(driver) {
 		return drivers_meta.AllTools()
 	}
 	if gp, ok := driver.(drivers_meta.GuestToolProvider); ok {
@@ -89,7 +84,7 @@ func ToolRunner(pod *v1.Pod, tool string, onInject func()) (ToolRun, error) {
 	if err != nil {
 		return ToolRun{}, err
 	}
-	if isGuestVM(drv) {
+	if drivers_meta.IsGuest(drv) {
 		wrapper, err := guestToolRun(pod, drv, tool)
 		if err != nil {
 			return ToolRun{}, err

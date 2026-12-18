@@ -10,7 +10,7 @@ import (
 )
 
 // RewireQemuPeersAfterRestart refreshes the in-pod TC redirect wiring on
-// every QEMU pod that is a direct peer of one of the pods we just restarted
+// every guest pod that is a direct peer of one of the pods we just restarted
 // (but that was not itself restarted). It is the safety net for the rare
 // cases where meshnet had to recreate the peer's veth/vxlan device with a
 // new ifindex, at that point the peer's pre-existing TC rules silently
@@ -18,30 +18,30 @@ import (
 // the dead ifindex.
 //
 // The refresh just exec's `/usr/local/bin/kubendt-rewire-tc` inside the
-// peer pod. That script is planted by the QEMU image's entrypoint at boot
-// and knows the eth↔tap mapping it set up. It deletes the old TC filters
+// peer pod. That script is planted by the guest image's entrypoint at boot
+// and knows the redirects it set up, eth↔tap in a QEMU one. It deletes the old TC filters
 // (idempotent if absent) and re-installs them against the current ifindex.
-// If the script isn't present (older image or non-QEMU pod), we log and
+// If the script isn't present (older image or not a guest), we log and
 // move on, this function is best-effort defence in depth, not load-bearing.
 //
 // restartedPods is the set we just restarted. allNodes is the cluster's
-// current node list (used to identify which pods are QEMU and to expand
+// current node list (used to identify which pods are guests and to expand
 // peer references).
 func RewireQemuPeersAfterRestart(namespace string, restartedPods []string, allNodes []types.NodeSpec) error {
 	if len(restartedPods) == 0 {
 		return nil
 	}
 
-	isQemuByBase := make(map[string]bool, len(allNodes))
+	isGuestByBase := make(map[string]bool, len(allNodes))
 	for _, n := range allNodes {
-		isQemuByBase[n.Name] = n.Qemu
+		isGuestByBase[n.Name] = n.IsGuest()
 	}
-	isQemu := func(podName string) bool {
+	isGuest := func(podName string) bool {
 		base, _, ok := SplitIndexedPodName(podName)
 		if !ok {
 			base = podName
 		}
-		return isQemuByBase[base]
+		return isGuestByBase[base]
 	}
 
 	restartedSet := make(map[string]struct{}, len(restartedPods))
@@ -72,7 +72,7 @@ func RewireQemuPeersAfterRestart(namespace string, restartedPods []string, allNo
 		if peer == "" || peer == externalNodeName {
 			continue
 		}
-		if !isQemu(peer) {
+		if !isGuest(peer) {
 			continue
 		}
 		targets[peer] = struct{}{}

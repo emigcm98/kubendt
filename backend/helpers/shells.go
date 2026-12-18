@@ -26,7 +26,7 @@ func hasSerialConsole(pod *v1.Pod) bool {
 // PodShells lists the shells of a pod, the pod shell first.
 func PodShells(pod *v1.Pod) []drivers_meta.ShellSpec {
 	drv, _ := GetDriverForListedPod(pod)
-	return shellsFor(drv, hasSerialConsole(pod), IsGuestVM(pod.Labels))
+	return shellsFor(drv, hasSerialConsole(pod), IsGuest(pod.Labels))
 }
 
 func shellsFor(driver any, serial, guest bool) []drivers_meta.ShellSpec {
@@ -37,7 +37,7 @@ func shellsFor(driver any, serial, guest bool) []drivers_meta.ShellSpec {
 	if sp, ok := driver.(drivers_meta.ShellProvider); ok {
 		out = append(out, sp.Shells()...)
 	}
-	// A guest's network is inside the VM, its pod only holds the taps.
+	// A guest's network is its own, its pod only holds the interfaces it reads.
 	if !guest {
 		out = append(out, toolboxShell)
 	}

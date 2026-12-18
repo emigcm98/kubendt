@@ -354,6 +354,7 @@ func GetExistingNodes(namespace string) ([]types.NodeSpec, error) {
 			Icon:                          sts.Annotations[NodeIconAnnotation],
 			Expose:                        ExposeFromAnnotation(sts.Annotations[ExposeAnnotation]),
 			Qemu:                          IsGuestVM(sts.Spec.Template.Labels),
+			GuestDataplane:                sts.Spec.Template.Labels[DataplaneLabel] == DataplaneGuest,
 			TerminationGracePeriodSeconds: gracePeriod,
 			NodeSelector:                  sts.Spec.Template.Spec.NodeSelector,
 			NodeName:                      sts.Spec.Template.Spec.NodeName,

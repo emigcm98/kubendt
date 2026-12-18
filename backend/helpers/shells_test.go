@@ -31,6 +31,9 @@ func TestShellsFor(t *testing.T) {
 	if got := modes(shellsFor(struct{}{}, true, true)); got != "sh,serial" {
 		t.Errorf("a guest VM has no toolbox shell, got %s", got)
 	}
+	if got := modes(shellsFor(consoleDriver{}, false, true)); got != "sh,cli" {
+		t.Errorf("a container with its own dataplane has neither the console nor the toolbox shell, got %s", got)
+	}
 	if got := modes(shellsFor(consoleDriver{}, false, false)); got != "sh,cli,toolbox" {
 		t.Errorf("a driver adds what it declares, got %s", got)
 	}

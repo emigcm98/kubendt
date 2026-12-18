@@ -481,11 +481,11 @@ func ModifyNetwork(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not re-read nodes before final restart phase"})
 		return
 	}
-	isQemuByBase := make(map[string]bool, len(finalNodes))
+	isGuestByBase := make(map[string]bool, len(finalNodes))
 	liveByBase := make(map[string]bool, len(finalNodes))
 	for _, n := range finalNodes {
-		isQemuByBase[n.Name] = n.Qemu
-		liveByBase[n.Name] = helpers.DriverTakesLinksLive(n.Driver, n.Qemu)
+		isGuestByBase[n.Name] = n.IsGuest()
+		liveByBase[n.Name] = helpers.DriverTakesLinksLive(n.Driver, n.IsGuest())
 	}
 	baseOf := func(podName string) string {
 		if base, _, ok := helpers.SplitIndexedPodName(podName); ok {
@@ -493,13 +493,13 @@ func ModifyNetwork(c *gin.Context) {
 		}
 		return podName
 	}
-	isQemu := func(podName string) bool { return isQemuByBase[baseOf(podName)] }
+	isGuest := func(podName string) bool { return isGuestByBase[baseOf(podName)] }
 	// On the fork's path the daemon redraws a running pod's links, so only a
-	// node that binds its interfaces when it starts, as a guest VM does with
-	// its NICs, is recreated. On the stock path a touched guest VM is.
-	bindsAtStart := isQemu
+	// node that binds its interfaces when it starts, as a guest does with
+	// the ones it reads, is recreated. On the stock path a touched guest is.
+	bindsAtStart := isGuest
 	if forkPath {
-		// A guest VM takes links live only on an image that can, which is
+		// A guest takes links live only on an image that can, which is
 		// asked of the pod itself, once.
 		liveByPod := map[string]bool{}
 		bindsAtStart = func(podName string) bool {
@@ -507,7 +507,7 @@ func ModifyNetwork(c *gin.Context) {
 			if !known || !live {
 				return known
 			}
-			if !isQemu(podName) {
+			if !isGuest(podName) {
 				return false
 			}
 			if _, asked := liveByPod[podName]; !asked {
@@ -1579,12 +1579,14 @@ func GetNetwork(c *gin.Context) {
 
 		// Search for a corresponding pod to extract runtime/type/driver labels
 		var podType, driver, runtime, shellMode string
+		guestDataplane := false
 		for _, labels := range podLabels {
 			if labels["app"] == name {
 				podType = labels["kubendt/type"]
 				driver = labels["kubendt/driver"]
 				runtime = helpers.RuntimeOf(labels)
 				shellMode = labels["kubendt/shell-mode"]
+				guestDataplane = labels[helpers.DataplaneLabel] == helpers.DataplaneGuest
 				break
 			}
 		}
@@ -1672,6 +1674,7 @@ func GetNetwork(c *gin.Context) {
 			Type:                          podType,
 			ShellMode:                     shellMode,
 			Qemu:                          isQemu,
+			GuestDataplane:                guestDataplane,
 			Privileged:                    privileged,
 			Commands:                      container.Command,
 			Env:                           envVars,

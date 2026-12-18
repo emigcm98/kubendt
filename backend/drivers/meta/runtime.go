@@ -19,10 +19,34 @@ type RuntimeProvider interface {
 	Runtime() string
 }
 
+// GuestDataplaneProvider is implemented by a driver whose node forwards in a
+// system of its own while it runs as a plain container, a router process
+// that reads the pod's interfaces for itself. The pod's kernel then holds
+// none of the node's addresses, as with a guest VM, which need not say so.
+type GuestDataplaneProvider interface {
+	GuestDataplane() bool
+}
+
+// IsGuestVM says whether a node of the driver is a guest VM.
+func IsGuestVM(driver any) bool {
+	rp, ok := driver.(RuntimeProvider)
+	return ok && rp.Runtime() == RuntimeQEMU
+}
+
+// IsGuest says whether a node of the driver has a dataplane of its own: a
+// guest VM, or a container that declares one.
+func IsGuest(driver any) bool {
+	if IsGuestVM(driver) {
+		return true
+	}
+	p, ok := driver.(GuestDataplaneProvider)
+	return ok && p.GuestDataplane()
+}
+
 // LiveLinksProvider is implemented by a driver that says for itself whether
 // its nodes work with a link added or removed while they run: a container
-// that binds its interfaces when it starts does not, and a guest VM does
-// only when its image can give the running guest a NIC.
+// that binds its interfaces when it starts does not, and a guest does only
+// when its image can give the running guest the interface.
 type LiveLinksProvider interface {
 	TakesLinksLive() bool
 }
@@ -47,10 +71,7 @@ func TakesLinksLive(driver any) bool {
 	if p, ok := driver.(LiveLinksProvider); ok {
 		return p.TakesLinksLive()
 	}
-	if rp, ok := driver.(RuntimeProvider); ok && rp.Runtime() == RuntimeQEMU {
-		return false
-	}
-	return true
+	return !IsGuest(driver)
 }
 
 // LinkAdopter is implemented by a driver whose node keeps its interfaces in a

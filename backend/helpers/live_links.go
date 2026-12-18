@@ -23,10 +23,10 @@ import (
 // link added or removed while it runs. An unknown driver goes by its runtime.
 // A driver with a probe of its own only does on an image that passes it,
 // which PodTakesLinksLive asks.
-func DriverTakesLinksLive(driverName string, qemu bool) bool {
+func DriverTakesLinksLive(driverName string, guest bool) bool {
 	inst, err := drivers_registry.NewByName(driverName)
 	if err != nil {
-		return !qemu
+		return !guest
 	}
 	return drivers_meta.TakesLinksLive(inst)
 }
@@ -43,7 +43,7 @@ func PodTakesLinksLive(pod *v1.Pod) bool {
 		return false
 	}
 	driverName := pod.Labels["kubendt/driver"]
-	if !DriverTakesLinksLive(driverName, IsGuestVM(pod.Labels)) {
+	if !DriverTakesLinksLive(driverName, IsGuest(pod.Labels)) {
 		return false
 	}
 	inst, err := drivers_registry.NewByName(driverName)

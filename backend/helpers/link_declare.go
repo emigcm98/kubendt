@@ -30,12 +30,12 @@ type endDeclaration struct {
 	LineRate  string
 }
 
-// GuestPods names the pods of the nodes that run a VM guest, for a caller
-// that has the node list before the pods exist.
+// GuestPods names the pods of the nodes with a dataplane of their own, for a
+// caller that has the node list before the pods exist.
 func GuestPods(nodes []types.NodeSpec) map[string]bool {
 	out := map[string]bool{}
 	for _, n := range nodes {
-		if !n.Qemu {
+		if !n.IsGuest() {
 			continue
 		}
 		for i := 0; i < n.Replicas; i++ {
@@ -153,7 +153,7 @@ func runningGuests(namespace string) (map[string]bool, error) {
 	}
 	out := map[string]bool{}
 	for i := range pods.Items {
-		if IsGuestVM(pods.Items[i].Labels) {
+		if IsGuest(pods.Items[i].Labels) {
 			out[pods.Items[i].Name] = true
 		}
 	}

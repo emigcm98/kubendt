@@ -112,8 +112,8 @@ func TestDeclareLinks(t *testing.T) {
 }
 
 func TestGuestPods(t *testing.T) {
-	got := GuestPods([]types.NodeSpec{{Name: "r", Replicas: 2, Qemu: true}, {Name: "h", Replicas: 3}})
-	if !reflect.DeepEqual(got, map[string]bool{"r-0": true, "r-1": true}) {
+	got := GuestPods([]types.NodeSpec{{Name: "r", Replicas: 2, Qemu: true}, {Name: "h", Replicas: 3}, {Name: "g", Replicas: 1, GuestDataplane: true}})
+	if !reflect.DeepEqual(got, map[string]bool{"r-0": true, "r-1": true, "g-0": true}) {
 		t.Errorf("got %v", got)
 	}
 }
