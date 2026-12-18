@@ -34,3 +34,16 @@ func RuntimeOf(labels map[string]string) string {
 func IsGuestVM(labels map[string]string) bool {
 	return RuntimeOf(labels) == RuntimeLabelQEMU
 }
+
+// A container node whose dataplane is its own says so in a label of its
+// pods and StatefulSet. A VM's are known by their runtime and carry none.
+const (
+	DataplaneLabel = "kubendt/dataplane"
+	DataplaneGuest = "guest"
+)
+
+// IsGuest says whether the labels belong to a node with a dataplane of its
+// own, a guest VM or a container that declares one.
+func IsGuest(labels map[string]string) bool {
+	return labels[DataplaneLabel] == DataplaneGuest || IsGuestVM(labels)
+}

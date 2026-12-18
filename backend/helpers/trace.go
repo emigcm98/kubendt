@@ -68,7 +68,7 @@ func podAddresses(pod *v1.Pod) map[string]string {
 	argv := []string{"ip", "-o", "addr", "show"}
 	var stdout string
 	var err error
-	if IsGuestVM(pod.Labels) {
+	if IsGuest(pod.Labels) {
 		drv, derr := GetDriverForListedPod(pod)
 		gp, ok := drv.(drivers_meta.GuestToolProvider)
 		if derr != nil || !ok {
@@ -577,7 +577,7 @@ func addressHolder(nodes []TraceIPNode, up func(TraceIPNode) bool) TraceIPNode {
 // cannot be read counts as up.
 func interfaceCarries(pod *v1.Pod, iface string) bool {
 	argv := []string{"cat", "/sys/class/net/" + iface + "/operstate"}
-	if IsGuestVM(pod.Labels) {
+	if IsGuest(pod.Labels) {
 		drv, err := GetDriverForListedPod(pod)
 		gp, ok := drv.(drivers_meta.GuestToolProvider)
 		if err != nil || !ok {

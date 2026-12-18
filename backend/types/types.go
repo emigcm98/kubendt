@@ -190,9 +190,12 @@ type NodeSpec struct {
 	// the resolved driver via drivers_meta.RuntimeProvider. The field remains
 	// in the struct so downstream backend code that branches on runtime
 	// keeps working transparently.
-	Qemu       bool `json:"-"`
-	Privileged bool `json:"privileged,omitempty" example:"true"`
-	Replicas   int  `json:"replicas,omitempty" example:"1"`
+	Qemu bool `json:"-"`
+	// GuestDataplane is derived from the driver too: a container node whose
+	// dataplane is its own. A VM is a guest with or without it, see IsGuest.
+	GuestDataplane bool `json:"-"`
+	Privileged     bool `json:"privileged,omitempty" example:"true"`
+	Replicas       int  `json:"replicas,omitempty" example:"1"`
 	// Commands replaces the image's entrypoint and then has to keep running
 	// itself (`sh -c "... && sleep infinity"`). Without it the image runs as
 	// it is, with a tty and stdin open so a shell entrypoint stays up.
@@ -224,6 +227,12 @@ type NodeSpec struct {
 	// port the cluster picks. Whoever reaches a worker reaches them, so the
 	// deploy is refused for an account that may not open ports.
 	Expose []ExposeSpec `json:"expose,omitempty"`
+}
+
+// IsGuest says whether the node has a dataplane of its own, a guest VM or a
+// container that declares one: the pod's kernel holds none of its addresses.
+func (n NodeSpec) IsGuest() bool {
+	return n.Qemu || n.GuestDataplane
 }
 
 // ExposeSpec is a port of a node to open on the workers.

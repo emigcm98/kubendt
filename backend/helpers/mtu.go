@@ -335,11 +335,11 @@ func crosses(ends []mtuEnd) bool {
 	return false
 }
 
-// guestEnds keeps the ends on VM pods.
+// guestEnds keeps the ends on guest pods.
 func guestEnds(ends []mtuEnd, pods map[string]*v1.Pod) []mtuEnd {
 	var out []mtuEnd
 	for _, e := range ends {
-		if p := pods[e.Pod]; p != nil && IsGuestVM(p.Labels) {
+		if p := pods[e.Pod]; p != nil && IsGuest(p.Labels) {
 			out = append(out, e)
 		}
 	}
@@ -608,7 +608,7 @@ func setLinkMTUs(namespace string, eff int, ends []mtuEnd, current map[string]ma
 	var mu sync.Mutex
 	forEachPod(endsByPod(ends), func(podName string, podEnds []mtuEnd) {
 		pod := pods[podName]
-		guest := IsGuestVM(pod.Labels)
+		guest := IsGuest(pod.Labels)
 		have := current[podName]
 		removed := removedAddresses(namespace, podName)
 		var todo []setItem
@@ -711,7 +711,7 @@ func adoptLinks(namespace string, ends []mtuEnd, pods map[string]*v1.Pod) []type
 	var mu sync.Mutex
 	forEachPod(endsByPod(ends), func(podName string, podEnds []mtuEnd) {
 		pod := pods[podName]
-		if pod == nil || IsGuestVM(pod.Labels) {
+		if pod == nil || IsGuest(pod.Labels) {
 			return
 		}
 		drv, err := GetDriverForListedPod(pod)

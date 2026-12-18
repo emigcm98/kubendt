@@ -17,11 +17,11 @@ import (
 
 // IfaceCountsConfigMapName is the well-known name of the kubendt-internal
 // ConfigMap that holds the per-pod expected dataplane interface counts. It
-// is mounted read-only at /etc/kubendt/iface-counts/ inside every QEMU pod
-// (see CreateNetworkStatefulSet). The QEMU entrypoint reads the file whose
+// is mounted read-only at /etc/kubendt/iface-counts/ inside every guest pod
+// (see CreateNetworkStatefulSet). The image's entrypoint reads the file whose
 // name matches the pod's own hostname (StatefulSet guarantees hostname ==
 // pod name) and waits until pod-side veths reach that count before
-// snapshotting and launching QEMU.
+// snapshotting them and starting its guest.
 //
 // Why a separate ConfigMap from the user-facing file-manager ones:
 //   - This one is kubendt's own internal state, users never touch it.
@@ -37,20 +37,20 @@ var ifaceCountsConfigMaps = func(namespace string) corev1client.ConfigMapInterfa
 	return kubeclient.Clientset.CoreV1().ConfigMaps(namespace)
 }
 
-// UpdateIfaceCountsConfigMap writes how many data interfaces each VM pod
-// waits for before it starts QEMU, read from the Topology objects. A lab with
-// no VM pod carries no such object, so the one it had is deleted.
+// UpdateIfaceCountsConfigMap writes how many data interfaces each guest pod
+// waits for before it starts its guest, read from the Topology objects. A lab
+// with no guest pod carries no such object, so the one it had is deleted.
 //
-// nodes says which nodes are VMs. It comes from the caller because deploy and
-// modify publish the counts before the StatefulSets exist.
+// nodes says which nodes are guests. It comes from the caller because deploy
+// and modify publish the counts before the StatefulSets exist.
 func UpdateIfaceCountsConfigMap(namespace string, nodes []types.NodeSpec) error {
-	vms := make(map[string]bool, len(nodes))
+	guests := make(map[string]bool, len(nodes))
 	for _, n := range nodes {
-		if n.Qemu {
-			vms[n.Name] = true
+		if n.IsGuest() {
+			guests[n.Name] = true
 		}
 	}
-	if len(vms) == 0 {
+	if len(guests) == 0 {
 		return DeleteIfaceCountsConfigMap(namespace)
 	}
 
@@ -66,7 +66,7 @@ func UpdateIfaceCountsConfigMap(namespace string, nodes []types.NodeSpec) error 
 		if !ok {
 			base = podName
 		}
-		if !vms[base] {
+		if !guests[base] {
 			continue
 		}
 		linkCount, err := readLinkCountFromTopology(&item)

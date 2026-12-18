@@ -18,6 +18,11 @@ func (bareVMDriver) Runtime() string { return drivers_meta.RuntimeQEMU }
 
 type vmDriver struct{ bareVMDriver }
 
+// A container whose dataplane is its own, with no tools of its own.
+type containerGuestDriver struct{}
+
+func (containerGuestDriver) GuestDataplane() bool { return true }
+
 func (vmDriver) GuestWrapper() []string { return []string{"ssh_guest", "sudo"} }
 func (vmDriver) GuestTools() []string   { return []string{drivers_meta.ToolTrace} }
 
@@ -31,6 +36,9 @@ func TestDriverTools(t *testing.T) {
 	}
 	if got := DriverTools(bareVMDriver{}); len(got) != 0 {
 		t.Errorf("a VM driver without the interface offers nothing, got %v", got)
+	}
+	if got := DriverTools(containerGuestDriver{}); len(got) != 0 {
+		t.Errorf("a container with its own dataplane offers what it declares, which is nothing, got %v", got)
 	}
 	if got := DriverTools(vmDriver{}); strings.Join(got, ",") != "trace" {
 		t.Errorf("a VM driver offers what it declares, got %v", got)

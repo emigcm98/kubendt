@@ -68,6 +68,11 @@ func TestIfaceCountsOnlyWithAVM(t *testing.T) {
 			topologies: []runtime.Object{topologyWith("h-0", link), topologyWith("vm-0", link)},
 			want:       map[string]string{"vm-0": "1"},
 		},
+		"a container with its own dataplane waits for its interfaces too": {
+			nodes:      []types.NodeSpec{host, {Name: "vm", Replicas: 1, GuestDataplane: true}},
+			topologies: []runtime.Object{topologyWith("h-0", link), topologyWith("vm-0", link)},
+			want:       map[string]string{"vm-0": "1"},
+		},
 		"a VM with no links keeps a 0": {
 			before:     map[string]string{"vm-0": "1"},
 			nodes:      []types.NodeSpec{host, vm},

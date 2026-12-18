@@ -165,7 +165,7 @@ func parseInterfaceListing(stdout string) ([]map[string]string, error) {
 	return result, nil
 }
 
-// guestLinkEnv hands a VM node's entrypoint what the guest should boot with,
+// guestLinkEnv hands a guest node's entrypoint what the guest should boot with,
 // so the MTU pass finds nothing to commit: the platform MTU on its data
 // interfaces and the extra addresses its links declare, by interface. A node
 // with several replicas gets no addresses this way, the env is one for the
@@ -211,7 +211,7 @@ func guestLinkAddresses(nodeName string, links []types.LinkSpec) string {
 // guestLinkMTUEnv is the MTU half of guestLinkEnv. Container nodes get
 // nothing: the pass sets their interfaces itself.
 func guestLinkMTUEnv(node types.NodeSpec) []v1.EnvVar {
-	if !node.Qemu {
+	if !node.IsGuest() {
 		return nil
 	}
 	mtu, _, err := PlatformLinkMTU()
@@ -303,6 +303,24 @@ func buildReadinessProbe(driver any, node types.NodeSpec) *v1.Probe {
 	// in its network namespace it brings itself, through the toolbox, when
 	// the image lacks it.
 	return nil
+}
+
+// nodePodLabels are the labels of a node's pods, which the handlers and the
+// frontend read the shell mode, the runtime and the dataplane from. A VM
+// gets no dataplane label: its template stays as it was, so no running VM
+// is recreated for one.
+func nodePodLabels(node types.NodeSpec, shellMode string) map[string]string {
+	labels := map[string]string{
+		"kubendt/type":       node.Type,
+		"kubendt/driver":     node.Driver,
+		"kubendt/shell-mode": shellMode,
+		"kubendt/runtime":    RuntimeLabelValue(node.Qemu),
+		"app":                node.Name,
+	}
+	if node.GuestDataplane && !node.Qemu {
+		labels[DataplaneLabel] = DataplaneGuest
+	}
+	return labels
 }
 
 func CreateNetworkStatefulSet(namespace string, node types.NodeSpec, validMounts []types.MountSpec, links []types.LinkSpec) error {
@@ -439,7 +457,7 @@ func CreateNetworkStatefulSet(namespace string, node types.NodeSpec, validMounts
 	// Marked optional: the entrypoint falls back to a fixed sleep if the
 	// file isn't there (e.g. first pod of a new namespace before the CM
 	// is created), so pods never block on this volume.
-	if node.Qemu {
+	if node.IsGuest() {
 		volumes = append(volumes, v1.Volume{
 			Name: "kubendt-iface-counts",
 			VolumeSource: v1.VolumeSource{
@@ -495,23 +513,13 @@ func CreateNetworkStatefulSet(namespace string, node types.NodeSpec, validMounts
 
 	podTemplate := v1.PodTemplateSpec{
 		ObjectMeta: metav1.ObjectMeta{
-			// runtime labels let handlers/frontend decide shell mode and display model
-			Labels: map[string]string{
-				"kubendt/type":   node.Type,
-				"kubendt/driver": node.Driver, // new driver!!
-				"kubendt/shell-mode": func() string {
-					return shellMode
-				}(),
-				"kubendt/runtime": RuntimeLabelValue(node.Qemu),
-				"app":             node.Name,
-			},
+			Labels: nodePodLabels(node, shellMode),
 			Annotations: map[string]string{
 				"k8s.v1.cni.cncf.io/networks": fmt.Sprintf(`[{"name":"meshnet", "namespace":"%s"}]`, namespace),
 			},
 		},
 		Spec: podSpec,
 	}
-
 	replicas := int32(node.Replicas)
 
 	stsAnnotations := map[string]string{}

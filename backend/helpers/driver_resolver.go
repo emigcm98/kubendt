@@ -72,10 +72,10 @@ func ResolveDriversForNodes(requestNodes []types.NodeSpec) ([]types.Warning, err
 		// Derive the runtime from the resolved driver. Drivers that don't
 		// implement RuntimeProvider default to native execution.
 		requestNodes[i].Qemu = false
+		requestNodes[i].GuestDataplane = false
 		if inst, err := drivers_registry.NewByName(requestNodes[i].Driver); err == nil {
-			if rp, ok := inst.(drivers_meta.RuntimeProvider); ok && rp.Runtime() == drivers_meta.RuntimeQEMU {
-				requestNodes[i].Qemu = true
-			}
+			requestNodes[i].Qemu = drivers_meta.IsGuestVM(inst)
+			requestNodes[i].GuestDataplane = drivers_meta.IsGuest(inst) && !requestNodes[i].Qemu
 			if w := untestedImage(n.Name, n.Image, requestNodes[i].Driver, inst); w != nil {
 				warnings = append(warnings, *w)
 			}

@@ -26,6 +26,10 @@ func TestGuestLinkAddresses(t *testing.T) {
 	if env := guestLinkEnv(types.NodeSpec{Name: "router", Qemu: true, Replicas: 2}, links); len(env) != 1 {
 		t.Errorf("replicas share one env, so no addresses: %+v", env)
 	}
+	// A container with a dataplane of its own boots with them as a VM does.
+	if env := guestLinkEnv(types.NodeSpec{Name: "router", GuestDataplane: true}, links); len(env) != 2 || env[1].Name != LinkAddressesEnv {
+		t.Errorf("a container guest: %v", env)
+	}
 	if env := guestLinkEnv(types.NodeSpec{Name: "router"}, links); len(env) != 0 {
 		t.Errorf("a container node gets no env: %+v", env)
 	}
@@ -72,5 +76,25 @@ func TestParseInterfaceListing(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("listing:\n got  %v\n want %v", got, want)
+	}
+}
+
+// The dataplane label goes on a container that has its own and nowhere
+// else: a VM's pod template is the one it had.
+func TestNodePodLabels(t *testing.T) {
+	vm := nodePodLabels(types.NodeSpec{Name: "v", Type: "router", Driver: "VyOSRouterDriver", Qemu: true}, "serial")
+	want := map[string]string{"kubendt/type": "router", "kubendt/driver": "VyOSRouterDriver", "kubendt/shell-mode": "serial", "kubendt/runtime": "qemu", "app": "v"}
+	if !reflect.DeepEqual(vm, want) {
+		t.Errorf("a VM: %v", vm)
+	}
+	if both := nodePodLabels(types.NodeSpec{Name: "v", Qemu: true, GuestDataplane: true}, "serial"); both[DataplaneLabel] != "" {
+		t.Errorf("a VM with both set: %v", both)
+	}
+	guest := nodePodLabels(types.NodeSpec{Name: "g", Type: "router", GuestDataplane: true}, "sh")
+	if guest[DataplaneLabel] != DataplaneGuest || guest["kubendt/runtime"] != "k8s-linux" || !IsGuest(guest) || IsGuestVM(guest) {
+		t.Errorf("a container guest: %v", guest)
+	}
+	if plain := nodePodLabels(types.NodeSpec{Name: "h"}, "sh"); IsGuest(plain) || len(plain) != 5 {
+		t.Errorf("a plain container: %v", plain)
 	}
 }

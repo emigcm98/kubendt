@@ -42,6 +42,7 @@ Everything beyond the minimum is an optional interface, all of them in `backend/
 | Interface | Method | When it is missing | Today |
 | --- | --- | --- | --- |
 | `RuntimeProvider` | `Runtime() string` | A container node | VyOS |
+| `GuestDataplaneProvider` | `GuestDataplane() bool` | A container's interfaces and addresses are the ones in its pod's kernel | None yet |
 | `DeviceProvider` | `Devices() []string` | No host devices | VyOS |
 | `ShellProvider` | `Shells() []ShellSpec` | The pod shell, plus the toolbox shell on a container and the serial console on a VM | FRR, VyOS |
 | `GuestToolProvider` | `GuestWrapper() []string`, `GuestTools() []string` | A container runs every tool in its toolbox; a VM offers none | VyOS |
@@ -56,6 +57,7 @@ Everything beyond the minimum is an optional interface, all of them in `backend/
 What each one feeds:
 
 - **Runtime** is the one declaration that turns a node into a VM: the pod gets `/dev/kvm` through `Devices`, privileged mode, stdin and a TTY, the interface-count ConfigMap and the `kubendt/runtime: qemu` label, and from then on the shells, the tools and the summary treat it as a guest. The backend reads that label in one place, `helpers.RuntimeOf`.
+- **GuestDataplane** is for a container that forwards in a system of its own, a router process that reads the pod's interfaces for itself, so the pod's kernel holds none of its addresses. Such a node is a guest as a VM is, without being one: its entrypoint gets the links' MTU and extra addresses in `KUBENDT_LINK_MTU` and `KUBENDT_LINK_ADDRESSES` and the number of interfaces to wait for under `/etc/kubendt/iface-counts/`, the MTU and address pass goes through its `GuestMTUSetter`, its tools are the ones its `GuestToolProvider` declares, it has no toolbox shell, and it is recreated on a link change unless it says it takes links live. It keeps a container's runtime, with no `/dev/kvm` and no serial console. A VM is a guest by its runtime and does not implement this.
 - **Devices** are host paths added to every pod of the driver unless the topology lists them already.
 - **Shells** are what the node menu offers under Shell besides the pod shell (a container's toolbox shell is listed with them and shown among the Tools): a mode, a label, the argv exec'd with a TTY and, for a console a plain `exit` does not leave (VyOS in configure mode), what is typed before it when the window closes. The pod listing publishes them as `shells` and `GET /shell/ws?mode=` takes any of them.
 - **GuestTools** says which of the platform's tools the guest image ships, `trace` and `iperf`, and `GuestWrapper` how an argv gets into the guest (`ssh_qemu sudo` on VyOS, a script the image's entrypoint creates). The pod listing and `GET /drivers` publish `tools`; the menus show a missing one dimmed with the reason.

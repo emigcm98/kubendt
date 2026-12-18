@@ -98,11 +98,11 @@ func ReapplyPeerInterfaceState(namespace string, recreated []string, declared ma
 		return stats
 	}
 
-	qemuPods := map[string]bool{}
+	guestPods := map[string]bool{}
 	if podList, err := kubeclient.Clientset.CoreV1().Pods(namespace).List(context.TODO(), metav1.ListOptions{}); err == nil {
 		for _, p := range podList.Items {
-			if IsGuestVM(p.Labels) {
-				qemuPods[p.Name] = true
+			if IsGuest(p.Labels) {
+				guestPods[p.Name] = true
 			}
 		}
 	}
@@ -120,7 +120,7 @@ func ReapplyPeerInterfaceState(namespace string, recreated []string, declared ma
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 16)
 	for _, peer := range peers {
-		if qemuPods[peer] {
+		if guestPods[peer] {
 			qemuPeers++
 			continue
 		}
