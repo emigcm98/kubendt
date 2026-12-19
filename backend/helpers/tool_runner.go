@@ -73,7 +73,7 @@ func guestToolRun(pod *v1.Pod, driver any, tool string) ([]string, error) {
 			}
 		}
 	}
-	return nil, fmt.Errorf("%s has no %s: %s runs a guest VM that does not ship it", pod.Name, tool, name)
+	return nil, fmt.Errorf("%s has no %s: a %s node forwards outside its pod's kernel and does not ship it", pod.Name, tool, name)
 }
 
 // ToolRunner readies where tool runs on the pod: the toolbox for a container

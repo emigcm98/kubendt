@@ -25,6 +25,7 @@ func RegisterAllDrivers() {
 	drivers_registry.Register(drivers.NewFRRRouterDriver)
 	drivers_registry.Register(drivers.NewVyOSRouterDriver)
 	drivers_registry.Register(drivers.NewOpenWrtRouterDriver)
+	drivers_registry.Register(drivers.NewFreeRtrRouterDriver)
 
 	if os.Getenv(ExperimentalDriversEnv) == "true" {
 		registerExperimental()

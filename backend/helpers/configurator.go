@@ -120,6 +120,10 @@ func ResolveDriverExecutionPlanForPod(namespace, podName string, driver interfac
 	if err := desc.Validate(action); err != nil {
 		return "", nil, err
 	}
+	if why := desc.Declined(driver); why != "" {
+		name, _ := driverNameType(driver)
+		return "", nil, fmt.Errorf("node '%s' (driver %s) does not support action %q: %s", podName, name, action.Type, why)
+	}
 	if !desc.Supports(driver) {
 		name, typ := driverNameType(driver)
 		return "", nil, fmt.Errorf("node '%s' (type %s, driver %s) does not support %s operations, so action %q cannot be applied",

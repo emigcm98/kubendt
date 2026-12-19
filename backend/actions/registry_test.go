@@ -179,3 +179,45 @@ func TestADriverMayDeclineACapability(t *testing.T) {
 		t.Errorf("the read: plain %v, declining %v", in.Supports(beeping{}), in.Supports(declining{}))
 	}
 }
+
+type halfBeeping struct{ beeping }
+
+func (halfBeeping) DeclinesAction(actionType string) string {
+	if actionType == "decliner_test_honk" {
+		return "it has no horn"
+	}
+	return ""
+}
+
+// A driver that leaves one action of a capability out keeps the others, and
+// the one it leaves is not offered and says why.
+func TestADriverMayDeclineOneAction(t *testing.T) {
+	Register[beeper](Capability{ID: "decliner-test-one", Label: "Decline one"},
+		Action[beeper]{Type: "decliner_test_toot", Label: "Toot", Run: func(c beeper, _ types.ActionEntry) ([][]string, error) { return c.Beep(), nil }},
+		Action[beeper]{Type: "decliner_test_honk", Label: "Honk", Run: func(c beeper, _ types.ActionEntry) ([][]string, error) { return c.Beep(), nil }})
+	toot, _ := Lookup("decliner_test_toot")
+	honk, _ := Lookup("decliner_test_honk")
+	if !toot.Supports(halfBeeping{}) || honk.Supports(halfBeeping{}) || !honk.Supports(beeping{}) {
+		t.Errorf("toot %v, honk %v, honk on a plain driver %v", toot.Supports(halfBeeping{}), honk.Supports(halfBeeping{}), honk.Supports(beeping{}))
+	}
+	if why := honk.Declined(halfBeeping{}); why != "it has no horn" || toot.Declined(halfBeeping{}) != "" || honk.Declined(beeping{}) != "" {
+		t.Errorf("the reason: %q", why)
+	}
+	offered := func(driver any) []string {
+		var types []string
+		for _, c := range ForDriver(driver) {
+			if c.ID == "decliner-test-one" {
+				for _, a := range c.Actions {
+					types = append(types, a.Type)
+				}
+			}
+		}
+		return types
+	}
+	if got := offered(halfBeeping{}); len(got) != 1 || got[0] != "decliner_test_toot" {
+		t.Errorf("offered to the driver that declines: %v", got)
+	}
+	if got := offered(beeping{}); len(got) != 2 {
+		t.Errorf("offered to a plain driver: %v", got)
+	}
+}

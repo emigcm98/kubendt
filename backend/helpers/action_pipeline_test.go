@@ -2,6 +2,7 @@ package helpers_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -272,14 +273,15 @@ func TestPlanActionsLeavesTheLeftoversForTheRun(t *testing.T) {
 		{Type: "set_ip", Iface: "eth1", CIDR: "10.0.0.1/24"},
 	})
 	got := plans[0].CommandStrings()
-	if plans[0].Err != nil || len(got) != 1 || !strings.Contains(got[0], "ip addr del") || plans[0].Leftovers == nil {
-		t.Fatalf("remove_ip: got %q (%v), leftovers to read: %v", got, plans[0].Err, plans[0].Leftovers != nil)
+	if plans[0].Err != nil || len(got) != 1 || !strings.Contains(got[0], "ip addr del") || plans[0].AtTurn == nil {
+		t.Fatalf("remove_ip: got %q (%v), leftovers to read: %v", got, plans[0].Err, plans[0].AtTurn != nil)
 	}
-	if late := plans[0].Leftovers(); len(late) != 1 || strings.Join(late[0], " ") != "sweep eth1 of ns/pod" {
-		t.Errorf("its leftovers: %q", late)
+	// They go after the action's own commands.
+	if late, err := plans[0].AtTurn(plans[0].Commands); err != nil || len(late) != 2 || strings.Join(late[1], " ") != "sweep eth1 of ns/pod" {
+		t.Errorf("its leftovers: %q (%v)", late, err)
 	}
-	if got := strings.Join(plans[1].CommandStrings(), ";"); got != "ip addr replace 10.0.0.1/24 dev eth1" || plans[1].Leftovers != nil {
-		t.Errorf("an action that leaves nothing: %q, leftovers to read: %v", got, plans[1].Leftovers != nil)
+	if got := strings.Join(plans[1].CommandStrings(), ";"); got != "ip addr replace 10.0.0.1/24 dev eth1" || plans[1].AtTurn != nil {
+		t.Errorf("an action that leaves nothing: %q, leftovers to read: %v", got, plans[1].AtTurn != nil)
 	}
 }
 
@@ -363,8 +365,8 @@ func TestLeftoversAreReadAtTheActionsTurn(t *testing.T) {
 	if driver.asked != 0 {
 		t.Fatalf("the node was read %d times while planning", driver.asked)
 	}
-	if plans[0].Leftovers != nil || plans[2].Leftovers == nil {
-		t.Fatalf("which plans read the node late: %v %v", plans[0].Leftovers != nil, plans[2].Leftovers != nil)
+	if plans[0].AtTurn != nil || plans[2].AtTurn == nil {
+		t.Fatalf("which plans read the node late: %v %v", plans[0].AtTurn != nil, plans[2].AtTurn != nil)
 	}
 	outcomes, abortErr := helpers.RunPlannedActions("ns", "pod", plans, helpers.RunOptions{})
 	if abortErr != nil {
@@ -383,5 +385,105 @@ func TestLeftoversAreReadAtTheActionsTurn(t *testing.T) {
 	// The caller reports what ran, the late part with it.
 	if got := strings.Join(plans[2].CommandStrings(), ";"); !strings.Contains(got, "saw 1") {
 		t.Errorf("the plan does not show what was added at its turn: %q", got)
+	}
+}
+
+// lateReader is a driver whose "read" actions depend on what the node holds:
+// here, on what the executor had run when it was asked.
+type lateReader struct{ asked int }
+
+func (*lateReader) ReadsNode(a types.ActionEntry) bool {
+	return strings.Contains(string(a.Command), "read")
+}
+
+func (r *lateReader) CommandsFromNode(namespace, pod string, a types.ActionEntry) ([][]string, error) {
+	r.asked++
+	switch {
+	case strings.Contains(string(a.Command), "held"):
+		return nil, nil
+	case strings.Contains(string(a.Command), "refused"):
+		return nil, errors.New("the node holds another")
+	case strings.Contains(string(a.Command), "unreachable"):
+		return nil, errors.New("exec timeout")
+	}
+	return [][]string{{"sh", "-c", fmt.Sprintf("after %d", len(plainExec.ran))}}, nil
+}
+
+// An action whose commands depend on what the node holds is built when its
+// turn comes, in place of what was planned: nothing to send is done, and a
+// refusal fails that action alone.
+func TestCommandsAreBuiltFromTheNodeAtTheActionsTurn(t *testing.T) {
+	plainExec.reset()
+	driver := &lateReader{}
+	plans := helpers.PlanActions("ns", "pod", driver, nil, []types.ActionEntry{
+		customOn("test_plain", "set a", false),
+		customOn("test_plain", "read b", false),
+		customOn("test_plain", "read held", false),
+		customOn("test_plain", "read refused", false),
+		customOn("test_plain", "set c", false),
+	})
+	if driver.asked != 0 || plans[0].AtTurn != nil || plans[1].AtTurn == nil {
+		t.Fatalf("the node was read %d times while planning, late plans: %v %v", driver.asked, plans[0].AtTurn != nil, plans[1].AtTurn != nil)
+	}
+	// Until then the plan shows what a node that holds nothing would get.
+	if got := strings.Join(plans[1].CommandStrings(), ";"); got != "sh -c read b" {
+		t.Errorf("planned: %q", got)
+	}
+	outcomes, abortErr := helpers.RunPlannedActions("ns", "pod", plans, helpers.RunOptions{})
+	if abortErr != nil {
+		t.Fatalf("unexpected abort: %v", abortErr)
+	}
+	if got := strings.Join(plainExec.ran, " | "); got != "sh -c set a | sh -c after 1 | sh -c set c" {
+		t.Errorf("ran: %q", got)
+	}
+	for i, o := range outcomes {
+		if refused := i == 3; !o.Ran || (o.Err != nil) != refused {
+			t.Errorf("action %d: %+v", i, o)
+		}
+	}
+	if got := strings.Join(plans[1].CommandStrings(), ";"); got != "sh -c after 1" {
+		t.Errorf("the plan does not show what ran: %q", got)
+	}
+	if len(plans[2].Commands) != 0 {
+		t.Errorf("an action with nothing to do kept its planned commands: %v", plans[2].Commands)
+	}
+
+	// A node that cannot be read stops a run that asks to be stopped, as a
+	// command that cannot be sent does.
+	plainExec.reset()
+	plans = helpers.PlanActions("ns", "pod", driver, nil, []types.ActionEntry{
+		customOn("test_plain", "read unreachable", false),
+		customOn("test_plain", "set d", false),
+	})
+	outcomes, abortErr = helpers.RunPlannedActions("ns", "pod", plans, helpers.RunOptions{
+		Abort: func(err error) bool { return strings.Contains(err.Error(), "timeout") },
+	})
+	if abortErr == nil || outcomes[0].Ran || outcomes[0].Err == nil || outcomes[1].Ran || len(plainExec.ran) != 0 {
+		t.Errorf("abort %v, outcomes %+v, ran %q", abortErr, outcomes, plainExec.ran)
+	}
+}
+
+// readingRouter keeps its routes beyond the kernel and removes one by what
+// its node holds of it.
+type readingRouter struct{ *drivers.FRRRouterDriver }
+
+func (readingRouter) ReadsNode(a types.ActionEntry) bool { return a.Type == "remove_static_route" }
+
+func (readingRouter) CommandsFromNode(namespace, pod string, a types.ActionEntry) ([][]string, error) {
+	return [][]string{{"forget", a.DstCIDR, "as", namespace + "/" + pod, "holds", "it"}}, nil
+}
+
+// The undo of a route that goes with an interface is read from the node too.
+func TestRoutesLeaveWithInterfacesAsTheNodeHoldsThem(t *testing.T) {
+	router := readingRouter{FRRRouterDriver: drivers.NewFRRRouterDriver()}
+	ops := []helpers.PersistedDriverOperation{{ID: 1, ActionType: "add_static_route",
+		Action: types.ActionEntry{Type: "add_static_route", DstCIDR: "10.9.0.0/16", Gateway: "10.0.10.2", Device: "eth1.10", Distance: 7}}}
+	plans := helpers.PlanActions("ns", "pod", router, nil, []types.ActionEntry{{Type: "remove_vlan_subinterface", Iface: "eth1", VLAN: 10}})
+	if plans[0].Err != nil {
+		t.Fatal(plans[0].Err)
+	}
+	helpers.RoutesLeaveWithInterfaces("ns", "pod", router, plans, ops)
+	if got := strings.Join(plans[0].Commands[0], " "); got != "forget 10.9.0.0/16 as ns/pod holds it" {
+		t.Errorf("ahead of the interface's removal: %q", got)
 	}
 }

@@ -71,6 +71,10 @@ On the stock Meshnet only; KubeNDT Meshnet refuses no MTU and warns `link_mtu_fr
 
 The command behind the action needs a program the image does not ship and the toolbox does not carry, `vtysh` on an image that is not FRR for instance. The netns tools (`ip`, `bridge`, `tc`, `iptables`) never give this: when the image lacks them the action runs from the pod's toolbox. For anything else, add the program to the image or install it at startup through the node's `commands`.
 
+## An action on a freeRtr router fails with "freeRtr refused"
+
+The router's API takes a request line by line and answers which lines it did not take, with its own reason. The action fails with them and the lines before and after the refused one stay applied, since the router has no commit to take back. The node's CLI shell shows what it holds: every interface is in the vrf `v1` (`show ipv4 route v1`, `show running-config`), `eth1` is its `ethernet1`, `lo` its `loopback0` and an added loopback `dum0` its `loopback1`.
+
 ## An action fails with "ospfd is not running"
 
 The capability behind the action needs a daemon the FRR image starts only when its line in `/etc/frr/daemons` says `yes`, and the node was started without it (`ospfd=no` is the file's default). FRR does not start daemons on the fly, so the backend checks the daemon's vty socket before the actions of that capability and fails them with this message instead of a vtysh error. It happens on a node that sets its own `commands` without enabling the daemon: when a node sets none, `FRRRouterDriver` enables every daemon behind its capabilities at startup. Enable it in those `commands` (`sed -i 's/^ospfd=no/ospfd=yes/' /etc/frr/daemons` before FRR starts) or drop them, and restart or redeploy the node. `bfdd` and `vrrpd` are one more case: the driver starts them since KubeNDT has BFD and VRRP, and a node keeps the startup command it was deployed with, so on a lab deployed before that their actions fail with "bfdd is not running", or "vrrpd is not running", until the node is deployed again.

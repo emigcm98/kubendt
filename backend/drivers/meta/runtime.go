@@ -132,6 +132,18 @@ type LeftoverSweeper interface {
 	LeftoverCommands(namespace, pod string, a types.ActionEntry) [][]string
 }
 
+// NodeReader is implemented by a driver whose node keeps one value where an
+// action names one of several, an interface's own address or a list written
+// whole: what such an action sends depends on what the node holds. Its
+// commands are built when its turn comes, as a sweeper's are, in place of
+// the planned ones, which stand for a node that holds nothing. No command is
+// nothing to do, and an error refuses the action. ReadsNode says which
+// actions do, without touching the node.
+type NodeReader interface {
+	ReadsNode(a types.ActionEntry) bool
+	CommandsFromNode(namespace, pod string, a types.ActionEntry) ([][]string, error)
+}
+
 // InterfaceForgetter is implemented by a driver whose node keeps settings that
 // name an interface outside the interface itself, as a guest's config does a
 // protocol's per-interface ones. They are taken out before the interface goes,

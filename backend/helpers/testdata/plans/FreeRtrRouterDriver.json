@@ -1,0 +1,314 @@
+{
+  "add_blackhole_route": { "unsupported": true },
+  "add_dns_nameserver": {
+    "executor": "freertr_config",
+    "commands": [
+      ["client name-server 8.8.8.8"]
+    ]
+  },
+  "add_dns_search": {
+    "executor": "freertr_config",
+    "commands": [
+      ["client domain-name lab.local"]
+    ]
+  },
+  "add_flow": { "unsupported": true },
+  "add_interface_to_bridge": { "unsupported": true },
+  "add_loopback": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface loopback1 / vrf forwarding v1 / ipv4 address 10.255.0.1 255.255.255.255"]
+    ]
+  },
+  "add_multicast_group": { "unsupported": true },
+  "add_qdisc": {
+    "executor": "tc_universal",
+    "commands": [
+      ["tc","qdisc","replace","dev","eth1","root","handle","7008:","netem","delay","50ms","5ms","loss","1%","rate","10mbit","limit","135"]
+    ]
+  },
+  "add_static_neighbor": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / ipv4 host-static 10.0.1.254 08:00:00:00:00:fe"]
+    ]
+  },
+  "add_static_route": {
+    "executor": "freertr_config",
+    "commands": [
+      ["ipv4 route v1 10.1.0.0 255.255.0.0 10.0.0.254 id 103881913 interface ethernet1"]
+    ]
+  },
+  "add_vlan_subinterface": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1.10 / vrf forwarding v1 / ipv4 address 10.0.10.1 255.255.255.0"]
+    ]
+  },
+  "bfd_remove_profile": { "unsupported": true },
+  "bfd_set_profile": { "unsupported": true },
+  "bgp_add_aggregate": { "unsupported": true },
+  "bgp_add_neighbor": { "unsupported": true },
+  "bgp_add_network": { "unsupported": true },
+  "bgp_redistribute": { "unsupported": true },
+  "bgp_remove_aggregate": { "unsupported": true },
+  "bgp_remove_export_policy": { "unsupported": true },
+  "bgp_remove_import_policy": { "unsupported": true },
+  "bgp_remove_neighbor": { "unsupported": true },
+  "bgp_remove_network": { "unsupported": true },
+  "bgp_remove_redistribute": { "unsupported": true },
+  "bgp_remove_router": { "unsupported": true },
+  "bgp_remove_timers": { "unsupported": true },
+  "bgp_set_export_policy": { "unsupported": true },
+  "bgp_set_import_policy": { "unsupported": true },
+  "bgp_set_router": { "unsupported": true },
+  "bgp_set_timers": { "unsupported": true },
+  "clear_dns": {
+    "executor": "freertr_config",
+    "commands": [
+      ["no client name-server"],
+      ["no client domain-name"]
+    ]
+  },
+  "controller_apply_config": { "unsupported": true },
+  "custom": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","echo hello"]
+    ]
+  },
+  "del_qdisc": {
+    "executor": "tc_universal",
+    "commands": [
+      ["tc","qdisc","replace","dev","eth1","root","noqueue"],
+      ["tc","qdisc","del","dev","eth1","root"]
+    ]
+  },
+  "delete_flow": { "unsupported": true },
+  "dhcp_add_pool": { "unsupported": true },
+  "dhcp_client_disable": { "unsupported": true },
+  "dhcp_client_enable": { "unsupported": true },
+  "dhcp_remove_pool": { "unsupported": true },
+  "disable_dnat": { "unsupported": true },
+  "disable_snat": { "unsupported": true },
+  "dns_add_host": { "unsupported": true },
+  "dns_remove_host": { "unsupported": true },
+  "dns_remove_server": { "unsupported": true },
+  "dns_set_server": { "unsupported": true },
+  "enable_dnat": { "unsupported": true },
+  "enable_snat": { "unsupported": true },
+  "firewall_add_rule": { "unsupported": true },
+  "firewall_remove_rule": { "unsupported": true },
+  "firewall_set_policy": { "unsupported": true },
+  "isis_add_interface": { "unsupported": true },
+  "isis_originate_default": { "unsupported": true },
+  "isis_passive_interface": { "unsupported": true },
+  "isis_redistribute": { "unsupported": true },
+  "isis_remove_area_authentication": { "unsupported": true },
+  "isis_remove_authentication": { "unsupported": true },
+  "isis_remove_bfd": { "unsupported": true },
+  "isis_remove_interface": { "unsupported": true },
+  "isis_remove_metric": { "unsupported": true },
+  "isis_remove_network_type": { "unsupported": true },
+  "isis_remove_originate_default": { "unsupported": true },
+  "isis_remove_overload_bit": { "unsupported": true },
+  "isis_remove_passive_interface": { "unsupported": true },
+  "isis_remove_redistribute": { "unsupported": true },
+  "isis_remove_router": { "unsupported": true },
+  "isis_remove_timers": { "unsupported": true },
+  "isis_set_area_authentication": { "unsupported": true },
+  "isis_set_authentication": { "unsupported": true },
+  "isis_set_bfd": { "unsupported": true },
+  "isis_set_metric": { "unsupported": true },
+  "isis_set_network_type": { "unsupported": true },
+  "isis_set_overload_bit": { "unsupported": true },
+  "isis_set_router": { "unsupported": true },
+  "isis_set_timers": { "unsupported": true },
+  "link_down": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / shutdown"]
+    ]
+  },
+  "link_up": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / no shutdown"]
+    ]
+  },
+  "load_program": { "unsupported": true },
+  "nat64_disable": { "unsupported": true },
+  "nat64_enable": { "unsupported": true },
+  "ospf6_add_area_range": { "unsupported": true },
+  "ospf6_add_interface": { "unsupported": true },
+  "ospf6_mtu_ignore": { "unsupported": true },
+  "ospf6_originate_default": { "unsupported": true },
+  "ospf6_passive_interface": { "unsupported": true },
+  "ospf6_redistribute": { "unsupported": true },
+  "ospf6_remove_area_range": { "unsupported": true },
+  "ospf6_remove_area_type": { "unsupported": true },
+  "ospf6_remove_bfd": { "unsupported": true },
+  "ospf6_remove_cost": { "unsupported": true },
+  "ospf6_remove_interface": { "unsupported": true },
+  "ospf6_remove_mtu_ignore": { "unsupported": true },
+  "ospf6_remove_network_type": { "unsupported": true },
+  "ospf6_remove_originate_default": { "unsupported": true },
+  "ospf6_remove_passive_interface": { "unsupported": true },
+  "ospf6_remove_priority": { "unsupported": true },
+  "ospf6_remove_redistribute": { "unsupported": true },
+  "ospf6_remove_router_id": { "unsupported": true },
+  "ospf6_remove_timers": { "unsupported": true },
+  "ospf6_set_area_type": { "unsupported": true },
+  "ospf6_set_bfd": { "unsupported": true },
+  "ospf6_set_cost": { "unsupported": true },
+  "ospf6_set_network_type": { "unsupported": true },
+  "ospf6_set_priority": { "unsupported": true },
+  "ospf6_set_router_id": { "unsupported": true },
+  "ospf6_set_timers": { "unsupported": true },
+  "ospf_add_area_range": { "unsupported": true },
+  "ospf_add_network": { "unsupported": true },
+  "ospf_mtu_ignore": { "unsupported": true },
+  "ospf_no_passive": { "unsupported": true },
+  "ospf_originate_default": { "unsupported": true },
+  "ospf_passive_default": { "unsupported": true },
+  "ospf_redistribute": { "unsupported": true },
+  "ospf_remove_area_range": { "unsupported": true },
+  "ospf_remove_area_type": { "unsupported": true },
+  "ospf_remove_authentication": { "unsupported": true },
+  "ospf_remove_bfd": { "unsupported": true },
+  "ospf_remove_cost": { "unsupported": true },
+  "ospf_remove_mtu_ignore": { "unsupported": true },
+  "ospf_remove_network": { "unsupported": true },
+  "ospf_remove_network_type": { "unsupported": true },
+  "ospf_remove_no_passive": { "unsupported": true },
+  "ospf_remove_originate_default": { "unsupported": true },
+  "ospf_remove_passive_default": { "unsupported": true },
+  "ospf_remove_priority": { "unsupported": true },
+  "ospf_remove_redistribute": { "unsupported": true },
+  "ospf_remove_router_id": { "unsupported": true },
+  "ospf_remove_timers": { "unsupported": true },
+  "ospf_set_area_type": { "unsupported": true },
+  "ospf_set_authentication": { "unsupported": true },
+  "ospf_set_bfd": { "unsupported": true },
+  "ospf_set_cost": { "unsupported": true },
+  "ospf_set_network_type": { "unsupported": true },
+  "ospf_set_priority": { "unsupported": true },
+  "ospf_set_router_id": { "unsupported": true },
+  "ospf_set_timers": { "unsupported": true },
+  "ra_add_interface": { "unsupported": true },
+  "ra_remove_interface": { "unsupported": true },
+  "remove_blackhole_route": { "unsupported": true },
+  "remove_controller": { "unsupported": true },
+  "remove_default_route": {
+    "executor": "freertr_config",
+    "commands": [
+      ["no ipv4 route v1 0.0.0.0 0.0.0.0 0.0.0.0"]
+    ]
+  },
+  "remove_dns_nameserver": {
+    "executor": "freertr_config",
+    "commands": [
+      ["no client name-server"]
+    ]
+  },
+  "remove_dns_search": {
+    "executor": "freertr_config",
+    "commands": [
+      ["no client domain-name"]
+    ]
+  },
+  "remove_interface_from_bridge": { "unsupported": true },
+  "remove_ip": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / no ipv4 address 10.0.0.1 255.255.255.0"]
+    ]
+  },
+  "remove_loopback": {
+    "executor": "freertr_config",
+    "commands": [
+      ["no interface loopback1"]
+    ]
+  },
+  "remove_multicast_group": { "unsupported": true },
+  "remove_static_neighbor": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / no ipv4 host-static 10.0.1.254 0000.0000.0000"]
+    ]
+  },
+  "remove_static_route": {
+    "executor": "freertr_config",
+    "commands": [
+      ["no ipv4 route v1 10.1.0.0 255.255.0.0 10.0.0.254 id 103881913 interface ethernet1"]
+    ]
+  },
+  "remove_vlan_subinterface": {
+    "executor": "freertr_config",
+    "commands": [
+      ["no interface ethernet1.10"]
+    ]
+  },
+  "replace_ip": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / ipv4 address 10.0.0.1 255.255.255.0"]
+    ]
+  },
+  "rip_add_network": { "unsupported": true },
+  "rip_originate_default": { "unsupported": true },
+  "rip_passive_interface": { "unsupported": true },
+  "rip_redistribute": { "unsupported": true },
+  "rip_remove_network": { "unsupported": true },
+  "rip_remove_originate_default": { "unsupported": true },
+  "rip_remove_passive_interface": { "unsupported": true },
+  "rip_remove_redistribute": { "unsupported": true },
+  "rip_remove_timers": { "unsupported": true },
+  "rip_set_timers": { "unsupported": true },
+  "set_controller": { "unsupported": true },
+  "set_datapath_id": { "unsupported": true },
+  "set_default_route": {
+    "executor": "freertr_config",
+    "commands": [
+      ["ipv4 route v1 0.0.0.0 0.0.0.0 10.0.0.254"]
+    ]
+  },
+  "set_dns": {
+    "executor": "freertr_config",
+    "commands": [
+      ["client name-server 10.0.0.53 10.0.0.54"],
+      ["client domain-name lab.local"]
+    ]
+  },
+  "set_fail_mode": { "unsupported": true },
+  "set_ip": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / ipv4 address 10.0.0.1 255.255.255.0"]
+    ]
+  },
+  "set_mac": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / macaddr 08:00:00:00:01:11"]
+    ]
+  },
+  "setup_bridge": { "unsupported": true },
+  "stp_disable": { "unsupported": true },
+  "stp_enable": { "unsupported": true },
+  "stp_set_bridge_priority": { "unsupported": true },
+  "stp_set_port": { "unsupported": true },
+  "table_add": { "unsupported": true },
+  "table_delete": { "unsupported": true },
+  "table_set_default": { "unsupported": true },
+  "teardown_bridge": { "unsupported": true },
+  "vlan_clear_port": { "unsupported": true },
+  "vlan_set_access": { "unsupported": true },
+  "vlan_set_trunk": { "unsupported": true },
+  "vrrp_add_group": { "unsupported": true },
+  "vrrp_remove_group": { "unsupported": true },
+  "wg_add_interface": { "unsupported": true },
+  "wg_add_peer": { "unsupported": true },
+  "wg_remove_interface": { "unsupported": true },
+  "wg_remove_peer": { "unsupported": true }
+}

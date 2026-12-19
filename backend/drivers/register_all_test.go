@@ -15,8 +15,8 @@ func TestExperimentalDriversStayOutUnlessAsked(t *testing.T) {
 	t.Setenv(ExperimentalDriversEnv, "")
 	RegisterAllDrivers()
 	stable := len(drivers_registry.ListAll())
-	if stable != 10 {
-		t.Fatalf("expected the ten finished drivers, got %d", stable)
+	if stable != 11 {
+		t.Fatalf("expected the eleven finished drivers, got %d", stable)
 	}
 	t.Setenv(ExperimentalDriversEnv, "true")
 	RegisterAllDrivers()
@@ -65,13 +65,13 @@ func TestRegisterAllDriversSatisfyContract(t *testing.T) {
 }
 
 // TestLiveLinksPerDriver pins which nodes take a link added or removed while
-// they run: a guest VM whose image cannot give it a NIC and a NOS that maps
-// its interfaces at start do not. A VyOS guest does, through its image's
+// they run: a guest VM whose image cannot give it a NIC, a NOS that maps its
+// interfaces at start and a router process that binds them then do not. A VyOS guest does, through its image's
 // helper, which is why it attaches, releases and is probed.
 func TestLiveLinksPerDriver(t *testing.T) {
 	RegisterAllDrivers()
 	registerExperimental()
-	notLive := map[string]bool{"EXOSSwitchDriver": true, "XRDRouterDriver": true}
+	notLive := map[string]bool{"EXOSSwitchDriver": true, "XRDRouterDriver": true, "FreeRtrRouterDriver": true}
 	for _, d := range drivers_registry.ListAll() {
 		inst, err := drivers_registry.NewByName(d.Name)
 		if err != nil {
