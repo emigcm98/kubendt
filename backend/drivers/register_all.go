@@ -4,7 +4,18 @@ package drivers_base
 import (
 	"os"
 
-	drivers "kubendt/drivers/drivers"
+	"kubendt/drivers/drivers/exos"
+	"kubendt/drivers/drivers/faucet"
+	"kubendt/drivers/drivers/freertr"
+	"kubendt/drivers/drivers/frr"
+	"kubendt/drivers/drivers/linuxhost"
+	"kubendt/drivers/drivers/linuxrouter"
+	"kubendt/drivers/drivers/linuxswitch"
+	"kubendt/drivers/drivers/openwrt"
+	"kubendt/drivers/drivers/ovs"
+	"kubendt/drivers/drivers/p4bmv2"
+	"kubendt/drivers/drivers/vyos"
+	"kubendt/drivers/drivers/xrd"
 	drivers_registry "kubendt/drivers/registry"
 )
 
@@ -15,17 +26,17 @@ import (
 const ExperimentalDriversEnv = "KUBENDT_EXPERIMENTAL_DRIVERS"
 
 func RegisterAllDrivers() {
-	drivers_registry.Register(drivers.NewHostDriver)
-	drivers_registry.Register(drivers.NewFaucetControllerDriver)
-	drivers_registry.Register(drivers.NewLinuxSwitchDriver)
-	drivers_registry.Register(drivers.NewOpenVSwitchDriver)
-	drivers_registry.Register(drivers.NewP4SwitchDriver)
-	drivers_registry.Register(drivers.NewEXOSSwitchDriver)
-	drivers_registry.Register(drivers.NewLinuxRouterDriver)
-	drivers_registry.Register(drivers.NewFRRRouterDriver)
-	drivers_registry.Register(drivers.NewVyOSRouterDriver)
-	drivers_registry.Register(drivers.NewOpenWrtRouterDriver)
-	drivers_registry.Register(drivers.NewFreeRtrRouterDriver)
+	drivers_registry.Register(linuxhost.NewHostDriver)
+	drivers_registry.Register(faucet.NewFaucetControllerDriver)
+	drivers_registry.Register(linuxswitch.NewLinuxSwitchDriver)
+	drivers_registry.Register(ovs.NewOpenVSwitchDriver)
+	drivers_registry.Register(p4bmv2.NewP4SwitchDriver)
+	drivers_registry.Register(exos.NewEXOSSwitchDriver)
+	drivers_registry.Register(linuxrouter.NewLinuxRouterDriver)
+	drivers_registry.Register(frr.NewFRRRouterDriver)
+	drivers_registry.Register(vyos.NewVyOSRouterDriver)
+	drivers_registry.Register(openwrt.NewOpenWrtRouterDriver)
+	drivers_registry.Register(freertr.NewFreeRtrRouterDriver)
 
 	if os.Getenv(ExperimentalDriversEnv) == "true" {
 		registerExperimental()
@@ -35,5 +46,5 @@ func RegisterAllDrivers() {
 // registerExperimental registers the drivers not ready for a lab: part of
 // their capabilities, no golden plan of their actions yet.
 func registerExperimental() {
-	drivers_registry.Register(drivers.NewXRDRouterDriver)
+	drivers_registry.Register(xrd.NewXRDRouterDriver)
 }

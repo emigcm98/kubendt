@@ -8,7 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"kubendt/drivers/drivers"
+	frrdriver "kubendt/drivers/drivers/frr"
+	"kubendt/drivers/drivers/linuxrouter"
 	"kubendt/executor"
 	"kubendt/helpers"
 	"kubendt/types"
@@ -112,7 +113,7 @@ func TestPlanActions(t *testing.T) {
 // forgettingRouter is a Linux router whose node names its interfaces in a
 // config of its own, as a VyOS guest does.
 type forgettingRouter struct {
-	*drivers.LinuxRouterDriver
+	*linuxrouter.LinuxRouterDriver
 	stays error
 }
 
@@ -123,7 +124,7 @@ func (f forgettingRouter) ForgetInterfaceCommands(namespace, pod string, ifaces 
 // An action that deletes an interface runs first what takes it out of the
 // node's config, and is refused when the driver says something cannot go.
 func TestPlanActionsLeavesTheConfigFirst(t *testing.T) {
-	router := forgettingRouter{LinuxRouterDriver: drivers.NewLinuxRouterDriver()}
+	router := forgettingRouter{LinuxRouterDriver: linuxrouter.NewLinuxRouterDriver()}
 	acts := []types.ActionEntry{
 		{Type: "remove_vlan_subinterface", Iface: "eth1", VLAN: 10},
 		{Type: "remove_loopback", Iface: "dum0"},
@@ -255,7 +256,7 @@ func TestRunPlannedActionsRetryAndAbort(t *testing.T) {
 }
 
 // sweepingRouter is a router whose node keeps something past an action.
-type sweepingRouter struct{ *drivers.LinuxRouterDriver }
+type sweepingRouter struct{ *linuxrouter.LinuxRouterDriver }
 
 func (sweepingRouter) LeavesLeftovers(a types.ActionEntry) bool { return a.Type == "remove_ip" }
 
@@ -267,7 +268,7 @@ func (sweepingRouter) LeftoverCommands(namespace, pod string, a types.ActionEntr
 // planned: the plan carries the question for its turn, and an action that
 // leaves nothing carries none.
 func TestPlanActionsLeavesTheLeftoversForTheRun(t *testing.T) {
-	router := sweepingRouter{LinuxRouterDriver: drivers.NewLinuxRouterDriver()}
+	router := sweepingRouter{LinuxRouterDriver: linuxrouter.NewLinuxRouterDriver()}
 	plans := helpers.PlanActions("ns", "pod", router, nil, []types.ActionEntry{
 		{Type: "remove_ip", Iface: "eth1", CIDR: "10.0.0.1/24"},
 		{Type: "set_ip", Iface: "eth1", CIDR: "10.0.0.1/24"},
@@ -465,7 +466,7 @@ func TestCommandsAreBuiltFromTheNodeAtTheActionsTurn(t *testing.T) {
 
 // readingRouter keeps its routes beyond the kernel and removes one by what
 // its node holds of it.
-type readingRouter struct{ *drivers.FRRRouterDriver }
+type readingRouter struct{ *frrdriver.FRRRouterDriver }
 
 func (readingRouter) ReadsNode(a types.ActionEntry) bool { return a.Type == "remove_static_route" }
 
@@ -475,7 +476,7 @@ func (readingRouter) CommandsFromNode(namespace, pod string, a types.ActionEntry
 
 // The undo of a route that goes with an interface is read from the node too.
 func TestRoutesLeaveWithInterfacesAsTheNodeHoldsThem(t *testing.T) {
-	router := readingRouter{FRRRouterDriver: drivers.NewFRRRouterDriver()}
+	router := readingRouter{FRRRouterDriver: frrdriver.NewFRRRouterDriver()}
 	ops := []helpers.PersistedDriverOperation{{ID: 1, ActionType: "add_static_route",
 		Action: types.ActionEntry{Type: "add_static_route", DstCIDR: "10.9.0.0/16", Gateway: "10.0.10.2", Device: "eth1.10", Distance: 7}}}
 	plans := helpers.PlanActions("ns", "pod", router, nil, []types.ActionEntry{{Type: "remove_vlan_subinterface", Iface: "eth1", VLAN: 10}})

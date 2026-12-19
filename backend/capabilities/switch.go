@@ -1,6 +1,9 @@
 package capabilities
 
 import (
+	"regexp"
+	"strconv"
+
 	"kubendt/actions"
 	"kubendt/types"
 )
@@ -35,4 +38,20 @@ func init() {
 				return c.RemoveInterfaceFromBridge(a.Iface, a.Bridge), nil
 			}},
 	)
+}
+
+var portNumberRe = regexp.MustCompile(`([0-9]+)$`)
+
+// PortNumberFromName is the trailing number of the interface name, eth3 is
+// 3, within what OVS and BMv2 accept as a port number, or empty.
+func PortNumberFromName(iface string) string {
+	m := portNumberRe.FindStringSubmatch(iface)
+	if m == nil {
+		return ""
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil || n < 1 || n > 65279 {
+		return ""
+	}
+	return strconv.Itoa(n)
 }

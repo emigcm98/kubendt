@@ -5,7 +5,13 @@ import (
 	"testing"
 	"time"
 
-	"kubendt/drivers/drivers"
+	"kubendt/drivers/drivers/frr"
+	"kubendt/drivers/drivers/linuxhost"
+	"kubendt/drivers/drivers/linuxrouter"
+	"kubendt/drivers/drivers/linuxswitch"
+	"kubendt/drivers/drivers/ovs"
+	"kubendt/drivers/drivers/p4bmv2"
+	"kubendt/drivers/drivers/vyos"
 	"kubendt/helpers"
 	"kubendt/types"
 
@@ -152,8 +158,8 @@ func TestRecoveryMeshnet(t *testing.T) {
 
 // Which nodes still carry their configuration after their container restarted.
 func TestKeepsItsState(t *testing.T) {
-	keeper := drivers.NewHostDriver()
-	loser := drivers.NewFRRRouterDriver()
+	keeper := linuxhost.NewHostDriver()
+	loser := frr.NewFRRRouterDriver()
 	op := func(kind string) helpers.PersistedDriverOperation {
 		return helpers.PersistedDriverOperation{ActionType: kind}
 	}
@@ -164,14 +170,14 @@ func TestKeepsItsState(t *testing.T) {
 	}{
 		"a host with routes and addresses": {keeper, []helpers.PersistedDriverOperation{op("set_default_route"), op("set_ip")}, true},
 		"a host with no history":           {keeper, nil, true},
-		"a Linux router that runs tayga":   {drivers.NewLinuxRouterDriver(), []helpers.PersistedDriverOperation{op("enable_snat"), op("nat64_enable")}, false},
+		"a Linux router that runs tayga":   {linuxrouter.NewLinuxRouterDriver(), []helpers.PersistedDriverOperation{op("enable_snat"), op("nat64_enable")}, false},
 		"a host with a custom command":     {keeper, []helpers.PersistedDriverOperation{op("custom")}, false},
 		"the type only in the action":      {keeper, []helpers.PersistedDriverOperation{{Action: types.ActionEntry{Type: "custom"}}}, false},
 		"FRR, whatever its history":        {loser, nil, false},
-		"an OVS switch":                    {drivers.NewOpenVSwitchDriver(), nil, false},
-		"a P4 switch":                      {drivers.NewP4SwitchDriver(), nil, false},
-		"a VyOS VM":                        {drivers.NewVyOSRouterDriver(), nil, false},
-		"a Linux bridge":                   {drivers.NewLinuxSwitchDriver(), []helpers.PersistedDriverOperation{op("setup_bridge")}, true},
+		"an OVS switch":                    {ovs.NewOpenVSwitchDriver(), nil, false},
+		"a P4 switch":                      {p4bmv2.NewP4SwitchDriver(), nil, false},
+		"a VyOS VM":                        {vyos.NewVyOSRouterDriver(), nil, false},
+		"a Linux bridge":                   {linuxswitch.NewLinuxSwitchDriver(), []helpers.PersistedDriverOperation{op("setup_bridge")}, true},
 		"no driver":                        {nil, nil, false},
 	} {
 		if got := keepsItsState(c.driver, c.ops); got != c.want {

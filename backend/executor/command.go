@@ -152,3 +152,6 @@ func batchFromRows(rows [][]string) Command {
 	}
 	return NewBatchCommand(program, lines)
 }
+
+// ShellQuote makes s one word of a shell command line.
+func ShellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

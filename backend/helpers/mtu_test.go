@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"kubendt/drivers/drivers"
+	"kubendt/drivers/drivers/vyos"
 	drivers_meta "kubendt/drivers/meta"
 	"kubendt/types"
 
@@ -162,7 +162,7 @@ func TestRecordWorkerCeilingKeepsTheLargest(t *testing.T) {
 }
 
 func TestVyOSGuestMTUCommands(t *testing.T) {
-	var setter drivers_meta.GuestMTUSetter = drivers.NewVyOSRouterDriver()
+	var setter drivers_meta.GuestMTUSetter = vyos.NewVyOSRouterDriver()
 	got := setter.GuestMTUCommands("eth2", 1450)
 	if len(got) != 1 || len(got[0]) != 1 || got[0][0] != "set interfaces ethernet eth2 mtu 1450" {
 		t.Fatalf("got %v", got)

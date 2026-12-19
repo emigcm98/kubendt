@@ -180,7 +180,7 @@ func ApplyPodActions(namespace, podName string, actions []types.ActionEntry, dec
 		}
 		return out
 	}
-	driverType := fmt.Sprintf("%T", driver)
+	driverType := HistoryDriverType(driver)
 
 	history, err := OpenPodHistory(namespace, podName)
 	if err != nil {

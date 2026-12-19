@@ -311,7 +311,7 @@ View live at: http://localhost:8080/swagger/index.html
 
 ### Adding a Custom Driver
 
-1. Implement the driver interface in `backend/drivers/drivers/your_driver.go`
+1. Implement the driver interface in a folder of its own, `backend/drivers/drivers/yourdriver/`
 2. Register it in `backend/drivers/register_all.go`
 3. Use it in topologies via the `driver` field in NodeSpec
 4. Compose the driver from base capabilities or implement from scratch
