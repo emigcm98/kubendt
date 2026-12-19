@@ -140,31 +140,132 @@
   "nat64_disable": { "unsupported": true },
   "nat64_enable": { "unsupported": true },
   "ospf6_add_area_range": { "unsupported": true },
-  "ospf6_add_interface": { "unsupported": true },
+  "ospf6_add_interface": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router ospf6 1 / vrf v1 / area 0 enable"],
+      ["interface ethernet1 / router ospf6 1 enable / router ospf6 1 area 0 / router ospf6 1 network broadcast / router ospf6 1 priority 1 / router ospf6 1 ttl-security 1"]
+    ]
+  },
   "ospf6_mtu_ignore": { "unsupported": true },
-  "ospf6_originate_default": { "unsupported": true },
-  "ospf6_passive_interface": { "unsupported": true },
-  "ospf6_redistribute": { "unsupported": true },
+  "ospf6_originate_default": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router ospf6 1 / vrf v1 / area 0 default-originate"]
+    ]
+  },
+  "ospf6_passive_interface": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / router ospf6 1 passive"]
+    ]
+  },
+  "ospf6_redistribute": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router ospf6 1 / vrf v1 / redistribute rip6 1"]
+    ]
+  },
   "ospf6_remove_area_range": { "unsupported": true },
-  "ospf6_remove_area_type": { "unsupported": true },
+  "ospf6_remove_area_type": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router ospf6 1 / vrf v1 / no area 2 nssa"]
+    ]
+  },
   "ospf6_remove_bfd": { "unsupported": true },
-  "ospf6_remove_cost": { "unsupported": true },
-  "ospf6_remove_interface": { "unsupported": true },
+  "ospf6_remove_cost": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / no router ospf6 1 cost"]
+    ]
+  },
+  "ospf6_remove_interface": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / no router ospf6 1 enable"]
+    ]
+  },
   "ospf6_remove_mtu_ignore": { "unsupported": true },
-  "ospf6_remove_network_type": { "unsupported": true },
-  "ospf6_remove_originate_default": { "unsupported": true },
-  "ospf6_remove_passive_interface": { "unsupported": true },
-  "ospf6_remove_priority": { "unsupported": true },
-  "ospf6_remove_redistribute": { "unsupported": true },
-  "ospf6_remove_router_id": { "unsupported": true },
-  "ospf6_remove_timers": { "unsupported": true },
-  "ospf6_set_area_type": { "unsupported": true },
+  "ospf6_remove_network_type": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / router ospf6 1 network broadcast"]
+    ]
+  },
+  "ospf6_remove_originate_default": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router ospf6 1 / vrf v1 / no area 0 default-originate"]
+    ]
+  },
+  "ospf6_remove_passive_interface": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / no router ospf6 1 passive"]
+    ]
+  },
+  "ospf6_remove_priority": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / router ospf6 1 priority 1"]
+    ]
+  },
+  "ospf6_remove_redistribute": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router ospf6 1 / vrf v1 / no redistribute connected"]
+    ]
+  },
+  "ospf6_remove_router_id": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router ospf6 1 / vrf v1 / router-id 0.0.0.0"]
+    ]
+  },
+  "ospf6_remove_timers": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / router ospf6 1 hello-time 10000 / router ospf6 1 dead-time 40000"]
+    ]
+  },
+  "ospf6_set_area_type": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router ospf6 1 / vrf v1 / area 2 enable / area 2 stub"]
+    ]
+  },
   "ospf6_set_bfd": { "unsupported": true },
-  "ospf6_set_cost": { "unsupported": true },
-  "ospf6_set_network_type": { "unsupported": true },
-  "ospf6_set_priority": { "unsupported": true },
-  "ospf6_set_router_id": { "unsupported": true },
-  "ospf6_set_timers": { "unsupported": true },
+  "ospf6_set_cost": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / router ospf6 1 cost 50"]
+    ]
+  },
+  "ospf6_set_network_type": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / router ospf6 1 network point2point"]
+    ]
+  },
+  "ospf6_set_priority": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / router ospf6 1 priority 0"]
+    ]
+  },
+  "ospf6_set_router_id": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router ospf6 1 / vrf v1 / router-id 10.255.0.1"]
+    ]
+  },
+  "ospf6_set_timers": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / router ospf6 1 hello-time 5000 / router ospf6 1 dead-time 20000"]
+    ]
+  },
   "ospf_add_area_range": { "unsupported": true },
   "ospf_add_network": { "unsupported": true },
   "ospf_mtu_ignore": { "unsupported": true },
