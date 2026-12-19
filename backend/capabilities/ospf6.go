@@ -71,7 +71,7 @@ func init() {
 			}},
 		actions.Action[OSPF6Capable]{Type: "ospf6_remove_router_id", Label: "Remove router ID", State: "ospf6_router_id", Clears: true,
 			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) { return c.OSPF6RemoveRouterID(), nil }},
-		actions.Action[OSPF6Capable]{Type: "ospf6_add_interface", Label: "Run OSPFv3 on interface", Params: actions.P(actions.Iface, actions.OSPFArea), State: "ospf6_interface", Key: keyIface,
+		actions.Action[OSPF6Capable]{Type: "ospf6_add_interface", Label: "Run OSPFv3 on interface", Params: actions.P(actions.Iface, actions.OSPFArea), State: "ospf6_interface", Key: keyIface, KeepsPlace: true,
 			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) {
 				return c.OSPF6AddInterface(a.Iface, a.OSPFArea), nil
 			}},

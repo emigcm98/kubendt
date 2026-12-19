@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - freeRtr as a router node: the `FreeRtrRouterDriver` and its image, `ghcr.io/emigcm98/kubendt-freertr`, with addresses, static routes, loopbacks and VLAN subinterfaces through the router's own API.
+- OSPFv3 on the freeRtr router, its actions and its reads.
 
 ## [1.19.0] - 2026-12-17
 

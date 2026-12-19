@@ -96,12 +96,20 @@ func (FreeRtrRouterDriver) Shells() []drivers_meta.ShellSpec {
 	return []drivers_meta.ShellSpec{{Mode: "freertr", Label: "freeRtr CLI", Command: []string{"telnet", "127.0.0.1", "2323"}, Leave: "end\n"}}
 }
 
-// DeclinesAction: freeRtr has no route that discards what it matches.
+// freertrDeclined is what freeRtr has no way to do, and why.
+var freertrDeclined = map[string]string{
+	"add_blackhole_route":     "freeRtr has no route that discards what it matches",
+	"remove_blackhole_route":  "freeRtr has no route that discards what it matches",
+	"ospf6_mtu_ignore":        "freeRtr's OSPF always checks a neighbour's MTU",
+	"ospf6_remove_mtu_ignore": "freeRtr's OSPF always checks a neighbour's MTU",
+	"ospf6_add_area_range":    "freeRtr's OSPF has no area range",
+	"ospf6_remove_area_range": "freeRtr's OSPF has no area range",
+	"ospf6_set_bfd":           "KubeNDT does not drive freeRtr's BFD yet",
+	"ospf6_remove_bfd":        "KubeNDT does not drive freeRtr's BFD yet",
+}
+
 func (FreeRtrRouterDriver) DeclinesAction(actionType string) string {
-	if actionType == "add_blackhole_route" || actionType == "remove_blackhole_route" {
-		return "freeRtr has no route that discards what it matches"
-	}
-	return ""
+	return freertrDeclined[actionType]
 }
 
 // ─── Names and addresses ─────────────────────────────────────────────────────
@@ -655,14 +663,23 @@ func (FreeRtrRouterDriver) ReadsNode(a types.ActionEntry) bool {
 	case "set_dns":
 		return len(a.DNSSearch) > 1
 	}
-	return false
+	return freertrOSPF6Reads(a)
+}
+
+// freertrRefusal is why freeRtr cannot do what an action asks whatever it
+// holds, nil when it can.
+func freertrRefusal(a types.ActionEntry) error {
+	if a.Type == "set_dns" && len(a.DNSSearch) > 1 {
+		return fmt.Errorf("freeRtr keeps one search domain and %d were given", len(a.DNSSearch))
+	}
+	return freertrOSPF6Refusal(a)
 }
 
 // CommandsFromNode builds, from the router's config, the actions whose lines
 // depend on what it holds.
 func (FreeRtrRouterDriver) CommandsFromNode(namespace, pod string, a types.ActionEntry) ([][]string, error) {
-	if a.Type == "set_dns" {
-		return nil, fmt.Errorf("freeRtr keeps one search domain and %d were given", len(a.DNSSearch))
+	if err := freertrRefusal(a); err != nil {
+		return nil, err
 	}
 	cfg, err := freertrFetchConfig(namespace, pod)
 	if err != nil {
@@ -672,6 +689,9 @@ func (FreeRtrRouterDriver) CommandsFromNode(namespace, pod string, a types.Actio
 }
 
 func freertrFromConfig(cfg freertrConfig, a types.ActionEntry) ([][]string, error) {
+	if strings.HasPrefix(a.Type, "ospf6_") {
+		return freertrOSPF6FromConfig(cfg, a)
+	}
 	switch a.Type {
 	case "set_ip", "replace_ip", "remove_ip", "add_loopback":
 		return freertrAddress(cfg, a.Type, a.Iface, a.CIDR)
