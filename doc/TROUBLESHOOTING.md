@@ -75,9 +75,17 @@ The command behind the action needs a program the image does not ship and the to
 
 The router's API takes a request line by line and answers which lines it did not take, with its own reason. The action fails with them and the lines before and after the refused one stay applied, since the router has no commit to take back. The node's CLI shell shows what it holds: every interface is in the vrf `v1` (`show ipv4 route v1`, `show running-config`), `eth1` is its `ethernet1`, `lo` its `loopback0` and an added loopback `dum0` its `loopback1`.
 
-## OSPFv3 on a freeRtr router
+## OSPF on a freeRtr router
 
-An interface joins OSPFv3 as a broadcast network with priority 1 and a hop limit of 1, what FRR and VyOS start with: freeRtr's own values (point to point, priority 0, a hop limit of 255) leave an FRR neighbour with no adjacency or with no routes. With no router id set the driver gives the process one, the highest IPv4 address of a loopback or else of any interface, since freeRtr picks none and forms no adjacency without it. An interface needs an IPv6 address before it joins and takes its settings (cost, timers, passive) after it, and they go when it leaves. freeRtr has no area range, no totally stubby area and no way to ignore an MTU mismatch. A default route it originates is followed by freeRtr neighbours, and by an FRR one only while the router also redistributes something: freeRtr does not flag itself as a border router for the default alone.
+freeRtr runs OSPF, for IPv4 and OSPFv3, interface by interface. It has no network statement and no passive by default, so on it `ospf_add_network`, `ospf_passive_default` and `ospf_no_passive` are not offered: an interface joins with `ospf_add_interface` and is made passive with `ospf_passive_interface`, which FRR and VyOS take too.
+
+An interface joins as a broadcast network with priority 1 and a hop limit of 1, what FRR and VyOS start with, and a loopback as point to point. freeRtr's own values (point to point, priority 0, a hop limit of 255) leave an FRR neighbour with no adjacency or with no routes, and over IPv4 the driver also stops the area from advertising the router's host name, which FRR does not get past. With no router id set the driver gives the process one, the highest IPv4 address of a loopback or else one made from an interface's MAC, since freeRtr picks none and forms no adjacency without it.
+
+An interface needs an address of the family before it joins and takes its settings (cost, timers, passive, key) after it, and they go when it leaves. freeRtr has no area range and no way to ignore an MTU mismatch. A stub or nssa area of its own gets the default route alone from it, so the area types it takes are `totally-stub` and `totally-nssa`. A default route it originates is followed by freeRtr neighbours, and by an FRR one only while the router also redistributes something: freeRtr does not flag itself as a border router for the default alone. And a route an FRR or VyOS neighbour withdraws stays on freeRtr until it ages out on its own, up to an hour: freeRtr does not take the copy the neighbour floods to flush it.
+
+## An OSPF action fails with "Please remove all network commands first"
+
+FRR and VyOS take OSPF by network statement (`ospf_add_network`) or interface by interface (`ospf_add_interface`), one way at a time in a router: the second is refused in the router's own words, the other way round too ("Please remove all ip ospf area x.x.x.x commands first" on FRR, "Cannot use OSPF interface area and area network configuration at the same time" on VyOS). Remove the ones of the first way and send the others. `ospf_passive_default` and `ospf_passive_interface` go with both.
 
 ## An action fails with "ospfd is not running"
 

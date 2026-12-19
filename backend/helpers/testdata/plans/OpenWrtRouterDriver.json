@@ -599,6 +599,12 @@
       ["vtysh","-c","configure terminal","-c","router ospf","-c","area 2 range 172.22.16.127/26"]
     ]
   },
+  "ospf_add_interface": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","vtysh -c 'configure terminal' -c 'interface eth1' -c 'no ip ospf area' \u003e/dev/null 2\u003e\u00261; vtysh -c 'configure terminal' -c 'router ospf' -c 'interface eth1' -c 'ip ospf area 0'"]
+    ]
+  },
   "ospf_add_network": {
     "executor": "kubectl",
     "commands": [
@@ -627,6 +633,12 @@
     "executor": "kubectl",
     "commands": [
       ["vtysh","-c","configure terminal","-c","router ospf","-c","passive-interface default"]
+    ]
+  },
+  "ospf_passive_interface": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ip ospf passive"]
     ]
   },
   "ospf_redistribute": {
@@ -665,6 +677,12 @@
       ["vtysh","-c","configure terminal","-c","interface eth2","-c","no ip ospf cost"]
     ]
   },
+  "ospf_remove_interface": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","no ip ospf area 0"]
+    ]
+  },
   "ospf_remove_mtu_ignore": {
     "executor": "kubectl",
     "commands": [
@@ -699,6 +717,12 @@
     "executor": "kubectl",
     "commands": [
       ["vtysh","-c","configure terminal","-c","router ospf","-c","no passive-interface default"]
+    ]
+  },
+  "ospf_remove_passive_interface": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","no ip ospf passive"]
     ]
   },
   "ospf_remove_priority": {

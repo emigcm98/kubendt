@@ -142,26 +142,27 @@
                     "router_id": "10.0.10.2"
                 },
                 {
-                    "type": "ospf_add_network",
-                    "cidr": "10.0.2.0/24",
+                    "type": "ospf_add_interface",
+                    "iface": "eth1",
                     "ospf_area": "0"
                 },
                 {
-                    "type": "ospf_add_network",
-                    "cidr": "10.0.3.0/24",
+                    "type": "ospf_add_interface",
+                    "iface": "eth2",
                     "ospf_area": "0"
                 },
                 {
-                    "type": "ospf_add_network",
-                    "cidr": "10.0.10.0/30",
+                    "type": "ospf_add_interface",
+                    "iface": "eth3",
                     "ospf_area": "0"
                 },
                 {
-                    "type": "ospf_passive_default"
+                    "type": "ospf_passive_interface",
+                    "iface": "eth2"
                 },
                 {
-                    "type": "ospf_no_passive",
-                    "iface": "eth1"
+                    "type": "ospf_passive_interface",
+                    "iface": "eth3"
                 },
                 {
                     "type": "add_static_route",

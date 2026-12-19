@@ -684,6 +684,12 @@
       ["set protocols ospf area 2 range 172.22.16.64/26"]
     ]
   },
+  "ospf_add_interface": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["set protocols ospf interface eth1 area 0"]
+    ]
+  },
   "ospf_add_network": {
     "executor": "vyos_api_apply",
     "commands": [
@@ -712,6 +718,13 @@
     "executor": "vyos_api_apply",
     "commands": [
       ["set protocols ospf passive-interface default"]
+    ]
+  },
+  "ospf_passive_interface": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols ospf interface eth1 passive"],
+      ["set protocols ospf interface eth1 passive"]
     ]
   },
   "ospf_redistribute": {
@@ -753,6 +766,12 @@
       ["delete protocols ospf interface eth2 cost"]
     ]
   },
+  "ospf_remove_interface": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols ospf interface eth1 area"]
+    ]
+  },
   "ospf_remove_mtu_ignore": {
     "executor": "vyos_api_apply",
     "commands": [
@@ -787,6 +806,12 @@
     "executor": "vyos_api_apply",
     "commands": [
       ["delete protocols ospf passive-interface default"]
+    ]
+  },
+  "ospf_remove_passive_interface": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols ospf interface eth1 passive"]
     ]
   },
   "ospf_remove_priority": {

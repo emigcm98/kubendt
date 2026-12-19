@@ -839,6 +839,7 @@ def ex6():
         wait_vyos_api(ex, ["router-0", "router-1"])
         configure(ex, f"{d}/network_conf.json")
         ok, det, w = retry(inspect_has(ex.ns, "router-0", "ospf_neighbors", "state", "Full"), 240); ex.check("router-0 OSPF Full with router-1", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "router-1", "ospf_interfaces", interface="eth2", area="0.0.0.0", passive="yes"), 60); ex.check("router-1, in OSPF interface by interface, holds LAN 2 passive", ok, det, w)
         for ip in ("10.0.1.10", "10.0.2.10", "10.0.4.10"):
             ok, det, w = retry(ping(ex.ns, "host-0", ip), 90); ex.check(f"host-0 ping {ip}", ok, det, w)
         ok, det, w = retry(ping(ex.ns, "host-0", "fd00:10::2"), 90); ex.check("host-0 ping fd00:10::2 over IPv6 (router-1 route6 back through router-0)", ok, det, w)
@@ -912,6 +913,7 @@ def ex7():
             ok, det, w = retry(contains(ex.ns, pod, "ip -o addr show dev eth1", addr), 30); ex.check(f"{pod} eth1 carries {addr}", ok, det, w)
         rc, out = kexec(ex.ns, "sensor-0", "ip -4 -o addr show dev eth1"); ex.check("sensor-0 is IPv6 only", rc == 0 and out.strip() == "", out)
         ok, det, w = retry(inspect_has(ex.ns, "office-router-0", "ospf_neighbors", "state", "Full"), 120); ex.check("office-router OSPFv2 Full with lab-router", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "office-router-0", "ospf_interfaces", interface="eth1", area="0.0.0.0", passive="yes"), 30); ex.check("office-router holds its LAN interface passive in OSPFv2", ok, det, w)
         ok, det, w = retry(inspect_has(ex.ns, "office-router-0", "ospf6_neighbors", "state", "Full"), 120); ex.check("office-router OSPFv3 Full with lab-router", ok, det, w)
         ok, det, w = retry(contains(ex.ns, "office-router-0", 'vtysh -c "show ipv6 route fd00:20::/64"', "ospf6"), 60); ex.check("office-router learns the lab prefix by OSPFv3", ok, det, w)
         ok, det, w = retry(ping(ex.ns, "laptop-0", "192.168.20.10"), 60); ex.check("laptop-0 ping web over IPv4 (OSPFv2)", ok, det, w)

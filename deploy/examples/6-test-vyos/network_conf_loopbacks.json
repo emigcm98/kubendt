@@ -24,8 +24,8 @@
                     "cidr": "10.255.0.2/32"
                 },
                 {
-                    "type": "ospf_add_network",
-                    "cidr": "10.255.0.2/32",
+                    "type": "ospf_add_interface",
+                    "iface": "lo",
                     "ospf_area": "0"
                 },
                 {
@@ -34,8 +34,8 @@
                     "cidr": "10.0.50.1/24"
                 },
                 {
-                    "type": "ospf_add_network",
-                    "cidr": "10.0.50.0/24",
+                    "type": "ospf_add_interface",
+                    "iface": "dum0",
                     "ospf_area": "0"
                 }
             ]

@@ -1874,6 +1874,26 @@ func (VyOSRouterDriver) OSPFRemoveNetwork(network, area string) [][]string {
 	return [][]string{{"delete protocols ospf area " + area + " network " + network}}
 }
 
+// By interface the area is the interface's own. VyOS refuses the commit
+// while a network statement stands, as it refuses a network statement after.
+func (VyOSRouterDriver) OSPFAddInterface(iface, area string) [][]string {
+	return [][]string{{"set protocols ospf interface " + iface + " area " + area}}
+}
+
+func (VyOSRouterDriver) OSPFRemoveInterface(iface, area string) [][]string {
+	return [][]string{{"delete protocols ospf interface " + iface + " area"}}
+}
+
+// The node is written anew: a "passive disable" left by ospf_no_passive
+// would stay under a plain set and keep the interface active.
+func (VyOSRouterDriver) OSPFPassiveInterface(iface string) [][]string {
+	return vyosAnew("protocols ospf interface "+iface+" passive", 0)
+}
+
+func (VyOSRouterDriver) OSPFRemovePassiveInterface(iface string) [][]string {
+	return [][]string{{"delete protocols ospf interface " + iface + " passive"}}
+}
+
 func (VyOSRouterDriver) OSPFSetRouterID(routerID string) [][]string {
 	return [][]string{{"set protocols ospf parameters router-id " + routerID}}
 }

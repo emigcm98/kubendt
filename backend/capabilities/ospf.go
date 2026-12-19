@@ -8,8 +8,17 @@ import (
 )
 
 type OSPFCapable interface {
+	// A network statement puts in an area every interface with an address
+	// inside it, as classic IOS and FRR have it. The other way is by
+	// interface, below, the only one some routers have, and a router that
+	// has both takes one of them at a time.
 	OSPFAddNetwork(network, area string) [][]string
 	OSPFRemoveNetwork(network, area string) [][]string
+	OSPFAddInterface(iface, area string) [][]string
+	OSPFRemoveInterface(iface, area string) [][]string
+	// One interface made passive, whatever the default is.
+	OSPFPassiveInterface(iface string) [][]string
+	OSPFRemovePassiveInterface(iface string) [][]string
 	OSPFSetRouterID(routerID string) [][]string
 	OSPFRemoveRouterID() [][]string
 	OSPFPassiveDefault() [][]string
@@ -127,6 +136,22 @@ func init() {
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
 				return c.OSPFRemoveNetwork(a.CIDR, a.OSPFArea), nil
 			}},
+		actions.Action[OSPFCapable]{Type: "ospf_add_interface", Label: "Run OSPF on interface", Params: actions.P(actions.Iface, actions.OSPFArea), State: "ospf_interface", Key: keyIface, KeepsPlace: true,
+			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
+				return c.OSPFAddInterface(a.Iface, a.OSPFArea), nil
+			}},
+		actions.Action[OSPFCapable]{Type: "ospf_remove_interface", Label: "Stop OSPF on interface", Params: actions.P(actions.Iface, actions.OSPFArea), State: "ospf_interface", Key: keyIface, Clears: true,
+			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
+				return c.OSPFRemoveInterface(a.Iface, a.OSPFArea), nil
+			}},
+		actions.Action[OSPFCapable]{Type: "ospf_passive_interface", Label: "Make interface passive", Params: actions.P(actions.Iface), State: "ospf_passive", Key: keyIface,
+			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
+				return c.OSPFPassiveInterface(a.Iface), nil
+			}},
+		actions.Action[OSPFCapable]{Type: "ospf_remove_passive_interface", Label: "Make interface active", Params: actions.P(actions.Iface), State: "ospf_passive", Key: keyIface, Clears: true,
+			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
+				return c.OSPFRemovePassiveInterface(a.Iface), nil
+			}},
 		actions.Action[OSPFCapable]{Type: "ospf_set_router_id", Label: "Set router ID", Params: actions.P(actions.RouterID), State: "ospf_router_id",
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
 				return c.OSPFSetRouterID(a.RouterID), nil
@@ -137,9 +162,9 @@ func init() {
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) { return c.OSPFPassiveDefault(), nil }},
 		actions.Action[OSPFCapable]{Type: "ospf_remove_passive_default", Label: "Active interfaces by default", State: "ospf_passive_default", Clears: true,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) { return c.OSPFRemovePassiveDefault(), nil }},
-		actions.Action[OSPFCapable]{Type: "ospf_no_passive", Label: "Make interface active", Params: actions.P(actions.Iface), State: "ospf_no_passive", Key: keyIface,
+		actions.Action[OSPFCapable]{Type: "ospf_no_passive", Label: "Exempt interface from passive default", Params: actions.P(actions.Iface), State: "ospf_no_passive", Key: keyIface,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) { return c.OSPFNoPassive(a.Iface), nil }},
-		actions.Action[OSPFCapable]{Type: "ospf_remove_no_passive", Label: "Make interface passive", Params: actions.P(actions.Iface), State: "ospf_no_passive", Key: keyIface, Clears: true,
+		actions.Action[OSPFCapable]{Type: "ospf_remove_no_passive", Label: "Stop exempting interface", Params: actions.P(actions.Iface), State: "ospf_no_passive", Key: keyIface, Clears: true,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
 				return c.OSPFRemoveNoPassive(a.Iface), nil
 			}},
