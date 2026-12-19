@@ -548,6 +548,8 @@ type DriverShellEntry struct {
 // DriversListResponse is returned by GET /drivers/.
 type DriversListResponse struct {
 	Drivers []DriverInfo `json:"drivers"`
+	// The families capabilities are listed under, in listing order.
+	Families []CapabilityFamilyEntry `json:"families"`
 }
 
 // DriverMethodParamEntry describes one parameter of an action: the JSON field
@@ -574,12 +576,19 @@ type DriverMethodExampleEntry struct {
 	Commands []string               `json:"commands" example:"ip link set eth1 up"`
 }
 
+// CapabilityFamilyEntry is the family a capability is listed under.
+type CapabilityFamilyEntry struct {
+	ID    string `json:"id" example:"interfaces"`
+	Label string `json:"label" example:"Interfaces and addressing"`
+}
+
 // CapabilityEntry describes one capability of a driver.
 type CapabilityEntry struct {
-	ID          string              `json:"id" example:"L3Capable"`
-	Label       string              `json:"label" example:"Level 3: IP addressing"`
-	Description string              `json:"description" example:"Management of addressing and routes."`
-	Methods     []DriverMethodEntry `json:"methods"`
+	ID          string                `json:"id" example:"L3Capable"`
+	Family      CapabilityFamilyEntry `json:"family"`
+	Label       string                `json:"label" example:"Level 3: IP addressing"`
+	Description string                `json:"description" example:"Management of addressing and routes."`
+	Methods     []DriverMethodEntry   `json:"methods"`
 }
 
 // DriverOperationHistoryEntryDoc describes one persisted driver action execution.

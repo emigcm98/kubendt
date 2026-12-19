@@ -55,6 +55,7 @@ export const capabilityIndex = (drivers) => {
       const entry = named(caps, { name: 'id', value: cap.id }, () => ({
         id: cap.id,
         label: cap.label || cap.id,
+        family: cap.family || null,
         description: cap.description || '',
         universal: Boolean(cap.universal),
         drivers: [],
@@ -104,35 +105,21 @@ export const capabilityIndex = (drivers) => {
   return caps;
 };
 
-const typesTitle = (types) => {
-  const labels = types.map(typeLabel);
-  const rest = labels.slice(1).map((l) => l.toLowerCase());
-  if (rest.length === 0) return labels[0];
-  return `${[labels[0], ...rest.slice(0, -1)].join(', ')} and ${rest[rest.length - 1]}`;
-};
-
-// Capabilities by the node types whose drivers implement them, the widest
-// group first, and what the platform runs on any node last.
-export const groupCapabilities = (caps) => {
-  const groups = [];
+// Capabilities under their family, in the order the API lists the families
+// and by label inside each; one that names no known family goes last.
+export const groupCapabilities = (caps, families) => {
+  const groups = (families || []).map((f) => ({ key: f.id, title: f.label, capabilities: [] }));
   for (const cap of caps || []) {
-    const types = [...new Set(cap.drivers.map((d) => d.type))].sort(byTypeRank);
-    const key = cap.universal ? '*' : types.join(' ');
-    const group = named(groups, { name: 'key', value: key }, () => ({
-      key,
-      universal: cap.universal,
-      types,
-      title: cap.universal ? 'On every node' : typesTitle(types),
+    const family = cap.family?.id ? cap.family : { id: 'other', label: 'Other' };
+    named(groups, { name: 'key', value: family.id }, () => ({
+      key: family.id,
+      title: family.label || family.id,
       capabilities: [],
-    }));
-    group.capabilities.push(cap);
+    })).capabilities.push(cap);
   }
-  for (const g of groups) g.capabilities.sort((a, b) => a.label.localeCompare(b.label));
-  const ranks = (g) => g.types.map(typeRank).join(' ');
-  return groups.sort(
-    (a, b) =>
-      Number(a.universal) - Number(b.universal) ||
-      b.types.length - a.types.length ||
-      ranks(a).localeCompare(ranks(b))
-  );
+  for (const g of groups) {
+    g.capabilities.sort((a, b) => (a.label || a.id).localeCompare(b.label || b.id));
+  }
+  const last = (g) => Number(g.key === 'other');
+  return groups.filter((g) => g.capabilities.length > 0).sort((a, b) => last(a) - last(b));
 };

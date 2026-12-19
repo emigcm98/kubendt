@@ -64,7 +64,7 @@ func ospf6Source(a types.ActionEntry) (string, error) {
 
 func init() {
 	actions.Register[OSPF6Capable](
-		actions.Capability{ID: "OSPF6Capable", Label: "OSPFv3 Routing", Description: "OSPF for IPv6, configured per interface, with its areas."},
+		actions.Capability{ID: "OSPF6Capable", Family: actions.FamilyRouting, Label: "OSPFv3 Routing", Description: "OSPF for IPv6, configured per interface, with its areas."},
 		actions.Action[OSPF6Capable]{Type: "ospf6_set_router_id", Label: "Set router ID", Params: actions.P(actions.RouterID), State: "ospf6_router_id",
 			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) {
 				return c.OSPF6SetRouterID(a.RouterID), nil

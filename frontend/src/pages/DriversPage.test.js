@@ -10,6 +10,13 @@ jest.mock('react-router-dom', () => ({
   useParams: () => mockParams,
 }));
 
+const families = [
+  { id: 'interfaces', label: 'Interfaces and addressing' },
+  { id: 'routing', label: 'Routing protocols' },
+  { id: 'platform', label: 'On every node' },
+];
+const [interfaces, routing, platform] = families;
+
 const drivers = [
   {
     name: 'LinuxRouterDriver',
@@ -23,6 +30,7 @@ const drivers = [
     capabilities: [
       {
         id: 'L3Capable',
+        family: interfaces,
         label: 'Level 3: IP addressing',
         description: 'Addresses and routes.',
         methods: [
@@ -54,6 +62,7 @@ const drivers = [
     capabilities: [
       {
         id: 'BGPCapable',
+        family: routing,
         label: 'BGP Routing',
         description: '',
         methods: [
@@ -68,6 +77,7 @@ const drivers = [
       },
       {
         id: 'custom',
+        family: platform,
         label: 'Custom',
         description: '',
         methods: [],
@@ -81,7 +91,9 @@ const drivers = [
 describe('DriversPage', () => {
   beforeEach(() => {
     mockNavigate.mockReset();
-    jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true, json: async () => ({ drivers }) });
+    jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValue({ ok: true, json: async () => ({ drivers, families }) });
   });
   afterEach(() => jest.restoreAllMocks());
 
@@ -92,7 +104,8 @@ describe('DriversPage', () => {
     expect(screen.getByText('bgp_set_router')).toBeInTheDocument();
     expect(screen.getByText('vtysh console')).toBeInTheDocument();
     expect(screen.getByText(/also answers to OldFRRDriver/)).toBeInTheDocument();
-    expect(screen.getByText('On every node')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Routing protocols 1' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'On every node' })).toBeInTheDocument();
   });
 
   test('the commands of an action unfold on demand', async () => {

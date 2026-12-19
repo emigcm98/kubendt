@@ -127,7 +127,7 @@ func ospfSource(a types.ActionEntry) (string, error) {
 
 func init() {
 	actions.Register[OSPFCapable](
-		actions.Capability{ID: "OSPFCapable", Label: "OSPF Routing", Description: "Management of OSPF routing protocol configuration."},
+		actions.Capability{ID: "OSPFCapable", Family: actions.FamilyRouting, Label: "OSPF Routing", Description: "Management of OSPF routing protocol configuration."},
 		actions.Action[OSPFCapable]{Type: "ospf_add_network", Label: "Advertise network", Params: actions.P(actions.CIDR, actions.OSPFArea), State: "ospf_network", Key: keyNetworkArea,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
 				return c.OSPFAddNetwork(a.CIDR, a.OSPFArea), nil

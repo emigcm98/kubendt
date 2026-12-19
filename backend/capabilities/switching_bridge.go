@@ -22,7 +22,7 @@ type SwitchCapable interface {
 
 func init() {
 	actions.Register[SwitchCapable](
-		actions.Capability{ID: "SwitchCapable", Label: "Switching", Description: "Management of switching functions."},
+		actions.Capability{ID: "SwitchCapable", Family: actions.FamilySwitching, Label: "Switching", Description: "Management of switching functions."},
 		actions.Action[SwitchCapable]{Type: "setup_bridge", Label: "Create bridge", Params: actions.P(actions.Bridge, actions.Ifaces.Optional()), State: "bridge", Key: keyBridge, Accumulates: true,
 			Run: func(c SwitchCapable, a types.ActionEntry) ([][]string, error) {
 				return c.SetupBridge(a.Bridge, a.Ifaces), nil

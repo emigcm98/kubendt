@@ -50,7 +50,7 @@ func nat64Pool(a types.ActionEntry) (string, error) {
 
 func init() {
 	actions.Register[NAT64Capable](
-		actions.Capability{ID: "NAT64Capable", Label: "NAT64", Description: "IPv6-only hosts reaching IPv4 through a translation prefix and an IPv4 pool of the router."},
+		actions.Capability{ID: "NAT64Capable", Family: actions.FamilySecurity, Label: "NAT64", Description: "IPv6-only hosts reaching IPv4 through a translation prefix and an IPv4 pool of the router."},
 		actions.Action[NAT64Capable]{Type: "nat64_enable", Label: "Enable NAT64", Params: actions.P(actions.Pool, actions.Prefix), State: "nat64",
 			Run: func(c NAT64Capable, a types.ActionEntry) ([][]string, error) {
 				prefix, err := nat64Prefix(a)

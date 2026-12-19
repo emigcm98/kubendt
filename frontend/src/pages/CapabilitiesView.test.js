@@ -10,6 +10,13 @@ jest.mock('react-router-dom', () => ({
   useParams: () => mockParams,
 }));
 
+const families = [
+  { id: 'interfaces', label: 'Interfaces and addressing' },
+  { id: 'routing', label: 'Routing protocols' },
+  { id: 'platform', label: 'On every node' },
+];
+const [interfaces, routing, platform] = families;
+
 const setIP = (commands) => ({
   name: 'set_ip',
   label: 'Add IP address',
@@ -25,6 +32,7 @@ const ifaces = { id: 'interfaces', label: 'Interfaces', columns: [{ name: 'if', 
 
 const l3 = (commands, inspections) => ({
   id: 'L3Capable',
+  family: interfaces,
   label: 'Level 3: IP addressing',
   description: 'Addresses and routes.',
   methods: [setIP(commands)],
@@ -33,6 +41,7 @@ const l3 = (commands, inspections) => ({
 
 const bgp = (commands) => ({
   id: 'BGPCapable',
+  family: routing,
   label: 'BGP Routing',
   description: 'One BGP process per router.',
   methods: [
@@ -48,6 +57,7 @@ const bgp = (commands) => ({
 
 const custom = {
   id: 'custom',
+  family: platform,
   label: 'Custom command',
   description: 'A command run as given.',
   methods: [
@@ -104,7 +114,9 @@ const open = async (capability) => {
 describe('the catalog by capability', () => {
   beforeEach(() => {
     mockNavigate.mockReset();
-    jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true, json: async () => ({ drivers }) });
+    jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValue({ ok: true, json: async () => ({ drivers, families }) });
   });
   afterEach(() => jest.restoreAllMocks());
 
@@ -151,9 +163,10 @@ describe('the catalog by capability', () => {
     expect(head).not.toHaveClass('caps-matrix-over');
   });
 
-  test('the list groups capabilities by who implements them, and a click navigates', async () => {
+  test('the list and the matrix group capabilities by family, and a click navigates', async () => {
     await open();
-    expect(screen.getAllByText('Routers and switches')).toHaveLength(2);
+    expect(screen.getAllByText('Interfaces and addressing')).toHaveLength(2);
+    expect(screen.getAllByText('Routing protocols')).toHaveLength(2);
     expect(screen.getAllByText('On every node')).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'Level 3: IP addressing' }));
     expect(mockNavigate).toHaveBeenCalledWith('/drivers/capabilities/L3Capable');

@@ -17,25 +17,25 @@ import (
 type Kind string
 
 const (
-	KindIface      Kind = "iface"
-	KindIfaceList  Kind = "iface_list"
-	KindCIDR       Kind = "cidr" // an address with a prefix length, or a bare address
-	KindIP         Kind = "ip"
-	KindPort       Kind = "port"
-	KindText       Kind = "text"
-	KindObject     Kind = "object"   // a nested spec the action validates itself
-	KindCommand    Kind = "command"  // a string or an argv array
-	KindExecutor   Kind = "executor" // the name of a registered executor
-	KindFamily     Kind = "family"   // "4" or "6"
-	KindNumber     Kind = "number"   // a non-negative integer, the action checks its range
-	KindIPList     Kind = "ip_list"
-	KindDomainList Kind = "domain_list" // DNS names, letters, digits, dots and hyphens
-	KindNumberList Kind = "number_list" // non-negative integers, the action checks their range
-	KindFile       Kind = "file"        // a file of the namespace's file manager, its content reaches the action in FileContent
-	KindMAC        Kind = "mac"         // a 48-bit MAC address
-	KindWordList   Kind = "word_list"   // words from a set the action checks, a connection state for one
-	KindBool       Kind = "bool"        // a switch, off when absent
-	KindPrefixList Kind = "prefix_list" // network prefixes, 10.1.0.0/16 and not an address inside it
+	KindIface         Kind = "iface"
+	KindIfaceList     Kind = "iface_list"
+	KindCIDR          Kind = "cidr" // an address with a prefix length, or a bare address
+	KindIP            Kind = "ip"
+	KindPort          Kind = "port"
+	KindText          Kind = "text"
+	KindObject        Kind = "object"   // a nested spec the action validates itself
+	KindCommand       Kind = "command"  // a string or an argv array
+	KindExecutor      Kind = "executor" // the name of a registered executor
+	KindAddressFamily Kind = "family"   // "4" or "6"
+	KindNumber        Kind = "number"   // a non-negative integer, the action checks its range
+	KindIPList        Kind = "ip_list"
+	KindDomainList    Kind = "domain_list" // DNS names, letters, digits, dots and hyphens
+	KindNumberList    Kind = "number_list" // non-negative integers, the action checks their range
+	KindFile          Kind = "file"        // a file of the namespace's file manager, its content reaches the action in FileContent
+	KindMAC           Kind = "mac"         // a 48-bit MAC address
+	KindWordList      Kind = "word_list"   // words from a set the action checks, a connection state for one
+	KindBool          Kind = "bool"        // a switch, off when absent
+	KindPrefixList    Kind = "prefix_list" // network prefixes, 10.1.0.0/16 and not an address inside it
 )
 
 // Param is one field of ActionEntry an action reads, by its JSON name.
@@ -76,7 +76,7 @@ var (
 	RouterID      = Param{Name: "router_id", Kind: KindIP, Required: true}
 	Command       = Param{Name: "command", Kind: KindCommand, Required: true}
 	Executor      = Param{Name: "executor", Kind: KindExecutor, Required: false}
-	Family        = Param{Name: "family", Kind: KindFamily, Required: false}
+	AddressFamily = Param{Name: "family", Kind: KindAddressFamily, Required: false}
 	Redistribute  = Param{Name: "redistribute", Kind: KindText, Required: true}
 	Timers        = Param{Name: "timers", Kind: KindObject, Required: true}
 	Cost          = Param{Name: "cost", Kind: KindNumber, Required: true}
@@ -289,7 +289,7 @@ func checkKind(k Kind, v reflect.Value) error {
 		if _, err := executor.Get(v.String()); err != nil {
 			return fmt.Errorf("must name a registered executor, got %q", v.String())
 		}
-	case KindFamily:
+	case KindAddressFamily:
 		if s := v.String(); s != "4" && s != "6" {
 			return fmt.Errorf("must be 4 or 6, got %q", s)
 		}

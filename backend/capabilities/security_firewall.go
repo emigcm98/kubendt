@@ -145,10 +145,10 @@ func keyFirewallChain(a types.ActionEntry) string {
 // A rule may name eth0: an edge filters what comes in from its uplink, and
 // nothing KubeNDT does to a node rides that interface.
 func init() {
-	rule := actions.P(actions.Chain, actions.RuleNumber, actions.Verdict, actions.Family, actions.InIface, actions.OutIface,
+	rule := actions.P(actions.Chain, actions.RuleNumber, actions.Verdict, actions.AddressFamily, actions.InIface, actions.OutIface,
 		actions.SrcCIDR, actions.DstCIDR.Optional(), actions.Protocol.Optional(), actions.DstPort, actions.ConnState)
 	actions.Register[FirewallCapable](
-		actions.Capability{ID: "FirewallCapable", Label: "Firewall", Description: "Numbered filter rules per chain (forward, input, output) and a policy per chain, stateful or not, IPv4 and IPv6."},
+		actions.Capability{ID: "FirewallCapable", Family: actions.FamilySecurity, Label: "Firewall", Description: "Numbered filter rules per chain (forward, input, output) and a policy per chain, stateful or not, IPv4 and IPv6."},
 		actions.Action[FirewallCapable]{Type: "firewall_add_rule", Label: "Add firewall rule", Params: rule, AllowProtectedIface: true, State: "firewall_rule", Key: keyFirewallRule,
 			Run: func(c FirewallCapable, a types.ActionEntry) ([][]string, error) {
 				r, err := firewallRuleOf(a)
@@ -157,7 +157,7 @@ func init() {
 				}
 				return c.AddFirewallRule(r), nil
 			}},
-		actions.Action[FirewallCapable]{Type: "firewall_remove_rule", Label: "Remove firewall rule", Params: actions.P(actions.Chain, actions.RuleNumber, actions.Family), State: "firewall_rule", Key: keyFirewallRule, Clears: true,
+		actions.Action[FirewallCapable]{Type: "firewall_remove_rule", Label: "Remove firewall rule", Params: actions.P(actions.Chain, actions.RuleNumber, actions.AddressFamily), State: "firewall_rule", Key: keyFirewallRule, Clears: true,
 			Run: func(c FirewallCapable, a types.ActionEntry) ([][]string, error) {
 				v6, err := firewallChain(a)
 				if err != nil {
@@ -168,7 +168,7 @@ func init() {
 				}
 				return c.RemoveFirewallRule(v6, a.Chain, a.Rule), nil
 			}},
-		actions.Action[FirewallCapable]{Type: "firewall_set_policy", Label: "Set chain policy", Params: actions.P(actions.Chain, actions.Verdict, actions.Family), State: "firewall_policy", Key: keyFirewallChain,
+		actions.Action[FirewallCapable]{Type: "firewall_set_policy", Label: "Set chain policy", Params: actions.P(actions.Chain, actions.Verdict, actions.AddressFamily), State: "firewall_policy", Key: keyFirewallChain,
 			Run: func(c FirewallCapable, a types.ActionEntry) ([][]string, error) {
 				v6, err := firewallChain(a)
 				if err != nil {

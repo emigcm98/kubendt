@@ -30,6 +30,7 @@ const DriversPage = ({ view = 'drivers' }) => {
   const navigate = useNavigate();
   const { driver: wanted, capability: wantedCapability } = useParams();
   const [drivers, setDrivers] = useState(null);
+  const [families, setFamilies] = useState([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -39,7 +40,9 @@ const DriversPage = ({ view = 'drivers' }) => {
         const res = await fetch(`${API_BASE_URL}/drivers/`);
         if (!res.ok) throw new Error(`Error ${res.status}`);
         const data = await res.json();
-        if (!stopped) setDrivers(Array.isArray(data.drivers) ? data.drivers : []);
+        if (stopped) return;
+        setFamilies(Array.isArray(data.families) ? data.families : []);
+        setDrivers(Array.isArray(data.drivers) ? data.drivers : []);
       } catch (e) {
         if (!stopped) {
           setError(e.message || 'Could not load the drivers');
@@ -54,7 +57,10 @@ const DriversPage = ({ view = 'drivers' }) => {
 
   const groups = useMemo(() => groupDrivers(drivers), [drivers]);
   const capabilities = useMemo(() => capabilityIndex(drivers), [drivers]);
-  const capabilityGroups = useMemo(() => groupCapabilities(capabilities), [capabilities]);
+  const capabilityGroups = useMemo(
+    () => groupCapabilities(capabilities, families),
+    [capabilities, families]
+  );
   const byCapability = view === 'capabilities';
 
   const selected = useMemo(() => {
@@ -140,7 +146,7 @@ const DriversPage = ({ view = 'drivers' }) => {
               No driver named <code>{wanted}</code>.
             </p>
           )}
-          {selected && <DriverDetail driver={selected} />}
+          {selected && <DriverDetail driver={selected} families={families} />}
           {byCapability && loaded && wantedCapability && !capability && (
             <p className="drivers-note">
               No capability named <code>{wantedCapability}</code>.
@@ -156,9 +162,8 @@ const DriversPage = ({ view = 'drivers' }) => {
   );
 };
 
-const DriverDetail = ({ driver }) => {
-  const own = (driver.capabilities || []).filter((c) => !c.universal);
-  const universal = (driver.capabilities || []).filter((c) => c.universal);
+const DriverDetail = ({ driver, families }) => {
+  const groups = groupCapabilities(driver.capabilities, families);
   const naming = driver.interfaceNameConstraints;
   return (
     <>
@@ -225,26 +230,26 @@ const DriverDetail = ({ driver }) => {
         </dd>
       </dl>
 
-      <section className="drivers-caps">
-        <h2 className="drivers-section-title">
-          Capabilities <span className="drivers-count">{own.length}</span>
-        </h2>
-        {own.map((cap) => (
-          <CapabilityCard key={cap.id} cap={cap} />
-        ))}
-      </section>
-
-      {universal.length > 0 && (
-        <section className="drivers-caps">
-          <h2 className="drivers-section-title">On every node</h2>
-          <p className="drivers-section-note">
-            Run by the platform outside the driver, on any pod.
-          </p>
-          {universal.map((cap) => (
-            <CapabilityCard key={cap.id} cap={cap} />
-          ))}
-        </section>
-      )}
+      {groups.map((g) => {
+        // What the platform runs on any pod is not the driver's to count.
+        const universal = g.capabilities.every((c) => c.universal);
+        return (
+          <section className="drivers-caps" key={g.key}>
+            <h2 className="drivers-section-title">
+              {g.title}
+              {!universal && <span className="drivers-count">{g.capabilities.length}</span>}
+            </h2>
+            {universal && (
+              <p className="drivers-section-note">
+                Run by the platform outside the driver, on any pod.
+              </p>
+            )}
+            {g.capabilities.map((cap) => (
+              <CapabilityCard key={cap.id} cap={cap} />
+            ))}
+          </section>
+        );
+      })}
     </>
   );
 };

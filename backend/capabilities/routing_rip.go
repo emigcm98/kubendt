@@ -52,7 +52,7 @@ func ripTimers(a types.ActionEntry) (*types.RIPTimers, error) {
 
 func init() {
 	actions.Register[RIPCapable](
-		actions.Capability{ID: "RIPCapable", Label: "RIP Routing", Description: "RIPv2 and RIPng, the family picked by the prefix or the family field."},
+		actions.Capability{ID: "RIPCapable", Family: actions.FamilyRouting, Label: "RIP Routing", Description: "RIPv2 and RIPng, the family picked by the prefix or the family field."},
 		actions.Action[RIPCapable]{Type: "rip_add_network", Label: "Advertise network", Params: actions.P(actions.CIDR), State: "rip_network", Key: keyCIDR,
 			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
 				return c.RIPAddNetwork(a.CIDR, IsIPv6(a.CIDR)), nil
@@ -61,15 +61,15 @@ func init() {
 			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
 				return c.RIPRemoveNetwork(a.CIDR, IsIPv6(a.CIDR)), nil
 			}},
-		actions.Action[RIPCapable]{Type: "rip_passive_interface", Label: "Make interface passive", Params: actions.P(actions.Iface, actions.Family), State: "rip_passive", Key: keyIfaceFamily,
+		actions.Action[RIPCapable]{Type: "rip_passive_interface", Label: "Make interface passive", Params: actions.P(actions.Iface, actions.AddressFamily), State: "rip_passive", Key: keyIfaceFamily,
 			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
 				return c.RIPPassiveInterface(a.Iface, a.Family == "6"), nil
 			}},
-		actions.Action[RIPCapable]{Type: "rip_remove_passive_interface", Label: "Make interface active", Params: actions.P(actions.Iface, actions.Family), State: "rip_passive", Key: keyIfaceFamily, Clears: true,
+		actions.Action[RIPCapable]{Type: "rip_remove_passive_interface", Label: "Make interface active", Params: actions.P(actions.Iface, actions.AddressFamily), State: "rip_passive", Key: keyIfaceFamily, Clears: true,
 			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
 				return c.RIPRemovePassiveInterface(a.Iface, a.Family == "6"), nil
 			}},
-		actions.Action[RIPCapable]{Type: "rip_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute, actions.Family, actions.Metric), State: "rip_redistribute", Key: keyRedistributeFamily,
+		actions.Action[RIPCapable]{Type: "rip_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute, actions.AddressFamily, actions.Metric), State: "rip_redistribute", Key: keyRedistributeFamily,
 			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
 				s, err := ripSource(a)
 				if err != nil {
@@ -81,7 +81,7 @@ func init() {
 				}
 				return c.RIPRedistribute(r, a.Family == "6"), nil
 			}},
-		actions.Action[RIPCapable]{Type: "rip_remove_redistribute", Label: "Stop redistributing routes", Params: actions.P(actions.Redistribute, actions.Family), State: "rip_redistribute", Key: keyRedistributeFamily, Clears: true,
+		actions.Action[RIPCapable]{Type: "rip_remove_redistribute", Label: "Stop redistributing routes", Params: actions.P(actions.Redistribute, actions.AddressFamily), State: "rip_redistribute", Key: keyRedistributeFamily, Clears: true,
 			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
 				s, err := ripSource(a)
 				if err != nil {
@@ -89,7 +89,7 @@ func init() {
 				}
 				return c.RIPRemoveRedistribute(s, a.Family == "6"), nil
 			}},
-		actions.Action[RIPCapable]{Type: "rip_set_timers", Label: "Set timers", Params: actions.P(actions.Timers, actions.Family), State: "rip_timers", Key: keyFamily,
+		actions.Action[RIPCapable]{Type: "rip_set_timers", Label: "Set timers", Params: actions.P(actions.Timers, actions.AddressFamily), State: "rip_timers", Key: keyFamily,
 			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
 				t, err := ripTimers(a)
 				if err != nil {
@@ -97,15 +97,15 @@ func init() {
 				}
 				return c.RIPSetTimers(t.Update, t.Timeout, t.Garbage, a.Family == "6"), nil
 			}},
-		actions.Action[RIPCapable]{Type: "rip_remove_timers", Label: "Default timers", Params: actions.P(actions.Family), State: "rip_timers", Key: keyFamily, Clears: true,
+		actions.Action[RIPCapable]{Type: "rip_remove_timers", Label: "Default timers", Params: actions.P(actions.AddressFamily), State: "rip_timers", Key: keyFamily, Clears: true,
 			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
 				return c.RIPRemoveTimers(a.Family == "6"), nil
 			}},
-		actions.Action[RIPCapable]{Type: "rip_originate_default", Label: "Originate default route", Params: actions.P(actions.Family), State: "rip_originate_default", Key: keyFamily,
+		actions.Action[RIPCapable]{Type: "rip_originate_default", Label: "Originate default route", Params: actions.P(actions.AddressFamily), State: "rip_originate_default", Key: keyFamily,
 			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
 				return c.RIPOriginateDefault(a.Family == "6"), nil
 			}},
-		actions.Action[RIPCapable]{Type: "rip_remove_originate_default", Label: "Stop originating default route", Params: actions.P(actions.Family), State: "rip_originate_default", Key: keyFamily, Clears: true,
+		actions.Action[RIPCapable]{Type: "rip_remove_originate_default", Label: "Stop originating default route", Params: actions.P(actions.AddressFamily), State: "rip_originate_default", Key: keyFamily, Clears: true,
 			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
 				return c.RIPRemoveOriginateDefault(a.Family == "6"), nil
 			}},

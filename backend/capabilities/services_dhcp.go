@@ -138,7 +138,7 @@ func keyDHCPPool(a types.ActionEntry) string { return a.CIDR }
 
 func init() {
 	actions.Register[DHCPServerCapable](
-		actions.Capability{ID: "DHCPServerCapable", Label: "DHCP server", Description: "A node that hands out addresses on its LANs, with the gateway and the resolvers their hosts use, and keeps an address for the hosts it knows by MAC."},
+		actions.Capability{ID: "DHCPServerCapable", Family: actions.FamilyServices, Label: "DHCP server", Description: "A node that hands out addresses on its LANs, with the gateway and the resolvers their hosts use, and keeps an address for the hosts it knows by MAC."},
 		actions.Action[DHCPServerCapable]{Type: "dhcp_add_pool", Label: "Add pool", Params: actions.P(actions.CIDR, actions.RangeStart, actions.RangeEnd, actions.Gateway.Optional(), actions.DNSServers.Optional(), actions.DNSDomain.Optional(), actions.Lifetime, actions.StaticLeases), State: "dhcp_pool", Key: keyDHCPPool,
 			Run: func(c DHCPServerCapable, a types.ActionEntry) ([][]string, error) {
 				p, err := dhcpPool(a)

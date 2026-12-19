@@ -95,7 +95,7 @@ func keyVRRPGroup(a types.ActionEntry) string { return fmt.Sprintf("%s/%d", a.If
 
 func init() {
 	actions.Register[VRRPCapable](
-		actions.Capability{ID: "VRRPCapable", Label: "VRRP", Description: "Routers that share a gateway address on a LAN: the one with the highest priority answers for it and another takes it over when it stops, with the hosts none the wiser."},
+		actions.Capability{ID: "VRRPCapable", Family: actions.FamilyServices, Label: "VRRP", Description: "Routers that share a gateway address on a LAN: the one with the highest priority answers for it and another takes it over when it stops, with the hosts none the wiser."},
 		actions.Action[VRRPCapable]{Type: "vrrp_add_group", Label: "Add group", Params: actions.P(actions.Iface, actions.VRID, actions.Addresses, actions.Priority.Optional(), actions.Interval, actions.NoPreempt), State: "vrrp_group", Key: keyVRRPGroup,
 			Run: func(c VRRPCapable, a types.ActionEntry) ([][]string, error) {
 				g, err := vrrpGroup(a)
