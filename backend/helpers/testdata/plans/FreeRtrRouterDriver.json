@@ -100,30 +100,140 @@
   "firewall_add_rule": { "unsupported": true },
   "firewall_remove_rule": { "unsupported": true },
   "firewall_set_policy": { "unsupported": true },
-  "isis_add_interface": { "unsupported": true },
-  "isis_originate_default": { "unsupported": true },
-  "isis_passive_interface": { "unsupported": true },
-  "isis_redistribute": { "unsupported": true },
-  "isis_remove_area_authentication": { "unsupported": true },
-  "isis_remove_authentication": { "unsupported": true },
+  "isis_add_interface": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / router isis4 1 enable / router isis4 1 other-enable / no router isis4 1 other-suppress-prefix / no router isis4 1 suppress-prefix / router isis4 1 circuit level2 / router isis4 1 network broadcast"]
+    ]
+  },
+  "isis_originate_default": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router isis4 1 / vrf v1 / level2 other-default-originate"]
+    ]
+  },
+  "isis_passive_interface": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / router isis4 1 passive"]
+    ]
+  },
+  "isis_redistribute": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router isis4 1 / vrf v1 / afi-other redistribute ospf6 1"]
+    ]
+  },
+  "isis_remove_area_authentication": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router isis4 1 / vrf v1 / no level1 lsp-password / no level1 authen-type"]
+    ]
+  },
+  "isis_remove_authentication": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / no router isis4 1 password / no router isis4 1 authen-type"]
+    ]
+  },
   "isis_remove_bfd": { "unsupported": true },
-  "isis_remove_interface": { "unsupported": true },
-  "isis_remove_metric": { "unsupported": true },
-  "isis_remove_network_type": { "unsupported": true },
-  "isis_remove_originate_default": { "unsupported": true },
-  "isis_remove_overload_bit": { "unsupported": true },
-  "isis_remove_passive_interface": { "unsupported": true },
-  "isis_remove_redistribute": { "unsupported": true },
-  "isis_remove_router": { "unsupported": true },
-  "isis_remove_timers": { "unsupported": true },
-  "isis_set_area_authentication": { "unsupported": true },
-  "isis_set_authentication": { "unsupported": true },
+  "isis_remove_interface": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / no router isis4 1 enable"]
+    ]
+  },
+  "isis_remove_metric": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / no router isis4 1 metric"]
+    ]
+  },
+  "isis_remove_network_type": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / router isis4 1 network broadcast"]
+    ]
+  },
+  "isis_remove_originate_default": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router isis4 1 / vrf v1 / no level1 default-originate"]
+    ]
+  },
+  "isis_remove_overload_bit": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router isis4 1 / vrf v1 / no both set-overload"]
+    ]
+  },
+  "isis_remove_passive_interface": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / no router isis4 1 passive"]
+    ]
+  },
+  "isis_remove_redistribute": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router isis4 1 / vrf v1 / no redistribute connected"]
+    ]
+  },
+  "isis_remove_router": {
+    "executor": "freertr_config",
+    "commands": [
+      ["no router isis4 1"]
+    ]
+  },
+  "isis_remove_timers": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / router isis4 1 hello-time 10000 / router isis4 1 dead-time 30000"]
+    ]
+  },
+  "isis_set_area_authentication": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router isis4 1 / vrf v1 / level2 lsp-password s3cret / level2 authen-type md5"]
+    ]
+  },
+  "isis_set_authentication": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / router isis4 1 authen-type clear / router isis4 1 password s3cret"]
+    ]
+  },
   "isis_set_bfd": { "unsupported": true },
-  "isis_set_metric": { "unsupported": true },
-  "isis_set_network_type": { "unsupported": true },
-  "isis_set_overload_bit": { "unsupported": true },
-  "isis_set_router": { "unsupported": true },
-  "isis_set_timers": { "unsupported": true },
+  "isis_set_metric": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / router isis4 1 metric 50"]
+    ]
+  },
+  "isis_set_network_type": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / router isis4 1 network point2point"]
+    ]
+  },
+  "isis_set_overload_bit": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router isis4 1 / vrf v1 / both set-overload"]
+    ]
+  },
+  "isis_set_router": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router isis4 1 / vrf v1 / net-id 49.0001.0000.0000.0001.00 / is-type level2 / afi-other enable / both lsp-mtu 1277"]
+    ]
+  },
+  "isis_set_timers": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / router isis4 1 hello-time 1000 / router isis4 1 dead-time 3000"]
+    ]
+  },
   "link_down": {
     "executor": "freertr_config",
     "commands": [
