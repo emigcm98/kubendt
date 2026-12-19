@@ -152,6 +152,20 @@ func declines(driver any, capability string) bool {
 	return ok && d.Declines(capability)
 }
 
+// ActionDecliner is implemented by a driver that offers a capability short
+// of an action or two its node has no way to do. It answers why for one of
+// those, which a request for it is told, and "" for any other.
+type ActionDecliner interface {
+	DeclinesAction(actionType string) string
+}
+
+func declinedAction(driver any, actionType string) string {
+	if d, ok := driver.(ActionDecliner); ok {
+		return d.DeclinesAction(actionType)
+	}
+	return ""
+}
+
 // Register declares the actions of one capability. It panics on an action
 // type registered twice or a param that is not a field of ActionEntry, so a
 // bad declaration fails at startup and in every test, not on a request.
@@ -198,6 +212,7 @@ func Register[C any](capability Capability, acts ...Action[C]) {
 			panic(fmt.Sprintf("actions: %s is about a port of a bridge and does not name it", act.Type))
 		}
 		run := act.Run
+		actionType := act.Type
 		d := &Descriptor{
 			Type:                act.Type,
 			Label:               act.Label,
@@ -218,7 +233,7 @@ func Register[C any](capability Capability, acts ...Action[C]) {
 			BridgePort:          act.BridgePort,
 			LeavesBridge:        act.LeavesBridge,
 			Universal:           universal,
-			supports:            supports,
+			supports:            func(driver any) bool { return supports(driver) && declinedAction(driver, actionType) == "" },
 			run: func(driver any, a types.ActionEntry) ([][]string, error) {
 				c, ok := driver.(C)
 				if !ok && !universal {
@@ -278,6 +293,12 @@ func ForDriver(driver any) []CapabilityActions {
 	for _, c := range capabilities {
 		if c.supports(driver) {
 			ca := c.CapabilityActions
+			ca.Actions = nil
+			for _, a := range c.Actions {
+				if declinedAction(driver, a.Type) == "" {
+					ca.Actions = append(ca.Actions, a)
+				}
+			}
 			ca.Inspections = inspectionsOf(c.ID, driver)
 			out = append(out, ca)
 		}
@@ -286,8 +307,12 @@ func ForDriver(driver any) []CapabilityActions {
 	return out
 }
 
-// Supports reports whether the driver implements the action's capability.
+// Supports reports whether the driver implements the action's capability
+// and takes the action.
 func (d *Descriptor) Supports(driver any) bool { return d.supports(driver) }
+
+// Declined is why the driver leaves the action out, "" when it does not.
+func (d *Descriptor) Declined(driver any) string { return declinedAction(driver, d.Type) }
 
 // Run builds the commands of the action on the driver. Validate first, Run
 // trusts the request.

@@ -775,9 +775,17 @@ func setGuestLinks(namespace string, pod *v1.Pod, ends []mtuEnd, eff int, remove
 	}
 	missing := guestMissingAddrs(entries, inspected, ends, removed)
 	nAddr := 0
+	// An address whose commands depend on what the node holds waits for the
+	// commit, and each for the one before it.
+	reader, _ := drv.(drivers_meta.NodeReader)
+	var late []types.ActionEntry
 	if len(missing) > 0 {
 		if l3, ok := drv.(capabilities.L3Capable); ok {
 			for _, m := range missing {
+				if a := (types.ActionEntry{Type: "set_ip", Iface: m.Name, CIDR: m.Addr}); reader != nil && reader.ReadsNode(a) {
+					late = append(late, a)
+					continue
+				}
 				for _, cmd := range l3.SetIP(m.Name, m.Addr) {
 					lines = append(lines, strings.Join(cmd, " "))
 				}
@@ -787,15 +795,32 @@ func setGuestLinks(namespace string, pod *v1.Pod, ends []mtuEnd, eff int, remove
 			warnings = append(warnings, warn("link_address_not_set", fmt.Sprintf("guest addresses: driver %s has no L3 support", pod.Labels["kubendt/driver"])))
 		}
 	}
-	if len(lines) == 0 {
+	if len(lines) == 0 && len(late) == 0 {
 		return 0, warnings
 	}
 	exec, _, err := executor.ResolveForDriver(drv)
 	if err != nil {
 		return 0, append(warnings, warn("link_mtu_not_set", "guest: "+err.Error()))
 	}
-	if err := exec.ExecCommand(pod.Name, namespace, executor.NewArgsCommand(lines)); err != nil {
-		return 0, append(warnings, warn("link_mtu_not_set", fmt.Sprintf("guest commit: %v", err)))
+	if len(lines) > 0 {
+		if err := exec.ExecCommand(pod.Name, namespace, executor.NewArgsCommand(lines)); err != nil {
+			return 0, append(warnings, warn("link_mtu_not_set", fmt.Sprintf("guest commit: %v", err)))
+		}
+	}
+	for _, a := range late {
+		var rows []string
+		commands, err := reader.CommandsFromNode(namespace, pod.Name, a)
+		for _, cmd := range commands {
+			rows = append(rows, strings.Join(cmd, " "))
+		}
+		if err == nil && len(rows) > 0 {
+			err = exec.ExecCommand(pod.Name, namespace, executor.NewArgsCommand(rows))
+		}
+		if err != nil {
+			warnings = append(warnings, warn("link_address_not_set", fmt.Sprintf("could not set %s on %s: %v", a.CIDR, a.Iface, err)))
+			continue
+		}
+		nAddr++
 	}
 	return nAddr, warnings
 }

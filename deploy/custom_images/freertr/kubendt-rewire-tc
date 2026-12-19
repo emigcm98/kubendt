@@ -1,0 +1,18 @@
+#!/bin/sh
+# Installs the redirects between each pod interface and the veth pair the
+# router reads it through. The entrypoint runs it once, and the backend again
+# after a neighbour's restart: Meshnet may have made the interface anew, and
+# the redirects of the old one point at nothing.
+for tc in /sys/class/net/*-tc; do
+  [ -e "$tc" ] || continue
+  tc=${tc##*/}
+  eth=${tc%-tc}
+  [ -e "/sys/class/net/$eth" ] || continue
+  ip link set "$eth" promisc on up
+  tc qdisc del dev "$eth" ingress 2>/dev/null
+  tc qdisc del dev "$tc" ingress 2>/dev/null
+  tc qdisc add dev "$eth" ingress
+  tc qdisc add dev "$tc" ingress
+  tc filter add dev "$eth" ingress protocol all u32 match u8 0 0 action mirred egress redirect dev "$tc"
+  tc filter add dev "$tc" ingress protocol all u32 match u8 0 0 action mirred egress redirect dev "$eth"
+done

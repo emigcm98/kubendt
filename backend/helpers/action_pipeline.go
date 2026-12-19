@@ -32,10 +32,11 @@ type PlannedAction struct {
 	// Declared marks a qdisc action whose shaping the link's Topology
 	// declares: it succeeds with nothing to run, and is persisted as usual.
 	Declared bool
-	// Leftovers is what the driver adds to the commands from what only the
-	// node can tell, read when the action's turn comes and not when it is
-	// planned: what ran ahead of it is then in what the node shows.
-	Leftovers func() [][]string
+	// AtTurn is what the driver settles from what only the node can tell,
+	// read when the action's turn comes and not when it is planned: what ran
+	// ahead of it is then in what the node shows. It takes the planned
+	// commands and gives the ones to run.
+	AtTurn func(planned [][]string) ([][]string, error)
 }
 
 // Precondition is what the action's capability needs on the pod, checked
@@ -90,9 +91,7 @@ func PlanActions(namespace, podName string, driver any, driverErr error, acts []
 			err = fmt.Errorf("action %q produced no commands", a.Type)
 		}
 		if err == nil {
-			if sweeper, ok := driver.(drivers_meta.LeftoverSweeper); ok && sweeper.LeavesLeftovers(a) {
-				p.Leftovers = func() [][]string { return sweeper.LeftoverCommands(namespace, podName, a) }
-			}
+			p.AtTurn = atTurn(namespace, podName, driver, a)
 		}
 		if err == nil {
 			p.Exec, err = executor.Get(execName)
@@ -114,6 +113,20 @@ func PlanActions(namespace, podName string, driver any, driverErr error, acts []
 		out = append(out, p)
 	}
 	return out
+}
+
+// atTurn is what a driver leaves for the action's turn, nil for most: a
+// reader builds the commands from its node, a sweeper adds to the planned.
+func atTurn(namespace, pod string, driver any, a types.ActionEntry) func([][]string) ([][]string, error) {
+	if reader, ok := driver.(drivers_meta.NodeReader); ok && reader.ReadsNode(a) {
+		return func([][]string) ([][]string, error) { return reader.CommandsFromNode(namespace, pod, a) }
+	}
+	if sweeper, ok := driver.(drivers_meta.LeftoverSweeper); ok && sweeper.LeavesLeftovers(a) {
+		return func(planned [][]string) ([][]string, error) {
+			return append(planned, sweeper.LeftoverCommands(namespace, pod, a)...), nil
+		}
+	}
+	return nil
 }
 
 // leavingConfig puts ahead of an action that deletes an interface what takes
@@ -155,7 +168,11 @@ func RoutesLeaveWithInterfaces(namespace, pod string, driver any, plans []Planne
 		}
 		var ahead [][]string
 		for _, undo := range routeUndos(forgotten) {
-			if _, commands, err := ResolveDriverExecutionPlanForPod(namespace, pod, driver, undo); err == nil {
+			_, commands, err := ResolveDriverExecutionPlanForPod(namespace, pod, driver, undo)
+			if late := atTurn(namespace, pod, driver, undo); err == nil && late != nil {
+				commands, err = late(commands)
+			}
+			if err == nil {
 				ahead = append(ahead, commands...)
 			}
 		}
@@ -232,10 +249,27 @@ func RunPlannedActions(namespace, podName string, plans []PlannedAction, opts Ru
 		}
 		// Its turn has come: what ran ahead of it is in what the node shows.
 		// No group below takes in a later action that still has to read it.
-		if p.Leftovers != nil {
-			plans[i].Commands = append(plans[i].Commands, p.Leftovers()...)
-			plans[i].Leftovers = nil
+		if p.AtTurn != nil {
+			commands, err := p.AtTurn(p.Commands)
+			plans[i].AtTurn = nil
+			if err != nil {
+				if opts.Abort != nil && opts.Abort(err) {
+					outcomes[i].Err = err
+					return outcomes, err
+				}
+				applog.Errorf("%s on %s/%s: %v", p.Action.Type, namespace, podName, err)
+				outcomes[i] = ActionOutcome{Ran: true, Err: err}
+				i++
+				continue
+			}
+			plans[i].Commands = commands
 			p = plans[i]
+			// The node already holds what the action asks for.
+			if len(commands) == 0 {
+				outcomes[i] = ActionOutcome{Ran: true}
+				i++
+				continue
+			}
 		}
 
 		if executor.BatchableExecutors[p.Executor] && !p.Flags.Get {
@@ -243,7 +277,7 @@ func RunPlannedActions(namespace, podName string, plans []PlannedAction, opts Ru
 			var allArgs []string
 			for j < len(plans) {
 				gp := plans[j]
-				if gp.Skip != "" || gp.Err != nil || gp.Executor != p.Executor || gp.Flags.Get || gp.Leftovers != nil {
+				if gp.Skip != "" || gp.Err != nil || gp.Executor != p.Executor || gp.Flags.Get || gp.AtTurn != nil {
 					break
 				}
 				for _, row := range gp.Commands {
@@ -307,7 +341,7 @@ func RunPlannedActions(namespace, podName string, plans []PlannedAction, opts Ru
 			j := i
 			for j < len(plans) {
 				gp := plans[j]
-				if gp.Skip != "" || gp.Err != nil || gp.Executor != p.Executor || gp.Flags.Get || gp.Container != p.Container || gp.Leftovers != nil {
+				if gp.Skip != "" || gp.Err != nil || gp.Executor != p.Executor || gp.Flags.Get || gp.Container != p.Container || gp.AtTurn != nil {
 					break
 				}
 				j++
@@ -422,7 +456,7 @@ func tcGroupEnd(plans []PlannedAction, i int) int {
 	j := i
 	for j < len(plans) {
 		p := plans[j]
-		if p.Executor != executor.TCUniversalExecutorName || p.Skip != "" || p.Err != nil || p.Declared || p.Flags.Get || p.Leftovers != nil {
+		if p.Executor != executor.TCUniversalExecutorName || p.Skip != "" || p.Err != nil || p.Declared || p.Flags.Get || p.AtTurn != nil {
 			break
 		}
 		j++

@@ -8,7 +8,7 @@
    <a href="https://doi.org/10.5281/zenodo.21276320"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.21276320.svg" alt="DOI" /></a>
 </p>
 
-> Last reviewed: 17 Dec 2026
+> Last reviewed: 19 Dec 2026
 
 **KubeNDT** is a platform for deploying and operating virtual network topologies on Kubernetes.
 
@@ -60,6 +60,7 @@ KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRI
 - **Routing protocols**: OSPFv2, OSPFv3, RIP (RIPv2 and RIPng), BGP and IS-IS as driver actions on FRR and VyOS routers, with BFD to notice a neighbour that stopped answering, the rest of FRRouting reachable through its console
 - **Traffic control (QoS)**: Rate limiting, traffic shaping, netem (network emulation)
 - **OpenWrt routers**: OpenWrt in a container as a router node, with its own init and web interface, its interfaces, their addresses, its bridges and its VLAN subinterfaces kept in its own configuration (UCI), its firewall rules, source NAT and port forwards kept in its own firewall (nftables), its DHCP and DNS servers its own dnsmasq, WireGuard tunnels as interfaces of that configuration, and FRR from its packages behind the same routing actions as an FRR router. A VLAN on it is a subinterface: its bridges take no VLAN filtering or spanning tree
+- **freeRtr routers**: freeRtr in a container as a router node, a router process that forwards for itself and keeps its own configuration, told through its own API: its interfaces, their addresses, static routes, loopbacks and VLAN subinterfaces as actions, its CLI as a shell, and any other line of its configuration as a `custom` action with `"executor": "freertr_config"`
 - **OpenFlow and SDN**: an Open vSwitch under a controller (`set_controller`, fail mode, datapath id, static flows) and a Faucet controller as a node, its configuration applied from the file manager and reloaded live
 - **P4 switches**: BMv2's `simple_switch` as a switch node, the compiled program loaded from the file manager and swapped live, its table entries, defaults and multicast groups as actions kept in the history and replayed after a restart
 - **Live reads per node**: routing table, ARP and NDP, NAT rules, MAC tables, VLAN ports, spanning tree, OpenFlow flows, OSPF, OSPFv3, RIP, BGP, IS-IS and BFD state, what a router advertises, its VRRP groups, its DHCP leases, its WireGuard peers, the lease a host's client holds, a controller's datapaths and learned hosts, and a P4 switch's ports, tables, entries, multicast groups, counters and registers, through one endpoint for every driver
@@ -230,7 +231,7 @@ The VyOS image is built once with `build-vyos-qcow2.sh` and imported on the work
 
 ---
 
-Example images are pinned to version tags (FRR from `quay.io/frrouting/frr`, where the project publishes it; Open vSwitch from `ghcr.io/emigcm98/kubendt-ovs`, built in [deploy/custom_images/](deploy/custom_images/) and tagged by the Open vSwitch version, since upstream publishes no maintained image; OpenWrt from `ghcr.io/emigcm98/kubendt-openwrt`, built there too and tagged by OpenWrt's version). `networkstatic/iperf3` and `docker_open5gs` have no version tags and keep their moving tag. A driver declares the images it was tried with, the node panel lists them, and a deploy warns, never refuses, on any other.
+Example images are pinned to version tags (FRR from `quay.io/frrouting/frr`, where the project publishes it; Open vSwitch from `ghcr.io/emigcm98/kubendt-ovs`, built in [deploy/custom_images/](deploy/custom_images/) and tagged by the Open vSwitch version, since upstream publishes no maintained image; OpenWrt from `ghcr.io/emigcm98/kubendt-openwrt`, built there too and tagged by OpenWrt's version; freeRtr from `ghcr.io/emigcm98/kubendt-freertr`, built there from a tag of its source and tagged by freeRtr's version). `networkstatic/iperf3` and `docker_open5gs` have no version tags and keep their moving tag. A driver declares the images it was tried with, the node panel lists them, and a deploy warns, never refuses, on any other.
 
 The measurement scripts behind the published evaluation, and the regression that runs the examples end to end, live in [experiments/](experiments/). They need a cluster and are not run in CI.
 
