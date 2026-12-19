@@ -447,8 +447,15 @@ func frrBFD(base, profile, bare string) []string {
 	return []string{base, base + " profile " + frrNoBFDProfile, bare}
 }
 
-func (FRRRouterDriver) OSPFSetBFD(iface, profile string) [][]string {
-	return frrOSPFIface(iface, frrBFD("ip ospf bfd", profile, "no ip ospf bfd profile")...)
+// frrIfaceBFD is the lines that put BFD on an interface for a protocol:
+// the bfd line and the interface's own profile, which holds its timers once
+// bfd_set_interface makes it and leaves the session on bfdd's own until then.
+func frrIfaceBFD(base, iface string) []string {
+	return []string{base, base + " profile " + capabilities.BFDInterfaceProfile(iface)}
+}
+
+func (FRRRouterDriver) OSPFSetBFD(iface string) [][]string {
+	return frrOSPFIface(iface, frrIfaceBFD("ip ospf bfd", iface)...)
 }
 
 func (FRRRouterDriver) OSPFRemoveBFD(iface string) [][]string {
@@ -605,8 +612,8 @@ func (FRRRouterDriver) OSPF6RemovePassiveInterface(iface string) [][]string {
 	return frrOSPF6Iface(iface, "no ipv6 ospf6 passive")
 }
 
-func (FRRRouterDriver) OSPF6SetBFD(iface, profile string) [][]string {
-	return frrOSPF6Iface(iface, frrBFD("ipv6 ospf6 bfd", profile, "no ipv6 ospf6 bfd profile")...)
+func (FRRRouterDriver) OSPF6SetBFD(iface string) [][]string {
+	return frrOSPF6Iface(iface, frrIfaceBFD("ipv6 ospf6 bfd", iface)...)
 }
 
 func (FRRRouterDriver) OSPF6RemoveBFD(iface string) [][]string {
@@ -1091,9 +1098,9 @@ func frrISISFamily(v6 bool) string {
 
 // isisd takes `isis bfd` on an interface outside IS-IS with a note and does
 // nothing with it, where its other interface settings fail: so does this.
-func (FRRRouterDriver) ISISSetBFD(iface, profile string) [][]string {
+func (FRRRouterDriver) ISISSetBFD(iface string) [][]string {
 	set := "vtysh -c 'configure terminal' -c 'interface " + iface + "'"
-	for _, l := range frrBFD("isis bfd", profile, "no isis bfd profile "+frrNoBFDProfile) {
+	for _, l := range frrIfaceBFD("isis bfd", iface) {
 		set += " -c '" + l + "'"
 	}
 	return [][]string{{"sh", "-c",
@@ -1201,7 +1208,17 @@ func (d FRRRouterDriver) BGPRoutes(namespace, pod string) (capabilities.Rows, er
 
 // ─── BFDCapable ──────────────────────────────────────────────────────────────
 // A profile is written whole. One that is in use changes its sessions as
-// they run, and one that goes leaves them on bfdd's own timers.
+// they run, and one that goes leaves them on bfdd's own timers. An
+// interface's timers are a profile of its own, which its sessions name
+// whether it is there or not.
+
+func (d FRRRouterDriver) BFDSetInterface(iface string, t capabilities.BFDTimers) [][]string {
+	return d.BFDSetProfile(capabilities.BFDProfile{Name: capabilities.BFDInterfaceProfile(iface), Transmit: t.Transmit, Receive: t.Receive, Multiplier: t.Multiplier})
+}
+
+func (d FRRRouterDriver) BFDRemoveInterface(iface string) [][]string {
+	return d.BFDRemoveProfile(capabilities.BFDInterfaceProfile(iface))
+}
 
 func (FRRRouterDriver) BFDSetProfile(p capabilities.BFDProfile) [][]string {
 	return [][]string{{"vtysh", "-c", "configure terminal", "-c", "bfd", "-c", "profile " + p.Name,

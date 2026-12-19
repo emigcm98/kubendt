@@ -140,11 +140,6 @@ func TestFreeRtrISISRefusesAndDeclines(t *testing.T) {
 	if err := freertrRefusal(kernel); err == nil || !d.ReadsNode(kernel) {
 		t.Errorf("kernel routes are refused before the router is read: %v", err)
 	}
-	for _, kind := range []string{"isis_set_bfd", "isis_remove_bfd"} {
-		if d.DeclinesAction(kind) == "" {
-			t.Errorf("%s is not declined", kind)
-		}
-	}
 	if !d.ReadsNode(types.ActionEntry{Type: "isis_add_interface"}) || d.ReadsNode(types.ActionEntry{Type: "isis_set_metric"}) {
 		t.Error("an interface joining is read from the router, a metric is not")
 	}

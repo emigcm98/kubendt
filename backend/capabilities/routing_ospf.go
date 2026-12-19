@@ -32,7 +32,7 @@ type OSPFCapable interface {
 	OSPFRedistribute(r Redistribution) [][]string
 	// BFD for the neighbours of an interface, on the timers of a profile
 	// or, with none, the router's own.
-	OSPFSetBFD(iface, profile string) [][]string
+	OSPFSetBFD(iface string) [][]string
 	OSPFRemoveBFD(iface string) [][]string
 	OSPFRemoveRedistribute(source string) [][]string
 	OSPFSetCost(iface string, cost int) [][]string
@@ -200,13 +200,12 @@ func init() {
 				}
 				return c.OSPFRemoveRedistribute(s), nil
 			}},
-		actions.Action[OSPFCapable]{Type: "ospf_set_bfd", Label: "Watch neighbors with BFD", Params: actions.P(actions.Iface, actions.BFDProfile.Optional()), State: "ospf_bfd", Key: keyIface,
+		actions.Action[OSPFCapable]{Type: "ospf_set_bfd", Label: "Watch neighbors with BFD", Params: actions.P(actions.Iface), State: "ospf_bfd", Key: keyIface,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
-				profile, err := bfdProfileName(a)
-				if err != nil {
+				if err := bfdOnInterface(a); err != nil {
 					return nil, err
 				}
-				return c.OSPFSetBFD(a.Iface, profile), nil
+				return c.OSPFSetBFD(a.Iface), nil
 			}},
 		actions.Action[OSPFCapable]{Type: "ospf_remove_bfd", Label: "Stop watching with BFD", Params: actions.P(actions.Iface), State: "ospf_bfd", Key: keyIface, Clears: true,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) { return c.OSPFRemoveBFD(a.Iface), nil }},

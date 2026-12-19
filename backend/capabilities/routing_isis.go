@@ -25,7 +25,7 @@ type ISISCapable interface {
 	ISISSetNetworkType(iface, networkType string) [][]string
 	ISISRemoveNetworkType(iface string) [][]string
 	ISISRedistribute(r Redistribution, level string, v6 bool) [][]string
-	ISISSetBFD(iface, profile string) [][]string
+	ISISSetBFD(iface string) [][]string
 	ISISRemoveBFD(iface string) [][]string
 	ISISRemoveRedistribute(source, level string, v6 bool) [][]string
 	ISISOriginateDefault(level string, v6 bool) [][]string
@@ -170,13 +170,12 @@ func init() {
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
 				return c.ISISRemoveNetworkType(a.Iface), nil
 			}},
-		actions.Action[ISISCapable]{Type: "isis_set_bfd", Label: "Watch neighbors with BFD", Params: actions.P(actions.Iface, actions.BFDProfile.Optional()), State: "isis_bfd", Key: keyIface,
+		actions.Action[ISISCapable]{Type: "isis_set_bfd", Label: "Watch neighbors with BFD", Params: actions.P(actions.Iface), State: "isis_bfd", Key: keyIface,
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
-				profile, err := bfdProfileName(a)
-				if err != nil {
+				if err := bfdOnInterface(a); err != nil {
 					return nil, err
 				}
-				return c.ISISSetBFD(a.Iface, profile), nil
+				return c.ISISSetBFD(a.Iface), nil
 			}},
 		actions.Action[ISISCapable]{Type: "isis_remove_bfd", Label: "Stop watching with BFD", Params: actions.P(actions.Iface), State: "isis_bfd", Key: keyIface, Clears: true,
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) { return c.ISISRemoveBFD(a.Iface), nil }},

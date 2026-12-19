@@ -56,10 +56,26 @@
       ["set interfaces ethernet eth1 vif 10 address 10.0.10.1/24"]
     ]
   },
+  "bfd_remove_interface": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols bfd profile kubendt-if-eth1 interval"],
+      ["set protocols bfd profile kubendt-if-eth1"]
+    ]
+  },
   "bfd_remove_profile": {
     "executor": "vyos_api_apply",
     "commands": [
       ["delete protocols bfd profile fast"]
+    ]
+  },
+  "bfd_set_interface": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols bfd profile kubendt-if-eth1"],
+      ["set protocols bfd profile kubendt-if-eth1 interval transmit 100"],
+      ["set protocols bfd profile kubendt-if-eth1 interval receive 100"],
+      ["set protocols bfd profile kubendt-if-eth1 interval multiplier 3"]
     ]
   },
   "bfd_set_profile": {
@@ -454,7 +470,7 @@
     "commands": [
       ["delete protocols isis interface eth1 bfd"],
       ["set protocols isis interface eth1 bfd"],
-      ["set protocols isis interface eth1 bfd profile fast"]
+      ["set protocols isis interface eth1 bfd profile kubendt-if-eth1"]
     ]
   },
   "isis_set_metric": {
@@ -644,7 +660,8 @@
     "executor": "vyos_api_apply",
     "commands": [
       ["delete protocols ospfv3 interface eth1 bfd"],
-      ["set protocols ospfv3 interface eth1 bfd"]
+      ["set protocols ospfv3 interface eth1 bfd"],
+      ["set protocols ospfv3 interface eth1 bfd profile kubendt-if-eth1"]
     ]
   },
   "ospf6_set_cost": {
@@ -857,7 +874,7 @@
     "commands": [
       ["delete protocols ospf interface eth1 bfd"],
       ["set protocols ospf interface eth1 bfd"],
-      ["set protocols ospf interface eth1 bfd profile fast"]
+      ["set protocols ospf interface eth1 bfd profile kubendt-if-eth1"]
     ]
   },
   "ospf_set_cost": {

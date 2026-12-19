@@ -645,24 +645,24 @@ func vyosBFD(node, profile string) [][]string {
 	return cmds
 }
 
-func (VyOSRouterDriver) OSPFSetBFD(iface, profile string) [][]string {
-	return vyosBFD("protocols ospf interface "+iface, profile)
+func (VyOSRouterDriver) OSPFSetBFD(iface string) [][]string {
+	return vyosBFD("protocols ospf interface "+iface, capabilities.BFDInterfaceProfile(iface))
 }
 
 func (VyOSRouterDriver) OSPFRemoveBFD(iface string) [][]string {
 	return [][]string{{"delete protocols ospf interface " + iface + " bfd"}}
 }
 
-func (VyOSRouterDriver) OSPF6SetBFD(iface, profile string) [][]string {
-	return vyosBFD("protocols ospfv3 interface "+iface, profile)
+func (VyOSRouterDriver) OSPF6SetBFD(iface string) [][]string {
+	return vyosBFD("protocols ospfv3 interface "+iface, capabilities.BFDInterfaceProfile(iface))
 }
 
 func (VyOSRouterDriver) OSPF6RemoveBFD(iface string) [][]string {
 	return [][]string{{"delete protocols ospfv3 interface " + iface + " bfd"}}
 }
 
-func (VyOSRouterDriver) ISISSetBFD(iface, profile string) [][]string {
-	return vyosBFD("protocols isis interface "+iface, profile)
+func (VyOSRouterDriver) ISISSetBFD(iface string) [][]string {
+	return vyosBFD("protocols isis interface "+iface, capabilities.BFDInterfaceProfile(iface))
 }
 
 func (VyOSRouterDriver) ISISRemoveBFD(iface string) [][]string {
@@ -682,6 +682,19 @@ func (VyOSRouterDriver) BFDSetProfile(p capabilities.BFDProfile) [][]string {
 		}
 	}
 	return cmds
+}
+
+// An interface's timers are a profile of its own, which its sessions name
+// whether it is there or not.
+func (d VyOSRouterDriver) BFDSetInterface(iface string, t capabilities.BFDTimers) [][]string {
+	return d.BFDSetProfile(capabilities.BFDProfile{Name: capabilities.BFDInterfaceProfile(iface), Transmit: t.Transmit, Receive: t.Receive, Multiplier: t.Multiplier})
+}
+
+// The profile is emptied and kept: a session does not take up one that
+// goes and comes back.
+func (VyOSRouterDriver) BFDRemoveInterface(iface string) [][]string {
+	node := "protocols bfd profile " + capabilities.BFDInterfaceProfile(iface)
+	return [][]string{{"delete " + node + " interval"}, {"set " + node}}
 }
 
 func (VyOSRouterDriver) BFDRemoveProfile(name string) [][]string {

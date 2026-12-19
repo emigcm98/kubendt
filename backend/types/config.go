@@ -165,9 +165,9 @@ type ActionEntry struct {
 	Deny        []string `json:"deny,omitempty"`
 	SummaryOnly bool     `json:"summary_only,omitempty"`
 
-	// BFD: a session for an interface's neighbours, a BGP neighbour or the
-	// gateway of a static route, the profile its timers come from, and a
-	// profile's own values, the intervals in milliseconds.
+	// BFD: a session for a BGP neighbour or the gateway of a static route,
+	// the profile its timers come from, and the values of a profile or of an
+	// interface's timers, the intervals in milliseconds.
 	BFD              bool   `json:"bfd,omitempty"`
 	BFDProfile       string `json:"bfd_profile,omitempty" example:"fast"`
 	TransmitInterval int    `json:"transmit_interval,omitempty" example:"100"`

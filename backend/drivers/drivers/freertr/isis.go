@@ -219,9 +219,12 @@ func (FreeRtrRouterDriver) ISISRemoveAreaAuthentication(level string) [][]string
 	return [][]string{freertrInProcess(freertrISIS, "no "+l+" lsp-password", "no "+l+" authen-type")}
 }
 
-// Declined, see freertrDeclined: the actions never reach these.
-func (FreeRtrRouterDriver) ISISSetBFD(iface, profile string) [][]string { return nil }
-func (FreeRtrRouterDriver) ISISRemoveBFD(iface string) [][]string       { return nil }
+func (FreeRtrRouterDriver) ISISSetBFD(iface string) [][]string {
+	return freertrBFDAsk(iface, freertrISIS, false)
+}
+func (FreeRtrRouterDriver) ISISRemoveBFD(iface string) [][]string {
+	return freertrISISOn(iface, "no bfd")
+}
 
 // ─── What depends on the router's config ─────────────────────────────────────
 
@@ -229,7 +232,7 @@ func (FreeRtrRouterDriver) ISISRemoveBFD(iface string) [][]string       { return
 // config, or refused for what they ask, when their turn comes.
 func freertrISISReads(a types.ActionEntry) bool {
 	switch a.Type {
-	case "isis_add_interface", "isis_remove_interface", "isis_redistribute":
+	case "isis_add_interface", "isis_remove_interface", "isis_redistribute", "isis_set_bfd", "isis_remove_bfd":
 		return true
 	}
 	return freertrISISRefusal(a) != nil
@@ -262,6 +265,9 @@ func (c freertrConfig) isisLevel() string {
 func freertrISISFromConfig(cfg freertrConfig, a types.ActionEntry) ([][]string, error) {
 	if a.Type == "isis_remove_interface" {
 		return freertrLeave(cfg, freertrISIS, a.Iface), nil
+	}
+	if a.Type == "isis_set_bfd" || a.Type == "isis_remove_bfd" {
+		return freertrBFDFromConfig(cfg, a)
 	}
 	runs := cfg.isisLevel()
 	if runs == "" {

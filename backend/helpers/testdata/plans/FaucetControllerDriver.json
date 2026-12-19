@@ -47,7 +47,9 @@
       ["ip","addr","replace","10.0.10.1/24","dev","eth1.10"]
     ]
   },
+  "bfd_remove_interface": { "unsupported": true },
   "bfd_remove_profile": { "unsupported": true },
+  "bfd_set_interface": { "unsupported": true },
   "bfd_set_profile": { "unsupported": true },
   "bgp_add_aggregate": { "unsupported": true },
   "bgp_add_neighbor": { "unsupported": true },

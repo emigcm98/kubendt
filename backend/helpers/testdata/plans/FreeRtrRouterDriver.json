@@ -45,7 +45,19 @@
       ["interface ethernet1.10 / vrf forwarding v1 / ipv4 address 10.0.10.1 255.255.255.0"]
     ]
   },
+  "bfd_remove_interface": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / no ipv4 bfd"]
+    ]
+  },
   "bfd_remove_profile": { "unsupported": true },
+  "bfd_set_interface": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / ipv4 bfd 100 100 3"]
+    ]
+  },
   "bfd_set_profile": { "unsupported": true },
   "bgp_add_aggregate": { "unsupported": true },
   "bgp_add_neighbor": { "unsupported": true },
@@ -136,7 +148,12 @@
       ["interface ethernet1 / no router isis4 1 password / no router isis4 1 authen-type"]
     ]
   },
-  "isis_remove_bfd": { "unsupported": true },
+  "isis_remove_bfd": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / no router isis4 1 bfd"]
+    ]
+  },
   "isis_remove_interface": {
     "executor": "freertr_config",
     "commands": [
@@ -203,7 +220,12 @@
       ["interface ethernet1 / router isis4 1 authen-type clear / router isis4 1 password s3cret"]
     ]
   },
-  "isis_set_bfd": { "unsupported": true },
+  "isis_set_bfd": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / ipv4 bfd 300 300 3 / router isis4 1 bfd"]
+    ]
+  },
   "isis_set_metric": {
     "executor": "freertr_config",
     "commands": [
@@ -283,7 +305,12 @@
       ["router ospf6 1 / vrf v1 / no area 2 nssa"]
     ]
   },
-  "ospf6_remove_bfd": { "unsupported": true },
+  "ospf6_remove_bfd": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / no router ospf6 1 bfd"]
+    ]
+  },
   "ospf6_remove_cost": {
     "executor": "freertr_config",
     "commands": [
@@ -345,7 +372,12 @@
       ["router ospf6 1 / vrf v1 / area 2 enable / area 2 stub"]
     ]
   },
-  "ospf6_set_bfd": { "unsupported": true },
+  "ospf6_set_bfd": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / ipv6 bfd 300 300 3 / router ospf6 1 bfd"]
+    ]
+  },
   "ospf6_set_cost": {
     "executor": "freertr_config",
     "commands": [
@@ -419,7 +451,12 @@
       ["interface ethernet1 / no router ospf4 1 authen-type / no router ospf4 1 authen-id / no router ospf4 1 password"]
     ]
   },
-  "ospf_remove_bfd": { "unsupported": true },
+  "ospf_remove_bfd": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / no router ospf4 1 bfd"]
+    ]
+  },
   "ospf_remove_cost": {
     "executor": "freertr_config",
     "commands": [
@@ -490,7 +527,12 @@
       ["interface ethernet1 / router ospf4 1 authen-type md5 / router ospf4 1 authen-id 1 / router ospf4 1 password s3cret"]
     ]
   },
-  "ospf_set_bfd": { "unsupported": true },
+  "ospf_set_bfd": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / ipv4 bfd 300 300 3 / router ospf4 1 bfd"]
+    ]
+  },
   "ospf_set_cost": {
     "executor": "freertr_config",
     "commands": [

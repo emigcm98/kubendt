@@ -452,20 +452,20 @@ func TestFRRBFD(t *testing.T) {
 		got  [][]string
 		want [][]string
 	}{
-		{"ospf, the bfd line ahead of its profile", d.OSPFSetBFD("eth1", "fast"), iface("eth1", "ip ospf bfd", "ip ospf bfd profile fast")},
-		{"ospf with no profile: off the one it held by way of one that cannot be", d.OSPFSetBFD("eth1", ""), iface("eth1", "ip ospf bfd", "ip ospf bfd profile kubendt.none", "no ip ospf bfd profile")},
+		{"ospf, the bfd line ahead of the interface's profile", d.OSPFSetBFD("eth1"), iface("eth1", "ip ospf bfd", "ip ospf bfd profile kubendt-if-eth1")},
 		{"no ospf bfd", d.OSPFRemoveBFD("eth1"), iface("eth1", "no ip ospf bfd")},
-		{"ospf6", d.OSPF6SetBFD("eth1", "fast"), iface("eth1", "ipv6 ospf6 bfd", "ipv6 ospf6 bfd profile fast")},
-		{"ospf6 with no profile", d.OSPF6SetBFD("eth1", ""), iface("eth1", "ipv6 ospf6 bfd", "ipv6 ospf6 bfd profile kubendt.none", "no ipv6 ospf6 bfd profile")},
+		{"ospf6, a subinterface's profile with no dot", d.OSPF6SetBFD("eth1.10"), iface("eth1.10", "ipv6 ospf6 bfd", "ipv6 ospf6 bfd profile kubendt-if-eth1_10")},
 		{"no ospf6 bfd", d.OSPF6RemoveBFD("eth1"), iface("eth1", "no ipv6 ospf6 bfd")},
-		{"isis, only on an interface that is in it", d.ISISSetBFD("eth1", "fast"), inISIS("eth1", "isis bfd", "isis bfd profile fast")},
-		{"isis with no profile, where the no wants a name", d.ISISSetBFD("eth1", ""), inISIS("eth1", "isis bfd", "isis bfd profile kubendt.none", "no isis bfd profile kubendt.none")},
+		{"isis, only on an interface that is in it", d.ISISSetBFD("eth1"), inISIS("eth1", "isis bfd", "isis bfd profile kubendt-if-eth1")},
 		{"no isis bfd", d.ISISRemoveBFD("eth1"), iface("eth1", "no isis bfd")},
 		{"a profile, whole", d.BFDSetProfile(capabilities.BFDProfile{Name: "fast", Transmit: 100, Receive: 100, Multiplier: 3}),
 			[][]string{{"vtysh", "-c", "configure terminal", "-c", "bfd", "-c", "profile fast", "-c", "transmit-interval 100", "-c", "receive-interval 100", "-c", "detect-multiplier 3"}}},
 		{"a profile with one value clears the others", d.BFDSetProfile(capabilities.BFDProfile{Name: "fast", Multiplier: 5}),
 			[][]string{{"vtysh", "-c", "configure terminal", "-c", "bfd", "-c", "profile fast", "-c", "no transmit-interval", "-c", "no receive-interval", "-c", "detect-multiplier 5"}}},
 		{"no profile", d.BFDRemoveProfile("fast"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "bfd", "-c", "no profile fast"}}},
+		{"an interface's timers, in its own profile", d.BFDSetInterface("eth1", capabilities.BFDTimers{Transmit: 100, Receive: 100, Multiplier: 3}),
+			[][]string{{"vtysh", "-c", "configure terminal", "-c", "bfd", "-c", "profile kubendt-if-eth1", "-c", "transmit-interval 100", "-c", "receive-interval 100", "-c", "detect-multiplier 3"}}},
+		{"no timers for an interface", d.BFDRemoveInterface("eth1"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "bfd", "-c", "no profile kubendt-if-eth1"}}},
 	}
 	for _, c := range cases {
 		if !reflect.DeepEqual(c.got, c.want) {

@@ -91,9 +91,17 @@ An interface needs an address of the family before it joins and takes its settin
 
 freeRtr has an IS-IS process per address family, which may carry the other one beside it. The driver runs the IPv4 one with IPv6 on it, so an interface joins on its IPv4 address and one without is refused. IPv6 goes in with it while the interface has an IPv6 address, one given later too. `family: 4` or `6` on `isis_add_interface` keeps the other family's prefix of that interface out.
 
-With no level `isis_set_router` leaves the process at freeRtr's own, level 2, where FRR and VyOS start as level-1-2, and an interface's level is capped by the process's when it is set. An interface joins as a broadcast network, what FRR and VyOS start with, and a loopback as point to point. Its settings (metric, timers, type, key, passive) come after it joins and go when it leaves. A redistribution goes into every level the process runs, so it is refused into one level of a level-1-2 process, and freeRtr has no kernel routes to redistribute. BFD is not driven yet. Only an interface's own network is advertised, not a second address on it.
+With no level `isis_set_router` leaves the process at freeRtr's own, level 2, where FRR and VyOS start as level-1-2, and an interface's level is capped by the process's when it is set. An interface joins as a broadcast network, what FRR and VyOS start with, and a loopback as point to point. Its settings (metric, timers, type, key, passive) come after it joins and go when it leaves. A redistribution goes into every level the process runs, so it is refused into one level of a level-1-2 process, and freeRtr has no kernel routes to redistribute. Only an interface's own network is advertised, not a second address on it.
 
 Two things do not work, both freeRtr's own. An FRR or a VyOS neighbour takes no IPv6 route through a freeRtr, whose hello carries the interface's own IPv6 address where they want a link-local one: IPv6 by IS-IS works between freeRtr routers only. And an md5 key on a broadcast link is not taken, between two freeRtr either: it holds on a point to point link (`isis_set_network_type`), and a plain key holds on both.
+
+## BFD on a freeRtr router
+
+freeRtr keeps BFD timers on the interface, one set for every protocol there, and has no profiles: `bfd_set_profile` is not offered, `bfd_set_interface` sets them, and a session asked for with none gets 300 ms and three lost.
+
+freeRtr asks for a session, and lets one go, only as an adjacency comes up. So `ospf_set_bfd`, `ospf6_set_bfd` and `isis_set_bfd`, and their removals, restart the neighbours the protocol has on that interface: the adjacency is back in a few seconds, where FRR and VyOS leave it alone.
+
+Towards an FRR neighbour, or a VyOS one, which runs the same BFD, keep the timers at 300 ms or more. Below that the session may be lost as it comes up, once or more, and freeRtr takes the adjacency down with it each time. Two freeRtr routers hold faster ones. With IS-IS towards an FRR neighbour **BFD peers** shows a second session, over IPv4, that stays down: the FRR runs the one of IS-IS over IPv6 alone, and that one does the watching.
 
 ## VRRP on a freeRtr router
 

@@ -143,7 +143,7 @@ func TestFreeRtrOSPF6RefusesAndDeclines(t *testing.T) {
 			offered[a.Type] = true
 		}
 	}
-	for _, declined := range []string{"ospf6_mtu_ignore", "ospf6_add_area_range", "ospf6_set_bfd", "ospf6_remove_bfd"} {
+	for _, declined := range []string{"ospf6_mtu_ignore", "ospf6_add_area_range"} {
 		if offered[declined] || d.DeclinesAction(declined) == "" {
 			t.Errorf("%s is offered", declined)
 		}
@@ -277,7 +277,7 @@ func TestFreeRtrOSPFDeclinesTheProcessRules(t *testing.T) {
 		}
 	}
 	for declined, word := range map[string]string{"ospf_add_network": "ospf_add_interface", "ospf_remove_network": "ospf_add_interface", "ospf_passive_default": "ospf_passive_interface",
-		"ospf_no_passive": "ospf_passive_interface", "ospf_remove_no_passive": "ospf_passive_interface", "ospf_mtu_ignore": "MTU", "ospf_add_area_range": "area range", "ospf_set_bfd": "BFD"} {
+		"ospf_no_passive": "ospf_passive_interface", "ospf_remove_no_passive": "ospf_passive_interface", "ospf_mtu_ignore": "MTU", "ospf_add_area_range": "area range"} {
 		if offered[declined] || !strings.Contains(d.DeclinesAction(declined), word) {
 			t.Errorf("%s: offered %v, why: %q", declined, offered[declined], d.DeclinesAction(declined))
 		}

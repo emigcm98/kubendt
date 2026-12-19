@@ -4180,7 +4180,7 @@
                     "example": "md5"
                 },
                 "bfd": {
-                    "description": "BFD: a session for an interface's neighbours, a BGP neighbour or the\ngateway of a static route, the profile its timers come from, and a\nprofile's own values, the intervals in milliseconds.",
+                    "description": "BFD: a session for a BGP neighbour or the gateway of a static route,\nthe profile its timers come from, and the values of a profile or of an\ninterface's timers, the intervals in milliseconds.",
                     "type": "boolean"
                 },
                 "bfd_profile": {
