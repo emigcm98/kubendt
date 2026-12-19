@@ -83,6 +83,14 @@ An interface joins as a broadcast network with priority 1 and a hop limit of 1, 
 
 An interface needs an address of the family before it joins and takes its settings (cost, timers, passive, key) after it, and they go when it leaves. freeRtr has no area range and no way to ignore an MTU mismatch. A stub or nssa area of its own gets the default route alone from it, so the area types it takes are `totally-stub` and `totally-nssa`. A default route it originates is followed by freeRtr neighbours, and by an FRR one only while the router also redistributes something: freeRtr does not flag itself as a border router for the default alone. And a route an FRR or VyOS neighbour withdraws stays on freeRtr until it ages out on its own, up to an hour: freeRtr does not take the copy the neighbour floods to flush it.
 
+## IS-IS on a freeRtr router
+
+freeRtr has an IS-IS process per address family, which may carry the other one beside it. The driver runs the IPv4 one with IPv6 on it, so an interface joins on its IPv4 address and one without is refused. IPv6 goes in with it while the interface has an IPv6 address, one given later too. `family: 4` or `6` on `isis_add_interface` keeps the other family's prefix of that interface out.
+
+With no level `isis_set_router` leaves the process at freeRtr's own, level 2, where FRR and VyOS start as level-1-2, and an interface's level is capped by the process's when it is set. An interface joins as a broadcast network, what FRR and VyOS start with, and a loopback as point to point. Its settings (metric, timers, type, key, passive) come after it joins and go when it leaves. A redistribution goes into every level the process runs, so it is refused into one level of a level-1-2 process, and freeRtr has no kernel routes to redistribute. BFD is not driven yet. Only an interface's own network is advertised, not a second address on it.
+
+Two things do not work, both freeRtr's own. An FRR or a VyOS neighbour takes no IPv6 route through a freeRtr, whose hello carries the interface's own IPv6 address where they want a link-local one: IPv6 by IS-IS works between freeRtr routers only. And an md5 key on a broadcast link is not taken, between two freeRtr either: it holds on a point to point link (`isis_set_network_type`), and a plain key holds on both.
+
 ## An OSPF action fails with "Please remove all network commands first"
 
 FRR and VyOS take OSPF by network statement (`ospf_add_network`) or interface by interface (`ospf_add_interface`), one way at a time in a router: the second is refused in the router's own words, the other way round too ("Please remove all ip ospf area x.x.x.x commands first" on FRR, "Cannot use OSPF interface area and area network configuration at the same time" on VyOS). Remove the ones of the first way and send the others. `ospf_passive_default` and `ospf_passive_interface` go with both.

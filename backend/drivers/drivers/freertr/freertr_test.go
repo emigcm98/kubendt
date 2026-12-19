@@ -146,16 +146,17 @@ func TestFreeRtrAddressesAgainstTheNode(t *testing.T) {
 		"on lo":                         {ip("set_ip", "lo", "1.1.1.1/32"), "interface loopback0 / ipv4 address 1.1.1.1 255.255.255.255"},
 		"remove one that hangs":         {ip("remove_ip", "eth1", "10.0.7.1/24"), "interface ethernet1 / no ipv4 secondary-network 10.0.7.1 255.255.255.0"},
 		"remove its own, others stay":   {ip("remove_ip", "eth1", "10.0.1.1/24"), "interface ethernet1 / ipv4 address 10.0.7.1 255.255.255.0 / ipv4 secondary-network 10.0.8.1 255.255.255.0 / ipv4 host-static 10.0.1.9 0200.0000.0109 / router isis4 1 enable"},
-		"remove its only one":           {ip("remove_ip", "eth1", "2001:db8:0:1:1:1:1:1/64"), "interface ethernet1 / no ipv6 address 2001:db8::1:1:1:1:1 ffff:ffff:ffff:ffff::"},
+		"remove its only one":           {ip("remove_ip", "eth1", "2001:db8:0:1:1:1:1:1/64"), "interface ethernet1 / no ipv6 address 2001:db8::1:1:1:1:1 ffff:ffff:ffff:ffff:: / router isis4 1 enable"},
 		"remove one it has not":         {ip("remove_ip", "eth1", "10.0.5.1/24"), ""},
 		"remove on no interface":        {ip("remove_ip", "eth9", "10.0.5.1/24"), ""},
-		"replace all of them":           {ip("replace_ip", "eth1", "10.0.8.1/24"), "interface ethernet1 / ipv4 address 10.0.8.1 255.255.255.0 / ipv4 host-static 10.0.1.9 0200.0000.0109 / router isis4 1 enable / no ipv6 address 2001:db8::1:1:1:1:1 ffff:ffff:ffff:ffff::"},
+		"replace all of them":           {ip("replace_ip", "eth1", "10.0.8.1/24"), "interface ethernet1 / ipv4 address 10.0.8.1 255.255.255.0 / ipv4 host-static 10.0.1.9 0200.0000.0109 / no ipv6 address 2001:db8::1:1:1:1:1 ffff:ffff:ffff:ffff:: / router isis4 1 enable"},
 		"replace by what it has alone":  {ip("replace_ip", "eth2.10", "10.0.10.1/24"), ""},
 		"a loopback with one more":      {ip("add_loopback", "dum0", "3.3.3.4/32"), "interface loopback1 / vrf forwarding v1 / ipv4 secondary-network 3.3.3.4 255.255.255.255"},
 		"a new loopback":                {ip("add_loopback", "dum1", "4.4.4.4/32"), "interface loopback2 / vrf forwarding v1 / ipv4 address 4.4.4.4 255.255.255.255"},
 		"a new subinterface":            {types.ActionEntry{Type: "add_vlan_subinterface", Iface: "eth1", VLAN: 20, CIDR: "10.0.20.1/24"}, "interface ethernet1.20 / vrf forwarding v1 / ipv4 address 10.0.20.1 255.255.255.0"},
-		// A new MAC is taken by what is made after it: each family is made again, with what it had.
-		"a MAC on a busy interface": {types.ActionEntry{Type: "set_mac", Iface: "eth1", MAC: "02:00:00:00:01:11"}, "interface ethernet1 / macaddr 02:00:00:00:01:11 / ipv4 address 10.0.1.1 255.255.255.0 / ipv4 secondary-network 10.0.7.1 255.255.255.0 / ipv4 secondary-network 10.0.8.1 255.255.255.0 / ipv4 host-static 10.0.1.9 0200.0000.0109 / router isis4 1 enable / ipv6 address 2001:db8::1:1:1:1:1 ffff:ffff:ffff:ffff::"},
+		// A new MAC is taken by what is made after it: each family is made again, with what it had,
+		// and IS-IS, which holds both, after them.
+		"a MAC on a busy interface": {types.ActionEntry{Type: "set_mac", Iface: "eth1", MAC: "02:00:00:00:01:11"}, "interface ethernet1 / macaddr 02:00:00:00:01:11 / ipv4 address 10.0.1.1 255.255.255.0 / ipv4 secondary-network 10.0.7.1 255.255.255.0 / ipv4 secondary-network 10.0.8.1 255.255.255.0 / ipv4 host-static 10.0.1.9 0200.0000.0109 / ipv6 address 2001:db8::1:1:1:1:1 ffff:ffff:ffff:ffff:: / router isis4 1 enable / router isis4 1 other-enable"},
 		"a MAC on an empty one":     {types.ActionEntry{Type: "set_mac", Iface: "eth2", MAC: "02:00:00:00:02:22"}, "interface ethernet2 / macaddr 02:00:00:00:02:22"},
 	} {
 		if got := freertrRows(t, c.action); got != c.want {

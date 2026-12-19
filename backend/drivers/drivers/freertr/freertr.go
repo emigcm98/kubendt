@@ -118,6 +118,7 @@ var freertrDeclined = func() map[string]string {
 		declined[ospf+"add_area_range"], declined[ospf+"remove_area_range"] = arange, arange
 		declined[ospf+"set_bfd"], declined[ospf+"remove_bfd"] = bfd, bfd
 	}
+	declined["isis_set_bfd"], declined["isis_remove_bfd"] = bfd, bfd
 	return declined
 }()
 
@@ -510,8 +511,9 @@ func freertrAddrsOf(block []string, v6 bool) freertrAddrs {
 			a.more = append(a.more, strings.TrimPrefix(line, a.family+" secondary-network "))
 		case strings.HasPrefix(line, a.family+" "):
 			a.rest = append(a.rest, line)
-		// A protocol's lines name it with its family, "router isis4 1 enable".
-		case len(f) > 2 && f[0] == "router" && strings.HasSuffix(f[1], a.family[3:]):
+		// A protocol's lines name it with its family, "router ospf4 1 enable".
+		// IS-IS holds both families of the interface: see freertrISISBack.
+		case len(f) > 2 && f[0] == "router" && strings.HasSuffix(f[1], a.family[3:]) && !strings.HasPrefix(f[1], "isis"):
 			a.rest = append(a.rest, line)
 		}
 	}
@@ -676,7 +678,7 @@ func (FreeRtrRouterDriver) ReadsNode(a types.ActionEntry) bool {
 	case "set_dns":
 		return len(a.DNSSearch) > 1
 	}
-	return freertrOSPF2.reads(a) || freertrOSPF3.reads(a)
+	return freertrOSPF2.reads(a) || freertrOSPF3.reads(a) || freertrISISReads(a)
 }
 
 // freertrRefusal is why freeRtr cannot do what an action asks whatever it
@@ -688,7 +690,10 @@ func freertrRefusal(a types.ActionEntry) error {
 	if err := freertrOSPF2.refusal(a); err != nil {
 		return err
 	}
-	return freertrOSPF3.refusal(a)
+	if err := freertrOSPF3.refusal(a); err != nil {
+		return err
+	}
+	return freertrISISRefusal(a)
 }
 
 // CommandsFromNode builds, from the router's config, the actions whose lines
@@ -710,6 +715,9 @@ func freertrFromConfig(cfg freertrConfig, a types.ActionEntry) ([][]string, erro
 			return ospf.fromConfig(cfg, a)
 		}
 	}
+	if strings.HasPrefix(a.Type, "isis_") {
+		return freertrISISFromConfig(cfg, a)
+	}
 	switch a.Type {
 	case "set_ip", "replace_ip", "remove_ip", "add_loopback":
 		return freertrAddress(cfg, a.Type, a.Iface, a.CIDR)
@@ -724,6 +732,7 @@ func freertrFromConfig(cfg freertrConfig, a types.ActionEntry) ([][]string, erro
 		lines := []string{"macaddr " + a.MAC}
 		lines = append(lines, freertrAddrsOf(block, false).again()...)
 		lines = append(lines, freertrAddrsOf(block, true).again()...)
+		lines = append(lines, freertrISISBack(block, lines)...)
 		return freertrIn(a.Iface, lines...), nil
 	case "add_static_route":
 		want := freertrStaticRoute(a.DstCIDR, a.Gateway, a.Device, a.Distance)
@@ -816,6 +825,7 @@ func freertrAddress(cfg freertrConfig, action, iface, cidr string) ([][]string, 
 	default:
 		lines = append(lines, same.add(want)...)
 	}
+	lines = append(lines, freertrISISBack(block, lines)...)
 	return freertrIn(iface, lines...), nil
 }
 
