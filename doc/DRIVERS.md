@@ -1,13 +1,14 @@
 # Writing a driver
 
-A driver is what KubeNDT knows about one kind of node: the commands behind each action, where they run, what the pod needs and what the node offers. One Go file under `backend/drivers/drivers/`, registered once in `backend/drivers/register_all.go`. Everything else asks the driver: the pod spec builder, the action pipeline, the tools, the shells, `GET /drivers` and the pod listing. The frontend knows no driver by name, it reads what the backend publishes.
+A driver is what KubeNDT knows about one kind of node: the commands behind each action, where they run, what the pod needs and what the node offers. A folder of its own under `backend/drivers/drivers/`, a Go package with as many files as it needs, registered once in `backend/drivers/register_all.go`. Everything else asks the driver: the pod spec builder, the action pipeline, the tools, the shells, `GET /drivers` and the pod listing. The frontend knows no driver by name, it reads what the backend publishes.
 
 ## The minimum
 
 A driver is a struct with a name and a type, the capabilities its type requires, and an executor when its commands do not run as plain argv in the pod.
 
 ```go
-package drivers
+// backend/drivers/drivers/acme/acme.go
+package acme
 
 import (
 	"kubendt/capabilities"
@@ -30,10 +31,11 @@ var _ capabilities.L3Capable = (*AcmeRouterDriver)(nil)
 var _ capabilities.NATCapable = (*AcmeRouterDriver)(nil)
 ```
 
-- **Name and type.** `drivers_meta.NewMeta(name, type)`, with type `host`, `switch` or `router`. The name is what a topology's `driver` field takes and what the pod's `kubendt/driver` label carries.
+- **Name and type.** `drivers_meta.NewMeta(name, type)`, with type `host`, `switch` or `router`. The name is what a topology's `driver` field takes, what the pod's `kubendt/driver` label carries and what the history of a node keeps, so it stays once labs use it.
 - **Capabilities.** The registry enforces a minimum per type and panics at startup otherwise: every driver implements `L2Capable`, hosts and routers `L3Capable`, switches `SwitchCapable`. More is welcome, `VLANCapable`, `SubinterfaceCapable`, `LoopbackCapable`, `STPCapable`, `OpenFlowCapable`, `P4Capable`, `NATCapable`, `NAT64Capable`, `OSPFCapable`, `OSPF6Capable`, `RIPCapable`, `BGPCapable`, `ISISCapable`, `BFDCapable`, `RouterAdvertCapable`, `VRRPCapable`, `DHCPServerCapable`, `DNSServerCapable`, `DHCPClientCapable` and `WireGuardCapable` exist today. Embed the bases in `backend/capabilities` (`L2Base`, `L3Base`, `SwitchBase`, `VLANBase`, `SubinterfaceBase`, `LoopbackBase`, `STPBase`, `NATBase`, `NAT64Base`, `DHCPClientBase`) to get the Linux commands, iproute2, iptables and bridge tools, and override the methods the node does differently, as `FRRRouterDriver` does with the routes, which go through staticd in vtysh so they are in the running-config; or implement the interfaces from scratch when the node has a CLI of its own, as `VyOSRouterDriver` does. A node that is another one underneath embeds its driver whole and writes over what differs: `OpenWrtRouterDriver` is `FRRRouterDriver` with its own start, readiness and image, and with its addresses, VLAN subinterfaces and bridges written to OpenWrt's configuration, where the FRR router sets them in the kernel. Such a driver carries every method of the one inside it, so it says which capabilities it does not offer with `actions.Decliner` (`Declines(capability)`): OpenWrt leaves out VLAN filtering and spanning tree, which its bridges cannot keep. A driver that offers a capability short of an action its node has no way to do names it with `actions.ActionDecliner` (`DeclinesAction(type)`, the reason a request for it is answered with): freeRtr has no route that discards, so it leaves the blackhole route out of `L3Capable`. A method returns the command rows for one action, `[][]string`; the actions themselves, their parameters, validation and the state they set or clear (what the history keeps the last word on) are declared once per capability in `backend/capabilities/*.go` and apply to every driver that satisfies the interface.
 - **Executor.** By default a command row is an argv run with `kubectl exec` in the pod's main container. A node whose commands are lines of a CLI, or a batch through an API, names its executor: embed `executor.ExecutorMeta` with `executor.NewExecutorMeta(name)`. An executor is a `KubectlBase` built with `NewKubectlBase(name, prefix, dispatch)` and registered with `MustRegister` in an `init` of `backend/executor`; it may implement `CommandKinder` when it takes one line or a batch instead of argv, and join `BatchableExecutors` when consecutive actions can go in one call. `backend/executor/vyos.go` has the five of VyOS, and `backend/executor/freertr.go` the two of freeRtr, which reach the router's own HTTP API from inside the pod and read its reply for what it refused.
-- **Register.** One line in `RegisterAllDrivers`: `drivers_registry.Register(drivers.NewAcmeRouterDriver)`. `DefaultDriverByType` names the driver a node gets when the topology sets none.
+- **Register.** One line in `RegisterAllDrivers`: `drivers_registry.Register(acme.NewAcmeRouterDriver)`, with the import of its package. `DefaultDriverByType` names the driver a node gets when the topology sets none.
+- **On its own.** A driver's package imports no other driver's, unless it is built on one whole, as OpenWrt is on FRR's. What two drivers share goes to `capabilities` or `executor`.
 
 ## What the platform asks a driver
 

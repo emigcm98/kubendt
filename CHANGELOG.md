@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - OSPF interface by interface on FRR and VyOS routers: `ospf_add_interface` and `ospf_passive_interface`, with their removals, next to the network statements. Examples 6 and 7 use them.
 - OSPF on the freeRtr router, interface by interface, with its reads.
 
+### Changed
+
+- Each driver's code lives in a folder of its own under `backend/drivers/drivers/`, a Go package with its tests.
+
 ## [1.19.0] - 2026-12-17
 
 ### Added

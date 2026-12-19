@@ -26,6 +26,16 @@ type PersistedDriverOperation struct {
 	ExecutedAt string
 }
 
+// HistoryDriverType is the driver's name as history rows and configure
+// answers carry it: Go's name for its type from when every driver was in one
+// package. Rows are matched on it, so it stays whatever package a driver is in.
+func HistoryDriverType(driver any) string {
+	if named, ok := driver.(interface{ Name() string }); ok {
+		return "*drivers." + named.Name()
+	}
+	return fmt.Sprintf("%T", driver)
+}
+
 type DriverReplayStats struct {
 	Total    int `json:"total"`
 	Replayed int `json:"replayed"`

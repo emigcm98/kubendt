@@ -182,7 +182,7 @@ func ConfigureNetwork(c *gin.Context) {
 		if driverErr != nil {
 			applog.Warnf("No driver for pod '%s': %v (universal actions will still run)", podName, driverErr)
 		} else {
-			driverType = fmt.Sprintf("%T", driver)
+			driverType = helpers.HistoryDriverType(driver)
 		}
 
 		// History older than the pod belongs to a previous incarnation and must

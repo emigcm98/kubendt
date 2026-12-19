@@ -266,3 +266,12 @@ func init() {
 			}},
 	)
 }
+
+// ISISAreaPassword is the word FRR's syntax has for a level's password:
+// level-1 LSPs carry the area's and level-2 ones the domain's.
+func ISISAreaPassword(level string) string {
+	if level == "level-1" {
+		return "area-password"
+	}
+	return "domain-password"
+}
