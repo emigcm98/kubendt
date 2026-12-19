@@ -300,7 +300,7 @@ func init() {
 			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) {
 				return c.BGPRemoveAggregate(a.CIDR, IsIPv6(a.CIDR)), nil
 			}},
-		actions.Action[BGPCapable]{Type: "bgp_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute, actions.Family, actions.Metric), State: "bgp_redistribute", Key: keyRedistributeFamily,
+		actions.Action[BGPCapable]{Type: "bgp_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute, actions.AddressFamily, actions.Metric), State: "bgp_redistribute", Key: keyRedistributeFamily,
 			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) {
 				s, err := bgpSource(a)
 				if err != nil {
@@ -312,7 +312,7 @@ func init() {
 				}
 				return c.BGPRedistribute(r, a.Family == "6"), nil
 			}},
-		actions.Action[BGPCapable]{Type: "bgp_remove_redistribute", Label: "Stop redistributing routes", Params: actions.P(actions.Redistribute, actions.Family), State: "bgp_redistribute", Key: keyRedistributeFamily, Clears: true,
+		actions.Action[BGPCapable]{Type: "bgp_remove_redistribute", Label: "Stop redistributing routes", Params: actions.P(actions.Redistribute, actions.AddressFamily), State: "bgp_redistribute", Key: keyRedistributeFamily, Clears: true,
 			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) {
 				s, err := bgpSource(a)
 				if err != nil {

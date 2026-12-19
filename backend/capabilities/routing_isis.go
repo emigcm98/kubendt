@@ -127,7 +127,7 @@ func init() {
 			}},
 		actions.Action[ISISCapable]{Type: "isis_remove_router", Label: "Stop IS-IS", State: "isis_router", Clears: true, ClearsAlso: append([]string{"isis_interface", "isis_redistribute", "isis_originate_default", "isis_overload", "isis_area_auth"}, onInterface...),
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) { return c.ISISRemoveRouter(), nil }},
-		actions.Action[ISISCapable]{Type: "isis_add_interface", Label: "Add interface", Params: actions.P(actions.Iface, actions.Level, actions.Family), State: "isis_interface", Key: keyIface, KeepsPlace: true,
+		actions.Action[ISISCapable]{Type: "isis_add_interface", Label: "Add interface", Params: actions.P(actions.Iface, actions.Level, actions.AddressFamily), State: "isis_interface", Key: keyIface, KeepsPlace: true,
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
 				level, err := isisLevel(a, ISISLevels)
 				if err != nil {
@@ -180,7 +180,7 @@ func init() {
 			}},
 		actions.Action[ISISCapable]{Type: "isis_remove_bfd", Label: "Stop watching with BFD", Params: actions.P(actions.Iface), State: "isis_bfd", Key: keyIface, Clears: true,
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) { return c.ISISRemoveBFD(a.Iface), nil }},
-		actions.Action[ISISCapable]{Type: "isis_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute, actions.Family, actions.Level, actions.Metric), State: "isis_redistribute", Key: keyRedistributeFamilyLevel,
+		actions.Action[ISISCapable]{Type: "isis_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute, actions.AddressFamily, actions.Level, actions.Metric), State: "isis_redistribute", Key: keyRedistributeFamilyLevel,
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
 				s, err := isisSource(a)
 				if err != nil {
@@ -195,7 +195,7 @@ func init() {
 				}
 				return c.ISISRedistribute(r, isisRedistributeLevel(a), a.Family == "6"), nil
 			}},
-		actions.Action[ISISCapable]{Type: "isis_remove_redistribute", Label: "Stop redistributing routes", Params: actions.P(actions.Redistribute, actions.Family, actions.Level), State: "isis_redistribute", Key: keyRedistributeFamilyLevel, Clears: true,
+		actions.Action[ISISCapable]{Type: "isis_remove_redistribute", Label: "Stop redistributing routes", Params: actions.P(actions.Redistribute, actions.AddressFamily, actions.Level), State: "isis_redistribute", Key: keyRedistributeFamilyLevel, Clears: true,
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
 				s, err := isisSource(a)
 				if err != nil {
@@ -206,14 +206,14 @@ func init() {
 				}
 				return c.ISISRemoveRedistribute(s, isisRedistributeLevel(a), a.Family == "6"), nil
 			}},
-		actions.Action[ISISCapable]{Type: "isis_originate_default", Label: "Originate default route", Params: actions.P(actions.Family, actions.Level), State: "isis_originate_default", Key: keyFamilyLevel,
+		actions.Action[ISISCapable]{Type: "isis_originate_default", Label: "Originate default route", Params: actions.P(actions.AddressFamily, actions.Level), State: "isis_originate_default", Key: keyFamilyLevel,
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
 				if _, err := isisLevel(a, level12); err != nil {
 					return nil, err
 				}
 				return c.ISISOriginateDefault(isisRedistributeLevel(a), a.Family == "6"), nil
 			}},
-		actions.Action[ISISCapable]{Type: "isis_remove_originate_default", Label: "Stop originating default route", Params: actions.P(actions.Family, actions.Level), State: "isis_originate_default", Key: keyFamilyLevel, Clears: true,
+		actions.Action[ISISCapable]{Type: "isis_remove_originate_default", Label: "Stop originating default route", Params: actions.P(actions.AddressFamily, actions.Level), State: "isis_originate_default", Key: keyFamilyLevel, Clears: true,
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
 				if _, err := isisLevel(a, level12); err != nil {
 					return nil, err

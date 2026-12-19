@@ -21,7 +21,7 @@ type NATCapable interface {
 // may too, for a port of the pod opened on the workers to reach a server
 // behind the node.
 func init() {
-	snat := actions.P(actions.Iface, actions.Family)
+	snat := actions.P(actions.Iface, actions.AddressFamily)
 	dnat := actions.P(actions.Iface, actions.ExternalPort, actions.InternalIP, actions.InternalPort, actions.Protocol)
 	actions.Register[NATCapable](
 		actions.Capability{ID: "NATCapable", Family: actions.FamilySecurity, Label: "Network Address Translation (NAT)", Description: "Masquerading and port forwards, IPv4 and IPv6 (NAT66) alike."},
