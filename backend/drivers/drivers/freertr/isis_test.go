@@ -105,6 +105,8 @@ func TestFreeRtrISISAgainstTheNode(t *testing.T) {
 		"IPv4 alone holds the IPv6 back":    {join("eth1", "", "4"), "interface ethernet1 / no router isis4 1 other-enable" + p + "other-suppress-prefix / no router isis4 1 suppress-prefix" + p + "circuit both"},
 		"IPv6 alone holds the IPv4 back":    {join("eth1", "", "6"), "interface ethernet1" + p + "other-enable / no router isis4 1 other-suppress-prefix" + p + "suppress-prefix" + p + "circuit both"},
 		"a loopback":                        {join("lo", "", ""), "interface loopback0" + p + "enable" + p + "other-enable / no router isis4 1 other-suppress-prefix / no router isis4 1 suppress-prefix" + p + "circuit both"},
+		"one in it leaves":                  {types.ActionEntry{Type: "isis_remove_interface", Iface: "eth1"}, "interface ethernet1 / no router isis4 1 enable"},
+		"one that is not has nothing to":    {types.ActionEntry{Type: "isis_remove_interface", Iface: "eth2"}, ""},
 		"into the level it runs":            {types.ActionEntry{Type: "isis_redistribute", Redistribute: "connected", Metric: ptr.To(40)}, "router isis4 1 / vrf v1 / redistribute connected metric 40"},
 		"and on the IPv6 side":              {types.ActionEntry{Type: "isis_redistribute", Redistribute: "rip", Family: "6", Level: "level-2"}, "router isis4 1 / vrf v1 / afi-other redistribute rip6 1"},
 	} {

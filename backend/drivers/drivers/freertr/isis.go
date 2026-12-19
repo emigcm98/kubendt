@@ -229,7 +229,7 @@ func (FreeRtrRouterDriver) ISISRemoveBFD(iface string) [][]string       { return
 // config, or refused for what they ask, when their turn comes.
 func freertrISISReads(a types.ActionEntry) bool {
 	switch a.Type {
-	case "isis_add_interface", "isis_redistribute":
+	case "isis_add_interface", "isis_remove_interface", "isis_redistribute":
 		return true
 	}
 	return freertrISISRefusal(a) != nil
@@ -260,6 +260,9 @@ func (c freertrConfig) isisLevel() string {
 // freertrISISFromConfig builds the IS-IS actions that depend on what the
 // router holds.
 func freertrISISFromConfig(cfg freertrConfig, a types.ActionEntry) ([][]string, error) {
+	if a.Type == "isis_remove_interface" {
+		return freertrLeave(cfg, freertrISIS, a.Iface), nil
+	}
 	runs := cfg.isisLevel()
 	if runs == "" {
 		return nil, fmt.Errorf("%s: IS-IS is not running on the router, isis_set_router starts it", a.Type)
