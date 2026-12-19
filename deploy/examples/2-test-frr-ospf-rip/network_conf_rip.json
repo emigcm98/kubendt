@@ -72,16 +72,16 @@
                     "gateway": "10.0.1.1"
                 },
                 {
-                    "type": "rip_add_network",
-                    "cidr": "10.0.1.0/30"
+                    "type": "rip_add_interface",
+                    "iface": "eth2"
                 },
                 {
-                    "type": "rip_add_network",
-                    "cidr": "192.168.2.0/24"
+                    "type": "rip_add_interface",
+                    "iface": "eth1"
                 },
                 {
-                    "type": "rip_add_network",
-                    "cidr": "192.168.3.0/24"
+                    "type": "rip_add_interface",
+                    "iface": "eth3"
                 },
                 {
                     "type": "rip_passive_interface",
@@ -97,8 +97,8 @@
             "pod": "router-1",
             "actions": [
                 {
-                    "type": "rip_add_network",
-                    "cidr": "10.0.1.0/30"
+                    "type": "rip_add_interface",
+                    "iface": "eth2"
                 }
             ]
         }

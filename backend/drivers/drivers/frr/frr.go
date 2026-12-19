@@ -717,6 +717,15 @@ func frrRIPSource(source string, v6 bool) string {
 	return source
 }
 
+// A network statement takes an interface's name as it takes a prefix.
+func (FRRRouterDriver) RIPAddInterface(iface string, v6 bool) [][]string {
+	return frrRIP(v6, "network "+iface)
+}
+
+func (FRRRouterDriver) RIPRemoveInterface(iface string, v6 bool) [][]string {
+	return frrRIP(v6, "no network "+iface)
+}
+
 func (FRRRouterDriver) RIPAddNetwork(network string, v6 bool) [][]string {
 	return frrRIP(v6, "network "+network)
 }

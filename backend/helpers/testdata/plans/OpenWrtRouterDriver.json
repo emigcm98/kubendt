@@ -892,6 +892,12 @@
       ["sh","-c","nap() { ucode -l uloop -e 'uloop.init(); uloop.timer(100, () =\u003e uloop.end()); uloop.run();' 2\u003e/dev/null || sleep 1; }\nsec() { uci -q show network | sed -n \"s/^network\\.\\([^.=]*\\)\\.device='$1'$/\\1/p\" | head -1; }\nbsec() { for ds in $(uci -q show network | sed -n \"s/^network\\.\\([^.=]*\\)\\.name='$1'$/\\1/p\"); do [ \"$(uci -q get network.$ds.type)\" = bridge ] \u0026\u0026 { echo $ds; return; }; done; }\nbof() { for ds in $(uci -q show network | sed -n \"s/^network\\.\\([^.=]*\\)=device$/\\1/p\"); do lists $ds ports \"$1\" \u0026\u0026 { echo $ds; return; }; done; }\nnamed() { sn=$(echo \"$1\" | tr -c 'a-zA-Z0-9\\n' _); while [ -n \"$(uci -q get network.$sn)\" ]; do sn=${sn}_; done; echo \"$sn\"; }\nheld() { ip -$2 -o addr show dev \"$1\" scope global 2\u003e/dev/null | awk '!/ dynamic / {print $4}'; }\nofkernel() {\n\t[ -d \"/sys/class/net/$1/brport\" ] \u0026\u0026 return 0\n\t[ -d \"/sys/class/net/$1/bridge\" ] \u0026\u0026 [ -z \"$(bsec \"$1\")\" ] \u0026\u0026 return 0\n\tip -d link show dev \"$1\" 2\u003e/dev/null | grep -q -E ' (dummy|macvlan) '\n}\niswg() { [ \"$(uci -q get network.$1.proto)\" = wireguard ]; }\nwgup() { n=0; until wg show \"$1\" \u003e/dev/null 2\u003e\u00261 \u0026\u0026 [ $(( $(cat \"/sys/class/net/$1/flags\") \u0026 1 )) = 1 ]; do n=$((n+1)); [ $n -gt 50 ] \u0026\u0026 return 1; nap; done; }\nwgaddr() {\n\twn=; for wa in $(uci -q get network.$1.addresses); do [ \"$wa\" = \"$3\" ] || wn=\"$wn $wa\"; done\n\t[ \"$2\" = del ] || wn=\"$wn $3\"; uci -q delete network.$1.addresses; [ -z \"$wn\" ] || uci set network.$1.addresses=\"${wn# }\"\n}\nlists() { case \" $(uci -q get network.$1.$2) \" in *\" $3 \"*) return 0 ;; esac; return 1; }\nadopt() {\n\ts=$(sec \"$1\")\n\t[ -n \"$s\" ] || { s=$(named \"$1\"); uci set network.$s=interface; uci set network.$s.device=\"$1\"; uci set network.$s.proto=static; changed=1; }\n\tfor kf in 4 6; do\n\t\t[ $kf = 4 ] \u0026\u0026 kl=ipaddr || kl=ip6addr\n\t\tfor ka in $(held \"$1\" $kf); do lists $s $kl \"$ka\" || { uci add_list network.$s.$kl=\"$ka\"; changed=1; }; done\n\tdone\n}\nkeep() { [ -n \"$(sec \"$1\")\" ] || [ -n \"$(held \"$1\" 4)$(held \"$1\" 6)\" ] || return 0; adopt \"$1\"; }\njoin() {\n\tlists $1 ports \"$2\" \u0026\u0026 return 0\n\tjo=$(bof \"$2\"); [ -z \"$jo\" ] || uci del_list network.$jo.ports=\"$2\"\n\tjs=$(sec \"$2\"); [ -z \"$js\" ] || uci delete network.$js\n\tuci add_list network.$1.ports=\"$2\"; changed=1\n}\napply() { [ -z \"$changed\" ] || { uci commit network \u0026\u0026 /etc/init.d/network reload; }; }\nshows() { n=0; until ip -o addr show dev \"$1\" 2\u003e/dev/null | grep -q \" $2 \"; do n=$((n+1)); [ $n -gt 50 ] \u0026\u0026 return 1; nap; done; }\ni=eth1; a=10.0.0.1/24; l=ipaddr\n[ -d \"/sys/class/net/$i\" ] || { echo \"$i is not an interface of the node\"; exit 1; }\nif ofkernel \"$i\"; then ip -o addr show dev \"$i\" | grep -q \" $a \" || { ip addr flush dev \"$i\"; ip addr add \"$a\" dev \"$i\"; }; exit; fi\nif iswg \"$i\"; then ip -o addr show dev \"$i\" | grep -q \" $a \" || { uci set network.$i.addresses=\"$a\"; changed=1; }; apply \u0026\u0026 shows \"$i\" \"$a\" || { echo \"$a did not come up on $i\"; exit 1; }; exit; fi\nadopt \"$i\"\nip -o addr show dev \"$i\" | grep -q \" $a \" || { uci -q delete network.$s.ipaddr; uci -q delete network.$s.ip6addr; [ \"$i\" != lo ] || uci add_list network.$s.ipaddr=127.0.0.1/8; uci add_list network.$s.$l=\"$a\"; changed=1; }\napply \u0026\u0026 shows \"$i\" \"$a\" || { echo \"$a did not come up on $i\"; exit 1; }"]
     ]
   },
+  "rip_add_interface": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","router rip","-c","network eth1"]
+    ]
+  },
   "rip_add_network": {
     "executor": "kubectl",
     "commands": [
@@ -914,6 +920,12 @@
     "executor": "kubectl",
     "commands": [
       ["vtysh","-c","configure terminal","-c","router ripng","-c","redistribute connected"]
+    ]
+  },
+  "rip_remove_interface": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","router ripng","-c","no network eth1"]
     ]
   },
   "rip_remove_network": {

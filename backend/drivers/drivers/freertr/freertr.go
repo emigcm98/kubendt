@@ -107,6 +107,9 @@ var freertrDeclined = func() map[string]string {
 		mtu       = "freeRtr's OSPF always checks a neighbour's MTU"
 		arange    = "freeRtr's OSPF has no area range"
 		profile   = "freeRtr keeps BFD timers on the interface, with bfd_set_interface"
+		ripIface  = "freeRtr runs RIP by interface, with rip_add_interface"
+		ripTimers = "freeRtr keeps RIP's timers on each interface and has none for the process"
+		ripRoute  = "freeRtr originates RIP's default route from an interface and has no setting for the process"
 	)
 	declined := map[string]string{
 		"add_blackhole_route": blackhole, "remove_blackhole_route": blackhole,
@@ -118,6 +121,9 @@ var freertrDeclined = func() map[string]string {
 		declined[ospf+"add_area_range"], declined[ospf+"remove_area_range"] = arange, arange
 	}
 	declined["bfd_set_profile"], declined["bfd_remove_profile"] = profile, profile
+	declined["rip_add_network"], declined["rip_remove_network"] = ripIface, ripIface
+	declined["rip_set_timers"], declined["rip_remove_timers"] = ripTimers, ripTimers
+	declined["rip_originate_default"], declined["rip_remove_originate_default"] = ripRoute, ripRoute
 	return declined
 }()
 
@@ -502,7 +508,8 @@ type freertrAddrs struct {
 func freertrAddrsOf(block []string, v6 bool) freertrAddrs {
 	a := freertrAddrs{family: freertrFamily(v6)}
 	for _, line := range block {
-		f := strings.Fields(line)
+		// A setting that is on by default shows only when it is off, with a "no".
+		f := strings.Fields(strings.TrimPrefix(line, "no "))
 		switch {
 		case strings.HasPrefix(line, a.family+" address "):
 			a.own = strings.TrimPrefix(line, a.family+" address ")
@@ -677,7 +684,7 @@ func (FreeRtrRouterDriver) ReadsNode(a types.ActionEntry) bool {
 	case "set_dns":
 		return len(a.DNSSearch) > 1
 	}
-	return freertrOSPF2.reads(a) || freertrOSPF3.reads(a) || freertrISISReads(a) || freertrVRRPReads(a) || freertrBFDReads(a)
+	return freertrOSPF2.reads(a) || freertrOSPF3.reads(a) || freertrISISReads(a) || freertrVRRPReads(a) || freertrBFDReads(a) || freertrRIPReads(a)
 }
 
 // freertrRefusal is why freeRtr cannot do what an action asks whatever it
@@ -693,6 +700,9 @@ func freertrRefusal(a types.ActionEntry) error {
 		return err
 	}
 	if err := freertrISISRefusal(a); err != nil {
+		return err
+	}
+	if err := freertrRIPRefusal(a); err != nil {
 		return err
 	}
 	return freertrVRRPRefusal(a)
@@ -729,6 +739,9 @@ func freertrFromConfig(cfg freertrConfig, a types.ActionEntry) ([][]string, erro
 	}
 	if a.Type == "bfd_set_interface" || a.Type == "bfd_remove_interface" {
 		return freertrBFDFromConfig(cfg, a)
+	}
+	if a.Type == "rip_add_interface" || a.Type == "rip_remove_interface" {
+		return freertrRIPFromConfig(cfg, a)
 	}
 	switch a.Type {
 	case "set_ip", "replace_ip", "remove_ip", "add_loopback":

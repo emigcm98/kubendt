@@ -102,6 +102,9 @@ func TestFRRRIPFamilies(t *testing.T) {
 		got  [][]string
 		want [][]string
 	}{
+		{"interface v4, a network statement by its name", d.RIPAddInterface("eth1", false), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router rip", "-c", "network eth1"}}},
+		{"interface v6", d.RIPAddInterface("eth1", true), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ripng", "-c", "network eth1"}}},
+		{"no interface", d.RIPRemoveInterface("eth1", true), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ripng", "-c", "no network eth1"}}},
 		{"network v4", d.RIPAddNetwork("10.0.0.0/24", false), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router rip", "-c", "network 10.0.0.0/24"}}},
 		{"network v6", d.RIPAddNetwork("fd00::/64", true), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ripng", "-c", "network fd00::/64"}}},
 		{"redistribute ospf v6", d.RIPRedistribute(capabilities.Redistribution{Source: "ospf"}, true), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ripng", "-c", "redistribute ospf6"}}},

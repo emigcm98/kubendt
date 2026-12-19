@@ -78,6 +78,9 @@ func TestVyOSRIPFamilies(t *testing.T) {
 		got  [][]string
 		want [][]string
 	}{
+		{"interface v4", d.RIPAddInterface("eth1", false), [][]string{{"set protocols rip interface eth1"}}},
+		{"interface v6", d.RIPAddInterface("eth1", true), [][]string{{"set protocols ripng interface eth1"}}},
+		{"no interface", d.RIPRemoveInterface("eth1", false), [][]string{{"delete protocols rip interface eth1"}}},
 		{"network v4", d.RIPAddNetwork("10.0.0.0/24", false), [][]string{{"set protocols rip network 10.0.0.0/24"}}},
 		{"network v6", d.RIPAddNetwork("fd00::/64", true), [][]string{{"set protocols ripng network fd00::/64"}}},
 		{"passive v6", d.RIPPassiveInterface("eth1", true), [][]string{{"set protocols ripng passive-interface eth1"}}},

@@ -48,6 +48,7 @@ Network segments:
 - The two OSPF routers set their router ID explicitly (`ospf_set_router_id`, `10.0.0.1` and `10.0.0.2`); without it FRR picks the pod's `eth0` address, which belongs to the cluster, not to the lab.
 - `router-0` speaks only OSPF and `router-2` only RIP; `router-1` speaks both and is where the two meet: `ospf_redistribute rip` puts the RIP side's LANs into OSPF (`router-0` sees them as `O E2` routes) and `rip_redistribute ospf` puts the OSPF side's LANs into RIP (`router-2` sees them as `R` routes). Either direction alone leaves one side blind, see the experiments below.
 - `router-1` enables `SNAT` on `eth0`, acting as the upstream edge for both sides; `router-0` and `router-2` point their default route at it with `set_default_route`, which on FRR routers goes through staticd and shows in the running-config.
+- Each side joins its interfaces its own way: OSPF by network statement (`ospf_add_network`), which takes every interface with an address inside the prefix, and RIP interface by interface (`rip_add_interface`), the form every router driver has. RIP takes network statements too on FRR and VyOS, with `rip_add_network`.
 - Both protocols stay quiet on the LANs, each in its own way: RIP marks the LAN interfaces of `router-2` passive one by one (`rip_passive_interface`), OSPF declares every interface passive by default (`ospf_passive_default`) and activates only the transit link (`ospf_no_passive` on `router-0 eth2` and `router-1 eth1`). Nothing would break without it here, the LANs have no other router, but hosts should not see Hellos and a stray router on a LAN should not form an adjacency.
 - `switch-*` nodes are Linux bridges set up with `setup_bridge`.
 - The configuration comes in three files: the OSPF side, the RIP side and the redistribution. After the first two each side routes within itself and knows nothing of the other; the third, two actions on `router-1`, is what joins them. Apply them in that order to see each step, or all three at once.
@@ -157,10 +158,10 @@ Create a namespace (e.g. `frr-ospf-rip` or any name you prefer).
 ## Troubleshooting
 
 - If `show ip ospf neighbor` on `router-0` is empty, verify both ends have the OSPF actions applied and that the `10.0.0.0/30` link is up.
-- If `show ip rip` on `router-2` shows no routes, verify `router-1` has `rip_add_network 10.0.1.0/30` (in `network_conf_rip.json`) and `rip_redistribute ospf` (in `network_conf_redistribute.json`), and wait one update (30 seconds).
+- If `show ip rip` on `router-2` shows no routes, verify `router-1` has `rip_add_interface` on `eth2` (in `network_conf_rip.json`) and `rip_redistribute ospf` (in `network_conf_redistribute.json`), and wait one update (30 seconds).
 - If an OSPF or RIP action fails with "ospfd is not running" or "ripd is not running", the router was started without that daemon: the startup command in the topology enables it, see the troubleshooting guide.
 - If inter-subnet ping fails, check which side is missing routes with `vtysh -c "show ip route"` on `router-0` and `router-2`; each needs the other side's LANs, which only the two lines of `network_conf_redistribute.json` on `router-1` provide.
 - If same-subnet ping fails, verify `br0` exists on the corresponding `switch-*` node and includes all expected interfaces.
 - If outbound internet access is required from downstream networks, verify `router-1` has `SNAT` enabled on `eth0` and that the other two routers keep their default route towards it.
 
-> Last reviewed: 3 Dec 2026
+> Last reviewed: 19 Dec 2026

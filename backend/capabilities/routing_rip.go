@@ -9,8 +9,12 @@ import (
 
 // RIPCapable covers RIPv2 and RIPng with one set of actions: a network's
 // family comes from its prefix, the rest take `family` (4 by default), since
-// both protocols are the same statements under another router block.
+// both protocols are the same statements under another router block. An
+// interface runs RIP by its own name or by a network statement that holds
+// its address, where the router has those.
 type RIPCapable interface {
+	RIPAddInterface(iface string, v6 bool) [][]string
+	RIPRemoveInterface(iface string, v6 bool) [][]string
 	RIPAddNetwork(network string, v6 bool) [][]string
 	RIPRemoveNetwork(network string, v6 bool) [][]string
 	RIPPassiveInterface(iface string, v6 bool) [][]string
@@ -53,6 +57,14 @@ func ripTimers(a types.ActionEntry) (*types.RIPTimers, error) {
 func init() {
 	actions.Register[RIPCapable](
 		actions.Capability{ID: "RIPCapable", Family: actions.FamilyRouting, Label: "RIP Routing", Description: "RIPv2 and RIPng, the family picked by the prefix or the family field."},
+		actions.Action[RIPCapable]{Type: "rip_add_interface", Label: "Run RIP on interface", Params: actions.P(actions.Iface, actions.AddressFamily), State: "rip_interface", Key: keyIfaceFamily, KeepsPlace: true,
+			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
+				return c.RIPAddInterface(a.Iface, a.Family == "6"), nil
+			}},
+		actions.Action[RIPCapable]{Type: "rip_remove_interface", Label: "Stop RIP on interface", Params: actions.P(actions.Iface, actions.AddressFamily), State: "rip_interface", Key: keyIfaceFamily, Clears: true,
+			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
+				return c.RIPRemoveInterface(a.Iface, a.Family == "6"), nil
+			}},
 		actions.Action[RIPCapable]{Type: "rip_add_network", Label: "Advertise network", Params: actions.P(actions.CIDR), State: "rip_network", Key: keyCIDR,
 			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
 				return c.RIPAddNetwork(a.CIDR, IsIPv6(a.CIDR)), nil

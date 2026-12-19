@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - IS-IS on the freeRtr router, its actions and its neighbours read.
 - VRRP on the freeRtr router, one group with one shared address on an interface, and its groups read.
 - BFD timers by interface, `bfd_set_interface`, on FRR, VyOS and freeRtr routers, and BFD on the freeRtr router for OSPF, OSPFv3 and IS-IS.
+- RIP interface by interface on FRR and VyOS routers, `rip_add_interface`, next to the network statements. Example 2 uses it.
+- RIP and RIPng on the freeRtr router, interface by interface, with its routes read.
 
 ### Changed
 

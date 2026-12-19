@@ -95,6 +95,14 @@ With no level `isis_set_router` leaves the process at freeRtr's own, level 2, wh
 
 Two things do not work, both freeRtr's own. An FRR or a VyOS neighbour takes no IPv6 route through a freeRtr, whose hello carries the interface's own IPv6 address where they want a link-local one: IPv6 by IS-IS works between freeRtr routers only. And an md5 key on a broadcast link is not taken, between two freeRtr either: it holds on a point to point link (`isis_set_network_type`), and a plain key holds on both.
 
+## RIP on a freeRtr router
+
+freeRtr runs RIP and RIPng interface by interface, a process for each. It has no network statement, so `rip_add_network` is not offered: an interface joins with `rip_add_interface`, which FRR and VyOS take too, and needs an address of the family first. `rip_passive_interface` leaves it hearing its neighbours and sending them nothing.
+
+The timers and the default route are settings of each interface in freeRtr, not of the process, so `rip_set_timers` and `rip_originate_default` are not offered. It has no kernel routes to redistribute.
+
+Two things differ against FRR and VyOS, both freeRtr's own. They take no RIPng route from a freeRtr, which sends its updates from the interface's own IPv6 address where they want a link-local one: RIPng works between freeRtr routers, and from the others towards freeRtr. And a route freeRtr stops redistributing is not withdrawn: its neighbours keep it until it times out there, three minutes.
+
 ## BFD on a freeRtr router
 
 freeRtr keeps BFD timers on the interface, one set for every protocol there, and has no profiles: `bfd_set_profile` is not offered, `bfd_set_interface` sets them, and a session asked for with none gets 300 ms and three lost.
