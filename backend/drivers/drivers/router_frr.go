@@ -340,6 +340,26 @@ func (FRRRouterDriver) OSPFRemoveNetwork(network, area string) [][]string {
 	return [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf", "-c", fmt.Sprintf("no network %s area %s", network, area)}}
 }
 
+// By interface the area is a line of the interface's own block. ospfd wants
+// the one it has gone before it takes another, and refuses the line while a
+// network statement stands, as it refuses a network statement after it.
+func (FRRRouterDriver) OSPFAddInterface(iface, area string) [][]string {
+	return [][]string{{"sh", "-c", "vtysh -c 'configure terminal' -c 'interface " + iface + "' -c 'no ip ospf area' >/dev/null 2>&1; " +
+		"vtysh -c 'configure terminal' -c 'router ospf' -c 'interface " + iface + "' -c 'ip ospf area " + area + "'"}}
+}
+
+func (FRRRouterDriver) OSPFRemoveInterface(iface, area string) [][]string {
+	return frrOSPFIface(iface, "no ip ospf area "+area)
+}
+
+func (FRRRouterDriver) OSPFPassiveInterface(iface string) [][]string {
+	return frrOSPFIface(iface, "ip ospf passive")
+}
+
+func (FRRRouterDriver) OSPFRemovePassiveInterface(iface string) [][]string {
+	return frrOSPFIface(iface, "no ip ospf passive")
+}
+
 func (FRRRouterDriver) OSPFSetRouterID(routerID string) [][]string {
 	return [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf", "-c", fmt.Sprintf("ospf router-id %s", routerID)}}
 }

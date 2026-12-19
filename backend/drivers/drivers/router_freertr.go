@@ -96,17 +96,30 @@ func (FreeRtrRouterDriver) Shells() []drivers_meta.ShellSpec {
 	return []drivers_meta.ShellSpec{{Mode: "freertr", Label: "freeRtr CLI", Command: []string{"telnet", "127.0.0.1", "2323"}, Leave: "end\n"}}
 }
 
-// freertrDeclined is what freeRtr has no way to do, and why.
-var freertrDeclined = map[string]string{
-	"add_blackhole_route":     "freeRtr has no route that discards what it matches",
-	"remove_blackhole_route":  "freeRtr has no route that discards what it matches",
-	"ospf6_mtu_ignore":        "freeRtr's OSPF always checks a neighbour's MTU",
-	"ospf6_remove_mtu_ignore": "freeRtr's OSPF always checks a neighbour's MTU",
-	"ospf6_add_area_range":    "freeRtr's OSPF has no area range",
-	"ospf6_remove_area_range": "freeRtr's OSPF has no area range",
-	"ospf6_set_bfd":           "KubeNDT does not drive freeRtr's BFD yet",
-	"ospf6_remove_bfd":        "KubeNDT does not drive freeRtr's BFD yet",
-}
+// freertrDeclined is what freeRtr has no way to do, and why. Its OSPF knows
+// no network statement and no passive by default, which belong to a process
+// that keeps rules: here an interface joins and is made passive on its own.
+var freertrDeclined = func() map[string]string {
+	const (
+		blackhole = "freeRtr has no route that discards what it matches"
+		byNetwork = "freeRtr runs OSPF by interface, with ospf_add_interface"
+		passive   = "freeRtr has no passive by default, ospf_passive_interface makes one interface passive"
+		mtu       = "freeRtr's OSPF always checks a neighbour's MTU"
+		arange    = "freeRtr's OSPF has no area range"
+		bfd       = "KubeNDT does not drive freeRtr's BFD yet"
+	)
+	declined := map[string]string{
+		"add_blackhole_route": blackhole, "remove_blackhole_route": blackhole,
+		"ospf_add_network": byNetwork, "ospf_remove_network": byNetwork,
+		"ospf_passive_default": passive, "ospf_remove_passive_default": passive, "ospf_no_passive": passive, "ospf_remove_no_passive": passive,
+	}
+	for _, ospf := range []string{"ospf_", "ospf6_"} {
+		declined[ospf+"mtu_ignore"], declined[ospf+"remove_mtu_ignore"] = mtu, mtu
+		declined[ospf+"add_area_range"], declined[ospf+"remove_area_range"] = arange, arange
+		declined[ospf+"set_bfd"], declined[ospf+"remove_bfd"] = bfd, bfd
+	}
+	return declined
+}()
 
 func (FreeRtrRouterDriver) DeclinesAction(actionType string) string {
 	return freertrDeclined[actionType]
@@ -663,7 +676,7 @@ func (FreeRtrRouterDriver) ReadsNode(a types.ActionEntry) bool {
 	case "set_dns":
 		return len(a.DNSSearch) > 1
 	}
-	return freertrOSPF6Reads(a)
+	return freertrOSPF2.reads(a) || freertrOSPF3.reads(a)
 }
 
 // freertrRefusal is why freeRtr cannot do what an action asks whatever it
@@ -672,7 +685,10 @@ func freertrRefusal(a types.ActionEntry) error {
 	if a.Type == "set_dns" && len(a.DNSSearch) > 1 {
 		return fmt.Errorf("freeRtr keeps one search domain and %d were given", len(a.DNSSearch))
 	}
-	return freertrOSPF6Refusal(a)
+	if err := freertrOSPF2.refusal(a); err != nil {
+		return err
+	}
+	return freertrOSPF3.refusal(a)
 }
 
 // CommandsFromNode builds, from the router's config, the actions whose lines
@@ -689,8 +705,10 @@ func (FreeRtrRouterDriver) CommandsFromNode(namespace, pod string, a types.Actio
 }
 
 func freertrFromConfig(cfg freertrConfig, a types.ActionEntry) ([][]string, error) {
-	if strings.HasPrefix(a.Type, "ospf6_") {
-		return freertrOSPF6FromConfig(cfg, a)
+	for _, ospf := range []freertrOSPF{freertrOSPF2, freertrOSPF3} {
+		if _, its := ospf.kind(a); its {
+			return ospf.fromConfig(cfg, a)
+		}
 	}
 	switch a.Type {
 	case "set_ip", "replace_ip", "remove_ip", "add_loopback":

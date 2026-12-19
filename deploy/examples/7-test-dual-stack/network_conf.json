@@ -84,14 +84,18 @@
                     "router_id": "10.0.0.1"
                 },
                 {
-                    "type": "ospf_add_network",
-                    "cidr": "192.168.10.0/24",
+                    "type": "ospf_add_interface",
+                    "iface": "eth1",
                     "ospf_area": "0"
                 },
                 {
-                    "type": "ospf_add_network",
-                    "cidr": "10.0.0.0/30",
+                    "type": "ospf_add_interface",
+                    "iface": "eth2",
                     "ospf_area": "0"
+                },
+                {
+                    "type": "ospf_passive_interface",
+                    "iface": "eth1"
                 },
                 {
                     "type": "ospf6_set_router_id",
@@ -121,14 +125,18 @@
                     "router_id": "10.0.0.2"
                 },
                 {
-                    "type": "ospf_add_network",
-                    "cidr": "192.168.20.0/24",
+                    "type": "ospf_add_interface",
+                    "iface": "eth1",
                     "ospf_area": "0"
                 },
                 {
-                    "type": "ospf_add_network",
-                    "cidr": "10.0.0.0/30",
+                    "type": "ospf_add_interface",
+                    "iface": "eth2",
                     "ospf_area": "0"
+                },
+                {
+                    "type": "ospf_passive_interface",
+                    "iface": "eth1"
                 },
                 {
                     "type": "ospf6_set_router_id",

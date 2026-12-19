@@ -81,7 +81,7 @@ It is mounted into the node at deploy time:
 - Only `router-0` has an external uplink (`eth4`). The link is labeled **"External Network"** in the topology. This refers to the **host's external network** (the physical underlay network that the Kubernetes worker nodes are connected to). In your environment the subnet and gateway will differ. `router-1` is purely internal and has no external uplink.
 - `router-0` enables `SNAT` on `eth0`, the Kubernetes interface of the pod, so every downstream subnet reaches the internet through the cluster network, as the FRR routers of the other examples do. The external uplink is not on the internet path; it exists for the DNAT below.
 - `router-1` uses `router-0` (`10.0.10.1`) as its default gateway.
-- OSPF is configured declaratively via `ospf_*` driver actions in `network_conf.json`.
+- OSPF is configured declaratively via `ospf_*` driver actions in `network_conf.json`, each router in one of its two ways: `router-0` by network statements (`ospf_add_network`) with its interfaces passive by default, `router-1` interface by interface (`ospf_add_interface`) with its LANs made passive one by one (`ospf_passive_interface`). The two become neighbours all the same, and a router takes one way at a time.
 - `router-0` also configures a DNAT rule on `eth4` that forwards external TCP port 80 to `web-server` (`10.0.4.10:80`), allowing the web server to be reached directly from the physical network.
 - `web-server` mounts a custom `index.html` file from the namespace file manager.
 - `router-0` ends with a firewall (step 11). KubeNDT reaches a VyOS guest outside its network, so no rule or policy of the router, an `input` at `drop` included, locks the platform out.
@@ -273,6 +273,7 @@ Notes on the loopbacks:
 
 - `lo` takes addresses like any interface, with `set_ip`, `replace_ip` and `remove_ip`; `127.0.0.1` stays whatever is sent.
 - `add_loopback` creates another one, named `dum<N>` (`dum0`, `dum1`), with an address if given, and `remove_loopback` deletes it with what was configured on it. VyOS has them under `interfaces dummy`, the FRR and Linux routers as dummy links (example 9 uses them on FRR). No link end can be named `dum<N>`.
+- Each router announces them in the way its OSPF is set: `router-0` with a network statement for the `/32` of its `lo`, `router-1` by adding `lo` and `dum0` as interfaces.
 - A router ID is a number, not an address: `ospf_set_router_id` with the address on `lo` is the usual pairing, left as it was here so the adjacency of step 7 is not restarted.
 
 ### 13. A backup route and a null route
@@ -325,7 +326,7 @@ Notes on the servers:
 ## Troubleshooting
 
 - QEMU-based pods boot slower than regular pods. If `router-0` or `router-1` appear `Running` but are not yet Ready or reachable via serial shell, wait a few more seconds for the VyOS VM to finish booting.
-- If `show ip ospf neighbor` is empty, verify that the `10.0.10.0/30` link is up on both routers and that `ospf_no_passive` was applied on `eth1` on each router.
+- If `show ip ospf neighbor` is empty, verify that the `10.0.10.0/30` link is up on both routers and that `eth1` is active in OSPF on each: `ospf_no_passive` on `router-0`, `ospf_add_interface` on `router-1`.
 - If inter-subnet ping fails, verify both routers have OSPF-learned routes with `show ip route`.
 - If `web-server` is unreachable, verify `router-0` has its static route to `10.0.4.0/24` via `10.0.10.2` and that `web-server` has a default route via `10.0.4.1`.
 - If internet access does not work, verify `router-0` has `SNAT` enabled on `eth0` and that pods in the cluster can reach the internet at all (the routers leave through the cluster network, not through the external uplink).
@@ -333,4 +334,4 @@ Notes on the servers:
 - If `wget` to `web-server` returns a default nginx page instead of your content, verify the `web-server/index.html` file was created in the namespace file manager before importing the topology.
 - If a path stops after step 11, **Firewall rules** on `router-0` shows each rule with its counter; a rule that should match and stays at zero has its interfaces swapped (`in_iface` is where the packet came in) or names the address the packet had before the DNAT. Setting the policies back to `accept` opens the router while looking.
 
-> Last reviewed: 14 Dec 2026
+> Last reviewed: 19 Dec 2026

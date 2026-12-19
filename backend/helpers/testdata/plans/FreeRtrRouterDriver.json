@@ -267,35 +267,150 @@
     ]
   },
   "ospf_add_area_range": { "unsupported": true },
+  "ospf_add_interface": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router ospf4 1 / vrf v1 / area 0 enable / no area 0 hostname"],
+      ["interface ethernet1 / router ospf4 1 enable / router ospf4 1 area 0 / router ospf4 1 network broadcast / router ospf4 1 priority 1 / router ospf4 1 ttl-security 1"]
+    ]
+  },
   "ospf_add_network": { "unsupported": true },
   "ospf_mtu_ignore": { "unsupported": true },
   "ospf_no_passive": { "unsupported": true },
-  "ospf_originate_default": { "unsupported": true },
+  "ospf_originate_default": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router ospf4 1 / vrf v1 / area 0 default-originate"]
+    ]
+  },
   "ospf_passive_default": { "unsupported": true },
-  "ospf_redistribute": { "unsupported": true },
+  "ospf_passive_interface": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / router ospf4 1 passive"]
+    ]
+  },
+  "ospf_redistribute": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router ospf4 1 / vrf v1 / redistribute rip4 1 metric 50"]
+    ]
+  },
   "ospf_remove_area_range": { "unsupported": true },
-  "ospf_remove_area_type": { "unsupported": true },
-  "ospf_remove_authentication": { "unsupported": true },
+  "ospf_remove_area_type": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router ospf4 1 / vrf v1 / no area 2 stub"]
+    ]
+  },
+  "ospf_remove_authentication": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / no router ospf4 1 authen-type / no router ospf4 1 authen-id / no router ospf4 1 password"]
+    ]
+  },
   "ospf_remove_bfd": { "unsupported": true },
-  "ospf_remove_cost": { "unsupported": true },
+  "ospf_remove_cost": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet2 / no router ospf4 1 cost"]
+    ]
+  },
+  "ospf_remove_interface": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / no router ospf4 1 enable"]
+    ]
+  },
   "ospf_remove_mtu_ignore": { "unsupported": true },
   "ospf_remove_network": { "unsupported": true },
-  "ospf_remove_network_type": { "unsupported": true },
+  "ospf_remove_network_type": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet2 / router ospf4 1 network broadcast"]
+    ]
+  },
   "ospf_remove_no_passive": { "unsupported": true },
-  "ospf_remove_originate_default": { "unsupported": true },
+  "ospf_remove_originate_default": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router ospf4 1 / vrf v1 / no area 0 default-originate"]
+    ]
+  },
   "ospf_remove_passive_default": { "unsupported": true },
-  "ospf_remove_priority": { "unsupported": true },
-  "ospf_remove_redistribute": { "unsupported": true },
-  "ospf_remove_router_id": { "unsupported": true },
-  "ospf_remove_timers": { "unsupported": true },
-  "ospf_set_area_type": { "unsupported": true },
-  "ospf_set_authentication": { "unsupported": true },
+  "ospf_remove_passive_interface": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / no router ospf4 1 passive"]
+    ]
+  },
+  "ospf_remove_priority": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / router ospf4 1 priority 1"]
+    ]
+  },
+  "ospf_remove_redistribute": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router ospf4 1 / vrf v1 / no redistribute connected"]
+    ]
+  },
+  "ospf_remove_router_id": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router ospf4 1 / vrf v1 / router-id 0.0.0.0"]
+    ]
+  },
+  "ospf_remove_timers": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet2 / router ospf4 1 hello-time 10000 / router ospf4 1 dead-time 40000"]
+    ]
+  },
+  "ospf_set_area_type": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router ospf4 1 / vrf v1 / area 2 enable / no area 2 hostname / area 2 stub"]
+    ]
+  },
+  "ospf_set_authentication": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / router ospf4 1 authen-type md5 / router ospf4 1 authen-id 1 / router ospf4 1 password s3cret"]
+    ]
+  },
   "ospf_set_bfd": { "unsupported": true },
-  "ospf_set_cost": { "unsupported": true },
-  "ospf_set_network_type": { "unsupported": true },
-  "ospf_set_priority": { "unsupported": true },
-  "ospf_set_router_id": { "unsupported": true },
-  "ospf_set_timers": { "unsupported": true },
+  "ospf_set_cost": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet2 / router ospf4 1 cost 100"]
+    ]
+  },
+  "ospf_set_network_type": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet2 / router ospf4 1 network point2point"]
+    ]
+  },
+  "ospf_set_priority": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / router ospf4 1 priority 255"]
+    ]
+  },
+  "ospf_set_router_id": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router ospf4 1 / vrf v1 / router-id 10.255.0.1"]
+    ]
+  },
+  "ospf_set_timers": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet2 / router ospf4 1 hello-time 5000 / router ospf4 1 dead-time 20000"]
+    ]
+  },
   "ra_add_interface": { "unsupported": true },
   "ra_remove_interface": { "unsupported": true },
   "remove_blackhole_route": { "unsupported": true },
