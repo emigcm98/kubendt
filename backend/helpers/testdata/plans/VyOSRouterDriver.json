@@ -988,6 +988,12 @@
       ["set interfaces ethernet eth1 address 10.0.0.1/24"]
     ]
   },
+  "rip_add_interface": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["set protocols rip interface eth1"]
+    ]
+  },
   "rip_add_network": {
     "executor": "vyos_api_apply",
     "commands": [
@@ -1011,6 +1017,12 @@
     "commands": [
       ["delete protocols ripng redistribute connected"],
       ["set protocols ripng redistribute connected"]
+    ]
+  },
+  "rip_remove_interface": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols ripng interface eth1"]
     ]
   },
   "rip_remove_network": {

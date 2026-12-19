@@ -888,6 +888,14 @@ func vyosRIPSource(source string, v6 bool) string {
 	return source
 }
 
+func (VyOSRouterDriver) RIPAddInterface(iface string, v6 bool) [][]string {
+	return [][]string{{"set " + vyosRIP(v6) + "interface " + iface}}
+}
+
+func (VyOSRouterDriver) RIPRemoveInterface(iface string, v6 bool) [][]string {
+	return [][]string{{"delete " + vyosRIP(v6) + "interface " + iface}}
+}
+
 func (VyOSRouterDriver) RIPAddNetwork(network string, v6 bool) [][]string {
 	return [][]string{{"set " + vyosRIP(v6) + "network " + network}}
 }

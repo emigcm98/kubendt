@@ -863,6 +863,12 @@
       ["sh","-c","ip -o addr show dev eth1 | grep -q ' 10.0.0.1/24 ' || { ip addr flush dev eth1; ip addr add 10.0.0.1/24 dev eth1; }"]
     ]
   },
+  "rip_add_interface": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","router rip","-c","network eth1"]
+    ]
+  },
   "rip_add_network": {
     "executor": "kubectl",
     "commands": [
@@ -885,6 +891,12 @@
     "executor": "kubectl",
     "commands": [
       ["vtysh","-c","configure terminal","-c","router ripng","-c","redistribute connected"]
+    ]
+  },
+  "rip_remove_interface": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","router ripng","-c","no network eth1"]
     ]
   },
   "rip_remove_network": {
