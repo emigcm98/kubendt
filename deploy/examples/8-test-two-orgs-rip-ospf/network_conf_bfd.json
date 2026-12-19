@@ -4,21 +4,26 @@
             "pod": "rb-0",
             "actions": [
                 {
-                    "type": "bfd_set_profile",
-                    "bfd_profile": "fast",
+                    "type": "bfd_set_interface",
+                    "iface": "eth2",
+                    "transmit_interval": 100,
+                    "receive_interval": 100,
+                    "detect_multiplier": 3
+                },
+                {
+                    "type": "bfd_set_interface",
+                    "iface": "eth3",
                     "transmit_interval": 100,
                     "receive_interval": 100,
                     "detect_multiplier": 3
                 },
                 {
                     "type": "ospf_set_bfd",
-                    "iface": "eth2",
-                    "bfd_profile": "fast"
+                    "iface": "eth2"
                 },
                 {
                     "type": "ospf_set_bfd",
-                    "iface": "eth3",
-                    "bfd_profile": "fast"
+                    "iface": "eth3"
                 }
             ]
         },
@@ -26,21 +31,26 @@
             "pod": "rb-1",
             "actions": [
                 {
-                    "type": "bfd_set_profile",
-                    "bfd_profile": "fast",
+                    "type": "bfd_set_interface",
+                    "iface": "eth1",
+                    "transmit_interval": 100,
+                    "receive_interval": 100,
+                    "detect_multiplier": 3
+                },
+                {
+                    "type": "bfd_set_interface",
+                    "iface": "eth2",
                     "transmit_interval": 100,
                     "receive_interval": 100,
                     "detect_multiplier": 3
                 },
                 {
                     "type": "ospf_set_bfd",
-                    "iface": "eth1",
-                    "bfd_profile": "fast"
+                    "iface": "eth1"
                 },
                 {
                     "type": "ospf_set_bfd",
-                    "iface": "eth2",
-                    "bfd_profile": "fast"
+                    "iface": "eth2"
                 }
             ]
         },
@@ -48,21 +58,26 @@
             "pod": "rb-2",
             "actions": [
                 {
-                    "type": "bfd_set_profile",
-                    "bfd_profile": "fast",
+                    "type": "bfd_set_interface",
+                    "iface": "eth1",
+                    "transmit_interval": 100,
+                    "receive_interval": 100,
+                    "detect_multiplier": 3
+                },
+                {
+                    "type": "bfd_set_interface",
+                    "iface": "eth2",
                     "transmit_interval": 100,
                     "receive_interval": 100,
                     "detect_multiplier": 3
                 },
                 {
                     "type": "ospf_set_bfd",
-                    "iface": "eth1",
-                    "bfd_profile": "fast"
+                    "iface": "eth1"
                 },
                 {
                     "type": "ospf_set_bfd",
-                    "iface": "eth2",
-                    "bfd_profile": "fast"
+                    "iface": "eth2"
                 }
             ]
         }

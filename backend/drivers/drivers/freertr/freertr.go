@@ -106,7 +106,7 @@ var freertrDeclined = func() map[string]string {
 		passive   = "freeRtr has no passive by default, ospf_passive_interface makes one interface passive"
 		mtu       = "freeRtr's OSPF always checks a neighbour's MTU"
 		arange    = "freeRtr's OSPF has no area range"
-		bfd       = "KubeNDT does not drive freeRtr's BFD yet"
+		profile   = "freeRtr keeps BFD timers on the interface, with bfd_set_interface"
 	)
 	declined := map[string]string{
 		"add_blackhole_route": blackhole, "remove_blackhole_route": blackhole,
@@ -116,9 +116,8 @@ var freertrDeclined = func() map[string]string {
 	for _, ospf := range []string{"ospf_", "ospf6_"} {
 		declined[ospf+"mtu_ignore"], declined[ospf+"remove_mtu_ignore"] = mtu, mtu
 		declined[ospf+"add_area_range"], declined[ospf+"remove_area_range"] = arange, arange
-		declined[ospf+"set_bfd"], declined[ospf+"remove_bfd"] = bfd, bfd
 	}
-	declined["isis_set_bfd"], declined["isis_remove_bfd"] = bfd, bfd
+	declined["bfd_set_profile"], declined["bfd_remove_profile"] = profile, profile
 	return declined
 }()
 
@@ -678,7 +677,7 @@ func (FreeRtrRouterDriver) ReadsNode(a types.ActionEntry) bool {
 	case "set_dns":
 		return len(a.DNSSearch) > 1
 	}
-	return freertrOSPF2.reads(a) || freertrOSPF3.reads(a) || freertrISISReads(a) || freertrVRRPReads(a)
+	return freertrOSPF2.reads(a) || freertrOSPF3.reads(a) || freertrISISReads(a) || freertrVRRPReads(a) || freertrBFDReads(a)
 }
 
 // freertrRefusal is why freeRtr cannot do what an action asks whatever it
@@ -709,7 +708,11 @@ func (FreeRtrRouterDriver) CommandsFromNode(namespace, pod string, a types.Actio
 	if err != nil {
 		return nil, err
 	}
-	return freertrFromConfig(cfg, a)
+	rows, err := freertrFromConfig(cfg, a)
+	if err != nil {
+		return nil, err
+	}
+	return freertrBFDRestart(namespace, pod, a, rows)
 }
 
 func freertrFromConfig(cfg freertrConfig, a types.ActionEntry) ([][]string, error) {
@@ -723,6 +726,9 @@ func freertrFromConfig(cfg freertrConfig, a types.ActionEntry) ([][]string, erro
 	}
 	if freertrVRRPReads(a) {
 		return freertrVRRPFromConfig(cfg, a)
+	}
+	if a.Type == "bfd_set_interface" || a.Type == "bfd_remove_interface" {
+		return freertrBFDFromConfig(cfg, a)
 	}
 	switch a.Type {
 	case "set_ip", "replace_ip", "remove_ip", "add_loopback":

@@ -57,10 +57,22 @@
       ["sh","-c","nap() { ucode -l uloop -e 'uloop.init(); uloop.timer(100, () =\u003e uloop.end()); uloop.run();' 2\u003e/dev/null || sleep 1; }\nsec() { uci -q show network | sed -n \"s/^network\\.\\([^.=]*\\)\\.device='$1'$/\\1/p\" | head -1; }\nbsec() { for ds in $(uci -q show network | sed -n \"s/^network\\.\\([^.=]*\\)\\.name='$1'$/\\1/p\"); do [ \"$(uci -q get network.$ds.type)\" = bridge ] \u0026\u0026 { echo $ds; return; }; done; }\nbof() { for ds in $(uci -q show network | sed -n \"s/^network\\.\\([^.=]*\\)=device$/\\1/p\"); do lists $ds ports \"$1\" \u0026\u0026 { echo $ds; return; }; done; }\nnamed() { sn=$(echo \"$1\" | tr -c 'a-zA-Z0-9\\n' _); while [ -n \"$(uci -q get network.$sn)\" ]; do sn=${sn}_; done; echo \"$sn\"; }\nheld() { ip -$2 -o addr show dev \"$1\" scope global 2\u003e/dev/null | awk '!/ dynamic / {print $4}'; }\nofkernel() {\n\t[ -d \"/sys/class/net/$1/brport\" ] \u0026\u0026 return 0\n\t[ -d \"/sys/class/net/$1/bridge\" ] \u0026\u0026 [ -z \"$(bsec \"$1\")\" ] \u0026\u0026 return 0\n\tip -d link show dev \"$1\" 2\u003e/dev/null | grep -q -E ' (dummy|macvlan) '\n}\niswg() { [ \"$(uci -q get network.$1.proto)\" = wireguard ]; }\nwgup() { n=0; until wg show \"$1\" \u003e/dev/null 2\u003e\u00261 \u0026\u0026 [ $(( $(cat \"/sys/class/net/$1/flags\") \u0026 1 )) = 1 ]; do n=$((n+1)); [ $n -gt 50 ] \u0026\u0026 return 1; nap; done; }\nwgaddr() {\n\twn=; for wa in $(uci -q get network.$1.addresses); do [ \"$wa\" = \"$3\" ] || wn=\"$wn $wa\"; done\n\t[ \"$2\" = del ] || wn=\"$wn $3\"; uci -q delete network.$1.addresses; [ -z \"$wn\" ] || uci set network.$1.addresses=\"${wn# }\"\n}\nlists() { case \" $(uci -q get network.$1.$2) \" in *\" $3 \"*) return 0 ;; esac; return 1; }\nadopt() {\n\ts=$(sec \"$1\")\n\t[ -n \"$s\" ] || { s=$(named \"$1\"); uci set network.$s=interface; uci set network.$s.device=\"$1\"; uci set network.$s.proto=static; changed=1; }\n\tfor kf in 4 6; do\n\t\t[ $kf = 4 ] \u0026\u0026 kl=ipaddr || kl=ip6addr\n\t\tfor ka in $(held \"$1\" $kf); do lists $s $kl \"$ka\" || { uci add_list network.$s.$kl=\"$ka\"; changed=1; }; done\n\tdone\n}\nkeep() { [ -n \"$(sec \"$1\")\" ] || [ -n \"$(held \"$1\" 4)$(held \"$1\" 6)\" ] || return 0; adopt \"$1\"; }\njoin() {\n\tlists $1 ports \"$2\" \u0026\u0026 return 0\n\tjo=$(bof \"$2\"); [ -z \"$jo\" ] || uci del_list network.$jo.ports=\"$2\"\n\tjs=$(sec \"$2\"); [ -z \"$js\" ] || uci delete network.$js\n\tuci add_list network.$1.ports=\"$2\"; changed=1\n}\napply() { [ -z \"$changed\" ] || { uci commit network \u0026\u0026 /etc/init.d/network reload; }; }\nshows() { n=0; until ip -o addr show dev \"$1\" 2\u003e/dev/null | grep -q \" $2 \"; do n=$((n+1)); [ $n -gt 50 ] \u0026\u0026 return 1; nap; done; }\np=eth1; i=eth1.10; v=10; a=10.0.10.1/24; l=ipaddr\n[ -d \"/sys/class/net/$p\" ] || { echo \"$p is not an interface of the node\"; exit 1; }\nif ofkernel \"$p\"; then ip link show \"$i\" \u003e/dev/null 2\u003e\u00261 || ip link add link \"$p\" name \"$i\" type vlan id $v || exit 1; ip link set \"$i\" up; [ -z \"$a\" ] || ip addr replace \"$a\" dev \"$i\"; exit; fi\nkeep \"$p\"; s=$(sec \"$i\")\n[ -n \"$s\" ] || { s=$(named \"$i\"); uci set network.$s=interface; uci set network.$s.device=\"$i\"; uci set network.$s.proto=static; changed=1; }\n[ -z \"$a\" ] || lists $s $l \"$a\" || { uci add_list network.$s.$l=\"$a\"; changed=1; }\napply; n=0; until [ -d \"/sys/class/net/$i\" ]; do n=$((n+1)); [ $n -gt 50 ] \u0026\u0026 { echo \"$i was not made\"; exit 1; }; nap; done\n[ -z \"$a\" ] || shows \"$i\" \"$a\" || { echo \"$a did not come up on $i\"; exit 1; }"]
     ]
   },
+  "bfd_remove_interface": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","bfd","-c","no profile kubendt-if-eth1"]
+    ]
+  },
   "bfd_remove_profile": {
     "executor": "kubectl",
     "commands": [
       ["vtysh","-c","configure terminal","-c","bfd","-c","no profile fast"]
+    ]
+  },
+  "bfd_set_interface": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","bfd","-c","profile kubendt-if-eth1","-c","transmit-interval 100","-c","receive-interval 100","-c","detect-multiplier 3"]
     ]
   },
   "bfd_set_profile": {
@@ -377,7 +389,7 @@
   "isis_set_bfd": {
     "executor": "kubectl",
     "commands": [
-      ["sh","-c","vtysh -c 'show running-config' | awk -v i=eth1 '$0==\"interface \"i{f=1;next} /^exit/{f=0} f \u0026\u0026 / router isis /{m=1} END{exit !m}' || { echo 'eth1 is not in IS-IS'; exit 1; }; vtysh -c 'configure terminal' -c 'interface eth1' -c 'isis bfd' -c 'isis bfd profile fast'"]
+      ["sh","-c","vtysh -c 'show running-config' | awk -v i=eth1 '$0==\"interface \"i{f=1;next} /^exit/{f=0} f \u0026\u0026 / router isis /{m=1} END{exit !m}' || { echo 'eth1 is not in IS-IS'; exit 1; }; vtysh -c 'configure terminal' -c 'interface eth1' -c 'isis bfd' -c 'isis bfd profile kubendt-if-eth1'"]
     ]
   },
   "isis_set_metric": {
@@ -560,7 +572,7 @@
   "ospf6_set_bfd": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ipv6 ospf6 bfd","-c","ipv6 ospf6 bfd profile kubendt.none","-c","no ipv6 ospf6 bfd profile"]
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ipv6 ospf6 bfd","-c","ipv6 ospf6 bfd profile kubendt-if-eth1"]
     ]
   },
   "ospf6_set_cost": {
@@ -764,7 +776,7 @@
   "ospf_set_bfd": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ip ospf bfd","-c","ip ospf bfd profile fast"]
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ip ospf bfd","-c","ip ospf bfd profile kubendt-if-eth1"]
     ]
   },
   "ospf_set_cost": {

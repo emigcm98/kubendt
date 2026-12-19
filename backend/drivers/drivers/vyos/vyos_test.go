@@ -648,17 +648,19 @@ func TestVyOSBFD(t *testing.T) {
 		got  [][]string
 		want [][]string
 	}{
-		{"ospf on a profile", d.OSPFSetBFD("eth1", "fast"), [][]string{{"delete protocols ospf interface eth1 bfd"}, {"set protocols ospf interface eth1 bfd"}, {"set protocols ospf interface eth1 bfd profile fast"}}},
-		{"ospf with none", d.OSPFSetBFD("eth1", ""), [][]string{{"delete protocols ospf interface eth1 bfd"}, {"set protocols ospf interface eth1 bfd"}}},
+		{"ospf on the interface's profile", d.OSPFSetBFD("eth1"), [][]string{{"delete protocols ospf interface eth1 bfd"}, {"set protocols ospf interface eth1 bfd"}, {"set protocols ospf interface eth1 bfd profile kubendt-if-eth1"}}},
 		{"no ospf bfd", d.OSPFRemoveBFD("eth1"), [][]string{{"delete protocols ospf interface eth1 bfd"}}},
-		{"ospfv3", d.OSPF6SetBFD("eth1", "fast"), [][]string{{"delete protocols ospfv3 interface eth1 bfd"}, {"set protocols ospfv3 interface eth1 bfd"}, {"set protocols ospfv3 interface eth1 bfd profile fast"}}},
+		{"ospfv3", d.OSPF6SetBFD("eth1"), [][]string{{"delete protocols ospfv3 interface eth1 bfd"}, {"set protocols ospfv3 interface eth1 bfd"}, {"set protocols ospfv3 interface eth1 bfd profile kubendt-if-eth1"}}},
 		{"no ospfv3 bfd", d.OSPF6RemoveBFD("eth1"), [][]string{{"delete protocols ospfv3 interface eth1 bfd"}}},
-		{"isis", d.ISISSetBFD("eth2", ""), [][]string{{"delete protocols isis interface eth2 bfd"}, {"set protocols isis interface eth2 bfd"}}},
+		{"isis, a subinterface's profile with no dot", d.ISISSetBFD("eth2.10"), [][]string{{"delete protocols isis interface eth2.10 bfd"}, {"set protocols isis interface eth2.10 bfd"}, {"set protocols isis interface eth2.10 bfd profile kubendt-if-eth2_10"}}},
 		{"no isis bfd", d.ISISRemoveBFD("eth2"), [][]string{{"delete protocols isis interface eth2 bfd"}}},
 		{"a profile, whole", d.BFDSetProfile(capabilities.BFDProfile{Name: "fast", Transmit: 100, Receive: 100, Multiplier: 3}), [][]string{{"delete protocols bfd profile fast"},
 			{"set protocols bfd profile fast interval transmit 100"}, {"set protocols bfd profile fast interval receive 100"}, {"set protocols bfd profile fast interval multiplier 3"}}},
 		{"a profile with one value", d.BFDSetProfile(capabilities.BFDProfile{Name: "fast", Multiplier: 5}), [][]string{{"delete protocols bfd profile fast"}, {"set protocols bfd profile fast interval multiplier 5"}}},
 		{"no profile", d.BFDRemoveProfile("fast"), [][]string{{"delete protocols bfd profile fast"}}},
+		{"an interface's timers, in its own profile", d.BFDSetInterface("eth1", capabilities.BFDTimers{Transmit: 100, Multiplier: 3}), [][]string{{"delete protocols bfd profile kubendt-if-eth1"},
+			{"set protocols bfd profile kubendt-if-eth1 interval transmit 100"}, {"set protocols bfd profile kubendt-if-eth1 interval multiplier 3"}}},
+		{"no timers for an interface: its profile emptied and kept", d.BFDRemoveInterface("eth1"), [][]string{{"delete protocols bfd profile kubendt-if-eth1 interval"}, {"set protocols bfd profile kubendt-if-eth1"}}},
 		{"a neighbour watched on a profile", d.BGPAddNeighbor(capabilities.BGPNeighbor{Address: "10.0.0.2", RemoteAS: 65002, BFD: true, BFDProfile: "fast"})[8:], [][]string{
 			{"delete protocols bgp neighbor 10.0.0.2 bfd"}, {"set protocols bgp neighbor 10.0.0.2 bfd"}, {"set protocols bgp neighbor 10.0.0.2 bfd profile fast"}}},
 		{"a static route watched by bfd", d.AddMonitoredStaticRoute("10.1.0.0/16", "10.0.0.254", "", 0, ""), [][]string{{"delete protocols static route 10.1.0.0/16 next-hop 10.0.0.254"}, {"set protocols static route 10.1.0.0/16 next-hop 10.0.0.254"},

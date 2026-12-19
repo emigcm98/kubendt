@@ -15,10 +15,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Capabilities are listed under families, from interfaces and switching to routing protocols and LAN services: `GET /drivers` gives each capability its `family`, and the Catalog groups by it.
 - IS-IS on the freeRtr router, its actions and its neighbours read.
 - VRRP on the freeRtr router, one group with one shared address on an interface, and its groups read.
+- BFD timers by interface, `bfd_set_interface`, on FRR, VyOS and freeRtr routers, and BFD on the freeRtr router for OSPF, OSPFv3 and IS-IS.
 
 ### Changed
 
 - Each driver's code lives in a folder of its own under `backend/drivers/drivers/`, a Go package with its tests.
+- `ospf_set_bfd`, `ospf6_set_bfd` and `isis_set_bfd` no longer take `bfd_profile`: a protocol's session runs on its interface's timers. Example 8 sets them so.
 
 ## [1.19.0] - 2026-12-17
 

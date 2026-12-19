@@ -18,7 +18,7 @@ type OSPF6Capable interface {
 	OSPF6PassiveInterface(iface string) [][]string
 	OSPF6RemovePassiveInterface(iface string) [][]string
 	OSPF6Redistribute(r Redistribution) [][]string
-	OSPF6SetBFD(iface, profile string) [][]string
+	OSPF6SetBFD(iface string) [][]string
 	OSPF6RemoveBFD(iface string) [][]string
 	OSPF6RemoveRedistribute(source string) [][]string
 	OSPF6OriginateDefault() [][]string
@@ -119,13 +119,12 @@ func init() {
 			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) {
 				return c.OSPF6RemoveMTUIgnore(a.Iface), nil
 			}},
-		actions.Action[OSPF6Capable]{Type: "ospf6_set_bfd", Label: "Watch neighbors with BFD", Params: actions.P(actions.Iface, actions.BFDProfile.Optional()), State: "ospf6_bfd", Key: keyIface,
+		actions.Action[OSPF6Capable]{Type: "ospf6_set_bfd", Label: "Watch neighbors with BFD", Params: actions.P(actions.Iface), State: "ospf6_bfd", Key: keyIface,
 			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) {
-				profile, err := bfdProfileName(a)
-				if err != nil {
+				if err := bfdOnInterface(a); err != nil {
 					return nil, err
 				}
-				return c.OSPF6SetBFD(a.Iface, profile), nil
+				return c.OSPF6SetBFD(a.Iface), nil
 			}},
 		actions.Action[OSPF6Capable]{Type: "ospf6_remove_bfd", Label: "Stop watching with BFD", Params: actions.P(actions.Iface), State: "ospf6_bfd", Key: keyIface, Clears: true,
 			Run: func(c OSPF6Capable, a types.ActionEntry) ([][]string, error) { return c.OSPF6RemoveBFD(a.Iface), nil }},

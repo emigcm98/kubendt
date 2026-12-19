@@ -261,6 +261,14 @@ func (FreeRtrRouterDriver) OSPFRemoveAuthentication(iface, authType string, keyI
 	return freertrOSPF2.on(iface, "no authen-type", "no authen-id", "no password")
 }
 
+func (FreeRtrRouterDriver) OSPFSetBFD(iface string) [][]string {
+	return freertrBFDAsk(iface, freertrOSPF2.process, false)
+}
+
+func (FreeRtrRouterDriver) OSPFRemoveBFD(iface string) [][]string {
+	return freertrOSPF2.on(iface, "no bfd")
+}
+
 // Declined, see freertrDeclined: the actions never reach these.
 func (FreeRtrRouterDriver) OSPFAddNetwork(network, area string) [][]string    { return nil }
 func (FreeRtrRouterDriver) OSPFRemoveNetwork(network, area string) [][]string { return nil }
@@ -270,8 +278,6 @@ func (FreeRtrRouterDriver) OSPFNoPassive(iface string) [][]string             { 
 func (FreeRtrRouterDriver) OSPFRemoveNoPassive(iface string) [][]string       { return nil }
 func (FreeRtrRouterDriver) OSPFMTUIgnore(iface string) [][]string             { return nil }
 func (FreeRtrRouterDriver) OSPFRemoveMTUIgnore(iface string) [][]string       { return nil }
-func (FreeRtrRouterDriver) OSPFSetBFD(iface, profile string) [][]string       { return nil }
-func (FreeRtrRouterDriver) OSPFRemoveBFD(iface string) [][]string             { return nil }
 func (FreeRtrRouterDriver) OSPFAddAreaRange(area, cidr string) [][]string     { return nil }
 func (FreeRtrRouterDriver) OSPFRemoveAreaRange(area, cidr string) [][]string  { return nil }
 
@@ -336,11 +342,17 @@ func (FreeRtrRouterDriver) OSPF6RemoveAreaType(area, areaType string) [][]string
 	return freertrOSPF3.removeAreaType(area, areaType)
 }
 
+func (FreeRtrRouterDriver) OSPF6SetBFD(iface string) [][]string {
+	return freertrBFDAsk(iface, freertrOSPF3.process, true)
+}
+
+func (FreeRtrRouterDriver) OSPF6RemoveBFD(iface string) [][]string {
+	return freertrOSPF3.on(iface, "no bfd")
+}
+
 // Declined, see freertrDeclined: the actions never reach these.
 func (FreeRtrRouterDriver) OSPF6MTUIgnore(iface string) [][]string            { return nil }
 func (FreeRtrRouterDriver) OSPF6RemoveMTUIgnore(iface string) [][]string      { return nil }
-func (FreeRtrRouterDriver) OSPF6SetBFD(iface, profile string) [][]string      { return nil }
-func (FreeRtrRouterDriver) OSPF6RemoveBFD(iface string) [][]string            { return nil }
 func (FreeRtrRouterDriver) OSPF6AddAreaRange(area, cidr string) [][]string    { return nil }
 func (FreeRtrRouterDriver) OSPF6RemoveAreaRange(area, cidr string) [][]string { return nil }
 
@@ -429,7 +441,7 @@ func (o freertrOSPF) reads(a types.ActionEntry) bool {
 	}
 	switch kind {
 	case "add_interface", "remove_interface", "remove_router_id", "originate_default", "remove_originate_default",
-		"set_network_type", "remove_network_type", "set_area_type":
+		"set_network_type", "remove_network_type", "set_area_type", "set_bfd", "remove_bfd":
 		return true
 	case "remove_timers":
 		// Only OSPF for IPv4 has the network types that start on other timers.
@@ -504,6 +516,8 @@ func (o freertrOSPF) fromConfig(cfg freertrConfig, a types.ActionEntry) ([][]str
 		return rows, nil
 	case "remove_interface":
 		return freertrLeave(cfg, o.process, a.Iface), nil
+	case "set_bfd", "remove_bfd":
+		return freertrBFDFromConfig(cfg, a)
 	case "originate_default", "remove_originate_default":
 		set := kind == "originate_default"
 		areas := cfg.areas(o.process)

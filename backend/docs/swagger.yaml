@@ -122,9 +122,9 @@ definitions:
         type: string
       bfd:
         description: |-
-          BFD: a session for an interface's neighbours, a BGP neighbour or the
-          gateway of a static route, the profile its timers come from, and a
-          profile's own values, the intervals in milliseconds.
+          BFD: a session for a BGP neighbour or the gateway of a static route,
+          the profile its timers come from, and the values of a profile or of an
+          interface's timers, the intervals in milliseconds.
         type: boolean
       bfd_profile:
         example: fast

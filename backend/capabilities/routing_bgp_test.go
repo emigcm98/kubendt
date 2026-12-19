@@ -124,7 +124,11 @@ type bfdStub struct {
 
 func (bfdStub) BFDSetProfile(p BFDProfile) [][]string { return [][]string{{p.Name}} }
 func (bfdStub) BFDRemoveProfile(n string) [][]string  { return [][]string{{n}} }
-func (bfdStub) OSPFSetBFD(i, p string) [][]string     { return [][]string{{i, p}} }
+func (bfdStub) OSPFSetBFD(i string) [][]string        { return [][]string{{i}} }
+func (bfdStub) BFDSetInterface(i string, t BFDTimers) [][]string {
+	return [][]string{{i}}
+}
+func (bfdStub) BFDRemoveInterface(i string) [][]string { return [][]string{{i}} }
 func (bfdStub) AddMonitoredStaticRoute(dst, via, dev string, distance int, profile string) [][]string {
 	return [][]string{{"monitored", dst, via, profile}}
 }
@@ -135,20 +139,26 @@ func TestBFDActionChecks(t *testing.T) {
 		action types.ActionEntry
 		want   string
 	}{
-		"a profile":                          {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "fast", TransmitInterval: 100, ReceiveInterval: 100, DetectMultiplier: 3}, ""},
-		"a profile with one value":           {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "slow_1", DetectMultiplier: 5}, ""},
-		"a profile with no name":             {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", TransmitInterval: 100}, "missing required field"},
-		"a profile that says nothing":        {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "fast"}, "needs one of"},
-		"a name with a dot":                  {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "a.b", TransmitInterval: 100}, "bfd_profile takes"},
-		"an interval under 10 ms":            {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "fast", TransmitInterval: 9}, "transmit_interval must be"},
-		"an interval over a minute":          {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "fast", ReceiveInterval: 60001}, "receive_interval must be"},
-		"a multiplier of 1":                  {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "fast", DetectMultiplier: 1}, "detect_multiplier must be"},
-		"removing a profile":                 {bfdStub{}, types.ActionEntry{Type: "bfd_remove_profile", BFDProfile: "fast"}, ""},
-		"ospf with a profile":                {bfdStub{}, types.ActionEntry{Type: "ospf_set_bfd", Iface: "eth1", BFDProfile: "fast"}, ""},
-		"ospf with none":                     {bfdStub{}, types.ActionEntry{Type: "ospf_set_bfd", Iface: "eth1"}, ""},
-		"ospf with a name of two words":      {bfdStub{}, types.ActionEntry{Type: "ospf_set_bfd", Iface: "eth1", BFDProfile: "two words"}, "bfd_profile takes"},
-		"a neighbour with bfd and a profile": {bgpStub{}, types.ActionEntry{Type: "bgp_add_neighbor", Neighbor: "10.0.0.2", RemoteAS: 65001, BFD: true, BFDProfile: "fast"}, ""},
-		"a neighbour with a profile alone":   {bgpStub{}, types.ActionEntry{Type: "bgp_add_neighbor", Neighbor: "10.0.0.2", RemoteAS: 65001, BFDProfile: "fast"}, "bfd_profile needs bfd"},
+		"a profile":                           {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "fast", TransmitInterval: 100, ReceiveInterval: 100, DetectMultiplier: 3}, ""},
+		"a profile with one value":            {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "slow_1", DetectMultiplier: 5}, ""},
+		"a profile with no name":              {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", TransmitInterval: 100}, "missing required field"},
+		"a profile that says nothing":         {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "fast"}, "needs one of"},
+		"a name with a dot":                   {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "a.b", TransmitInterval: 100}, "bfd_profile takes"},
+		"an interval under 10 ms":             {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "fast", TransmitInterval: 9}, "transmit_interval must be"},
+		"an interval over a minute":           {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "fast", ReceiveInterval: 60001}, "receive_interval must be"},
+		"a multiplier of 1":                   {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "fast", DetectMultiplier: 1}, "detect_multiplier must be"},
+		"removing a profile":                  {bfdStub{}, types.ActionEntry{Type: "bfd_remove_profile", BFDProfile: "fast"}, ""},
+		"a profile under an interface's name": {bfdStub{}, types.ActionEntry{Type: "bfd_set_profile", BFDProfile: "kubendt-if-eth1", TransmitInterval: 100}, "holds an interface's timers"},
+		"an interface's timers":               {bfdStub{}, types.ActionEntry{Type: "bfd_set_interface", Iface: "eth1", TransmitInterval: 100, ReceiveInterval: 100, DetectMultiplier: 3}, ""},
+		"an interface's with one value":       {bfdStub{}, types.ActionEntry{Type: "bfd_set_interface", Iface: "eth1", DetectMultiplier: 5}, ""},
+		"an interface's that say nothing":     {bfdStub{}, types.ActionEntry{Type: "bfd_set_interface", Iface: "eth1"}, "needs one of"},
+		"an interface's with no interface":    {bfdStub{}, types.ActionEntry{Type: "bfd_set_interface", TransmitInterval: 100}, "missing required field"},
+		"an interface's under 10 ms":          {bfdStub{}, types.ActionEntry{Type: "bfd_set_interface", Iface: "eth1", ReceiveInterval: 9}, "receive_interval must be"},
+		"removing an interface's":             {bfdStub{}, types.ActionEntry{Type: "bfd_remove_interface", Iface: "eth1"}, ""},
+		"ospf on an interface":                {bfdStub{}, types.ActionEntry{Type: "ospf_set_bfd", Iface: "eth1"}, ""},
+		"ospf with a profile":                 {bfdStub{}, types.ActionEntry{Type: "ospf_set_bfd", Iface: "eth1", BFDProfile: "fast"}, "takes no bfd_profile"},
+		"a neighbour with bfd and a profile":  {bgpStub{}, types.ActionEntry{Type: "bgp_add_neighbor", Neighbor: "10.0.0.2", RemoteAS: 65001, BFD: true, BFDProfile: "fast"}, ""},
+		"a neighbour with a profile alone":    {bgpStub{}, types.ActionEntry{Type: "bgp_add_neighbor", Neighbor: "10.0.0.2", RemoteAS: 65001, BFDProfile: "fast"}, "bfd_profile needs bfd"},
 		"a static route with bfd": {struct {
 			L3Base
 			bfdStub

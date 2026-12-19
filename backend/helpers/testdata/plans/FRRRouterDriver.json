@@ -59,10 +59,22 @@
       ["ip","addr","replace","10.0.10.1/24","dev","eth1.10"]
     ]
   },
+  "bfd_remove_interface": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","bfd","-c","no profile kubendt-if-eth1"]
+    ]
+  },
   "bfd_remove_profile": {
     "executor": "kubectl",
     "commands": [
       ["vtysh","-c","configure terminal","-c","bfd","-c","no profile fast"]
+    ]
+  },
+  "bfd_set_interface": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","bfd","-c","profile kubendt-if-eth1","-c","transmit-interval 100","-c","receive-interval 100","-c","detect-multiplier 3"]
     ]
   },
   "bfd_set_profile": {
@@ -349,7 +361,7 @@
   "isis_set_bfd": {
     "executor": "kubectl",
     "commands": [
-      ["sh","-c","vtysh -c 'show running-config' | awk -v i=eth1 '$0==\"interface \"i{f=1;next} /^exit/{f=0} f \u0026\u0026 / router isis /{m=1} END{exit !m}' || { echo 'eth1 is not in IS-IS'; exit 1; }; vtysh -c 'configure terminal' -c 'interface eth1' -c 'isis bfd' -c 'isis bfd profile fast'"]
+      ["sh","-c","vtysh -c 'show running-config' | awk -v i=eth1 '$0==\"interface \"i{f=1;next} /^exit/{f=0} f \u0026\u0026 / router isis /{m=1} END{exit !m}' || { echo 'eth1 is not in IS-IS'; exit 1; }; vtysh -c 'configure terminal' -c 'interface eth1' -c 'isis bfd' -c 'isis bfd profile kubendt-if-eth1'"]
     ]
   },
   "isis_set_metric": {
@@ -532,7 +544,7 @@
   "ospf6_set_bfd": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ipv6 ospf6 bfd","-c","ipv6 ospf6 bfd profile kubendt.none","-c","no ipv6 ospf6 bfd profile"]
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ipv6 ospf6 bfd","-c","ipv6 ospf6 bfd profile kubendt-if-eth1"]
     ]
   },
   "ospf6_set_cost": {
@@ -736,7 +748,7 @@
   "ospf_set_bfd": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ip ospf bfd","-c","ip ospf bfd profile fast"]
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ip ospf bfd","-c","ip ospf bfd profile kubendt-if-eth1"]
     ]
   },
   "ospf_set_cost": {
