@@ -148,7 +148,7 @@ func init() {
 	rule := actions.P(actions.Chain, actions.RuleNumber, actions.Verdict, actions.Family, actions.InIface, actions.OutIface,
 		actions.SrcCIDR, actions.DstCIDR.Optional(), actions.Protocol.Optional(), actions.DstPort, actions.ConnState)
 	actions.Register[FirewallCapable](
-		actions.Capability{ID: "FirewallCapable", Label: "Firewall", Description: "Numbered filter rules per chain (forward, input, output) and a policy per chain, stateful or not, IPv4 and IPv6."},
+		actions.Capability{ID: "FirewallCapable", Family: actions.FamilySecurity, Label: "Firewall", Description: "Numbered filter rules per chain (forward, input, output) and a policy per chain, stateful or not, IPv4 and IPv6."},
 		actions.Action[FirewallCapable]{Type: "firewall_add_rule", Label: "Add firewall rule", Params: rule, AllowProtectedIface: true, State: "firewall_rule", Key: keyFirewallRule,
 			Run: func(c FirewallCapable, a types.ActionEntry) ([][]string, error) {
 				r, err := firewallRuleOf(a)

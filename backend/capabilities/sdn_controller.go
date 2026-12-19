@@ -46,7 +46,7 @@ func checkControllerConfig(content string) error {
 
 func init() {
 	actions.Register[SDNControllerCapable](
-		actions.Capability{ID: "SDNControllerCapable", Label: "SDN controller", Description: "The configuration an OpenFlow controller runs, from the file manager."},
+		actions.Capability{ID: "SDNControllerCapable", Family: actions.FamilySDN, Label: "SDN controller", Description: "The configuration an OpenFlow controller runs, from the file manager."},
 		actions.Action[SDNControllerCapable]{Type: "controller_apply_config", Label: "Apply controller configuration", Params: actions.P(actions.ConfigFile), State: "controller_config",
 			Run: func(c SDNControllerCapable, a types.ActionEntry) ([][]string, error) {
 				if err := checkControllerConfig(a.FileContent); err != nil {

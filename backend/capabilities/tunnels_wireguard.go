@@ -145,7 +145,7 @@ func keyWGPeer(a types.ActionEntry) string { return a.Iface + " " + a.PublicKey 
 
 func init() {
 	actions.Register[WireGuardCapable](
-		actions.Capability{ID: "WireGuardCapable", Label: "WireGuard", Description: "A node that ends WireGuard tunnels: an interface with its own key and the peers it talks to. A key the node made itself is lost when it restarts, give one to keep it."},
+		actions.Capability{ID: "WireGuardCapable", Family: actions.FamilyTunnels, Label: "WireGuard", Description: "A node that ends WireGuard tunnels: an interface with its own key and the peers it talks to. A key the node made itself is lost when it restarts, give one to keep it."},
 		actions.Action[WireGuardCapable]{Type: "wg_add_interface", Label: "Add interface", Params: actions.P(actions.Iface, actions.PrivateKey, actions.ListenPort, actions.CIDR.Optional()), State: "wg_interface", Key: keyIface, KeepsPlace: true,
 			Run: func(c WireGuardCapable, a types.ActionEntry) ([][]string, error) {
 				i, err := wgInterface(a)

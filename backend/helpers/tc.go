@@ -179,7 +179,7 @@ func buildAddQdiscCommand(iface, qdisc string, handle int, params []string) [][]
 // run through the tc_universal executor (the pod's own tc, or the toolbox).
 func init() {
 	actions.Register[any](
-		actions.Capability{ID: "tc", Label: "Traffic control", Description: "Shaping of an interface: declared on its link where KubeNDT Meshnet carries it, set in the pod's network namespace otherwise."},
+		actions.Capability{ID: "tc", Family: actions.FamilyPlatform, Label: "Traffic control", Description: "Shaping of an interface: declared on its link where KubeNDT Meshnet carries it, set in the pod's network namespace otherwise."},
 		actions.Action[any]{Type: "add_qdisc", Label: "Shape interface", Params: actions.P(actions.Iface, actions.TCParams), Executor: executor.TCUniversalExecutorName, State: "qdisc", Key: func(a types.ActionEntry) string { return a.Iface },
 			Run: func(_ any, a types.ActionEntry) ([][]string, error) {
 				commands, err := buildShapingCommands(a.Iface, a.TCParams)

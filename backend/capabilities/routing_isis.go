@@ -112,7 +112,7 @@ func init() {
 	onInterface := []string{"isis_passive", "isis_metric", "isis_network_type", "isis_timers", "isis_auth", "isis_bfd"}
 	level12 := []string{"level-1", "level-2"}
 	actions.Register[ISISCapable](
-		actions.Capability{ID: "ISISCapable", Label: "IS-IS Routing", Description: "One IS-IS process per router: its NET and level, the interfaces that join it for IPv4, IPv6 or both, and what it redistributes."},
+		actions.Capability{ID: "ISISCapable", Family: actions.FamilyRouting, Label: "IS-IS Routing", Description: "One IS-IS process per router: its NET and level, the interfaces that join it for IPv4, IPv6 or both, and what it redistributes."},
 		actions.Action[ISISCapable]{Type: "isis_set_router", Label: "Run IS-IS", Params: actions.P(actions.NET, actions.Level), State: "isis_router", KeepsPlace: true,
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {
 				net, err := isisNET(a)

@@ -67,7 +67,7 @@ func checkFlowText(flow string) error {
 
 func init() {
 	actions.Register[OpenFlowCapable](
-		actions.Capability{ID: "OpenFlowCapable", Label: "OpenFlow", Description: "The controller of a bridge, its fail mode and flows installed by hand."},
+		actions.Capability{ID: "OpenFlowCapable", Family: actions.FamilySDN, Label: "OpenFlow", Description: "The controller of a bridge, its fail mode and flows installed by hand."},
 		actions.Action[OpenFlowCapable]{Type: "set_controller", Label: "Set controller", Params: actions.P(actions.Bridge, actions.Controller, actions.Protocols), State: "openflow_controller", Key: keyBridge,
 			Run: func(c OpenFlowCapable, a types.ActionEntry) ([][]string, error) {
 				targets := ControllerTargets(a.Controller)

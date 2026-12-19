@@ -45,7 +45,7 @@ func NormalizeCustomCommand(raw json.RawMessage) ([]string, error) {
 // one). It runs every time it is asked for, and never counts as a duplicate.
 func init() {
 	actions.Register[any](
-		actions.Capability{ID: "custom", Label: "Custom command", Description: "A command run as given, outside the driver."},
+		actions.Capability{ID: "custom", Family: actions.FamilyPlatform, Label: "Custom command", Description: "A command run as given, outside the driver."},
 		actions.Action[any]{Type: "custom", Label: "Run a command", Params: actions.P(actions.Command, actions.Executor),
 			Executor: executor.DefaultExecutorName, ExecutorFromRequest: true, Repeatable: true,
 			Run: func(_ any, a types.ActionEntry) ([][]string, error) {

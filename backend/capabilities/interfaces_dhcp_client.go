@@ -18,7 +18,7 @@ type DHCPClientCapable interface {
 
 func init() {
 	actions.Register[DHCPClientCapable](
-		actions.Capability{ID: "DHCPClientCapable", Label: "DHCP client", Description: "A node that takes the address of an interface from a DHCP server, with the gateway and the resolvers the server names, and renews it while it runs."},
+		actions.Capability{ID: "DHCPClientCapable", Family: actions.FamilyInterfaces, Label: "DHCP client", Description: "A node that takes the address of an interface from a DHCP server, with the gateway and the resolvers the server names, and renews it while it runs."},
 		actions.Action[DHCPClientCapable]{Type: "dhcp_client_enable", Label: "Enable", Params: actions.P(actions.Iface, actions.Hostname.Optional()), State: "dhcp_client", Key: keyIface,
 			Run: func(c DHCPClientCapable, a types.ActionEntry) ([][]string, error) {
 				if a.Hostname != "" && !hostLabelRe.MatchString(a.Hostname) {

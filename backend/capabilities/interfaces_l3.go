@@ -64,7 +64,7 @@ func notTheDefaultRoute(a types.ActionEntry) error {
 
 func init() {
 	actions.Register[L3Capable](
-		actions.Capability{ID: "L3Capable", Label: "Level 3: IP addressing", Description: "Management of addressing and routes."},
+		actions.Capability{ID: "L3Capable", Family: actions.FamilyInterfaces, Label: "Level 3: IP addressing", Description: "Management of addressing and routes."},
 		actions.Action[L3Capable]{Type: "set_ip", Label: "Add IP address", Params: actions.P(actions.Iface, actions.CIDR), State: "address", Key: keyAddress,
 			Run: func(c L3Capable, a types.ActionEntry) ([][]string, error) { return c.SetIP(a.Iface, a.CIDR), nil }},
 		actions.Action[L3Capable]{Type: "replace_ip", Label: "Replace IP address", Params: actions.P(actions.Iface, actions.CIDR), State: "address", Key: keyAddress,

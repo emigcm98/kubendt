@@ -1,5 +1,13 @@
 import { capabilityIndex, groupCapabilities, groupDrivers, sampleText } from './capabilityIndex';
 
+const families = [
+  { id: 'interfaces', label: 'Interfaces and addressing' },
+  { id: 'switching', label: 'Switching' },
+  { id: 'routing', label: 'Routing protocols' },
+  { id: 'platform', label: 'On every node' },
+];
+const [interfaces, switching, routing, platform] = families;
+
 const setIP = (commands) => ({
   name: 'set_ip',
   label: 'Add IP address',
@@ -9,6 +17,7 @@ const setIP = (commands) => ({
 
 const l3 = (commands, inspections = []) => ({
   id: 'L3Capable',
+  family: interfaces,
   label: 'Level 3: IP addressing',
   description: 'Addresses and routes.',
   methods: [setIP(commands)],
@@ -16,9 +25,21 @@ const l3 = (commands, inspections = []) => ({
 });
 
 const routes = { id: 'routes', label: 'Routing table', columns: [{ name: 'dst', label: 'To' }] };
-const custom = { id: 'custom', label: 'Custom command', methods: [], universal: true };
-const bgp = { id: 'BGPCapable', label: 'BGP Routing', methods: [], inspections: [] };
-const vlan = { id: 'VLANCapable', label: 'VLANs', methods: [], inspections: [] };
+const custom = {
+  id: 'custom',
+  family: platform,
+  label: 'Custom command',
+  methods: [],
+  universal: true,
+};
+const bgp = {
+  id: 'BGPCapable',
+  family: routing,
+  label: 'BGP Routing',
+  methods: [],
+  inspections: [],
+};
+const vlan = { id: 'VLANCapable', family: switching, label: 'VLANs', methods: [], inspections: [] };
 
 const drivers = [
   { name: 'VyOSRouterDriver', type: 'router', capabilities: [l3(['set address']), bgp, custom] },
@@ -90,26 +111,36 @@ describe('capabilityIndex', () => {
 });
 
 describe('groupCapabilities', () => {
-  test('by the node types that implement them, the widest first, the platform last', () => {
-    const groups = groupCapabilities(capabilityIndex(drivers));
+  test('by family in the order the API lists them, the empty ones left out', () => {
+    const groups = groupCapabilities(capabilityIndex(drivers), [
+      ...families,
+      { id: 'tunnels', label: 'VPN and tunnels' },
+    ]);
     expect(groups.map((g) => [g.title, g.capabilities.map((c) => c.id)])).toEqual([
-      ['Routers, switches and hosts', ['L3Capable']],
-      ['Routers', ['BGPCapable']],
-      ['Switches', ['VLANCapable']],
+      ['Interfaces and addressing', ['L3Capable']],
+      ['Switching', ['VLANCapable']],
+      ['Routing protocols', ['BGPCapable']],
       ['On every node', ['custom']],
     ]);
   });
 
-  test('a group of two types reads as a pair, and its capabilities go by label', () => {
-    const pair = (id, label) => ({
-      id,
-      label,
-      universal: false,
-      drivers: [{ type: 'switch' }, { type: 'router' }],
-    });
-    const [group] = groupCapabilities([pair('b', 'VLANs'), pair('a', 'Spanning tree')]);
-    expect(group.title).toBe('Routers and switches');
+  test('inside a family by label, and what names no family goes last', () => {
+    const cap = (id, label, family) => ({ id, label, family });
+    const [group, other] = groupCapabilities(
+      [cap('b', 'VLANs', switching), cap('x', 'Unfiled'), cap('a', 'Spanning tree', switching)],
+      families
+    );
+    expect(group.title).toBe('Switching');
     expect(group.capabilities.map((c) => c.id)).toEqual(['a', 'b']);
+    expect([other.title, other.capabilities.map((c) => c.id)]).toEqual(['Other', ['x']]);
+  });
+
+  test('a family the list does not name still gets its group', () => {
+    const groups = groupCapabilities(
+      [{ id: 'w', label: 'WireGuard', family: { id: 'tunnels', label: 'VPN and tunnels' } }],
+      []
+    );
+    expect(groups.map((g) => g.title)).toEqual(['VPN and tunnels']);
   });
 });
 

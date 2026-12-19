@@ -318,7 +318,7 @@ View live at: http://localhost:8080/swagger/index.html
 
 ### Adding a Custom Capability
 
-1. Define the interface and declare its actions in `backend/capabilities/your_capability.go`: one `actions.Action` per action with its type, label, params and the method it calls
+1. Define the interface and declare its actions in `backend/capabilities/<family>_your_capability.go`, with the family it is listed under (`actions.FamilyRouting`, `actions.FamilySwitching`, ...): one `actions.Action` per action with its type, label, params and the method it calls
 2. Create a base implementation for reuse across drivers
 3. Add a sample of each action to `backend/helpers/action_samples.json` and regenerate the expected plans with `go test ./helpers -run TestActionPlans -update`
 4. Use it in network configuration via POST `/network/configure`. Dispatch, validation and `GET /drivers` follow from the declaration

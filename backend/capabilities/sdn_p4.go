@@ -112,7 +112,7 @@ func keyTableEntry(a types.ActionEntry) string {
 
 func init() {
 	actions.Register[P4Capable](
-		actions.Capability{ID: "P4Capable", Label: "P4", Description: "The program a BMv2 switch runs and the entries of its tables."},
+		actions.Capability{ID: "P4Capable", Family: actions.FamilySDN, Label: "P4", Description: "The program a BMv2 switch runs and the entries of its tables."},
 		actions.Action[P4Capable]{Type: "load_program", Label: "Load program", Params: actions.P(actions.ConfigFile), State: "p4_program", ClearsAlso: []string{"p4_table_entry", "p4_table_default"},
 			Run: func(c P4Capable, a types.ActionEntry) ([][]string, error) {
 				if err := checkP4Program(a.FileContent); err != nil {

@@ -4799,6 +4799,9 @@ const docTemplate = `{
                     "type": "string",
                     "example": "Management of addressing and routes."
                 },
+                "family": {
+                    "$ref": "#/definitions/types.CapabilityFamilyEntry"
+                },
                 "id": {
                     "type": "string",
                     "example": "L3Capable"
@@ -4812,6 +4815,19 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/types.DriverMethodEntry"
                     }
+                }
+            }
+        },
+        "types.CapabilityFamilyEntry": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "example": "interfaces"
+                },
+                "label": {
+                    "type": "string",
+                    "example": "Interfaces and addressing"
                 }
             }
         },
@@ -5572,6 +5588,13 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/types.DriverInfo"
+                    }
+                },
+                "families": {
+                    "description": "The families capabilities are listed under, in listing order.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.CapabilityFamilyEntry"
                     }
                 }
             }

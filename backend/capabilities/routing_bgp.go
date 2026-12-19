@@ -245,7 +245,7 @@ func init() {
 		}
 	}
 	actions.Register[BGPCapable](
-		actions.Capability{ID: "BGPCapable", Label: "BGP Routing", Description: "One BGP process per router: its AS, its neighbours with their policy and the prefixes it announces, IPv4 and IPv6 by the address."},
+		actions.Capability{ID: "BGPCapable", Family: actions.FamilyRouting, Label: "BGP Routing", Description: "One BGP process per router: its AS, its neighbours with their policy and the prefixes it announces, IPv4 and IPv6 by the address."},
 		actions.Action[BGPCapable]{Type: "bgp_set_router", Label: "Run BGP in an AS", Params: actions.P(actions.AS, actions.RouterID.Optional()), State: "bgp_router", KeepsPlace: true,
 			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) {
 				if err := bgpAS(a, "as", a.AS); err != nil {

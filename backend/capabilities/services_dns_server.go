@@ -74,7 +74,7 @@ func keyDNSHost(a types.ActionEntry) string { return strings.ToLower(a.Hostname)
 
 func init() {
 	actions.Register[DNSServerCapable](
-		actions.Capability{ID: "DNSServerCapable", Label: "DNS server", Description: "A node that answers names for its LANs: the ones it is given, the hosts its DHCP server named, and the rest by asking the servers upstream."},
+		actions.Capability{ID: "DNSServerCapable", Family: actions.FamilyServices, Label: "DNS server", Description: "A node that answers names for its LANs: the ones it is given, the hosts its DHCP server named, and the rest by asking the servers upstream."},
 		actions.Action[DNSServerCapable]{Type: "dns_set_server", Label: "Set server", Params: actions.P(actions.Addresses, actions.Prefixes, actions.DNSServers.Optional()), State: "dns_server",
 			Run: func(c DNSServerCapable, a types.ActionEntry) ([][]string, error) {
 				s, err := dnsServer(a)

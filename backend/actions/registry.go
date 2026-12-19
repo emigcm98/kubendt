@@ -17,6 +17,7 @@ import (
 // GET /drivers shows and what an error names when a driver lacks it.
 type Capability struct {
 	ID          string
+	Family      CapabilityFamily
 	Label       string
 	Description string
 }
@@ -285,7 +286,8 @@ func Types() []string {
 }
 
 // ForDriver returns the capabilities the driver implements with their
-// actions, sorted by ID. Universal capabilities match every driver.
+// actions, by family and then by ID. Universal capabilities match every
+// driver.
 func ForDriver(driver any) []CapabilityActions {
 	mu.RLock()
 	defer mu.RUnlock()
@@ -303,7 +305,12 @@ func ForDriver(driver any) []CapabilityActions {
 			out = append(out, ca)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	sort.Slice(out, func(i, j int) bool {
+		if a, b := familyRank(out[i].Family), familyRank(out[j].Family); a != b {
+			return a < b
+		}
+		return out[i].ID < out[j].ID
+	})
 	return out
 }
 

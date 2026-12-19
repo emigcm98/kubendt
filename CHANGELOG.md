@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - OSPFv3 on the freeRtr router, its actions and its reads.
 - OSPF interface by interface on FRR and VyOS routers: `ospf_add_interface` and `ospf_passive_interface`, with their removals, next to the network statements. Examples 6 and 7 use them.
 - OSPF on the freeRtr router, interface by interface, with its reads.
+- Capabilities are listed under families, from interfaces and switching to routing protocols and LAN services: `GET /drivers` gives each capability its `family`, and the Catalog groups by it.
 
 ### Changed
 

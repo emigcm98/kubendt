@@ -77,7 +77,7 @@ func keyRAInterface(a types.ActionEntry) string { return a.Iface }
 
 func init() {
 	actions.Register[RouterAdvertCapable](
-		actions.Capability{ID: "RouterAdvertCapable", Label: "IPv6 router advertisements", Description: "A router that says so on a LAN: its hosts take it as their IPv6 gateway and make an address in each prefix it advertises, with nothing set on them."},
+		actions.Capability{ID: "RouterAdvertCapable", Family: actions.FamilyServices, Label: "IPv6 router advertisements", Description: "A router that says so on a LAN: its hosts take it as their IPv6 gateway and make an address in each prefix it advertises, with nothing set on them."},
 		actions.Action[RouterAdvertCapable]{Type: "ra_add_interface", Label: "Advertise on an interface", Params: actions.P(actions.Iface, actions.Prefixes, actions.Interval, actions.Lifetime), State: "ra_interface", Key: keyRAInterface,
 			Run: func(c RouterAdvertCapable, a types.ActionEntry) ([][]string, error) {
 				ra, err := routerAdvert(a)

@@ -52,7 +52,7 @@ func ripTimers(a types.ActionEntry) (*types.RIPTimers, error) {
 
 func init() {
 	actions.Register[RIPCapable](
-		actions.Capability{ID: "RIPCapable", Label: "RIP Routing", Description: "RIPv2 and RIPng, the family picked by the prefix or the family field."},
+		actions.Capability{ID: "RIPCapable", Family: actions.FamilyRouting, Label: "RIP Routing", Description: "RIPv2 and RIPng, the family picked by the prefix or the family field."},
 		actions.Action[RIPCapable]{Type: "rip_add_network", Label: "Advertise network", Params: actions.P(actions.CIDR), State: "rip_network", Key: keyCIDR,
 			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
 				return c.RIPAddNetwork(a.CIDR, IsIPv6(a.CIDR)), nil

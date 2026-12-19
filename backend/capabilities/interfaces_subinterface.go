@@ -23,7 +23,7 @@ func keySubinterface(a types.ActionEntry) string { return SubinterfaceName(a.Ifa
 
 func init() {
 	actions.Register[SubinterfaceCapable](
-		actions.Capability{ID: "SubinterfaceCapable", Label: "VLAN subinterfaces", Description: "802.1Q subinterfaces on an interface, the router on a stick."},
+		actions.Capability{ID: "SubinterfaceCapable", Family: actions.FamilyInterfaces, Label: "VLAN subinterfaces", Description: "802.1Q subinterfaces on an interface, the router on a stick."},
 		actions.Action[SubinterfaceCapable]{Type: "add_vlan_subinterface", Label: "Add VLAN subinterface", Params: actions.P(actions.Iface, actions.VLAN, actions.CIDR.Optional()), State: "subinterface", Key: keySubinterface, Accumulates: true,
 			Run: func(c SubinterfaceCapable, a types.ActionEntry) ([][]string, error) {
 				if err := checkVLAN("vlan", a.VLAN); err != nil {

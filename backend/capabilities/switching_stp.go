@@ -29,7 +29,7 @@ type STPInspector interface {
 
 func init() {
 	actions.Register[STPCapable](
-		actions.Capability{ID: "STPCapable", Label: "Spanning tree", Description: "STP or RSTP on a bridge, its priority, and the cost and priority of its ports."},
+		actions.Capability{ID: "STPCapable", Family: actions.FamilySwitching, Label: "Spanning tree", Description: "STP or RSTP on a bridge, its priority, and the cost and priority of its ports."},
 		actions.Action[STPCapable]{Type: "stp_enable", Label: "Enable spanning tree", Params: actions.P(actions.Bridge, actions.Mode), State: "stp", Key: keyBridge,
 			Run: func(c STPCapable, a types.ActionEntry) ([][]string, error) {
 				modes := c.STPModes()

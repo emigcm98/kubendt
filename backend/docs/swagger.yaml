@@ -646,6 +646,8 @@ definitions:
       description:
         example: Management of addressing and routes.
         type: string
+      family:
+        $ref: '#/definitions/types.CapabilityFamilyEntry'
       id:
         example: L3Capable
         type: string
@@ -656,6 +658,15 @@ definitions:
         items:
           $ref: '#/definitions/types.DriverMethodEntry'
         type: array
+    type: object
+  types.CapabilityFamilyEntry:
+    properties:
+      id:
+        example: interfaces
+        type: string
+      label:
+        example: Interfaces and addressing
+        type: string
     type: object
   types.ChangePasswordRequest:
     properties:
@@ -1206,6 +1217,11 @@ definitions:
       drivers:
         items:
           $ref: '#/definitions/types.DriverInfo'
+        type: array
+      families:
+        description: The families capabilities are listed under, in listing order.
+        items:
+          $ref: '#/definitions/types.CapabilityFamilyEntry'
         type: array
     type: object
   types.ErrorResponse:

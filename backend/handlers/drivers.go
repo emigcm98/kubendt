@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"kubendt/actions"
 	helpers "kubendt/helpers"
 	"kubendt/types"
 
@@ -33,8 +34,15 @@ type ActionExampleInfo struct {
 	Commands []string       `json:"commands"`
 }
 
+// FamilyInfo is the family a capability is listed under.
+type FamilyInfo struct {
+	ID    string `json:"id" example:"routing"`
+	Label string `json:"label" example:"Routing protocols"`
+}
+
 type CapabilityInfo struct {
 	ID          string                 `json:"id"`
+	Family      FamilyInfo             `json:"family"`
 	Label       string                 `json:"label"`
 	Description string                 `json:"description"`
 	Methods     []MethodInfo           `json:"methods"`
@@ -155,6 +163,7 @@ func driverCapsToResponse(d helpers.DriverCaps) DriverWithCapabilities {
 		universal := len(cd.Actions) > 0 && cd.Actions[0].Universal
 		caps = append(caps, CapabilityInfo{
 			ID:          cd.ID,
+			Family:      FamilyInfo{ID: cd.Family.ID, Label: cd.Family.Label},
 			Label:       cd.Label,
 			Description: cd.Description,
 			Methods:     methods,
@@ -197,7 +206,8 @@ func driverCapsToResponse(d helpers.DriverCaps) DriverWithCapabilities {
 	}
 }
 
-// GET /drivers/: every driver with its capabilities.
+// GET /drivers/: every driver with its capabilities, and the families the
+// capabilities are listed under, in the order a listing shows them.
 func GetDrivers(c *gin.Context) {
 	all, err := helpers.ListAllDriversCaps()
 	if err != nil {
@@ -210,7 +220,11 @@ func GetDrivers(c *gin.Context) {
 		resp = append(resp, driverCapsToResponse(d))
 	}
 
-	c.JSON(http.StatusOK, gin.H{"drivers": resp})
+	families := make([]FamilyInfo, 0, len(actions.Families))
+	for _, f := range actions.Families {
+		families = append(families, FamilyInfo{ID: f.ID, Label: f.Label})
+	}
+	c.JSON(http.StatusOK, gin.H{"drivers": resp, "families": families})
 }
 
 // GET /drivers/:driver  -> full driver info (same per-item shape as GET /drivers/).

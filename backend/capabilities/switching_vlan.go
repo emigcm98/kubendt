@@ -26,7 +26,7 @@ func checkVLAN(name string, id int) error {
 
 func init() {
 	actions.Register[VLANCapable](
-		actions.Capability{ID: "VLANCapable", Label: "VLANs", Description: "Access and trunk ports on a bridge."},
+		actions.Capability{ID: "VLANCapable", Family: actions.FamilySwitching, Label: "VLANs", Description: "Access and trunk ports on a bridge."},
 		actions.Action[VLANCapable]{Type: "vlan_set_access", Label: "Set access port", Params: actions.P(actions.Iface, actions.VLAN), State: "vlan_port", Key: keyIface, BridgePort: true,
 			Run: func(c VLANCapable, a types.ActionEntry) ([][]string, error) {
 				if err := checkVLAN("vlan", a.VLAN); err != nil {

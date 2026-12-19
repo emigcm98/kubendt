@@ -94,7 +94,7 @@ func keyBFDProfile(a types.ActionEntry) string { return a.BFDProfile }
 
 func init() {
 	actions.Register[BFDCapable](
-		actions.Capability{ID: "BFDCapable", Label: "BFD", Description: "Sessions that notice in a second a neighbour that stopped answering: asked for on an OSPF, OSPFv3 or IS-IS interface, a BGP neighbour or a static route, with the profiles their timers come from."},
+		actions.Capability{ID: "BFDCapable", Family: actions.FamilyRouting, Label: "BFD", Description: "Sessions that notice in a second a neighbour that stopped answering: asked for on an OSPF, OSPFv3 or IS-IS interface, a BGP neighbour or a static route, with the profiles their timers come from."},
 		actions.Action[BFDCapable]{Type: "bfd_set_profile", Label: "Set profile", Params: actions.P(actions.BFDProfile, actions.TransmitIval, actions.ReceiveIval, actions.DetectMult), State: "bfd_profile", Key: keyBFDProfile,
 			Run: func(c BFDCapable, a types.ActionEntry) ([][]string, error) {
 				p, err := bfdProfile(a)
