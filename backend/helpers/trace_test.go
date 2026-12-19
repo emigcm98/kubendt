@@ -417,3 +417,17 @@ func TestAddressHolder(t *testing.T) {
 		t.Errorf("held by none: got %+v, want r1", got)
 	}
 }
+
+// A router whose driver reads its interfaces gives the trace its addresses
+// by that read: every one of an interface, masks off.
+func TestEntryAddresses(t *testing.T) {
+	got := entryAddresses([]map[string]string{
+		{"interface": "lo", "addresses": "10.255.0.1/32"},
+		{"interface": "eth1", "addresses": "10.60.0.2/24,FD00:60::2/64,10.60.0.254/32,fe80::1/64"},
+		{"interface": "eth2"},
+	})
+	want := map[string]string{"10.255.0.1": "lo", "10.60.0.2": "eth1", "fd00:60::2": "eth1", "10.60.0.254": "eth1"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}

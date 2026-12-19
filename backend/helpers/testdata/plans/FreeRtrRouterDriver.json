@@ -631,8 +631,18 @@
   "vlan_clear_port": { "unsupported": true },
   "vlan_set_access": { "unsupported": true },
   "vlan_set_trunk": { "unsupported": true },
-  "vrrp_add_group": { "unsupported": true },
-  "vrrp_remove_group": { "unsupported": true },
+  "vrrp_add_group": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / ipv4 vrrp address 10.0.1.254 / ipv4 vrrp group 10 / ipv4 vrrp version 2 / ipv4 vrrp timer 2000 6000 / ipv4 vrrp priority 200"]
+    ]
+  },
+  "vrrp_remove_group": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / no ipv4 vrrp address"]
+    ]
+  },
   "wg_add_interface": { "unsupported": true },
   "wg_add_peer": { "unsupported": true },
   "wg_remove_interface": { "unsupported": true },

@@ -57,6 +57,19 @@ func freertrInProcess(process string, lines ...string) []string {
 	return freertrRow(append([]string{process, "vrf " + freertrVRF}, lines...)...)
 }
 
+// freertrLeave takes an interface out of a process, with nothing to send
+// when it is not in: the router refuses that, and an interface is out of
+// its processes once its address goes.
+func freertrLeave(cfg freertrConfig, process, iface string) [][]string {
+	block, _ := cfg.iface(iface)
+	for _, l := range block {
+		if l == process+" enable" {
+			return freertrIn(iface, "no "+process+" enable")
+		}
+	}
+	return nil
+}
+
 // freertrArea is an area as freeRtr takes it, a number: 5 for 0.0.0.5.
 func freertrArea(area string) string {
 	area = strings.TrimSpace(area)
@@ -415,7 +428,7 @@ func (o freertrOSPF) reads(a types.ActionEntry) bool {
 		return false
 	}
 	switch kind {
-	case "add_interface", "remove_router_id", "originate_default", "remove_originate_default",
+	case "add_interface", "remove_interface", "remove_router_id", "originate_default", "remove_originate_default",
 		"set_network_type", "remove_network_type", "set_area_type":
 		return true
 	case "remove_timers":
@@ -489,6 +502,8 @@ func (o freertrOSPF) fromConfig(cfg freertrConfig, a types.ActionEntry) ([][]str
 			rows = append(rows, o.on(a.Iface, "area "+area)...)
 		}
 		return rows, nil
+	case "remove_interface":
+		return freertrLeave(cfg, o.process, a.Iface), nil
 	case "originate_default", "remove_originate_default":
 		set := kind == "originate_default"
 		areas := cfg.areas(o.process)

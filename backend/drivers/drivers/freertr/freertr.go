@@ -678,7 +678,7 @@ func (FreeRtrRouterDriver) ReadsNode(a types.ActionEntry) bool {
 	case "set_dns":
 		return len(a.DNSSearch) > 1
 	}
-	return freertrOSPF2.reads(a) || freertrOSPF3.reads(a) || freertrISISReads(a)
+	return freertrOSPF2.reads(a) || freertrOSPF3.reads(a) || freertrISISReads(a) || freertrVRRPReads(a)
 }
 
 // freertrRefusal is why freeRtr cannot do what an action asks whatever it
@@ -693,7 +693,10 @@ func freertrRefusal(a types.ActionEntry) error {
 	if err := freertrOSPF3.refusal(a); err != nil {
 		return err
 	}
-	return freertrISISRefusal(a)
+	if err := freertrISISRefusal(a); err != nil {
+		return err
+	}
+	return freertrVRRPRefusal(a)
 }
 
 // CommandsFromNode builds, from the router's config, the actions whose lines
@@ -717,6 +720,9 @@ func freertrFromConfig(cfg freertrConfig, a types.ActionEntry) ([][]string, erro
 	}
 	if strings.HasPrefix(a.Type, "isis_") {
 		return freertrISISFromConfig(cfg, a)
+	}
+	if freertrVRRPReads(a) {
+		return freertrVRRPFromConfig(cfg, a)
 	}
 	switch a.Type {
 	case "set_ip", "replace_ip", "remove_ip", "add_loopback":
@@ -1011,12 +1017,26 @@ func freertrIfaceEntries(cfg freertrConfig) []map[string]string {
 	return out
 }
 
+// The address of a VRRP group is among an interface's while the router
+// holds it, as a host's, the way the group's own interface has it on Linux.
 func (FreeRtrRouterDriver) GetEffectiveInterfaces(namespace, pod string) ([]map[string]string, error) {
 	cfg, err := freertrFetchConfig(namespace, pod)
 	if err != nil {
 		return nil, err
 	}
-	return freertrIfaceEntries(cfg), nil
+	entries := freertrIfaceEntries(cfg)
+	for _, e := range entries {
+		_, shared := freertrVRRPHeld(cfg.blocks["interface "+e["guestInterface"]])
+		if shared == "" {
+			continue
+		}
+		shown, err := freertrRead(namespace, pod, "show ipv4 interface "+e["guestInterface"])
+		if err != nil || freertrVRRPState(shown, shared) != "Master" {
+			continue
+		}
+		e["addresses"] = strings.TrimPrefix(e["addresses"]+","+shared+"/32", ",")
+	}
+	return entries, nil
 }
 
 func (d FreeRtrRouterDriver) GetEffectiveInterface(namespace, pod, podInterface string) (map[string]string, error) {

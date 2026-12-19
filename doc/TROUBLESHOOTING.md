@@ -75,6 +75,10 @@ The command behind the action needs a program the image does not ship and the to
 
 The router's API takes a request line by line and answers which lines it did not take, with its own reason. The action fails with them and the lines before and after the refused one stay applied, since the router has no commit to take back. The node's CLI shell shows what it holds: every interface is in the vrf `v1` (`show ipv4 route v1`, `show running-config`), `eth1` is its `ethernet1`, `lo` its `loopback0` and an added loopback `dum0` its `loopback1`.
 
+## A freeRtr interface is out of OSPF or IS-IS, or lost its VRRP group, after its address was removed
+
+freeRtr takes what runs on an interface away with the interface's own address of that family: OSPF, IS-IS and a VRRP group go with the IPv4 one, OSPFv3 with the IPv6 one. An address that gets another mask keeps them, the driver puts them back behind it. One that is removed does not, and the history still holds them, so the same action sent again is taken as applied. Once the interface has an address again, remove each and add it again: `ospf_remove_interface` then `ospf_add_interface`, the same for IS-IS, `vrrp_remove_group` then `vrrp_add_group`, and the settings the interface had after them.
+
 ## OSPF on a freeRtr router
 
 freeRtr runs OSPF, for IPv4 and OSPFv3, interface by interface. It has no network statement and no passive by default, so on it `ospf_add_network`, `ospf_passive_default` and `ospf_no_passive` are not offered: an interface joins with `ospf_add_interface` and is made passive with `ospf_passive_interface`, which FRR and VyOS take too.
@@ -91,6 +95,12 @@ With no level `isis_set_router` leaves the process at freeRtr's own, level 2, wh
 
 Two things do not work, both freeRtr's own. An FRR or a VyOS neighbour takes no IPv6 route through a freeRtr, whose hello carries the interface's own IPv6 address where they want a link-local one: IPv6 by IS-IS works between freeRtr routers only. And an md5 key on a broadcast link is not taken, between two freeRtr either: it holds on a point to point link (`isis_set_network_type`), and a plain key holds on both.
 
+## VRRP on a freeRtr router
+
+freeRtr runs a VRRP group on the interface itself, one on an interface and with one address in it, so a second group, a second address and a group on an interface with no IPv4 address are refused. The router of the highest priority always takes the address back, there is no `no_preempt`.
+
+A freeRtr shares a group with FRR and VyOS routers, in version 2, and **VRRP groups** reads `Down` for a group whose interface is shut down. Two things differ on the wire, both freeRtr's own. Every freeRtr of a group advertises, the ones that wait too, each from its interface's own MAC. And one that takes the address back from a router still on the LAN may leave the switch sending to that router, which forwards, until an ARP moves it: for some seconds, minutes at most, a trace goes through the router that held the address before.
+
 ## An OSPF action fails with "Please remove all network commands first"
 
 FRR and VyOS take OSPF by network statement (`ospf_add_network`) or interface by interface (`ospf_add_interface`), one way at a time in a router: the second is refused in the router's own words, the other way round too ("Please remove all ip ospf area x.x.x.x commands first" on FRR, "Cannot use OSPF interface area and area network configuration at the same time" on VyOS). Remove the ones of the first way and send the others. `ospf_passive_default` and `ospf_passive_interface` go with both.
@@ -101,7 +111,7 @@ The capability behind the action needs a daemon the FRR image starts only when i
 
 ## Two routers hold the address of a VRRP group at once
 
-Each reads `Master` in its **VRRP groups** because it does not hear the other. Either the advertisements do not cross, the switch between them has no bridge with both ports, one of its ports is down or the link is shaped to a loss of 100%, or they are not taken: the routers of a group need the same `vrid` and the same `interval`, since version 2, the one FRR and VyOS routers speak here, drops an advertisement sent at another interval. A group made by hand in the router's own CLI in version 3 does not agree with one made by `vrrp_add_group` either.
+Each reads `Master` in its **VRRP groups** because it does not hear the other. Either the advertisements do not cross, the switch between them has no bridge with both ports, one of its ports is down or the link is shaped to a loss of 100%, or they are not taken: the routers of a group need the same `vrid` and the same `interval`, since version 2, the one FRR, VyOS and freeRtr routers speak here, drops an advertisement sent at another interval. A group made by hand in the router's own CLI in version 3 does not agree with one made by `vrrp_add_group` either.
 
 `vrrp_add_group` on an FRR router fails with "no interface for the group could be made" when the worker's kernel has no `macvlan` module to load: the group answers from a macvlan on its interface, with the group's MAC. `modprobe macvlan` on the worker, and send the action again.
 

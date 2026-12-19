@@ -70,9 +70,12 @@ func podAddresses(pod *v1.Pod) map[string]string {
 	var err error
 	if IsGuest(pod.Labels) {
 		drv, derr := GetDriverForListedPod(pod)
-		gp, ok := drv.(drivers_meta.GuestToolProvider)
-		if derr != nil || !ok {
+		if derr != nil {
 			return map[string]string{}
+		}
+		gp, ok := drv.(drivers_meta.GuestToolProvider)
+		if !ok {
+			return driverAddresses(drv, pod)
 		}
 		stdout, _, err = ExecInPod(pod.Namespace, pod.Name, append(gp.GuestWrapper(), argv...))
 	} else {
@@ -82,6 +85,36 @@ func podAddresses(pod *v1.Pod) map[string]string {
 		return map[string]string{}
 	}
 	return parsePodAddresses(stdout)
+}
+
+// driverAddresses asks the driver of a router with no tools to run in its
+// dataplane, a freeRtr, for the addresses its own read of the interfaces has.
+func driverAddresses(drv any, pod *v1.Pod) map[string]string {
+	inspector, reads := drv.(drivers_meta.EffectiveInterfaceInspector)
+	if _, routes := drv.(capabilities.L3Capable); !reads || !routes {
+		return map[string]string{}
+	}
+	entries, err := inspector.GetEffectiveInterfaces(pod.Namespace, pod.Name)
+	if err != nil {
+		return map[string]string{}
+	}
+	return entryAddresses(entries)
+}
+
+// entryAddresses is ip to iface out of a driver's interface entries, less
+// the addresses parsePodAddresses drops.
+func entryAddresses(entries []map[string]string) map[string]string {
+	out := map[string]string{}
+	for _, e := range entries {
+		for _, cidr := range strings.Split(e["addresses"], ",") {
+			ip := strings.ToLower(stripMask(strings.TrimSpace(cidr)))
+			if ip == "" || strings.HasPrefix(ip, "127.") || ip == "::1" || strings.HasPrefix(ip, "fe80:") {
+				continue
+			}
+			out[ip] = e["interface"]
+		}
+	}
+	return out
 }
 
 // parsePodAddresses reads "ip -o addr show" lines, leaving out the host's own

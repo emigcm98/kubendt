@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - OSPF on the freeRtr router, interface by interface, with its reads.
 - Capabilities are listed under families, from interfaces and switching to routing protocols and LAN services: `GET /drivers` gives each capability its `family`, and the Catalog groups by it.
 - IS-IS on the freeRtr router, its actions and its neighbours read.
+- VRRP on the freeRtr router, one group with one shared address on an interface, and its groups read.
 
 ### Changed
 
