@@ -121,6 +121,14 @@ freeRtr runs a VRRP group on the interface itself, one on an interface and with 
 
 A freeRtr shares a group with FRR and VyOS routers, in version 2, and **VRRP groups** reads `Down` for a group whose interface is shut down. Two things differ on the wire, both freeRtr's own. Every freeRtr of a group advertises, the ones that wait too, each from its interface's own MAC. And one that takes the address back from a router still on the LAN may leave the switch sending to that router, which forwards, until an ARP moves it: for some seconds, minutes at most, a trace goes through the router that held the address before.
 
+## A GRE tunnel is up and nothing crosses it, or a protocol across it does not come up
+
+A tunnel is two actions, one on each router, and each names the other's address as `remote`: the two have to reach each other at those addresses outside the tunnel. A route that sends the far end's own address into the tunnel, a whole prefix that holds it for instance, leaves the tunnel with no way out: route the networks behind the far end, not the one its address is in.
+
+Both ends take the same MTU, the platform's link MTU less 24, unless the action gives one. Over a link that declares an MTU of its own, give both actions that link's less 24. OSPF across a tunnel whose ends disagree stays in `ExStart`.
+
+A node's first tunnel has the worker's kernel load `ip_gre`, which then gives every pod of that worker three interfaces of its own, `gre0`, `gretap0` and `erspan0`. They are down and carry nothing, and the platform leaves them out of what it lists. A `gre_add_tunnel` that fails with `No such device` means the worker's kernel has no such module (`modinfo ip_gre` on the worker says).
+
 ## A redistribution leaves the pod's network out, or IS-IS sends it
 
 A router's pod has an interface of its own to the cluster, `eth0`, with the pod's network on it and the cluster's routes or a default route through it. To FRR, VyOS and OpenWrt those are connected, kernel and static routes like the lab's. So a redistribution of `connected`, `static` or `kernel` routes into OSPF, OSPFv3, RIP, RIPng or BGP goes through a route-map the driver writes, `kubendt-lab`, which leaves out what leaves by `eth0`. A default route for the lab comes from the protocol's own action (`ospf_originate_default` and the like).

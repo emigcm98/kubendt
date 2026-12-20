@@ -18,6 +18,7 @@ type FRRRouterDriver struct {
 	capabilities.L3Base
 	capabilities.SubinterfaceBase
 	capabilities.LoopbackBase
+	capabilities.GREBase
 	capabilities.SwitchBase
 	capabilities.VLANBase
 	capabilities.STPBase
@@ -40,6 +41,8 @@ var _ capabilities.StaticRouteMonitor = (*FRRRouterDriver)(nil)
 var _ capabilities.DefaultRouteMonitor = (*FRRRouterDriver)(nil)
 var _ capabilities.SubinterfaceCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.LoopbackCapable = (*FRRRouterDriver)(nil)
+var _ capabilities.GRECapable = (*FRRRouterDriver)(nil)
+var _ capabilities.GREInspector = (*FRRRouterDriver)(nil)
 var _ capabilities.SwitchCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.VLANCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.STPCapable = (*FRRRouterDriver)(nil)
@@ -191,6 +194,10 @@ func (d FRRRouterDriver) RemoveVLANSubinterface(parent string, vlan int) [][]str
 
 func (d FRRRouterDriver) RemoveLoopback(iface string) [][]string {
 	return append(d.LoopbackBase.RemoveLoopback(iface), d.ReleaseInterface(iface)...)
+}
+
+func (d FRRRouterDriver) GRERemoveTunnel(iface string) [][]string {
+	return append(d.GREBase.GRERemoveTunnel(iface), d.ReleaseInterface(iface)...)
 }
 
 func (d FRRRouterDriver) TeardownBridge(bridge string) [][]string {

@@ -25,18 +25,19 @@ func TestInspectionsPerDriver(t *testing.T) {
 		"LinuxSwitchDriver":      {"L2Capable": {"interfaces"}, "L3Capable": {"neighbors", "routes"}, "SwitchCapable": {"bridge_fdb"}, "VLANCapable": {"vlan_ports"}, "STPCapable": {"stp_bridges", "stp_ports"}},
 		"OpenVSwitchDriver":      {"L2Capable": {"interfaces"}, "SwitchCapable": {"bridge_fdb"}, "VLANCapable": {"vlan_ports"}, "STPCapable": {"stp_bridges", "stp_ports"}, "OpenFlowCapable": {"openflow_bridges", "openflow_flows"}},
 		"P4SwitchDriver":         {"L2Capable": {"interfaces"}, "P4Capable": {"p4_counters", "p4_entries", "p4_multicast_groups", "p4_ports", "p4_registers", "p4_tables"}},
-		"LinuxRouterDriver":      {"L2Capable": {"interfaces"}, "L3Capable": {"neighbors", "routes"}, "NATCapable": {"nat_rules"}, "FirewallCapable": {"firewall_rules"}, "SwitchCapable": {"bridge_fdb"}, "VLANCapable": {"vlan_ports"}, "STPCapable": {"stp_bridges", "stp_ports"}},
-		"FRRRouterDriver":        {"L2Capable": {"interfaces"}, "L3Capable": {"neighbors", "routes"}, "NATCapable": {"nat_rules"}, "FirewallCapable": {"firewall_rules"}, "SwitchCapable": {"bridge_fdb"}, "VLANCapable": {"vlan_ports"}, "STPCapable": {"stp_bridges", "stp_ports"}, "OSPFCapable": {"ospf_interfaces", "ospf_neighbors"}, "OSPF6Capable": {"ospf6_interfaces", "ospf6_neighbors"}, "RIPCapable": {"rip_routes"}, "BGPCapable": {"bgp_routes", "bgp_summary"}, "ISISCapable": {"isis_neighbors"}, "BFDCapable": {"bfd_peers"}, "RouterAdvertCapable": {"router_adverts"}, "VRRPCapable": {"vrrp_groups"}},
-		"VyOSRouterDriver":       {"L2Capable": {"interfaces"}, "L3Capable": {"neighbors", "routes"}, "NATCapable": {"nat_rules"}, "FirewallCapable": {"firewall_rules"}, "OSPFCapable": {"ospf_interfaces", "ospf_neighbors"}, "OSPF6Capable": {"ospf6_interfaces", "ospf6_neighbors"}, "RIPCapable": {"rip_routes"}, "BGPCapable": {"bgp_routes", "bgp_summary"}, "ISISCapable": {"isis_neighbors"}, "BFDCapable": {"bfd_peers"}, "RouterAdvertCapable": {"router_adverts"}, "VRRPCapable": {"vrrp_groups"}, "DHCPServerCapable": {"dhcp_leases"}},
+		"LinuxRouterDriver":      {"L2Capable": {"interfaces"}, "GRECapable": {"gre_tunnels"}, "L3Capable": {"neighbors", "routes"}, "NATCapable": {"nat_rules"}, "FirewallCapable": {"firewall_rules"}, "SwitchCapable": {"bridge_fdb"}, "VLANCapable": {"vlan_ports"}, "STPCapable": {"stp_bridges", "stp_ports"}},
+		"FRRRouterDriver":        {"L2Capable": {"interfaces"}, "GRECapable": {"gre_tunnels"}, "L3Capable": {"neighbors", "routes"}, "NATCapable": {"nat_rules"}, "FirewallCapable": {"firewall_rules"}, "SwitchCapable": {"bridge_fdb"}, "VLANCapable": {"vlan_ports"}, "STPCapable": {"stp_bridges", "stp_ports"}, "OSPFCapable": {"ospf_interfaces", "ospf_neighbors"}, "OSPF6Capable": {"ospf6_interfaces", "ospf6_neighbors"}, "RIPCapable": {"rip_routes"}, "BGPCapable": {"bgp_routes", "bgp_summary"}, "ISISCapable": {"isis_neighbors"}, "BFDCapable": {"bfd_peers"}, "RouterAdvertCapable": {"router_adverts"}, "VRRPCapable": {"vrrp_groups"}},
+		"VyOSRouterDriver":       {"L2Capable": {"interfaces"}, "GRECapable": {"gre_tunnels"}, "L3Capable": {"neighbors", "routes"}, "NATCapable": {"nat_rules"}, "FirewallCapable": {"firewall_rules"}, "OSPFCapable": {"ospf_interfaces", "ospf_neighbors"}, "OSPF6Capable": {"ospf6_interfaces", "ospf6_neighbors"}, "RIPCapable": {"rip_routes"}, "BGPCapable": {"bgp_routes", "bgp_summary"}, "ISISCapable": {"isis_neighbors"}, "BFDCapable": {"bfd_peers"}, "RouterAdvertCapable": {"router_adverts"}, "VRRPCapable": {"vrrp_groups"}, "DHCPServerCapable": {"dhcp_leases"}},
 		"EXOSSwitchDriver":       {"SwitchCapable": {"bridge_fdb"}, "VLANCapable": {"vlan_ports"}, "STPCapable": {"stp_bridges", "stp_ports"}},
 		"FreeRtrRouterDriver":    {"L2Capable": {"interfaces"}, "L3Capable": {"neighbors", "routes"}, "OSPFCapable": {"ospf_interfaces", "ospf_neighbors"}, "OSPF6Capable": {"ospf6_interfaces", "ospf6_neighbors"}, "RIPCapable": {"rip_routes"}, "ISISCapable": {"isis_neighbors"}, "BFDCapable": {"bfd_peers"}, "VRRPCapable": {"vrrp_groups"}},
 	}
 	// An OpenWrt router reads what the FRR router it is built on reads, but
-	// the VLANs and the spanning tree of a bridge, which it leaves out, and
-	// the leases of its own DHCP server and its WireGuard interfaces.
+	// the VLANs and the spanning tree of a bridge and the GRE tunnels, which
+	// it leaves out, and the leases of its own DHCP server and its WireGuard
+	// interfaces.
 	want["OpenWrtRouterDriver"] = map[string][]string{"DHCPServerCapable": {"dhcp_leases"}, "WireGuardCapable": {"wg_interfaces", "wg_peers"}}
 	for capability, reads := range want["FRRRouterDriver"] {
-		if capability != "VLANCapable" && capability != "STPCapable" {
+		if capability != "VLANCapable" && capability != "STPCapable" && capability != "GRECapable" {
 			want["OpenWrtRouterDriver"][capability] = reads
 		}
 	}

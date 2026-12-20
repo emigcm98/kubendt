@@ -352,6 +352,22 @@
       ["set firewall ipv4 forward filter default-action drop"]
     ]
   },
+  "gre_add_tunnel": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["set interfaces tunnel tun0 encapsulation gre"],
+      ["set interfaces tunnel tun0 source-address 172.16.0.1"],
+      ["set interfaces tunnel tun0 remote 172.18.0.1"],
+      ["set interfaces tunnel tun0 mtu 1426"],
+      ["set interfaces tunnel tun0 address 10.255.13.1/30"]
+    ]
+  },
+  "gre_remove_tunnel": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete interfaces tunnel tun0"]
+    ]
+  },
   "isis_add_interface": {
     "executor": "vyos_api_apply",
     "commands": [

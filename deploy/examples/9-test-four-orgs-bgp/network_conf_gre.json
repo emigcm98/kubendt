@@ -1,0 +1,58 @@
+{
+  "targets": [
+    {
+      "pod": "ra-0",
+      "actions": [
+        {
+          "type": "add_loopback",
+          "iface": "dum0",
+          "cidr": "172.16.0.1/32"
+        },
+        {
+          "type": "gre_add_tunnel",
+          "iface": "tun0",
+          "local": "172.16.0.1",
+          "remote": "172.18.0.1",
+          "cidr": "10.255.13.1/30"
+        },
+        {
+          "type": "add_static_route",
+          "dst_cidr": "172.18.1.0/24",
+          "gateway": "10.255.13.2"
+        },
+        {
+          "type": "add_static_route",
+          "dst_cidr": "172.18.2.0/24",
+          "gateway": "10.255.13.2"
+        }
+      ]
+    },
+    {
+      "pod": "rc-0",
+      "actions": [
+        {
+          "type": "add_loopback",
+          "iface": "dum0",
+          "cidr": "172.18.0.1/32"
+        },
+        {
+          "type": "gre_add_tunnel",
+          "iface": "tun0",
+          "local": "172.18.0.1",
+          "remote": "172.16.0.1",
+          "cidr": "10.255.13.2/30"
+        },
+        {
+          "type": "add_static_route",
+          "dst_cidr": "172.16.1.0/24",
+          "gateway": "10.255.13.1"
+        },
+        {
+          "type": "add_static_route",
+          "dst_cidr": "172.16.2.0/24",
+          "gateway": "10.255.13.1"
+        }
+      ]
+    }
+  ]
+}

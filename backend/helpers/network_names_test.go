@@ -24,6 +24,8 @@ func TestLinkInterfaceNamesByEndpoint(t *testing.T) {
 		{types.LinkSpec{Node: "r1-0", LocalIntf: "eth1", PeerNode: "sw-0", PeerIntf: "eth0"}, "reserved"},
 		{types.LinkSpec{Node: "r1-0", LocalIntf: "eth1", PeerNode: "external", PeerIntf: "a/b"}, "invalid"},
 		{types.LinkSpec{Node: "r1-0", LocalIntf: "dum0", PeerNode: "sw-0", PeerIntf: "eth1"}, "loopbacks"},
+		{types.LinkSpec{Node: "r1-0", LocalIntf: "tun0", PeerNode: "sw-0", PeerIntf: "eth1"}, "GRE tunnels"},
+		{types.LinkSpec{Node: "r1-0", LocalIntf: "eth1", PeerNode: "sw-0", PeerIntf: "gre0"}, "the kernel gives its own devices"},
 		{types.LinkSpec{Node: "r1-0", LocalIntf: "eth1", PeerNode: "sw-0", PeerIntf: "dum12"}, "loopbacks"},
 		{types.LinkSpec{Node: "r1-0", LocalIntf: "dummy0", PeerNode: "sw-0", PeerIntf: "eth1"}, ""},
 		{types.LinkSpec{Node: "r1-0", LocalIntf: "eth4", PeerNode: "external", PeerIntf: "dum0"}, ""},

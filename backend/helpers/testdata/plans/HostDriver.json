@@ -113,6 +113,8 @@
   "firewall_add_rule": { "unsupported": true },
   "firewall_remove_rule": { "unsupported": true },
   "firewall_set_policy": { "unsupported": true },
+  "gre_add_tunnel": { "unsupported": true },
+  "gre_remove_tunnel": { "unsupported": true },
   "isis_add_interface": { "unsupported": true },
   "isis_originate_default": { "unsupported": true },
   "isis_passive_interface": { "unsupported": true },

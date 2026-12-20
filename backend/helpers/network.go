@@ -313,6 +313,13 @@ func ValidateInterfaceNameForDriver(name, driverName string) error {
 	if capabilities.IsLoopbackName(name) {
 		return fmt.Errorf("name %q is reserved for loopbacks (add_loopback)", name)
 	}
+	// tun<N> is a GRE tunnel's, and the kernel keeps a few names of its own.
+	if capabilities.IsGREName(name) {
+		return fmt.Errorf("name %q is reserved for GRE tunnels (gre_add_tunnel)", name)
+	}
+	if types.IsPseudoInterface(name) {
+		return fmt.Errorf("name %q is one the kernel gives its own devices", name)
+	}
 	c, ok := driverInterfaceConstraintsFor(driverName)
 	if !ok {
 		return nil

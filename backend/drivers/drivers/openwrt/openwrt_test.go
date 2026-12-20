@@ -190,7 +190,8 @@ func TestOpenWrtUCI(t *testing.T) {
 
 // VLAN filtering and spanning tree on a bridge are the FRR router's, with the
 // Linux tools, and are not this node's: nothing of them is on offer, actions
-// or reads, while the bridge itself is.
+// or reads, while the bridge itself is. Nor is a GRE tunnel, which netifd has
+// no protocol for in the image.
 func TestOpenWrtDeclinesWhatItsBridgesCannotKeep(t *testing.T) {
 	d, frr := NewOpenWrtRouterDriver(), frrdriver.NewFRRRouterDriver()
 	offered := func(driver any) map[string]bool {
@@ -201,7 +202,7 @@ func TestOpenWrtDeclinesWhatItsBridgesCannotKeep(t *testing.T) {
 		return out
 	}
 	mine, its := offered(d), offered(frr)
-	for _, c := range []string{"VLANCapable", "STPCapable"} {
+	for _, c := range []string{"VLANCapable", "STPCapable", "GRECapable"} {
 		if mine[c] || !its[c] {
 			t.Errorf("%s: OpenWrt offers it %v, FRR %v", c, mine[c], its[c])
 		}

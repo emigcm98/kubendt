@@ -112,6 +112,8 @@
   "firewall_add_rule": { "unsupported": true },
   "firewall_remove_rule": { "unsupported": true },
   "firewall_set_policy": { "unsupported": true },
+  "gre_add_tunnel": { "unsupported": true },
+  "gre_remove_tunnel": { "unsupported": true },
   "isis_add_interface": {
     "executor": "freertr_config",
     "commands": [
