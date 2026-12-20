@@ -704,12 +704,14 @@
   "ospf_add_interface": {
     "executor": "vyos_api_apply",
     "commands": [
+      ["set protocols ospf capability opaque"],
       ["set protocols ospf interface eth1 area 0"]
     ]
   },
   "ospf_add_network": {
     "executor": "vyos_api_apply",
     "commands": [
+      ["set protocols ospf capability opaque"],
       ["set protocols ospf area 0 network 10.0.0.0/24"]
     ]
   },

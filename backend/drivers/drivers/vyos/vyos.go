@@ -1888,8 +1888,13 @@ func (VyOSRouterDriver) ISISRemoveAreaAuthentication(level string) [][]string {
 
 // ─── OSPF ────────────────────────────────────────────────────────────────────
 
+// vyosOpaque has OSPF take opaque LSAs, which it does not on its own: a
+// neighbour that sends them, a freeRtr its host name, would never get past
+// the exchange. It goes with what joins OSPF.
+const vyosOpaque = "set protocols ospf capability opaque"
+
 func (VyOSRouterDriver) OSPFAddNetwork(network, area string) [][]string {
-	return [][]string{{"set protocols ospf area " + area + " network " + network}}
+	return [][]string{{vyosOpaque}, {"set protocols ospf area " + area + " network " + network}}
 }
 
 func (VyOSRouterDriver) OSPFRemoveNetwork(network, area string) [][]string {
@@ -1899,7 +1904,7 @@ func (VyOSRouterDriver) OSPFRemoveNetwork(network, area string) [][]string {
 // By interface the area is the interface's own. VyOS refuses the commit
 // while a network statement stands, as it refuses a network statement after.
 func (VyOSRouterDriver) OSPFAddInterface(iface, area string) [][]string {
-	return [][]string{{"set protocols ospf interface " + iface + " area " + area}}
+	return [][]string{{vyosOpaque}, {"set protocols ospf interface " + iface + " area " + area}}
 }
 
 func (VyOSRouterDriver) OSPFRemoveInterface(iface, area string) [][]string {

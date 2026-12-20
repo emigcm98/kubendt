@@ -412,7 +412,7 @@
   "ospf_add_interface": {
     "executor": "freertr_config",
     "commands": [
-      ["router ospf4 1 / vrf v1 / area 0 enable / no area 0 hostname"],
+      ["router ospf4 1 / vrf v1 / area 0 enable"],
       ["interface ethernet1 / router ospf4 1 enable / router ospf4 1 area 0 / router ospf4 1 network broadcast / router ospf4 1 priority 1 / router ospf4 1 ttl-security 1"]
     ]
   },
@@ -518,7 +518,7 @@
   "ospf_set_area_type": {
     "executor": "freertr_config",
     "commands": [
-      ["router ospf4 1 / vrf v1 / area 2 enable / no area 2 hostname / area 2 stub"]
+      ["router ospf4 1 / vrf v1 / area 2 enable / area 2 stub"]
     ]
   },
   "ospf_set_authentication": {

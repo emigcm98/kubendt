@@ -18,12 +18,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - BFD timers by interface, `bfd_set_interface`, on FRR, VyOS and freeRtr routers, and BFD on the freeRtr router for OSPF, OSPFv3 and IS-IS.
 - RIP interface by interface on FRR and VyOS routers, `rip_add_interface`, next to the network statements. Example 2 uses it.
 - RIP and RIPng on the freeRtr router, interface by interface, with its routes read.
+- Example 7 has a branch site behind a freeRtr router, in OSPF and OSPFv3 with its two FRR routers.
 
 ### Changed
 
 - Each driver's code lives in a folder of its own under `backend/drivers/drivers/`, a Go package with its tests.
 - `ospf_set_bfd`, `ospf6_set_bfd` and `isis_set_bfd` no longer take `bfd_profile`: a protocol's session runs on its interface's timers. Example 8 sets them so.
 - A redistribution of connected, static or kernel routes on FRR, VyOS and OpenWrt routers leaves out the pod's own network and the cluster's routes. IS-IS still sends them.
+- FRR, VyOS and OpenWrt routers announce the opaque LSA capability when they join OSPF, which a freeRtr neighbour needs to form its adjacency.
+
+### Fixed
+
+- `ospf6_add_interface` on an FRR router with no OSPFv3 router id set starts the OSPFv3 process.
 
 ## [1.19.0] - 2026-12-17
 

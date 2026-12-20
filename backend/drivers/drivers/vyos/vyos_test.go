@@ -172,6 +172,8 @@ func TestVyOSOSPFInterface(t *testing.T) {
 		got  [][]string
 		want [][]string
 	}{
+		{"an interface joins, OSPF taking opaque LSAs", d.OSPFAddInterface("eth1", "0"), [][]string{{"set protocols ospf capability opaque"}, {"set protocols ospf interface eth1 area 0"}}},
+		{"and so with a network statement", d.OSPFAddNetwork("10.0.0.0/24", "0"), [][]string{{"set protocols ospf capability opaque"}, {"set protocols ospf area 0 network 10.0.0.0/24"}}},
 		{"cost", d.OSPFSetCost("eth2", 100), [][]string{{"set protocols ospf interface eth2 cost 100"}}},
 		{"no cost", d.OSPFRemoveCost("eth2"), [][]string{{"delete protocols ospf interface eth2 cost"}}},
 		{"priority", d.OSPFSetPriority("eth1", 0), [][]string{{"set protocols ospf interface eth1 priority 0"}}},
