@@ -1052,6 +1052,20 @@
       ["sh","-c","i=eth1 n=eth1v10v4; vtysh -c 'configure terminal' -c \"interface $i\" -c 'no vrrp 10' || exit 1; ip link del $n 2\u003e/dev/null; ip -o link show type macvlan 2\u003e/dev/null | awk -v p=\"@$i:\" 'index($2, p) \u0026\u0026 /link\\/ether 00:00:5e:00:01:/ { found = 1 } END { exit !found }' || { c=/proc/sys/net/ipv4/conf/$i; [ ! -e $c ] || { echo 0 \u003e $c/arp_ignore \u0026\u0026 echo 0 \u003e $c/arp_announce; }; }"]
     ]
   },
+  "vxlan_add_tunnel": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","if ip link show vxlan10 \u003e/dev/null 2\u003e\u00261; then ip link set vxlan10 type vxlan id 10 local 10.255.0.1 remote 10.255.0.2; else ip link add vxlan10 type vxlan id 10 local 10.255.0.1 remote 10.255.0.2 dstport 4789; fi"],
+      ["ip","link","set","vxlan10","mtu","1450","up"]
+    ]
+  },
+  "vxlan_remove_tunnel": {
+    "executor": "kubectl",
+    "commands": [
+      ["ip","link","del","vxlan10"],
+      ["sh","-c","i=vxlan10; held() { vtysh -c 'show running-config' | awk -v i=\"$i\" '$1 == \"interface\" { name = $2; on = ($2 == i || index($2, i \".\") == 1); next } $0 == \"exit\" { on = 0 } on { sub(/^ /, \"\"); l[++n] = name \" \" $0 } END { while (n \u003e 0) print l[n--] }'; }; passive() { vtysh -c 'show running-config' | awk -v i=\"$i\" '$1 == \"router\" { r = $2 } $0 == \"exit\" { r = \"\" } (r == \"rip\" || r == \"ripng\") \u0026\u0026 $1 == \"passive-interface\" \u0026\u0026 ($2 == i || index($2, i \".\") == 1) { print r \" \" $2 }'; }; drop() { vtysh -c 'show running-config' | awk -v i=\"$i\" '$1 == \"interface\" \u0026\u0026 ($2 == i || index($2, i \".\") == 1) { print $2 }' | while read -r name; do vtysh -c 'configure terminal' -c \"no interface $name\" \u003e/dev/null 2\u003e\u00261; done; }; undo() { vtysh -c 'configure terminal' -c \"interface $1\" -c \"$2\" \u003e/dev/null 2\u003e\u00261; }; for pass in 1 2 3; do held | while read -r name line; do case $line in \"no \"*) undo \"$name\" \"${line#no }\";; *) line=\"no $line\"; until undo \"$name\" \"$line\"; do case $line in *\" \"*\" \"*) line=${line% *};; *) break;; esac; done;; esac; done; [ -n \"$(held)\" ] || break; done; drop; tries=0; while [ -n \"$(held)\" ] \u0026\u0026 [ $tries -lt 4 ]; do sleep 0.5; drop; tries=$((tries + 1)); done; passive | while read -r r name; do vtysh -c 'configure terminal' -c \"router $r\" -c \"no passive-interface $name\" \u003e/dev/null 2\u003e\u00261; done; left=$(held; passive); [ -z \"$left\" ] || { echo \"FRR still holds of $i: $left\"; exit 1; }"]
+    ]
+  },
   "wg_add_interface": { "unsupported": true },
   "wg_add_peer": { "unsupported": true },
   "wg_remove_interface": { "unsupported": true },

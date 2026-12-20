@@ -445,6 +445,19 @@
   },
   "vrrp_add_group": { "unsupported": true },
   "vrrp_remove_group": { "unsupported": true },
+  "vxlan_add_tunnel": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","if ip link show vxlan10 \u003e/dev/null 2\u003e\u00261; then ip link set vxlan10 type vxlan id 10 local 10.255.0.1 remote 10.255.0.2; else ip link add vxlan10 type vxlan id 10 local 10.255.0.1 remote 10.255.0.2 dstport 4789; fi"],
+      ["ip","link","set","vxlan10","mtu","1450","up"]
+    ]
+  },
+  "vxlan_remove_tunnel": {
+    "executor": "kubectl",
+    "commands": [
+      ["ip","link","del","vxlan10"]
+    ]
+  },
   "wg_add_interface": { "unsupported": true },
   "wg_add_peer": { "unsupported": true },
   "wg_remove_interface": { "unsupported": true },

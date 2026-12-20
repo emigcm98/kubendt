@@ -45,11 +45,11 @@ const toolAt = `(?:^|[;&|({!]\s*|\b(?:sh|bash)\s+-c\s+["']\s*)`
 var (
 	netnsToolRe = regexp.MustCompile(toolAt + `(ip|tc)(?:\s|$)`)
 	// An ip call with bridge options (`type bridge stp_state 1`, `type
-	// bridge_slave cost 10`) or a neighbour write (busybox's `ip neigh` only
-	// shows and flushes) needs iproute2's ip, which ships next to the bridge
-	// tool, so it is of that class too; a bare `type bridge` is not, busybox
-	// creates a bridge fine.
-	bridgeToolRe    = regexp.MustCompile(toolAt + `bridge(?:\s|$)|\btype bridge_slave\b|\btype bridge\s+\S|\bneigh\s+(?:add|del|change|replace)\b`)
+	// bridge_slave cost 10`), one that makes or reads a VXLAN device, or a
+	// neighbour write (busybox's `ip neigh` only shows and flushes) needs
+	// iproute2's ip, which ships next to the bridge tool, so it is of that
+	// class too; a bare `type bridge` is not, busybox creates a bridge fine.
+	bridgeToolRe    = regexp.MustCompile(toolAt + `bridge(?:\s|$)|\btype bridge_slave\b|\btype bridge\s+\S|\btype vxlan\b|\bneigh\s+(?:add|del|change|replace)\b`)
 	iptablesToolRe  = regexp.MustCompile(toolAt + `(iptables|ip6tables)(?:\s|$)`)
 	taygaToolRe     = regexp.MustCompile(toolAt + `tayga(?:\s|$)`)
 	conntrackToolRe = regexp.MustCompile(toolAt + `conntrack(?:\s|$)`)

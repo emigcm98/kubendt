@@ -1,0 +1,76 @@
+{
+    "targets": [
+        {
+            "pod": "router-0",
+            "actions": [
+                {
+                    "type": "vxlan_add_tunnel",
+                    "iface": "vxlan10",
+                    "vni": 10,
+                    "local": "10.255.0.1",
+                    "remote": "10.255.0.2"
+                },
+                {
+                    "type": "setup_bridge",
+                    "bridge": "br0",
+                    "ifaces": [
+                        "eth5",
+                        "vxlan10"
+                    ]
+                }
+            ]
+        },
+        {
+            "pod": "router-1",
+            "actions": [
+                {
+                    "type": "vxlan_add_tunnel",
+                    "iface": "vxlan10",
+                    "vni": 10,
+                    "local": "10.255.0.2",
+                    "remote": "10.255.0.1"
+                },
+                {
+                    "type": "setup_bridge",
+                    "bridge": "br0",
+                    "ifaces": [
+                        "eth5",
+                        "vxlan10"
+                    ]
+                },
+                {
+                    "type": "set_ip",
+                    "iface": "br0",
+                    "cidr": "10.0.5.1/24"
+                },
+                {
+                    "type": "ospf_add_interface",
+                    "iface": "br0",
+                    "ospf_area": "0"
+                },
+                {
+                    "type": "ospf_passive_interface",
+                    "iface": "br0"
+                }
+            ]
+        },
+        {
+            "pod": "host-4",
+            "actions": [
+                {
+                    "type": "set_default_route",
+                    "gateway": "10.0.5.1"
+                }
+            ]
+        },
+        {
+            "pod": "host-5",
+            "actions": [
+                {
+                    "type": "set_default_route",
+                    "gateway": "10.0.5.1"
+                }
+            ]
+        }
+    ]
+}

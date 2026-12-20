@@ -13,6 +13,7 @@ VyOS + OSPF end-to-end scenario to validate QEMU-based router workflows in KubeN
 - Loopbacks: an address on `lo` of each router and an added loopback with a network of its own, announced by OSPF
 - A backup static route behind OSPF and a null route for the site's block
 - A DHCP pool and a DNS server on a router: a host that takes its address from it and reaches the web server by name
+- A VXLAN tunnel between the routers: two hosts, one behind each, on one LAN
 
 ## Prerequisites
 
@@ -28,7 +29,7 @@ Nodes deployed:
 
 | Node | Driver | Image | Replicas | Role |
 | --- | --- | --- | --- | --- |
-| `host` | `HostDriver` | `alpine:3.24.2` | 4 | Alpine hosts, one per LAN |
+| `host` | `HostDriver` | `alpine:3.24.2` | 6 | Alpine hosts, one per LAN and two, `host-4` and `host-5`, for the LAN of step 15 |
 | `router` | `VyOSRouterDriver` | `localhost/vyos-router:dev` (QEMU VM) | 2 | `router-0`: edge router with the external uplink, SNAT, DNAT and a static route to the web LAN; `router-1`: internal router. Both run OSPF |
 | `web-server` | `HostDriver` | `nginx:1.31.6-alpine` | 1 | nginx serving the mounted `index.html` |
 
@@ -44,6 +45,7 @@ Network segments:
 | LAN 2 | `10.0.2.0/24` | `host-2` (`.10`); `router-1 eth2` (`.1`) is the gateway |
 | LAN 3 | `10.0.3.0/24` | `host-3` (`.10`, and from step 14 an address of the pool); `router-1 eth3` (`.1`) is the gateway |
 | Web LAN | `10.0.4.0/24` | `web-server` (`.10`); `router-1 eth4` (`.1`) is the gateway |
+| LAN 5 | `10.0.5.0/24` | `host-4` (`.10`) on `router-0 eth5` and `host-5` (`.20`) on `router-1 eth5`, two ports with no address that step 15 makes one LAN; `router-1 br0` (`.1`) is then the gateway |
 | External uplink | lab-specific | `router-0 eth4` on the **host's external network** (labeled "External Network" in the topology, see Notable Characteristics) |
 
 `router-0` acts as the edge router: it holds the SNAT rule on `eth0`, the pod's Kubernetes interface, installs a static route toward `10.0.4.0/24` via `router-1`, and forwards TCP port 80 of its external uplink to `web-server`. Both routers run OSPF on area 0. LAN 0 and the transit link are dual stack: `host-0` has an IPv6 default route through `router-0`, and `router-1` reaches `fd00:a::/64` through a static IPv6 route (`protocols static route6`) back over the transit link, so `ping fd00:10::2` from `host-0` crosses both routers over IPv6.
@@ -56,6 +58,7 @@ Network segments:
 - `network_conf_loopbacks.json`: step 12, the loopbacks of both routers
 - `network_conf_backup_route.json`: step 13, the backup routes and the null route of `router-0`
 - `network_conf_dhcp_dns.json`: step 14, the DHCP pool of LAN 3 and the DNS server on `router-1`, and the hosts that use them
+- `network_conf_vxlan.json`: step 15, the VXLAN tunnel between the routers, a bridge on each and the gateway of LAN 5
 - `files/`: ready-to-use content for the file that must exist in the Namespace File Manager before importing the topology
 
 The `files/` directory has this structure:
@@ -323,6 +326,31 @@ Notes on the servers:
 - `dns_set_server` names the router's own addresses it answers on. It knows the names given with `dns_add_host` and the hosts its DHCP server named, each under the pool's domain. `dns_servers` would be who it asks for the rest.
 - The client on `host-3` is `dhcp_client_enable`: it takes the address, the default route and the resolver from the lease and renews it. `dhcp_client_disable` gives the address back and leaves the host with the default route and the resolver it had before.
 
+### 15. One LAN on both routers
+
+`host-4` and `host-5` have been since the deploy on a port of each router that has no address, `eth5`, each alone on its cable. This step makes one LAN of the two, `10.0.5.0/24`, with a VXLAN tunnel between the routers: it carries the LAN's frames whole inside UDP packets, so a LAN reaches across a routed network. It needs the loopbacks of step 12, the tunnel's two ends.
+
+- Load `network_conf_vxlan.json`. Each router gets the tunnel, `vxlan10`, and a bridge, `br0`, with the tunnel and `eth5` as its ports. On `router-1` the bridge takes `10.0.5.1/24`, the LAN's gateway, and joins OSPF.
+- Panel of either router, tab **State**, **VXLAN tunnels**: `vxlan10` with its number, 10, its two ends, `br0` as its bridge and an MTU of 1450.
+- From `host-4`:
+
+  ```bash
+  ping -c 3 10.0.5.20          # host-5, behind the other router
+  traceroute -n 10.0.5.20      # one hop, no router in between
+  wget -qO- http://10.0.4.10   # the web server, through a gateway that is on router-1
+  ```
+
+- **MAC table** on `router-0`: the MAC of `host-5` behind `vxlan10`, learnt as on any port.
+- From `host-0`, `ping -c 3 10.0.5.10` reaches `host-4`. `router-0` knows `10.0.5.0/24` by OSPF, through `router-1`: the packet crosses to `router-1` routed and comes back to `router-0` inside the tunnel.
+- To try: a pool for `10.0.5.0/24` on `router-1` (`dhcp_add_pool`, as in step 14) and `dhcp_client_enable` on `eth1` of `host-4`. It takes its lease from the other router, its broadcast crossing the tunnel.
+
+Notes on the tunnel:
+
+- `vxlan_add_tunnel` takes a name, `vxlan<N>`, a number (`vni`) that both ends share, this router's address as `local` and the other's as `remote`. Sent again it changes the tunnel where it stands, and `vxlan_remove_tunnel` deletes it, out of its bridge first. FRR and Linux routers take the same two actions.
+- The tunnel is a port for a bridge, `setup_bridge`, whose name on VyOS is `br<N>`, and the LAN's address goes on the bridge. With an address of its own and no bridge it is a routed link between the two routers, as the GRE tunnel of example 9.
+- Its ends are the loopbacks, which answer by whatever path OSPF has, and `router-0`'s firewall lets its packets in with the rest of what `router-1` sends (input 20). What crosses the bridge is not routed, so the forward chain does not see it.
+- A packet as large as the links carry, 1450 bytes, does not fit with the tunnel's 50 around it. The first one is answered with the size that does, 1400, and the host sends the next ones smaller: `ping -s 1422 10.0.5.20` loses its first packet and no other.
+
 ## Troubleshooting
 
 - QEMU-based pods boot slower than regular pods. If `router-0` or `router-1` appear `Running` but are not yet Ready or reachable via serial shell, wait a few more seconds for the VyOS VM to finish booting.
@@ -332,6 +360,7 @@ Notes on the servers:
 - If internet access does not work, verify `router-0` has `SNAT` enabled on `eth0` and that pods in the cluster can reach the internet at all (the routers leave through the cluster network, not through the external uplink).
 - If DNAT does not forward traffic, verify the rule appears in `show nat destination rules` on `router-0`, that the external IP on `eth4` is reachable from the physical network, and that `router-0` has a static route to `10.0.4.0/24` via `router-1` so it can reach `web-server` after translating.
 - If `wget` to `web-server` returns a default nginx page instead of your content, verify the `web-server/index.html` file was created in the namespace file manager before importing the topology.
+- If `host-4` does not reach `host-5` after step 15, check that step 12 was applied: the tunnel runs between the routers' loopbacks, and **VXLAN tunnels** shows it `UP` even when its far end does not answer.
 - If a path stops after step 11, **Firewall rules** on `router-0` shows each rule with its counter; a rule that should match and stays at zero has its interfaces swapped (`in_iface` is where the packet came in) or names the address the packet had before the DNAT. Setting the policies back to `accept` opens the router while looking.
 
-> Last reviewed: 19 Dec 2026
+> Last reviewed: 20 Dec 2026

@@ -721,6 +721,8 @@
       ["interface ethernet1 / no ipv4 vrrp address"]
     ]
   },
+  "vxlan_add_tunnel": { "unsupported": true },
+  "vxlan_remove_tunnel": { "unsupported": true },
   "wg_add_interface": { "unsupported": true },
   "wg_add_peer": { "unsupported": true },
   "wg_remove_interface": { "unsupported": true },

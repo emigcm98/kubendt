@@ -164,6 +164,7 @@ var (
 	Local         = Param{Name: "local", Kind: KindIP, Required: true}
 	Remote        = Param{Name: "remote", Kind: KindIP, Required: true}
 	MTU           = Param{Name: "mtu", Kind: KindNumber, Required: false}
+	VNI           = Param{Name: "vni", Kind: KindNumber, Required: true}
 )
 
 // ProtectedInterface is the pod's cluster interface. An action on it would

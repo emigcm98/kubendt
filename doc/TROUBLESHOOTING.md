@@ -129,6 +129,14 @@ Both ends take the same MTU, the platform's link MTU less 24, unless the action 
 
 A node's first tunnel has the worker's kernel load `ip_gre`, which then gives every pod of that worker three interfaces of its own, `gre0`, `gretap0` and `erspan0`. They are down and carry nothing, and the platform leaves them out of what it lists. A `gre_add_tunnel` that fails with `No such device` means the worker's kernel has no such module (`modinfo ip_gre` on the worker says).
 
+## Two hosts on a VXLAN tunnel do not reach each other, or a first large packet is lost
+
+A tunnel is two actions, one on each router, with the same `vni` and each naming the other's address as `remote`, and the two routers have to reach each other at those addresses. **VXLAN tunnels** reads `UP` whether the far end answers or not. The tunnel carries a LAN only as a port of a bridge with the LAN's port, `setup_bridge` on each router.
+
+A tunnel takes the links' MTU, as the other ports of its bridge have, unless the action gives one. A packet of that size does not fit with the tunnel's 50 bytes around it: the tunnel answers the first with the size that does and the host sends the next ones smaller, so the first large packet to a host is lost and no other. With an MTU below the links', the bridge drops what does not fit and tells nobody.
+
+On an FRR or a Linux router a tunnel sent again takes another far end or MTU, not another `vni` (`Cannot change VNI`): remove it and add it again. It also goes on sending to the hosts it knew through the old far end for some minutes.
+
 ## A bridge on a VyOS router is refused
 
 VyOS names its bridges `br<N>` (`br0`, `br1`) and takes no other name, and a port belongs to one bridge at a time. The action fails with VyOS's own reason and leaves nothing behind. An address for the LAN goes on the bridge with `set_ip`, not on a port.

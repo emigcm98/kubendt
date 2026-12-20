@@ -4372,7 +4372,7 @@
                     "example": 51820
                 },
                 "local": {
-                    "description": "Tunnels: the two addresses a tunnel runs between, this router's and\nthe other end's, and the MTU of the interface. Iface and CIDR are shared.",
+                    "description": "Tunnels: the two addresses a tunnel runs between, this router's and\nthe other end's, the MTU of the interface and a VXLAN tunnel's number.\nIface and CIDR are shared.",
                     "type": "string",
                     "example": "172.16.0.1"
                 },
@@ -4618,6 +4618,10 @@
                     "items": {
                         "type": "integer"
                     }
+                },
+                "vni": {
+                    "type": "integer",
+                    "example": 10
                 },
                 "vrid": {
                     "description": "VRRP: the group's number on its LAN, 1 to 255, and the addresses its\nrouters share. Priority and Interval are shared with OSPF and the\nrouter advertisements. NoPreempt leaves the address with the router\nthat holds it when one of a higher priority comes back.",

@@ -152,6 +152,23 @@ func TestVyOSGRETunnel(t *testing.T) {
 	}
 }
 
+func TestVyOSVXLANTunnel(t *testing.T) {
+	var d VyOSRouterDriver
+	got := d.VXLANAddTunnel(capabilities.VXLANTunnel{Iface: "vxlan10", VNI: 10, Local: "10.255.0.1", Remote: "10.255.0.2", MTU: 1450})
+	path := "interfaces vxlan vxlan10"
+	want := [][]string{{"set " + path + " vni 10"}, {"set " + path + " source-address 10.255.0.1"}, {"delete " + path + " remote"}, {"set " + path + " remote 10.255.0.2"},
+		{"set " + path + " port 4789"}, {"set " + path + " mtu 1450"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("a tunnel:\n got  %v\n want %v", got, want)
+	}
+	if got := d.VXLANRemoveTunnel("vxlan10"); !reflect.DeepEqual(got, [][]string{{"delete " + path}}) {
+		t.Errorf("no tunnel: %v", got)
+	}
+	if got := vyosIfacePath("vxlan10"); got != "vxlan vxlan10" {
+		t.Errorf("the tunnel's place in the configuration: %q", got)
+	}
+}
+
 func TestVyOSBridge(t *testing.T) {
 	var d VyOSRouterDriver
 	cases := []struct {

@@ -317,6 +317,9 @@ func ValidateInterfaceNameForDriver(name, driverName string) error {
 	if capabilities.IsGREName(name) {
 		return fmt.Errorf("name %q is reserved for GRE tunnels (gre_add_tunnel)", name)
 	}
+	if capabilities.IsVXLANName(name) {
+		return fmt.Errorf("name %q is reserved for VXLAN tunnels (vxlan_add_tunnel)", name)
+	}
 	if types.IsPseudoInterface(name) {
 		return fmt.Errorf("name %q is one the kernel gives its own devices", name)
 	}

@@ -1030,6 +1030,8 @@
       ["sh","-c","i=eth1 n=eth1v10v4; vtysh -c 'configure terminal' -c \"interface $i\" -c 'no vrrp 10' || exit 1; ip link del $n 2\u003e/dev/null; ip -o link show type macvlan 2\u003e/dev/null | awk -v p=\"@$i:\" 'index($2, p) \u0026\u0026 /link\\/ether 00:00:5e:00:01:/ { found = 1 } END { exit !found }' || { c=/proc/sys/net/ipv4/conf/$i; [ ! -e $c ] || { echo 0 \u003e $c/arp_ignore \u0026\u0026 echo 0 \u003e $c/arp_announce; }; }"]
     ]
   },
+  "vxlan_add_tunnel": { "unsupported": true },
+  "vxlan_remove_tunnel": { "unsupported": true },
   "wg_add_interface": {
     "executor": "kubectl",
     "commands": [

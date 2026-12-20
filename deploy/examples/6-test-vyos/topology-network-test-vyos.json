@@ -5,7 +5,7 @@
       "image": "alpine:3.24.2",
       "driver": "HostDriver",
       "icon": "desktop",
-      "replicas": 4
+      "replicas": 6
     },
     {
       "name": "router",
@@ -95,6 +95,22 @@
       "peerIntf": "eth4",
       "localIp": "10.0.4.10/24",
       "peerIp": "10.0.4.1/24"
+    },
+    {
+      "localIntf": "eth1",
+      "node": "host-4",
+      "peerNode": "router-0",
+      "peerIntf": "eth5",
+      "localIp": "10.0.5.10/24",
+      "peerIp": ""
+    },
+    {
+      "localIntf": "eth1",
+      "node": "host-5",
+      "peerNode": "router-1",
+      "peerIntf": "eth5",
+      "localIp": "10.0.5.20/24",
+      "peerIp": ""
     }
   ],
   "layout": {
@@ -114,6 +130,14 @@
       "host-3": {
         "x": 61,
         "y": -175
+      },
+      "host-4": {
+        "x": -232,
+        "y": 81
+      },
+      "host-5": {
+        "x": 208,
+        "y": 85
       },
       "router-0": {
         "x": -91,

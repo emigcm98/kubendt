@@ -239,10 +239,12 @@ type ActionEntry struct {
 	NoRoute      bool     `json:"no_route,omitempty"`
 
 	// Tunnels: the two addresses a tunnel runs between, this router's and
-	// the other end's, and the MTU of the interface. Iface and CIDR are shared.
+	// the other end's, the MTU of the interface and a VXLAN tunnel's number.
+	// Iface and CIDR are shared.
 	Local  string `json:"local,omitempty" example:"172.16.0.1"`
 	Remote string `json:"remote,omitempty" example:"172.18.0.1"`
 	MTU    int    `json:"mtu,omitempty" example:"1426"`
+	VNI    int    `json:"vni,omitempty" example:"10"`
 
 	// Custom, accepts a string ("sh -c" wrapper) or an array of args.
 	// Only used when type == "custom". No driver label required on the pod.
