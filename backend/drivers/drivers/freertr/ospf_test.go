@@ -21,6 +21,36 @@ const freertrOSPFSample = "hostname r1\r\n!\r\n" +
 	"interface ethernet3\r\n vrf forwarding v1\r\n ipv4 address 10.0.3.1 255.255.255.0\r\n no shutdown\r\n exit\r\n!\r\n" +
 	"router ospf6 1\r\n vrf v1\r\n router-id 1.1.1.1\r\n traffeng-id ::\r\n area 0 enable\r\n area 5 enable\r\n area 5 default-originate\r\n exit\r\n!\r\nend\r\n"
 
+// The row that makes the map a redistribution of connected or static routes
+// goes through, as the tests print it ahead of the redistribution's own.
+const freertrLabMapText = "route-map kubendt-lab / sequence 10 action deny / sequence 10 match interface ethernet0 / sequence 20 action permit ; "
+
+// The pod's own network and default route are connected and static routes
+// to freeRtr, so those two sources go through the map and a protocol's
+// routes, which never leave by the pod's interface, do not.
+func TestFreeRtrRedistributionLeavesThePodOut(t *testing.T) {
+	d := NewFreeRtrRouterDriver()
+	for name, c := range map[string]struct {
+		got  [][]string
+		want string
+	}{
+		"connected into OSPF":       {d.OSPFRedistribute(capabilities.Redistribution{Source: "connected"}), freertrLabMapText + "router ospf4 1 / vrf v1 / redistribute connected route-map kubendt-lab"},
+		"static into RIPng":         {d.RIPRedistribute(capabilities.Redistribution{Source: "static"}, true), freertrLabMapText + "router rip6 1 / vrf v1 / redistribute static route-map kubendt-lab"},
+		"connected on IS-IS's IPv6": {d.ISISRedistribute(capabilities.Redistribution{Source: "connected"}, "level-2", true), freertrLabMapText + "router isis4 1 / vrf v1 / afi-other redistribute connected route-map kubendt-lab"},
+		"RIP's routes into OSPF":    {d.OSPFRedistribute(capabilities.Redistribution{Source: "rip"}), "router ospf4 1 / vrf v1 / redistribute rip4 1"},
+		"taken back by its source":  {d.OSPFRemoveRedistribute("static"), "router ospf4 1 / vrf v1 / no redistribute static"},
+		"and so from RIP":           {d.RIPRemoveRedistribute("connected", false), "router rip4 1 / vrf v1 / no redistribute connected"},
+	} {
+		var rows []string
+		for _, r := range c.got {
+			rows = append(rows, strings.Join(r, " "))
+		}
+		if got := strings.Join(rows, " ; "); got != c.want {
+			t.Errorf("%s:\n got  %s\n want %s", name, got, c.want)
+		}
+	}
+}
+
 func freertrOSPFRows(t *testing.T, sample string, a types.ActionEntry) string {
 	t.Helper()
 	rows, err := freertrFromConfig(parseFreertrConfig(sample), a)
@@ -48,7 +78,7 @@ func TestFreeRtrOSPF6PlannedRows(t *testing.T) {
 		"it leaves":         {d.OSPF6RemoveInterface("eth1", "0"), "interface ethernet1 / no router ospf6 1 enable"},
 		"passive":           {d.OSPF6PassiveInterface("eth1"), "interface ethernet1 / router ospf6 1 passive"},
 		"active":            {d.OSPF6RemovePassiveInterface("eth1"), "interface ethernet1 / no router ospf6 1 passive"},
-		"redistribute":      {d.OSPF6Redistribute(capabilities.Redistribution{Source: "static", Metric: &metric}), "router ospf6 1 / vrf v1 / redistribute static metric 50"},
+		"redistribute":      {d.OSPF6Redistribute(capabilities.Redistribution{Source: "static", Metric: &metric}), freertrLabMapText + "router ospf6 1 / vrf v1 / redistribute static route-map kubendt-lab metric 50"},
 		"redistribute rip":  {d.OSPF6Redistribute(capabilities.Redistribution{Source: "ripng"}), "router ospf6 1 / vrf v1 / redistribute rip6 1"},
 		"no redistribution": {d.OSPF6RemoveRedistribute("bgp"), "router ospf6 1 / vrf v1 / no redistribute bgp6 1"},
 		"cost":              {d.OSPF6SetCost("eth1", 25), "interface ethernet1 / router ospf6 1 cost 25"},

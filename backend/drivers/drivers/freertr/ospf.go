@@ -143,11 +143,33 @@ func (o freertrOSPF) addInterface(iface, area string) [][]string {
 }
 
 func (o freertrOSPF) redistribute(r capabilities.Redistribution) [][]string {
-	line := "redistribute " + o.sources[r.Source]
-	if r.Metric != nil {
-		line += " metric " + strconv.Itoa(*r.Metric)
+	return freertrRedistribution(o.process, "", o.sources[r.Source], r.Metric)
+}
+
+// freertrLabMap is the route-map a redistribution of connected or static
+// routes goes through. The pod's own interface is in the lab's vrf, so its
+// network and the default route the image gives the router count as
+// connected and static: the map leaves out what leaves by that interface.
+const freertrLabMap = "kubendt-lab"
+
+var freertrLabMapRow = freertrRow("route-map "+freertrLabMap, "sequence 10 action deny", "sequence 10 match interface ethernet0", "sequence 20 action permit")
+
+// freertrRedistribution is the rows that put a source's routes into a
+// process, the source by freeRtr's name and afi what IS-IS says ahead of the
+// line for its other family. The map goes first each time, a line that
+// names one not there is refused, and the metric last, as the router reads
+// the line.
+func freertrRedistribution(process, afi, source string, metric *int) [][]string {
+	var rows [][]string
+	line := afi + "redistribute " + source
+	if source == "connected" || source == "static" {
+		rows = append(rows, freertrLabMapRow)
+		line += " route-map " + freertrLabMap
 	}
-	return [][]string{freertrInProcess(o.process, line)}
+	if metric != nil {
+		line += " metric " + strconv.Itoa(*metric)
+	}
+	return append(rows, freertrInProcess(process, line))
 }
 
 // freertrOSPFTimers is hello and dead in the router's milliseconds.

@@ -31,7 +31,7 @@ func TestFreeRtrRIPPlannedRows(t *testing.T) {
 		"leaving":                                {d.RIPRemoveInterface("eth1", false), "interface ethernet1 / no router rip4 1 enable"},
 		"passive: it hears and does not send":    {d.RIPPassiveInterface("eth1", false), "interface ethernet1 / no router rip4 1 allow-tx"},
 		"active":                                 {d.RIPRemovePassiveInterface("eth1", true), "interface ethernet1 / router rip6 1 allow-tx"},
-		"static routes with a metric":            {d.RIPRedistribute(capabilities.Redistribution{Source: "static", Metric: ptr.To(5)}, false), "router rip4 1 / vrf v1 / redistribute static metric 5"},
+		"static routes with a metric":            {d.RIPRedistribute(capabilities.Redistribution{Source: "static", Metric: ptr.To(5)}, false), freertrLabMapText + "router rip4 1 / vrf v1 / redistribute static route-map kubendt-lab metric 5"},
 		"OSPFv3's routes into RIPng":             {d.RIPRedistribute(capabilities.Redistribution{Source: "ospf"}, true), "router rip6 1 / vrf v1 / redistribute ospf6 1"},
 		"no redistribution":                      {d.RIPRemoveRedistribute("bgp", false), "router rip4 1 / vrf v1 / no redistribute bgp4 1"},
 		"a network statement is not freeRtr's":   {d.RIPAddNetwork("10.0.0.0/24", false), ""},

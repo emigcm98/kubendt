@@ -641,7 +641,8 @@
   "rip_redistribute": {
     "executor": "freertr_config",
     "commands": [
-      ["router rip6 1 / vrf v1 / redistribute connected"]
+      ["route-map kubendt-lab / sequence 10 action deny / sequence 10 match interface ethernet0 / sequence 20 action permit"],
+      ["router rip6 1 / vrf v1 / redistribute connected route-map kubendt-lab"]
     ]
   },
   "rip_remove_interface": {
