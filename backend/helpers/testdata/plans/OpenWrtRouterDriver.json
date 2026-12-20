@@ -919,7 +919,8 @@
   "rip_redistribute": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","router ripng","-c","redistribute connected"]
+      ["vtysh","-c","configure terminal","-c","route-map kubendt-lab deny 10","-c","match interface eth0","-c","exit","-c","route-map kubendt-lab permit 20"],
+      ["vtysh","-c","configure terminal","-c","router ripng","-c","redistribute connected route-map kubendt-lab"]
     ]
   },
   "rip_remove_interface": {

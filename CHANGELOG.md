@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Each driver's code lives in a folder of its own under `backend/drivers/drivers/`, a Go package with its tests.
 - `ospf_set_bfd`, `ospf6_set_bfd` and `isis_set_bfd` no longer take `bfd_profile`: a protocol's session runs on its interface's timers. Example 8 sets them so.
+- A redistribution of connected, static or kernel routes on FRR, VyOS and OpenWrt routers leaves out the pod's own network and the cluster's routes. IS-IS still sends them.
 
 ## [1.19.0] - 2026-12-17
 

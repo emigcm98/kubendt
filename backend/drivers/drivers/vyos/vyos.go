@@ -784,7 +784,7 @@ func (VyOSRouterDriver) OSPF6RemovePassiveInterface(iface string) [][]string {
 }
 
 func (VyOSRouterDriver) OSPF6Redistribute(r capabilities.Redistribution) [][]string {
-	return vyosRedistribute("protocols ospfv3 redistribute "+r.Source, r)
+	return vyosRedistribute("protocols ospfv3 redistribute "+r.Source, r, true)
 }
 
 func (VyOSRouterDriver) OSPF6RemoveRedistribute(source string) [][]string {
@@ -913,7 +913,7 @@ func (VyOSRouterDriver) RIPRemovePassiveInterface(iface string, v6 bool) [][]str
 }
 
 func (VyOSRouterDriver) RIPRedistribute(r capabilities.Redistribution, v6 bool) [][]string {
-	return vyosRedistribute(vyosRIP(v6)+"redistribute "+vyosRIPSource(r.Source, v6), r)
+	return vyosRedistribute(vyosRIP(v6)+"redistribute "+vyosRIPSource(r.Source, v6), r, true)
 }
 
 func (VyOSRouterDriver) RIPRemoveRedistribute(source string, v6 bool) [][]string {
@@ -1714,7 +1714,7 @@ func (VyOSRouterDriver) BGPRemoveNetwork(network string, v6 bool) [][]string {
 }
 
 func (VyOSRouterDriver) BGPRedistribute(r capabilities.Redistribution, v6 bool) [][]string {
-	return vyosRedistribute(vyosBGPFamily(v6)+"redistribute "+vyosBGPSource(r.Source, v6), r)
+	return vyosRedistribute(vyosBGPFamily(v6)+"redistribute "+vyosBGPSource(r.Source, v6), r, true)
 }
 
 func (VyOSRouterDriver) BGPAddAggregate(prefix string, summaryOnly, v6 bool) [][]string {
@@ -1822,9 +1822,10 @@ func vyosISISSource(source string, v6 bool) string {
 }
 
 // Written anew at the level, not at the source, which the other level may
-// share.
+// share. Without the lab's map: isisd has no match by interface, the map
+// would leave every route out.
 func (VyOSRouterDriver) ISISRedistribute(r capabilities.Redistribution, level string, v6 bool) [][]string {
-	return vyosRedistribute("protocols isis redistribute "+vyosISISFamily(v6)+" "+vyosISISSource(r.Source, v6)+" "+level, r)
+	return vyosRedistribute("protocols isis redistribute "+vyosISISFamily(v6)+" "+vyosISISSource(r.Source, v6)+" "+level, r, false)
 }
 
 // The whole source node goes: a redistribute left without its level fails
@@ -1959,9 +1960,22 @@ func (VyOSRouterDriver) OSPFRemoveMTUIgnore(iface string) [][]string {
 	return [][]string{{"delete protocols ospf interface " + iface + " mtu-ignore"}}
 }
 
+// vyosLabMap is the route-map a redistribution of connected, static or
+// kernel routes goes through. The pod's own network and the default route
+// through it are routes like any other to VyOS: the map leaves out what
+// leaves by eth0.
+const vyosLabMap = "kubendt-lab"
+
+var vyosLabMapLines = [][]string{
+	{"set policy route-map " + vyosLabMap + " rule 10 action deny"},
+	{"set policy route-map " + vyosLabMap + " rule 10 match interface eth0"},
+	{"set policy route-map " + vyosLabMap + " rule 20 action permit"},
+}
+
 // vyosRedistribute writes a redistribute node anew, so a metric left out of
-// a second call goes: a set would merge into the node.
-func vyosRedistribute(node string, r capabilities.Redistribution) [][]string {
+// a second call goes: a set would merge into the node. The router's own
+// routes go through the lab's map when filtered.
+func vyosRedistribute(node string, r capabilities.Redistribution, filtered bool) [][]string {
 	cmds := [][]string{{"delete " + node}, {"set " + node}}
 	if r.Metric != nil {
 		cmds = append(cmds, []string{fmt.Sprintf("set %s metric %d", node, *r.Metric)})
@@ -1969,11 +1983,14 @@ func vyosRedistribute(node string, r capabilities.Redistribution) [][]string {
 	if r.MetricType != 0 {
 		cmds = append(cmds, []string{fmt.Sprintf("set %s metric-type %d", node, r.MetricType)})
 	}
+	if filtered && (r.Source == "connected" || r.Source == "static" || r.Source == "kernel") {
+		cmds = append(append(cmds, vyosLabMapLines...), []string{"set " + node + " route-map " + vyosLabMap})
+	}
 	return cmds
 }
 
 func (VyOSRouterDriver) OSPFRedistribute(r capabilities.Redistribution) [][]string {
-	return vyosRedistribute("protocols ospf redistribute "+r.Source, r)
+	return vyosRedistribute("protocols ospf redistribute "+r.Source, r, true)
 }
 
 func (VyOSRouterDriver) OSPFRemoveRedistribute(source string) [][]string {

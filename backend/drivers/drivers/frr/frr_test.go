@@ -121,6 +121,44 @@ func TestFRRRIPFamilies(t *testing.T) {
 	}
 }
 
+// The router's own routes go through the map that leaves the pod's
+// interface out, on every daemon but isisd, which cannot match by it.
+func TestFRRRedistributionLeavesThePodOut(t *testing.T) {
+	var d FRRRouterDriver
+	labMap := []string{"vtysh", "-c", "configure terminal", "-c", "route-map kubendt-lab deny 10", "-c", "match interface eth0", "-c", "exit", "-c", "route-map kubendt-lab permit 20"}
+	in := func(lines ...string) []string {
+		row := []string{"vtysh", "-c", "configure terminal"}
+		for _, l := range lines {
+			row = append(row, "-c", l)
+		}
+		return row
+	}
+	cases := []struct {
+		name string
+		got  [][]string
+		want [][]string
+	}{
+		{"connected into OSPF", d.OSPFRedistribute(capabilities.Redistribution{Source: "connected"}), [][]string{labMap, in("router ospf", "redistribute connected route-map kubendt-lab")}},
+		{"static into OSPFv3, the map after the metric", d.OSPF6Redistribute(capabilities.Redistribution{Source: "static", Metric: ptr.To(50), MetricType: 1}),
+			[][]string{labMap, in("router ospf6", "redistribute static metric 50 metric-type 1 route-map kubendt-lab")}},
+		{"kernel into RIP", d.RIPRedistribute(capabilities.Redistribution{Source: "kernel", Metric: ptr.To(5)}, false), [][]string{labMap, in("router rip", "redistribute kernel metric 5 route-map kubendt-lab")}},
+		{"connected into RIPng", d.RIPRedistribute(capabilities.Redistribution{Source: "connected"}, true), [][]string{labMap, in("router ripng", "redistribute connected route-map kubendt-lab")}},
+		{"static into BGP with a metric", d.BGPRedistribute(capabilities.Redistribution{Source: "static", Metric: ptr.To(7)}, false),
+			[][]string{labMap, in("router bgp", "address-family ipv4 unicast", "redistribute static metric 7 route-map kubendt-lab")}},
+		{"another protocol's routes without it", d.OSPFRedistribute(capabilities.Redistribution{Source: "bgp"}), [][]string{in("router ospf", "redistribute bgp")}},
+		{"IS-IS without it", d.ISISRedistribute(capabilities.Redistribution{Source: "kernel"}, "level-2", true), [][]string{in("router isis kubendt", "redistribute ipv6 kernel level-2")}},
+	}
+	for _, c := range cases {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s:\n got  %v\n want %v", c.name, c.got, c.want)
+		}
+	}
+	rows := d.BGPRedistribute(capabilities.Redistribution{Source: "connected"}, true)
+	if len(rows) != 2 || !reflect.DeepEqual(rows[0], labMap) || !strings.HasSuffix(rows[1][2], "-c 'address-family ipv6 unicast' -c 'redistribute connected route-map kubendt-lab'") {
+		t.Errorf("connected into BGP with no metric: %v", rows)
+	}
+}
+
 func TestFRROSPF6(t *testing.T) {
 	var d FRRRouterDriver
 	cases := []struct {
@@ -142,7 +180,7 @@ func TestFRROSPF6(t *testing.T) {
 		{"no range", d.OSPF6RemoveAreaRange("1", "fd00:1::/32"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "no area 1 range fd00:1::/32"}}},
 		{"passive", d.OSPF6PassiveInterface("eth1"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "interface eth1", "-c", "ipv6 ospf6 passive"}}},
 		{"redistribute", d.OSPF6Redistribute(capabilities.Redistribution{Source: "ripng"}), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "redistribute ripng"}}},
-		{"redistribute with a metric and its type", d.OSPF6Redistribute(capabilities.Redistribution{Source: "static", Metric: ptr.To(50), MetricType: 1}), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "redistribute static metric 50 metric-type 1"}}},
+		{"redistribute with a metric and its type", d.OSPF6Redistribute(capabilities.Redistribution{Source: "ripng", Metric: ptr.To(50), MetricType: 1}), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "redistribute ripng metric 50 metric-type 1"}}},
 		{"no originate", d.OSPF6RemoveOriginateDefault(), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "no default-information originate"}}},
 	}
 	for _, c := range cases {
