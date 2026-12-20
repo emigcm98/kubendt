@@ -134,6 +134,24 @@ func TestVyOSRedistributionLeavesThePodOut(t *testing.T) {
 	}
 }
 
+// A GRE tunnel is VyOS's own tunnel interface, with the MTU always set, and
+// what an address or a protocol action names by tun<N> lands under it.
+func TestVyOSGRETunnel(t *testing.T) {
+	var d VyOSRouterDriver
+	got := d.GREAddTunnel(capabilities.GRETunnel{Iface: "tun0", Local: "10.0.0.1", Remote: "10.0.0.2", CIDR: "10.255.0.1/30", MTU: 1426})
+	want := [][]string{{"set interfaces tunnel tun0 encapsulation gre"}, {"set interfaces tunnel tun0 source-address 10.0.0.1"}, {"set interfaces tunnel tun0 remote 10.0.0.2"},
+		{"set interfaces tunnel tun0 mtu 1426"}, {"set interfaces tunnel tun0 address 10.255.0.1/30"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("a tunnel:\n got  %v\n want %v", got, want)
+	}
+	if got := d.GRERemoveTunnel("tun0"); !reflect.DeepEqual(got, [][]string{{"delete interfaces tunnel tun0"}}) {
+		t.Errorf("no tunnel: %v", got)
+	}
+	if got := vyosIfacePath("tun3"); got != "tunnel tun3" {
+		t.Errorf("the tunnel's place in the configuration: %q", got)
+	}
+}
+
 func TestVyOSOSPF6(t *testing.T) {
 	var d VyOSRouterDriver
 	cases := []struct {

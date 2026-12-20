@@ -1165,6 +1165,17 @@ def ex9():
         for pod, ip, what in (("ha-0", "172.18.2.10", "A to C, out through D"), ("hc-0", "172.16.2.10", "C to A, through B alone"), ("hb-0", "172.16.1.10", "B to A")):
             ok, det, w = retry(ping(ex.ns, pod, ip), 120); ex.check(f"{pod} ping {ip} with the summaries ({what})", ok, det, w)
         ok, det, w = retry(ping(ex.ns, "hd-0", "64:ff9b::172.17.1.10"), 120); ex.check("hd-0 ping hb-0 through NAT64, the replies to the pool through C", ok, det, w)
+        # A private tunnel between the borders of A and C: their LANs talk through it, B and D carry GRE and are no hop.
+        configure(ex, f"{d}/network_conf_gre.json", label="configure (gre tunnel between A and C)")
+        for pod, local, remote in (("ra-0", "172.16.0.1", "172.18.0.1"), ("rc-0", "172.18.0.1", "172.16.0.1")):
+            ok, det, w = retry(inspect_row(ex.ns, pod, "gre_tunnels", interface="tun0", local=local, remote=remote, mtu="1426", state="UP"), 30); ex.check(f"{pod} holds its end of the tunnel, at the links' MTU less 24", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "ra-0", "10.255.13.2"), 90); ex.check("the two borders reach each other inside the tunnel", ok, det, w)
+        for pod, ip in (("ha-0", "172.18.1.10"), ("hc-1", "172.16.2.10")):
+            ok, det, w = retry(ping(ex.ns, pod, ip), 90); ex.check(f"{pod} ping {ip} through the tunnel", ok, det, w)
+        st, r = api("GET", f"/trace/run/{ex.ns}/ha-0?dest=172.18.1.10&method=icmp", timeout=120)
+        hops = [(h.get("ip"), h.get("kind"), h.get("node")) for h in (r.get("hops") or [])] if isinstance(r, dict) else []
+        ok = st == 200 and r.get("outcome") == "delivered" and [h[2] for h in hops] == ["ra-1", "ra-0", "rc-0", "rc-1", "hc-0"] and "10.255.13.2" in [h[0] for h in hops]
+        ex.check("ha-0 traceroute to hc-0: the tunnel is one hop, no router of B or D on the way", ok, hops if st == 200 else r)
         if restart(ex, "rd-0"):
             ok, det, w = retry(inspect_count(ex.ns, "rd-0", "bgp_summary", "state", "Established", 2), 180); ex.check("rd-0 Established again after the restart (replay)", ok, det, w)
             ok, det, w = retry(inspect_row(ex.ns, "rd-2", "routes", destination="::/0", protocol="isis"), 150); ex.check("rd-2 has the IPv6 default again after the restart (replay)", ok, det, w)
@@ -1175,6 +1186,7 @@ def ex9():
             ok, det, w = retry(inspect_row(ex.ns, "rb-0", "bgp_routes", prefix="172.16.0.0/16", next_hop="172.31.0.1", best="yes"), 150); ex.check("ra-0 announces its /16 again after the restart (replay)", ok, det, w)
             ok, det, w = retry(inspect_no_row(ex.ns, "rb-0", "bgp_routes", prefix="172.16.1.0/24"), 60); ex.check("and it alone", ok, det, w)
             ok, det, w = retry(inspect_no_row(ex.ns, "rb-0", "bgp_routes", prefix="172.19.0.0/24", next_hop="172.31.0.1"), 60); ex.check("and filters D's pool toward B again", ok, det, w)
+            ok, det, w = retry(inspect_row(ex.ns, "ra-0", "gre_tunnels", interface="tun0", local="172.16.0.1", remote="172.18.0.1", mtu="1426", state="UP"), 120); ex.check("ra-0 has its tunnel again after the restart (replay)", ok, det, w)
             ok, det, w = retry(ping(ex.ns, "ha-0", "172.18.2.10"), 120); ex.check("ha-0 ping hc-1 after the restart", ok, det, w)
             ok, det, w = retry(inspect_row(ex.ns, "ra-2", "routes", destination="0.0.0.0/0", protocol="rip"), 150); ex.check("ra-2 has the RIP default again after the restart (replay)", ok, det, w)
     teardown(ex); return ex

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"kubendt/executor"
+	"kubendt/types"
 )
 
 // The Linux reads parse the text of iproute2 and BusyBox alike (neither
@@ -94,7 +95,8 @@ func parseIPNeigh(text string) Rows {
 // parseIPAddr reads `ip addr show`: a header per interface ("2: eth1@if9:
 // <FLAGS> mtu 1450 ... master br0 state UP") and, indented under it, its
 // link, inet and inet6 lines. The cluster interface is left out, and so are
-// link-local addresses.
+// link-local addresses and the kernel's own devices: a tunnel module makes
+// some in every pod of a worker once any pod there makes such a tunnel.
 func parseIPAddr(text string) Rows {
 	var rows Rows
 	var cur map[string]string
@@ -116,13 +118,14 @@ func parseIPAddr(text string) Rows {
 			name := strings.TrimSuffix(tokens[1], ":")
 			parent := ""
 			if at := strings.Index(name, "@"); at >= 0 {
-				// A VLAN rides on a named parent; a veth names its peer by index.
-				if p := name[at+1:]; !strings.HasPrefix(p, "if") {
+				// A VLAN rides on a named parent; a veth names its peer by
+				// index and a tunnel says NONE.
+				if p := name[at+1:]; !strings.HasPrefix(p, "if") && p != "NONE" {
 					parent = p
 				}
 				name = name[:at]
 			}
-			if name == "eth0" {
+			if name == "eth0" || types.IsPseudoInterface(name) {
 				continue
 			}
 			flags := strings.Trim(tokens[2], "<>")

@@ -8,7 +8,8 @@ Four organizations, each with its own interior routing, joined in a ring by eBGP
 - BGP policy on the ring: one organization prefers a transit with a local preference, another prepends its AS toward a neighbour
 - A default route from every border router, each in its organization's protocol, and SNAT on the borders as the way out
 - Aggregates and prefix filters on the ring: three organizations announce one prefix each, and two say what they will not carry
-- A 32 pod, 36 link topology deployed and configured from eleven files, read back from the State tab of the node panel (BGP and IS-IS neighbours, BGP and kernel routes) and the routers' consoles
+- A GRE tunnel between the borders of two organizations that are not neighbours, across the two in between
+- A 32 pod, 36 link topology deployed and configured from twelve files, read back from the State tab of the node panel (BGP and IS-IS neighbours, BGP and kernel routes) and the routers' consoles
 
 ## Topology Overview
 
@@ -75,8 +76,9 @@ The ring, `172.31.0.0/28`, one /30 per border link, each a serial line between t
 - `network_conf_bgp_policy.json`: step 10, a local preference on `ra-0` and a prepend on `rd-0`
 - `network_conf_defaults.json`: step 11, a default route from each border and SNAT on its cluster interface
 - `network_conf_bgp_filters.json`: step 12, an aggregate on three borders and prefix filters on two
+- `network_conf_gre.json`: step 13, a GRE tunnel between `ra-0` and `rc-0` and the routes through it
 
-Apply them in that order. After the first four each organization routes within itself and knows nothing of the others; the fifth gives D a way out; the sixth joins the four; the last four are steps 9 to 12.
+Apply them in that order. After the first four each organization routes within itself and knows nothing of the others; the fifth gives D a way out; the sixth joins the four; the last five are steps 9 to 13.
 
 ## Notable Characteristics
 
@@ -279,6 +281,17 @@ Every border has announced its organization network by network, and taken whatev
 
 `bgp_add_aggregate` takes a `cidr` and announces it while the router has a more specific prefix in its BGP table, next to them or, with `summary_only`, in their place; `bgp_remove_aggregate` takes it back. A policy takes `permit` and `deny`, lists of prefixes, next to what it sets. A prefix stands for itself and what is inside it (`0.0.0.0/0` for the default route alone), what is denied is looked at first, and with a `permit` list nothing else passes.
 
+### 13. A private tunnel between A and C
+
+A and C are not neighbours on the ring: what one sends the other crosses B or D, router by router. Here their borders set up a GRE tunnel between them and send each other's LANs through it, so the organizations in between carry packets from one border to the other and are no hop on the way.
+
+- Load `network_conf_gre.json`. Each border gets a loopback inside its own /16 (`172.16.0.1` on `ra-0`, `172.18.0.1` on `rc-0`), which the other reaches through the aggregates of step 12, a tunnel `tun0` from its loopback to the other's with an address of its own (`10.255.13.1/30` and `.2`), and a static route to each LAN of the other organization through the far end of the tunnel.
+- Panel of `ra-0`, **State**, **GRE tunnels**: `tun0` from `172.16.0.1` to `172.18.0.1`, up, with an MTU of 1426, the links' 1450 less the 24 bytes GRE adds. `ping 10.255.13.2` from its shell answers: that is `rc-0`, one hop away.
+- Right-click `ha-0`, open **Tools** and **Traceroute from here** to `hc-0`: `ra-1`, `ra-0`, `rc-0` at `10.255.13.2`, `rc-1` and `hc-0`. No router of B or D is on the path, where step 12 left the way out through D and the way back through B.
+- The routes through the tunnel name the two LANs, not the /16. The far end of the tunnel, `172.18.0.1`, is inside that /16 and has to be reached outside the tunnel, or the tunnel would be sent into itself.
+
+`gre_add_tunnel` takes the tunnel's name (`tun0`, `tun1`), its two ends as `local` and `remote`, and optionally its own address as `cidr` and an `mtu`; `gre_remove_tunnel` takes it away with what ran on it. Both ends get the same MTU, the platform's link MTU less 24 unless one is given, since a routing protocol across a tunnel whose ends disagree does not come up. Once there the tunnel is an interface like any other: a static route or `ospf_add_interface` names it. FRR, Linux and VyOS routers take these actions.
+
 ## Experiments
 
 - **Break the ring.** Disable `ra-0 eth1` (the D-A link) from the interface menu: `ra-0` loses its session with `rd-0` and the routes it preferred with it, so C comes back through B and D's pool is three ASes away. Enable the interface again and the preferred paths return.
@@ -292,4 +305,4 @@ Every border has announced its organization network by network, and taken whatev
 - If `hd-0` cannot reach `64:ff9b::172.16.1.10`, check in this order: `ip -6 route` on `rd-2` holds `64:ff9b::/96` by IS-IS (the `kernel` redistribution on `rd-0`), `show ip bgp 172.19.0.0/24` on `ra-0` has the pool, and `tayga` is running on `rd-0` (`pgrep tayga` in its toolbox). The platform starts tayga with `wkpf-strict no`, so private IPv4 addresses behind the well known prefix are translated, which a stock tayga refuses.
 - The hosts of D resolve nothing: no DNS64 here. Use addresses, `64:ff9b::` followed by the IPv4 one.
 
-> Last reviewed: 12 Dec 2026
+> Last reviewed: 20 Dec 2026

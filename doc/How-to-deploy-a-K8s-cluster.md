@@ -31,6 +31,7 @@ KubeNDT runs inside the cluster it manages or outside it, with the compose. Outs
 - Git, which kubectl uses to fetch the Meshnet manifests
 - Minimum recommended lab resources: 4 vCPU, 8 GB RAM
 - Optional, for WireGuard tunnels on OpenWrt routers: the `wireguard` kernel module on every worker, in the kernel since Linux 5.6. It need not be loaded, the kernel loads it when a node makes its first tunnel; `modinfo wireguard` on a worker says whether it is there
+- Optional, for GRE tunnels on FRR, Linux and VyOS routers: the `ip_gre` kernel module on every worker, loaded by the kernel the same way at a node's first tunnel. A VyOS router is a VM with a kernel of its own and needs nothing of the worker
 - One of the following, depending on the option you pick:
   - [Minikube](https://minikube.sigs.k8s.io/docs/start/) (Option 1)
   - [kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installation) (Option 2)

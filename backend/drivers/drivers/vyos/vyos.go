@@ -79,8 +79,8 @@ func (VyOSRouterDriver) Runtime() string {
 }
 
 // vyosIfacePath is the config path of an interface: `ethernet eth1`,
-// `ethernet eth1 vif 10` for the subinterface eth1.10, `loopback lo` and
-// `dummy dum0`. Everywhere else (protocols, operational commands) VyOS
+// `ethernet eth1 vif 10` for the subinterface eth1.10, `loopback lo`,
+// `dummy dum0` and `tunnel tun0`. Everywhere else (protocols, operational commands) VyOS
 // names them as the kernel does.
 func vyosIfacePath(iface string) string {
 	if iface == "lo" {
@@ -88,6 +88,9 @@ func vyosIfacePath(iface string) string {
 	}
 	if capabilities.IsLoopbackName(iface) {
 		return "dummy " + iface
+	}
+	if capabilities.IsGREName(iface) {
+		return "tunnel " + iface
 	}
 	if parent, vif, ok := strings.Cut(iface, "."); ok {
 		return "ethernet " + parent + " vif " + vif
@@ -123,6 +126,34 @@ func (VyOSRouterDriver) AddLoopback(iface, cidr string) [][]string {
 
 func (VyOSRouterDriver) RemoveLoopback(iface string) [][]string {
 	return [][]string{{"delete interfaces dummy " + iface}}
+}
+
+var _ capabilities.GRECapable = (*VyOSRouterDriver)(nil)
+var _ capabilities.GREInspector = (*VyOSRouterDriver)(nil)
+
+// The MTU is set: VyOS gives a tunnel 1476 whatever it runs over.
+func (VyOSRouterDriver) GREAddTunnel(t capabilities.GRETunnel) [][]string {
+	path := "interfaces tunnel " + t.Iface
+	cmds := [][]string{
+		{"set " + path + " encapsulation gre"},
+		{"set " + path + " source-address " + t.Local},
+		{"set " + path + " remote " + t.Remote},
+		{"set " + path + " mtu " + strconv.Itoa(t.MTU)},
+	}
+	if t.CIDR != "" {
+		cmds = append(cmds, []string{"set " + path + " address " + t.CIDR})
+	}
+	return cmds
+}
+
+func (VyOSRouterDriver) GRERemoveTunnel(iface string) [][]string {
+	return [][]string{{"delete interfaces tunnel " + iface}}
+}
+
+func (VyOSRouterDriver) GRETunnels(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.LinuxGRETunnelsThrough(func(argv []string) ([]byte, error) {
+		return executor.ExecAndGet(namespace, pod, append([]string{"ssh_qemu", "sudo"}, argv...))
+	})
 }
 
 // vyosIfaceNameRe enforces VyOS' ethernet config schema: only ethN names.

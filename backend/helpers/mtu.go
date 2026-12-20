@@ -43,6 +43,13 @@ func PlatformLinkMTU() (mtu int, explicit bool, err error) {
 }
 
 func init() {
+	// A tunnel's MTU is worked out from the links it runs over.
+	capabilities.UnderlayMTU = func() int {
+		if mtu, _, err := PlatformLinkMTU(); err == nil {
+			return mtu
+		}
+		return DefaultLinkMTU
+	}
 	settings.Register(settings.Setting{
 		Key: LinkMTUEnv, Group: settings.GroupLabs, Label: "Link MTU", Unit: "bytes",
 		Default: strconv.Itoa(DefaultLinkMTU),

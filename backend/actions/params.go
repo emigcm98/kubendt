@@ -161,6 +161,9 @@ var (
 	AllowedIPs    = Param{Name: "allowed_ips", Kind: KindPrefixList, Required: true}
 	PeerName      = Param{Name: "name", Kind: KindText, Required: false}
 	NoRoute       = Param{Name: "no_route", Kind: KindBool, Required: false}
+	Local         = Param{Name: "local", Kind: KindIP, Required: true}
+	Remote        = Param{Name: "remote", Kind: KindIP, Required: true}
+	MTU           = Param{Name: "mtu", Kind: KindNumber, Required: false}
 )
 
 // ProtectedInterface is the pod's cluster interface. An action on it would

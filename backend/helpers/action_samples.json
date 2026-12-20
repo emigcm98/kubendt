@@ -50,6 +50,8 @@
   {"type": "firewall_add_rule", "chain": "forward", "rule": 10, "action": "accept", "in_iface": "eth1", "out_iface": "eth0", "src_cidr": "192.168.1.0/24", "protocol": "tcp", "dst_port": 443, "state": ["new"]},
   {"type": "firewall_remove_rule", "chain": "forward", "rule": 10},
   {"type": "firewall_set_policy", "chain": "forward", "action": "drop"},
+  {"type": "gre_add_tunnel", "iface": "tun0", "local": "172.16.0.1", "remote": "172.18.0.1", "cidr": "10.255.13.1/30"},
+  {"type": "gre_remove_tunnel", "iface": "tun0"},
   {"type": "isis_add_interface", "iface": "eth1", "level": "level-2"},
   {"type": "isis_originate_default", "family": "6"},
   {"type": "isis_passive_interface", "iface": "eth1"},

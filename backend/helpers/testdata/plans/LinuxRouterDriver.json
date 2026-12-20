@@ -150,6 +150,20 @@
       ["sh","-c","for f in iptables ip6tables; do p=/proc/sys/net/bridge/bridge-nf-call-$f; if [ -w $p ]; then echo 0 \u003e $p || :; fi; done; iptables -P FORWARD DROP"]
     ]
   },
+  "gre_add_tunnel": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","if ip link show tun0 \u003e/dev/null 2\u003e\u00261; then ip tunnel change tun0 mode gre local 172.16.0.1 remote 172.18.0.1 ttl 64; else ip tunnel add tun0 mode gre local 172.16.0.1 remote 172.18.0.1 ttl 64; fi"],
+      ["ip","link","set","tun0","mtu","1426","up"],
+      ["ip","addr","replace","10.255.13.1/30","dev","tun0"]
+    ]
+  },
+  "gre_remove_tunnel": {
+    "executor": "kubectl",
+    "commands": [
+      ["ip","tunnel","del","tun0"]
+    ]
+  },
   "isis_add_interface": { "unsupported": true },
   "isis_originate_default": { "unsupported": true },
   "isis_passive_interface": { "unsupported": true },

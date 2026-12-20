@@ -238,6 +238,12 @@ type ActionEntry struct {
 	Name         string   `json:"name,omitempty" example:"laptop"`
 	NoRoute      bool     `json:"no_route,omitempty"`
 
+	// Tunnels: the two addresses a tunnel runs between, this router's and
+	// the other end's, and the MTU of the interface. Iface and CIDR are shared.
+	Local  string `json:"local,omitempty" example:"172.16.0.1"`
+	Remote string `json:"remote,omitempty" example:"172.18.0.1"`
+	MTU    int    `json:"mtu,omitempty" example:"1426"`
+
 	// Custom, accepts a string ("sh -c" wrapper) or an array of args.
 	// Only used when type == "custom". No driver label required on the pod.
 	Command json.RawMessage `json:"command,omitempty" swaggertype:"string" example:"ip route show"`
