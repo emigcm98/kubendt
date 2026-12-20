@@ -80,11 +80,14 @@ func (VyOSRouterDriver) Runtime() string {
 
 // vyosIfacePath is the config path of an interface: `ethernet eth1`,
 // `ethernet eth1 vif 10` for the subinterface eth1.10, `loopback lo`,
-// `dummy dum0` and `tunnel tun0`. Everywhere else (protocols, operational commands) VyOS
-// names them as the kernel does.
+// `dummy dum0`, `tunnel tun0` and `bridge br0`. Everywhere else (protocols,
+// operational commands) VyOS names them as the kernel does.
 func vyosIfacePath(iface string) string {
 	if iface == "lo" {
 		return "loopback lo"
+	}
+	if vyosBridgeNameRe.MatchString(iface) {
+		return "bridge " + iface
 	}
 	if capabilities.IsLoopbackName(iface) {
 		return "dummy " + iface
@@ -152,6 +155,41 @@ func (VyOSRouterDriver) GRERemoveTunnel(iface string) [][]string {
 
 func (VyOSRouterDriver) GRETunnels(namespace, pod string) (capabilities.Rows, error) {
 	return capabilities.LinuxGRETunnelsThrough(func(argv []string) ([]byte, error) {
+		return executor.ExecAndGet(namespace, pod, append([]string{"ssh_qemu", "sudo"}, argv...))
+	})
+}
+
+var _ capabilities.SwitchCapable = (*VyOSRouterDriver)(nil)
+var _ capabilities.FDBInspector = (*VyOSRouterDriver)(nil)
+
+// VyOS takes no other name for a bridge and says so itself.
+var vyosBridgeNameRe = regexp.MustCompile(`^br\d+$`)
+
+// The MTU is set: a VyOS bridge says 1500 whatever its ports say, where a
+// Linux one takes theirs.
+func (VyOSRouterDriver) SetupBridge(bridge string, ifaces []string) [][]string {
+	path := "interfaces bridge " + bridge
+	cmds := [][]string{{"set " + path + " mtu " + strconv.Itoa(capabilities.UnderlayMTU())}}
+	for _, iface := range ifaces {
+		cmds = append(cmds, []string{"set " + path + " member interface " + iface})
+	}
+	return cmds
+}
+
+func (VyOSRouterDriver) TeardownBridge(bridge string) [][]string {
+	return [][]string{{"delete interfaces bridge " + bridge}}
+}
+
+func (VyOSRouterDriver) AddInterfaceToBridge(iface, bridge string) [][]string {
+	return [][]string{{"set interfaces bridge " + bridge + " member interface " + iface}}
+}
+
+func (VyOSRouterDriver) RemoveInterfaceFromBridge(iface, bridge string) [][]string {
+	return [][]string{{"delete interfaces bridge " + bridge + " member interface " + iface}}
+}
+
+func (VyOSRouterDriver) BridgeFDB(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.LinuxFDBThrough(func(argv []string) ([]byte, error) {
 		return executor.ExecAndGet(namespace, pod, append([]string{"ssh_qemu", "sudo"}, argv...))
 	})
 }
@@ -363,9 +401,9 @@ func vyosPolicyLeftovers(cfg map[string]interface{}) [][]string {
 }
 
 // ForgetInterfaceCommands deletes what the guest's config holds of the
-// interfaces under those nodes, as a RIP passive interface and as the
-// interface of a VRRP group, read from the guest so that only what is there
-// is deleted. A router's only IS-IS
+// interfaces under those nodes, as a RIP passive interface, as the
+// interface of a VRRP group and as a bridge's port, read from the guest so
+// that only what is there is deleted. A router's only IS-IS
 // interface cannot go while IS-IS stays, VyOS refuses it: that one is left
 // and said, with the rest still taken out.
 func (VyOSRouterDriver) ForgetInterfaceCommands(namespace, pod string, ifaces []string) ([][]string, error) {
@@ -418,6 +456,17 @@ func vyosForgetInterfaceLines(cfg map[string]interface{}, ifaces []string) (line
 		node, _ := groups[group].(map[string]interface{})
 		if iface, ok := cfgLeaf(node, "interface"); ok && names(iface) {
 			lines = append(lines, []string{"delete " + vyosVRRP + group})
+		}
+	}
+	// A bridge's port cannot be deleted while it is one.
+	bridges, _ := cfgChild(cfg, "interfaces", "bridge")
+	for _, bridge := range slices.Sorted(maps.Keys(bridges)) {
+		node, _ := bridges[bridge].(map[string]interface{})
+		ports, _ := cfgChild(node, "member", "interface")
+		for _, port := range slices.Sorted(maps.Keys(ports)) {
+			if names(port) {
+				lines = append(lines, []string{"delete interfaces bridge " + bridge + " member interface " + port})
+			}
 		}
 	}
 	return lines, kept

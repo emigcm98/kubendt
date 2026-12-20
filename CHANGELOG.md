@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - RIP and RIPng on the freeRtr router, interface by interface, with its routes read.
 - Example 7 has a branch site behind a freeRtr router, in OSPF and OSPFv3 with its two FRR routers.
 - GRE tunnels on FRR, Linux and VyOS routers: `gre_add_tunnel` and `gre_remove_tunnel`, an interface between two routers that routes and routing protocols use like any other, and its read. Example 9 joins two organizations with one.
+- Bridges on VyOS routers: `setup_bridge` and the other bridge actions make VyOS's own bridges, named `br<N>`, with the MAC table read.
 
 ### Changed
 

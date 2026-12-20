@@ -282,3 +282,8 @@ func LinuxNeighborsThrough(read func(argv []string) ([]byte, error)) (Rows, erro
 func LinuxInterfacesThrough(read func(argv []string) ([]byte, error)) (Rows, error) {
 	return linuxInterfaces(read)
 }
+
+// LinuxFDBThrough reads the bridges' MAC table the same way.
+func LinuxFDBThrough(read func(argv []string) ([]byte, error)) (Rows, error) {
+	return linuxFDB(read)
+}
