@@ -129,6 +129,10 @@ Both ends take the same MTU, the platform's link MTU less 24, unless the action 
 
 A node's first tunnel has the worker's kernel load `ip_gre`, which then gives every pod of that worker three interfaces of its own, `gre0`, `gretap0` and `erspan0`. They are down and carry nothing, and the platform leaves them out of what it lists. A `gre_add_tunnel` that fails with `No such device` means the worker's kernel has no such module (`modinfo ip_gre` on the worker says).
 
+## A bridge on a VyOS router is refused
+
+VyOS names its bridges `br<N>` (`br0`, `br1`) and takes no other name, and a port belongs to one bridge at a time. The action fails with VyOS's own reason and leaves nothing behind. An address for the LAN goes on the bridge with `set_ip`, not on a port.
+
 ## A redistribution leaves the pod's network out, or IS-IS sends it
 
 A router's pod has an interface of its own to the cluster, `eth0`, with the pod's network on it and the cluster's routes or a default route through it. To FRR, VyOS and OpenWrt those are connected, kernel and static routes like the lab's. So a redistribution of `connected`, `static` or `kernel` routes into OSPF, OSPFv3, RIP, RIPng or BGP goes through a route-map the driver writes, `kubendt-lab`, which leaves out what leaves by `eth0`. A default route for the lab comes from the protocol's own action (`ospf_originate_default` and the like).

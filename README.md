@@ -247,7 +247,7 @@ KubeNDT is actively developed. The following limitations are known:
 
 ### Virtual Machine Drivers
 
-- **Status**: Two QEMU guests have drivers, **VyOS** as a router (L2, L3, NAT and the routing protocols) and **Extreme EXOS** as a simple lab switch (L2, bridging, VLANs and spanning tree). Other virtual platforms (Cisco CSR1000v, Juniper vMX, etc.) are not supported.
+- **Status**: Two QEMU guests have drivers, **VyOS** as a router (L2, L3, bridges, NAT and the routing protocols) and **Extreme EXOS** as a simple lab switch (L2, bridging, VLANs and spanning tree). Other virtual platforms (Cisco CSR1000v, Juniper vMX, etc.) are not supported.
 - **Path Forward**: If you want to try a QEMU-based image, follow the [VyOS QEMU image guide](deploy/custom_images/qemu/vyos-router/README-vyos.md) to create images and drivers for other platforms; the [EXOS guide](deploy/custom_images/qemu/exos-switch/README-exos.md) is the shorter second example.
 
 ### Stateful Pod Configuration

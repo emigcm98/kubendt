@@ -20,7 +20,12 @@
     ]
   },
   "add_flow": { "unsupported": true },
-  "add_interface_to_bridge": { "unsupported": true },
+  "add_interface_to_bridge": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["set interfaces bridge br0 member interface eth1"]
+    ]
+  },
   "add_loopback": {
     "executor": "vyos_api_apply",
     "commands": [
@@ -967,7 +972,12 @@
       ["delete system domain-search lab.local"]
     ]
   },
-  "remove_interface_from_bridge": { "unsupported": true },
+  "remove_interface_from_bridge": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete interfaces bridge br0 member interface eth1"]
+    ]
+  },
   "remove_ip": {
     "executor": "vyos_api_apply",
     "commands": [
@@ -1117,7 +1127,14 @@
       ["set interfaces ethernet eth1 mac 08:00:00:00:01:11"]
     ]
   },
-  "setup_bridge": { "unsupported": true },
+  "setup_bridge": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["set interfaces bridge br0 mtu 1450"],
+      ["set interfaces bridge br0 member interface eth1"],
+      ["set interfaces bridge br0 member interface eth2"]
+    ]
+  },
   "stp_disable": { "unsupported": true },
   "stp_enable": { "unsupported": true },
   "stp_set_bridge_priority": { "unsupported": true },
@@ -1125,7 +1142,12 @@
   "table_add": { "unsupported": true },
   "table_delete": { "unsupported": true },
   "table_set_default": { "unsupported": true },
-  "teardown_bridge": { "unsupported": true },
+  "teardown_bridge": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete interfaces bridge br0"]
+    ]
+  },
   "vlan_clear_port": { "unsupported": true },
   "vlan_set_access": { "unsupported": true },
   "vlan_set_trunk": { "unsupported": true },

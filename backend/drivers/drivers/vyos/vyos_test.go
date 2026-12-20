@@ -152,6 +152,31 @@ func TestVyOSGRETunnel(t *testing.T) {
 	}
 }
 
+func TestVyOSBridge(t *testing.T) {
+	var d VyOSRouterDriver
+	cases := []struct {
+		name string
+		got  [][]string
+		want [][]string
+	}{
+		{"a bridge with its ports", d.SetupBridge("br0", []string{"eth2", "eth3"}),
+			[][]string{{"set interfaces bridge br0 mtu 1450"}, {"set interfaces bridge br0 member interface eth2"}, {"set interfaces bridge br0 member interface eth3"}}},
+		{"an empty bridge", d.SetupBridge("br1", nil), [][]string{{"set interfaces bridge br1 mtu 1450"}}},
+		{"no bridge", d.TeardownBridge("br0"), [][]string{{"delete interfaces bridge br0"}}},
+		{"a port", d.AddInterfaceToBridge("eth4", "br0"), [][]string{{"set interfaces bridge br0 member interface eth4"}}},
+		{"no port", d.RemoveInterfaceFromBridge("eth4", "br0"), [][]string{{"delete interfaces bridge br0 member interface eth4"}}},
+		{"an address on it", d.SetIP("br0", "10.0.5.1/24"), [][]string{{"set interfaces bridge br0 address 10.0.5.1/24"}}},
+	}
+	for _, c := range cases {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s:\n got  %v\n want %v", c.name, c.got, c.want)
+		}
+	}
+	if got := vyosIfacePath("bridge0"); got != "ethernet bridge0" {
+		t.Errorf("only br<N> is a bridge's name: %q", got)
+	}
+}
+
 func TestVyOSOSPF6(t *testing.T) {
 	var d VyOSRouterDriver
 	cases := []struct {
@@ -496,6 +521,14 @@ func TestVyOSForgetInterfaceLines(t *testing.T) {
 	}
 	if got := lines("dum0"); !reflect.DeepEqual(got, []string{"delete protocols ospf interface dum0"}) {
 		t.Errorf("dum0: %v", got)
+	}
+	// A bridge's port leaves it first, VyOS does not delete one otherwise.
+	cfg["interfaces"].(map[string]interface{})["bridge"] = map[string]interface{}{
+		"br0": map[string]interface{}{"mtu": "1450", "member": map[string]interface{}{"interface": map[string]interface{}{"eth5": map[string]interface{}{}, "eth6": map[string]interface{}{}}}},
+		"br1": map[string]interface{}{"mtu": "1450"},
+	}
+	if got := lines("eth5"); !reflect.DeepEqual(got, []string{"delete interfaces bridge br0 member interface eth5"}) {
+		t.Errorf("eth5, a port of br0: %v", got)
 	}
 	// Nothing held, nothing to delete: no commit is made for it.
 	if got := lines("eth4"); len(got) != 0 {
