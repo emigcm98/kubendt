@@ -167,7 +167,7 @@ func TestFRROSPF6(t *testing.T) {
 		want [][]string
 	}{
 		{"router id", d.OSPF6SetRouterID("10.0.0.1"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "ospf6 router-id 10.0.0.1"}}},
-		{"interface area", d.OSPF6AddInterface("eth2", "0"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "interface eth2", "-c", "no ipv6 ospf6 area", "-c", "ipv6 ospf6 area 0"}}},
+		{"interface area, the process made first", d.OSPF6AddInterface("eth2", "0"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "interface eth2", "-c", "no ipv6 ospf6 area", "-c", "ipv6 ospf6 area 0"}}},
 		{"cost", d.OSPF6SetCost("eth2", 50), [][]string{{"vtysh", "-c", "configure terminal", "-c", "interface eth2", "-c", "ipv6 ospf6 cost 50"}}},
 		{"no priority", d.OSPF6RemovePriority("eth2"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "interface eth2", "-c", "no ipv6 ospf6 priority"}}},
 		{"timers", d.OSPF6SetTimers("eth2", 5, 20), [][]string{{"vtysh", "-c", "configure terminal", "-c", "interface eth2", "-c", "ipv6 ospf6 hello-interval 5", "-c", "ipv6 ospf6 dead-interval 20"}}},
@@ -201,6 +201,9 @@ func TestFRROSPFInterface(t *testing.T) {
 		got  [][]string
 		want [][]string
 	}{
+		{"an interface joins, the process taking opaque LSAs", d.OSPFAddInterface("eth1", "0"), [][]string{{"sh", "-c", "vtysh -c 'configure terminal' -c 'interface eth1' -c 'no ip ospf area' >/dev/null 2>&1; " +
+			"vtysh -c 'configure terminal' -c 'router ospf' -c 'capability opaque' -c 'interface eth1' -c 'ip ospf area 0'"}}},
+		{"and so with a network statement", d.OSPFAddNetwork("10.0.0.0/24", "0"), [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf", "-c", "capability opaque", "-c", "network 10.0.0.0/24 area 0"}}},
 		{"cost", d.OSPFSetCost("eth2", 100), [][]string{{"vtysh", "-c", "configure terminal", "-c", "interface eth2", "-c", "ip ospf cost 100"}}},
 		{"priority", d.OSPFSetPriority("eth1", 255), [][]string{{"vtysh", "-c", "configure terminal", "-c", "interface eth1", "-c", "ip ospf priority 255"}}},
 		{"timers", d.OSPFSetTimers("eth2", 5, 20), [][]string{{"vtysh", "-c", "configure terminal", "-c", "interface eth2", "-c", "ip ospf hello-interval 5", "-c", "ip ospf dead-interval 20"}}},

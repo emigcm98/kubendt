@@ -108,6 +108,16 @@ def inspect_has(ns, pod, what, column, needle):
         return bool(hit), hit[:2] if hit else rows[:3]
     return f
 
+def full_with(ns, pod, what, router_id):
+    """The OSPF neighbour of that router id is Full."""
+    def f():
+        rows = inspect(ns, pod, what)
+        if rows is None:
+            return False, f"{what}: no answer"
+        hit = [r for r in rows if str(r.get("neighbor", "")) == router_id and str(r.get("state", "")).startswith("Full")]
+        return bool(hit), hit[:1] if hit else rows[:3]
+    return f
+
 def inspect_row(ns, pod, what, **want):
     """A row with every given column at the given value."""
     def f():
@@ -909,17 +919,28 @@ def ex7():
     upload_dir(ex, f"{d}/files")
     if deploy(ex, f"{d}/topology-network-test-dual-stack.json"):
         configure(ex, f"{d}/network_conf.json")
-        for pod, addr in (("laptop-0", "192.168.10.11/24"), ("laptop-0", "fd00:10::11/64"), ("web-0", "fd00:20::10/64"), ("sensor-0", "fd00:20::50/64")):
+        for pod, addr in (("laptop-0", "192.168.10.11/24"), ("laptop-0", "fd00:10::11/64"), ("web-0", "fd00:20::10/64"), ("sensor-0", "fd00:20::50/64"), ("printer-0", "fd00:30::10/64")):
             ok, det, w = retry(contains(ex.ns, pod, "ip -o addr show dev eth1", addr), 30); ex.check(f"{pod} eth1 carries {addr}", ok, det, w)
         rc, out = kexec(ex.ns, "sensor-0", "ip -4 -o addr show dev eth1"); ex.check("sensor-0 is IPv6 only", rc == 0 and out.strip() == "", out)
-        ok, det, w = retry(inspect_has(ex.ns, "office-router-0", "ospf_neighbors", "state", "Full"), 120); ex.check("office-router OSPFv2 Full with lab-router", ok, det, w)
+        ok, det, w = retry(full_with(ex.ns, "office-router-0", "ospf_neighbors", "10.0.0.2"), 120); ex.check("office-router OSPFv2 Full with lab-router", ok, det, w)
+        ok, det, w = retry(full_with(ex.ns, "office-router-0", "ospf_neighbors", "10.0.0.3"), 120); ex.check("office-router OSPFv2 Full with branch-router, a freeRtr", ok, det, w)
         ok, det, w = retry(inspect_row(ex.ns, "office-router-0", "ospf_interfaces", interface="eth1", area="0.0.0.0", passive="yes"), 30); ex.check("office-router holds its LAN interface passive in OSPFv2", ok, det, w)
-        ok, det, w = retry(inspect_has(ex.ns, "office-router-0", "ospf6_neighbors", "state", "Full"), 120); ex.check("office-router OSPFv3 Full with lab-router", ok, det, w)
+        ok, det, w = retry(full_with(ex.ns, "office-router-0", "ospf6_neighbors", "10.0.0.2"), 120); ex.check("office-router OSPFv3 Full with lab-router", ok, det, w)
+        ok, det, w = retry(full_with(ex.ns, "office-router-0", "ospf6_neighbors", "10.0.0.3"), 120); ex.check("office-router OSPFv3 Full with branch-router", ok, det, w)
+        for what in ("ospf_neighbors", "ospf6_neighbors"):
+            ok, det, w = retry(full_with(ex.ns, "branch-router-0", what, "10.0.0.1"), 60); ex.check(f"branch-router reads office-router Full in its own {what}", ok, det, w)
         ok, det, w = retry(contains(ex.ns, "office-router-0", 'vtysh -c "show ipv6 route fd00:20::/64"', "ospf6"), 60); ex.check("office-router learns the lab prefix by OSPFv3", ok, det, w)
         ok, det, w = retry(ping(ex.ns, "laptop-0", "192.168.20.10"), 60); ex.check("laptop-0 ping web over IPv4 (OSPFv2)", ok, det, w)
         for ip in ("fd00:20::10", "fd00:20::50"):
             ok, det, w = retry(ping(ex.ns, "laptop-0", ip), 60); ex.check(f"laptop-0 ping {ip} over IPv6 (OSPFv3)", ok, det, w)
         ok, det, w = retry(contains(ex.ns, "sensor-0", "wget -qO- http://[fd00:20::10] 2>&1", "dual stack"), 60); ex.check("sensor-0 wget web over IPv6 (mounted index.html)", ok, det, w)
+        for ip in ("192.168.30.10", "fd00:30::10"):
+            ok, det, w = retry(ping(ex.ns, "laptop-0", ip), 90); ex.check(f"laptop-0 ping the printer at {ip} behind the freeRtr", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "printer-0", "fd00:20::50"), 60); ex.check("printer-0 ping sensor over IPv6 across the three routers", ok, det, w)
+        st, r = api("GET", f"/trace/run/{ex.ns}/laptop-0?dest=fd00:30::10&method=icmp", timeout=120)
+        hops = [(h.get("ip"), h.get("kind"), h.get("node")) for h in (r.get("hops") or [])] if isinstance(r, dict) else []
+        ok = st == 200 and r.get("outcome") == "delivered" and [h[2] for h in hops] == ["office-router-0", "branch-router-0", "printer-0"]
+        ex.check("laptop-0 traceroute to the printer over IPv6 resolves the freeRtr hop", ok, hops if st == 200 else r)
         st, r = api("GET", f"/trace/run/{ex.ns}/laptop-0?dest=fd00:20::50&method=icmp", timeout=120)
         hops = [(h.get("ip"), h.get("kind"), h.get("node")) for h in (r.get("hops") or [])] if isinstance(r, dict) else []
         ok = st == 200 and r.get("outcome") == "delivered" and [h[2] for h in hops] == ["office-router-0", "lab-router-0", "sensor-0"]
@@ -935,11 +956,12 @@ def ex7():
         configure(ex, f"{d}/network_conf_ospf6_area.json", label="configure (ospfv3 stub area and cost)")
         ok, det, w = retry(inspect_row(ex.ns, "office-router-0", "ospf6_interfaces", interface="eth2", area="0.0.0.1", cost="50"), 60); ex.check("office-router eth2 is in area 1 at cost 50", ok, det, w)
         ok, det, w = retry(inspect_row(ex.ns, "lab-router-0", "ospf6_interfaces", interface="eth1", area="0.0.0.1"), 60); ex.check("lab-router eth1 moved to area 1", ok, det, w)
-        ok, det, w = retry(inspect_has(ex.ns, "office-router-0", "ospf6_neighbors", "state", "Full"), 150); ex.check("office-router OSPFv3 Full with lab-router in the new area", ok, det, w)
+        ok, det, w = retry(full_with(ex.ns, "office-router-0", "ospf6_neighbors", "10.0.0.2"), 150); ex.check("office-router OSPFv3 Full with lab-router in the new area", ok, det, w)
         ok, det, w = retry(contains(ex.ns, "lab-router-0", 'vtysh -c "show ipv6 route ospf6"', "::/0"), 120); ex.check("lab-router follows a default route from the border", ok, det, w)
         ok, det, w = retry(lacks(ex.ns, "lab-router-0", 'vtysh -c "show ipv6 route ospf6"', "fd00:10::/64"), 60); ex.check("and no longer carries the office prefix", ok, det, w)
         ok, det, w = retry(contains(ex.ns, "office-router-0", 'vtysh -c "show ipv6 route fd00:20::/64"', "metric 60"), 90); ex.check("office-router reaches the lab prefix at metric 60 (50 and 10)", ok, det, w)
         ok, det, w = retry(ping(ex.ns, "laptop-0", "fd00:20::50"), 60); ex.check("laptop-0 ping sensor with the lab in its stub area", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "printer-0", "fd00:20::50"), 90); ex.check("printer-0 ping sensor too (the branch stays in area 0)", ok, det, w)
         # Router advertisements: the sensor loses the gateway it was told and hears of it from lab-router.
         configure(ex, f"{d}/network_conf_ra.json", label="configure (router advertisements on lab-router)")
         ok, det, w = retry(inspect_row(ex.ns, "lab-router-0", "router_adverts", interface="eth1", prefixes="fd00:20::/64", interval="10"), 30); ex.check("lab-router advertises the lab prefix on eth1", ok, det, w)
@@ -952,7 +974,7 @@ def ex7():
             for action in ("link_down", "link_up"):
                 configure(ex, label=f"configure ({pod} {iface} {action})", body={"targets": [{"pod": pod, "actions": [{"type": action, "iface": iface}]}]})
             ok, det, w = retry(contains(ex.ns, pod, f"ip -o addr show dev {iface}", addr), 30); ex.check(f"{pod} {iface} carries {addr} again after down and up", ok, det, w)
-        ok, det, w = retry(inspect_has(ex.ns, "office-router-0", "ospf6_neighbors", "state", "Full"), 150); ex.check("office-router OSPFv3 Full again after the transit link went down and up", ok, det, w)
+        ok, det, w = retry(full_with(ex.ns, "office-router-0", "ospf6_neighbors", "10.0.0.2"), 150); ex.check("office-router OSPFv3 Full again after the transit link went down and up", ok, det, w)
         ok, det, w = retry(contains(ex.ns, "sensor-0", "ip -6 route show default", "via fe80:"), 30); ex.check("sensor-0 hears of its gateway again after its interface went down and up", ok, det, w)
         ok, det, w = retry(ping(ex.ns, "laptop-0", "fd00:20::50"), 120); ex.check("laptop-0 ping sensor after both (its address and its gateway are back)", ok, det, w)
         ok, det, w = retry(contains(ex.ns, "laptop-0", "wget -qO- http://[fd00:1::2]:8080 2>&1", "dual stack"), 120); ex.check("laptop-0 wget through the IPv6 port forward again (it listens on the address that was dropped)", ok, det, w)
@@ -963,8 +985,15 @@ def ex7():
             ok, det, w = retry(contains(ex.ns, "laptop-0", "wget -qO- http://[fd00:1::2]:8080 2>&1", "dual stack"), 120); ex.check("laptop-0 wget through the IPv6 port forward again after the restart (NAT66 replayed)", ok, det, w)
             ok, det, w = retry(inspect_row(ex.ns, "lab-router-0", "router_adverts", interface="eth1", prefixes="fd00:20::/64", interval="10"), 60); ex.check("lab-router advertises again after the restart (replayed)", ok, det, w)
             ok, det, w = retry(ping(ex.ns, "sensor-0", "fd00:10::11"), 60); ex.check("sensor-0 ping laptop-0 through the advertised gateway after the restart", ok, det, w)
-            ok, det, w = retry(inspect_has(ex.ns, "office-router-0", "ospf_neighbors", "state", "Full"), 150); ex.check("office-router OSPFv2 Full again after lab-router restart", ok, det, w)
-            ok, det, w = retry(inspect_has(ex.ns, "office-router-0", "ospf6_neighbors", "state", "Full"), 150); ex.check("office-router OSPFv3 Full again after lab-router restart", ok, det, w)
+            ok, det, w = retry(full_with(ex.ns, "office-router-0", "ospf_neighbors", "10.0.0.2"), 150); ex.check("office-router OSPFv2 Full again after lab-router restart", ok, det, w)
+            ok, det, w = retry(full_with(ex.ns, "office-router-0", "ospf6_neighbors", "10.0.0.2"), 150); ex.check("office-router OSPFv3 Full again after lab-router restart", ok, det, w)
+            ok, det, w = retry(ping(ex.ns, "printer-0", "fd00:20::50"), 90); ex.check("printer-0 ping sensor after lab-router restart", ok, det, w)
+        if restart(ex, "branch-router-0"):
+            for what, name in (("ospf_neighbors", "OSPFv2"), ("ospf6_neighbors", "OSPFv3")):
+                ok, det, w = retry(full_with(ex.ns, "office-router-0", what, "10.0.0.3"), 180); ex.check(f"office-router {name} Full again with branch-router after its restart (replay)", ok, det, w)
+            for ip in ("192.168.30.10", "fd00:30::10"):
+                ok, det, w = retry(ping(ex.ns, "laptop-0", ip), 120); ex.check(f"laptop-0 ping the printer at {ip} after branch-router restart", ok, det, w)
+            ok, det, w = retry(ping(ex.ns, "printer-0", "fd00:20::50"), 90); ex.check("printer-0 ping sensor after branch-router restart", ok, det, w)
     teardown(ex); return ex
 
 

@@ -332,8 +332,13 @@ func (FRRRouterDriver) RemoveBlackholeRoute(dstCIDR string) [][]string {
 // ─── OSPFCapable ─────────────────────────────────────────────────────────────
 // Uses vtysh FRR syntax to apply configuration directly to the running process.
 
+// frrOpaque has ospfd take opaque LSAs, which it does not on its own: a
+// neighbour that sends them, a freeRtr its host name, would never get past
+// the exchange. It goes with what joins OSPF, sent again it changes nothing.
+const frrOpaque = "capability opaque"
+
 func (FRRRouterDriver) OSPFAddNetwork(network, area string) [][]string {
-	return [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf", "-c", fmt.Sprintf("network %s area %s", network, area)}}
+	return [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf", "-c", frrOpaque, "-c", fmt.Sprintf("network %s area %s", network, area)}}
 }
 
 func (FRRRouterDriver) OSPFRemoveNetwork(network, area string) [][]string {
@@ -345,7 +350,7 @@ func (FRRRouterDriver) OSPFRemoveNetwork(network, area string) [][]string {
 // network statement stands, as it refuses a network statement after it.
 func (FRRRouterDriver) OSPFAddInterface(iface, area string) [][]string {
 	return [][]string{{"sh", "-c", "vtysh -c 'configure terminal' -c 'interface " + iface + "' -c 'no ip ospf area' >/dev/null 2>&1; " +
-		"vtysh -c 'configure terminal' -c 'router ospf' -c 'interface " + iface + "' -c 'ip ospf area " + area + "'"}}
+		"vtysh -c 'configure terminal' -c 'router ospf' -c '" + frrOpaque + "' -c 'interface " + iface + "' -c 'ip ospf area " + area + "'"}}
 }
 
 func (FRRRouterDriver) OSPFRemoveInterface(iface, area string) [][]string {
@@ -620,9 +625,10 @@ func (FRRRouterDriver) OSPF6SetRouterID(routerID string) [][]string {
 func (FRRRouterDriver) OSPF6RemoveRouterID() [][]string { return frrOSPF6("no ospf6 router-id") }
 
 // FRR leaves an interface in the area it has when told another, with no
-// error, so it leaves first: a second add moves the interface.
+// error, so it leaves first: a second add moves the interface. The process
+// is entered first, which makes it: an interface's area alone starts none.
 func (FRRRouterDriver) OSPF6AddInterface(iface, area string) [][]string {
-	return frrOSPF6Iface(iface, "no ipv6 ospf6 area", "ipv6 ospf6 area "+area)
+	return [][]string{{"vtysh", "-c", "configure terminal", "-c", "router ospf6", "-c", "interface " + iface, "-c", "no ipv6 ospf6 area", "-c", "ipv6 ospf6 area " + area}}
 }
 
 func (FRRRouterDriver) OSPF6RemoveInterface(iface, area string) [][]string {

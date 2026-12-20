@@ -93,14 +93,11 @@ func (o freertrOSPF) on(iface string, lines ...string) [][]string {
 	return freertrIn(iface, prefixed...)
 }
 
-// newArea is the lines that make an area. Over IPv4 it stops advertising the
-// router's host name: freeRtr sends it in an opaque LSA without announcing
-// that it speaks them, and an FRR neighbour never gets past the exchange.
+// newArea is the lines that make an area. Over IPv4 it advertises the
+// router's host name in an opaque LSA, which a neighbour has to take: FRR
+// and VyOS routers announce that they do when they join OSPF.
 func (o freertrOSPF) newArea(area string) []string {
-	if o.v6 {
-		return []string{"area " + area + " enable"}
-	}
-	return []string{"area " + area + " enable", "no area " + area + " hostname"}
+	return []string{"area " + area + " enable"}
 }
 
 // freertrIsLoopback says whether the platform's name is a loopback's.

@@ -77,6 +77,19 @@
             ]
         },
         {
+            "pod": "printer",
+            "actions": [
+                {
+                    "type": "set_default_route",
+                    "gateway": "192.168.30.1"
+                },
+                {
+                    "type": "set_default_route",
+                    "gateway": "fd00:30::1"
+                }
+            ]
+        },
+        {
             "pod": "office-router",
             "actions": [
                 {
@@ -91,6 +104,11 @@
                 {
                     "type": "ospf_add_interface",
                     "iface": "eth2",
+                    "ospf_area": "0"
+                },
+                {
+                    "type": "ospf_add_interface",
+                    "iface": "eth3",
                     "ospf_area": "0"
                 },
                 {
@@ -109,6 +127,11 @@
                 {
                     "type": "ospf6_add_interface",
                     "iface": "eth2",
+                    "ospf_area": "0"
+                },
+                {
+                    "type": "ospf6_add_interface",
+                    "iface": "eth3",
                     "ospf_area": "0"
                 },
                 {
@@ -141,6 +164,47 @@
                 {
                     "type": "ospf6_set_router_id",
                     "router_id": "10.0.0.2"
+                },
+                {
+                    "type": "ospf6_add_interface",
+                    "iface": "eth1",
+                    "ospf_area": "0"
+                },
+                {
+                    "type": "ospf6_add_interface",
+                    "iface": "eth2",
+                    "ospf_area": "0"
+                },
+                {
+                    "type": "ospf6_passive_interface",
+                    "iface": "eth1"
+                }
+            ]
+        },
+        {
+            "pod": "branch-router",
+            "actions": [
+                {
+                    "type": "ospf_set_router_id",
+                    "router_id": "10.0.0.3"
+                },
+                {
+                    "type": "ospf_add_interface",
+                    "iface": "eth1",
+                    "ospf_area": "0"
+                },
+                {
+                    "type": "ospf_add_interface",
+                    "iface": "eth2",
+                    "ospf_area": "0"
+                },
+                {
+                    "type": "ospf_passive_interface",
+                    "iface": "eth1"
+                },
+                {
+                    "type": "ospf6_set_router_id",
+                    "router_id": "10.0.0.3"
                 },
                 {
                     "type": "ospf6_add_interface",
