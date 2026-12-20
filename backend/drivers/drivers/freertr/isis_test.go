@@ -70,7 +70,7 @@ func TestFreeRtrISISPlannedRows(t *testing.T) {
 		"no key":                              {d.ISISRemoveAuthentication("eth1"), "interface ethernet1 / no router isis4 1 password / no router isis4 1 authen-type"},
 		"the area's key":                      {d.ISISSetAreaAuthentication("level-1", "md5", "areakey"), in + "level1 lsp-password areakey / level1 authen-type md5"},
 		"no domain key":                       {d.ISISRemoveAreaAuthentication("level-2"), in + "no level2 lsp-password / no level2 authen-type"},
-		"static routes with a metric":         {d.ISISRedistribute(capabilities.Redistribution{Source: "static", Metric: ptr.To(30)}, "level-2", false), in + "redistribute static metric 30"},
+		"static routes with a metric":         {d.ISISRedistribute(capabilities.Redistribution{Source: "static", Metric: ptr.To(30)}, "level-2", false), freertrLabMapText + in + "redistribute static route-map kubendt-lab metric 30"},
 		"OSPFv3's routes on the IPv6 side":    {d.ISISRedistribute(capabilities.Redistribution{Source: "ospf"}, "level-2", true), in + "afi-other redistribute ospf6 1"},
 		"no redistribution":                   {d.ISISRemoveRedistribute("bgp", "level-2", false), in + "no redistribute bgp4 1"},
 		"a default route":                     {d.ISISOriginateDefault("level-2", false), in + "level2 default-originate"},
@@ -107,7 +107,7 @@ func TestFreeRtrISISAgainstTheNode(t *testing.T) {
 		"a loopback":                        {join("lo", "", ""), "interface loopback0" + p + "enable" + p + "other-enable / no router isis4 1 other-suppress-prefix / no router isis4 1 suppress-prefix" + p + "circuit both"},
 		"one in it leaves":                  {types.ActionEntry{Type: "isis_remove_interface", Iface: "eth1"}, "interface ethernet1 / no router isis4 1 enable"},
 		"one that is not has nothing to":    {types.ActionEntry{Type: "isis_remove_interface", Iface: "eth2"}, ""},
-		"into the level it runs":            {types.ActionEntry{Type: "isis_redistribute", Redistribute: "connected", Metric: ptr.To(40)}, "router isis4 1 / vrf v1 / redistribute connected metric 40"},
+		"into the level it runs":            {types.ActionEntry{Type: "isis_redistribute", Redistribute: "connected", Metric: ptr.To(40)}, freertrLabMapText + "router isis4 1 / vrf v1 / redistribute connected route-map kubendt-lab metric 40"},
 		"and on the IPv6 side":              {types.ActionEntry{Type: "isis_redistribute", Redistribute: "rip", Family: "6", Level: "level-2"}, "router isis4 1 / vrf v1 / afi-other redistribute rip6 1"},
 	} {
 		if got := freertrISISRows(t, freertrISISSample, c.action); got != c.want {

@@ -141,25 +141,22 @@ func (FreeRtrRouterDriver) ISISRemoveNetworkType(iface string) [][]string {
 	return freertrISISOn(iface, freertrISISNetwork)
 }
 
-func freertrISISRedistribute(source string, v6 bool) string {
-	line := "redistribute " + freertrISISSources[v6][source]
+// freertrISISOther is what a line of the process starts with when it is
+// about the family it carries beside its own.
+func freertrISISOther(v6 bool) string {
 	if v6 {
-		return "afi-other " + line
+		return "afi-other "
 	}
-	return line
+	return ""
 }
 
 // The routes go into every level the process runs, see freertrISISFromConfig.
 func (FreeRtrRouterDriver) ISISRedistribute(r capabilities.Redistribution, level string, v6 bool) [][]string {
-	line := freertrISISRedistribute(r.Source, v6)
-	if r.Metric != nil {
-		line += " metric " + strconv.Itoa(*r.Metric)
-	}
-	return [][]string{freertrInProcess(freertrISIS, line)}
+	return freertrRedistribution(freertrISIS, freertrISISOther(v6), freertrISISSources[v6][r.Source], r.Metric)
 }
 
 func (FreeRtrRouterDriver) ISISRemoveRedistribute(source, level string, v6 bool) [][]string {
-	return [][]string{freertrInProcess(freertrISIS, "no "+freertrISISRedistribute(source, v6))}
+	return [][]string{freertrInProcess(freertrISIS, "no "+freertrISISOther(v6)+"redistribute "+freertrISISSources[v6][source])}
 }
 
 func freertrISISDefault(level string, v6 bool) string {
@@ -308,11 +305,8 @@ func freertrISISFromConfig(cfg freertrConfig, a types.ActionEntry) ([][]string, 
 		if runs != wanted {
 			return nil, fmt.Errorf("%s: freeRtr redistributes into every level its IS-IS runs, %s here, and cannot into %s alone: set the router's level with isis_set_router", a.Type, runs, wanted)
 		}
-		line := freertrISISRedistribute(a.Redistribute, a.Family == "6")
-		if a.Metric != nil {
-			line += " metric " + strconv.Itoa(*a.Metric)
-		}
-		return [][]string{freertrInProcess(freertrISIS, line)}, nil
+		v6 := a.Family == "6"
+		return freertrRedistribution(freertrISIS, freertrISISOther(v6), freertrISISSources[v6][a.Redistribute], a.Metric), nil
 	}
 	return nil, nil
 }

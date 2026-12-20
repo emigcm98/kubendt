@@ -73,7 +73,7 @@ The command behind the action needs a program the image does not ship and the to
 
 ## An action on a freeRtr router fails with "freeRtr refused"
 
-The router's API takes a request line by line and answers which lines it did not take, with its own reason. The action fails with them and the lines before and after the refused one stay applied, since the router has no commit to take back. The node's CLI shell shows what it holds: every interface is in the vrf `v1` (`show ipv4 route v1`, `show running-config`), `eth1` is its `ethernet1`, `lo` its `loopback0` and an added loopback `dum0` its `loopback1`.
+The router's API takes a request line by line and answers which lines it did not take, with its own reason. The action fails with them and the lines before and after the refused one stay applied, since the router has no commit to take back. The node's CLI shell shows what it holds: every interface is in the vrf `v1` (`show ipv4 route v1`, `show running-config`), `eth1` is its `ethernet1`, `lo` its `loopback0` and an added loopback `dum0` its `loopback1`. The pod's own interface is its `ethernet0`, in the same vrf: what leaves by it, the pod's network and its default route, stays out of a redistribution of connected or static routes, through the route-map `kubendt-lab` the driver writes.
 
 ## A freeRtr interface is out of OSPF or IS-IS, or lost its VRRP group, after its address was removed
 

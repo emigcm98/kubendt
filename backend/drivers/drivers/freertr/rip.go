@@ -2,7 +2,6 @@ package freertr
 
 import (
 	"fmt"
-	"strconv"
 
 	"kubendt/capabilities"
 	"kubendt/types"
@@ -44,20 +43,12 @@ func (FreeRtrRouterDriver) RIPRemovePassiveInterface(iface string, v6 bool) [][]
 	return freertrIn(iface, freertrRIP(v6)+" allow-tx")
 }
 
-func freertrRIPRedistribute(source string, v6 bool) string {
-	return "redistribute " + freertrRIPSources[v6][source]
-}
-
 func (FreeRtrRouterDriver) RIPRedistribute(r capabilities.Redistribution, v6 bool) [][]string {
-	line := freertrRIPRedistribute(r.Source, v6)
-	if r.Metric != nil {
-		line += " metric " + strconv.Itoa(*r.Metric)
-	}
-	return [][]string{freertrInProcess(freertrRIP(v6), line)}
+	return freertrRedistribution(freertrRIP(v6), "", freertrRIPSources[v6][r.Source], r.Metric)
 }
 
 func (FreeRtrRouterDriver) RIPRemoveRedistribute(source string, v6 bool) [][]string {
-	return [][]string{freertrInProcess(freertrRIP(v6), "no "+freertrRIPRedistribute(source, v6))}
+	return [][]string{freertrInProcess(freertrRIP(v6), "no redistribute "+freertrRIPSources[v6][source])}
 }
 
 // Declined, see freertrDeclined: the actions never reach these.
