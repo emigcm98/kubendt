@@ -101,6 +101,39 @@ func TestVyOSRIPFamilies(t *testing.T) {
 	}
 }
 
+// The router's own routes go through the map that leaves the pod's
+// interface out, in every protocol but IS-IS, whose daemon cannot match by it.
+func TestVyOSRedistributionLeavesThePodOut(t *testing.T) {
+	var d VyOSRouterDriver
+	through := func(node string, settings ...string) [][]string {
+		rows := [][]string{{"delete " + node}, {"set " + node}}
+		for _, s := range settings {
+			rows = append(rows, []string{"set " + node + " " + s})
+		}
+		return append(rows, []string{"set policy route-map kubendt-lab rule 10 action deny"}, []string{"set policy route-map kubendt-lab rule 10 match interface eth0"},
+			[]string{"set policy route-map kubendt-lab rule 20 action permit"}, []string{"set " + node + " route-map kubendt-lab"})
+	}
+	cases := []struct {
+		name string
+		got  [][]string
+		want [][]string
+	}{
+		{"connected into OSPF", d.OSPFRedistribute(capabilities.Redistribution{Source: "connected", Metric: ptr.To(30), MetricType: 1}), through("protocols ospf redistribute connected", "metric 30", "metric-type 1")},
+		{"static into OSPFv3", d.OSPF6Redistribute(capabilities.Redistribution{Source: "static"}), through("protocols ospfv3 redistribute static")},
+		{"kernel into RIP", d.RIPRedistribute(capabilities.Redistribution{Source: "kernel"}, false), through("protocols rip redistribute kernel")},
+		{"connected into RIPng", d.RIPRedistribute(capabilities.Redistribution{Source: "connected"}, true), through("protocols ripng redistribute connected")},
+		{"static into BGP", d.BGPRedistribute(capabilities.Redistribution{Source: "static", Metric: ptr.To(77)}, false), through("protocols bgp address-family ipv4-unicast redistribute static", "metric 77")},
+		{"connected into BGP's IPv6", d.BGPRedistribute(capabilities.Redistribution{Source: "connected"}, true), through("protocols bgp address-family ipv6-unicast redistribute connected")},
+		{"IS-IS without it", d.ISISRedistribute(capabilities.Redistribution{Source: "static"}, "level-2", false),
+			[][]string{{"delete protocols isis redistribute ipv4 static level-2"}, {"set protocols isis redistribute ipv4 static level-2"}}},
+	}
+	for _, c := range cases {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s:\n got  %v\n want %v", c.name, c.got, c.want)
+		}
+	}
+}
+
 func TestVyOSOSPF6(t *testing.T) {
 	var d VyOSRouterDriver
 	cases := []struct {
@@ -222,8 +255,8 @@ func TestVyOSBGP(t *testing.T) {
 		{"aggregate alone v6", d.BGPAddAggregate("fd00:1::/32", true, true), [][]string{{"delete protocols bgp address-family ipv6-unicast aggregate-address fd00:1::/32"}, {"set protocols bgp address-family ipv6-unicast aggregate-address fd00:1::/32"},
 			{"set protocols bgp address-family ipv6-unicast aggregate-address fd00:1::/32 summary-only"}}},
 		{"no aggregate", d.BGPRemoveAggregate("10.1.0.0/16", false), [][]string{{"delete protocols bgp address-family ipv4-unicast aggregate-address 10.1.0.0/16"}}},
-		{"redistribute with a metric", d.BGPRedistribute(capabilities.Redistribution{Source: "static", Metric: ptr.To(77)}, false), [][]string{{"delete protocols bgp address-family ipv4-unicast redistribute static"},
-			{"set protocols bgp address-family ipv4-unicast redistribute static"}, {"set protocols bgp address-family ipv4-unicast redistribute static metric 77"}}},
+		{"redistribute with a metric", d.BGPRedistribute(capabilities.Redistribution{Source: "rip", Metric: ptr.To(77)}, false), [][]string{{"delete protocols bgp address-family ipv4-unicast redistribute rip"},
+			{"set protocols bgp address-family ipv4-unicast redistribute rip"}, {"set protocols bgp address-family ipv4-unicast redistribute rip metric 77"}}},
 		{"network v4", d.BGPAddNetwork("10.1.0.0/24", false), [][]string{{"set protocols bgp address-family ipv4-unicast network 10.1.0.0/24"}}},
 		{"no network v6", d.BGPRemoveNetwork("fd00:1::/64", true), [][]string{{"delete protocols bgp address-family ipv6-unicast network fd00:1::/64"}}},
 		{"redistribute ospf v6", d.BGPRedistribute(capabilities.Redistribution{Source: "ospf"}, true), [][]string{{"delete protocols bgp address-family ipv6-unicast redistribute ospfv3"}, {"set protocols bgp address-family ipv6-unicast redistribute ospfv3"}}},

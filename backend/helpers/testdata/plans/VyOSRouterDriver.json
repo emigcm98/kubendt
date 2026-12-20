@@ -1016,7 +1016,11 @@
     "executor": "vyos_api_apply",
     "commands": [
       ["delete protocols ripng redistribute connected"],
-      ["set protocols ripng redistribute connected"]
+      ["set protocols ripng redistribute connected"],
+      ["set policy route-map kubendt-lab rule 10 action deny"],
+      ["set policy route-map kubendt-lab rule 10 match interface eth0"],
+      ["set policy route-map kubendt-lab rule 20 action permit"],
+      ["set protocols ripng redistribute connected route-map kubendt-lab"]
     ]
   },
   "rip_remove_interface": {

@@ -117,6 +117,12 @@ freeRtr runs a VRRP group on the interface itself, one on an interface and with 
 
 A freeRtr shares a group with FRR and VyOS routers, in version 2, and **VRRP groups** reads `Down` for a group whose interface is shut down. Two things differ on the wire, both freeRtr's own. Every freeRtr of a group advertises, the ones that wait too, each from its interface's own MAC. And one that takes the address back from a router still on the LAN may leave the switch sending to that router, which forwards, until an ARP moves it: for some seconds, minutes at most, a trace goes through the router that held the address before.
 
+## A redistribution leaves the pod's network out, or IS-IS sends it
+
+A router's pod has an interface of its own to the cluster, `eth0`, with the pod's network on it and the cluster's routes or a default route through it. To FRR, VyOS and OpenWrt those are connected, kernel and static routes like the lab's. So a redistribution of `connected`, `static` or `kernel` routes into OSPF, OSPFv3, RIP, RIPng or BGP goes through a route-map the driver writes, `kubendt-lab`, which leaves out what leaves by `eth0`. A default route for the lab comes from the protocol's own action (`ospf_originate_default` and the like).
+
+IS-IS is the exception on these three routers: its daemon cannot match a route by its interface, so `isis_redistribute` of those sources sends the pod's network and the cluster's routes with the lab's.
+
 ## An OSPF action fails with "Please remove all network commands first"
 
 FRR and VyOS take OSPF by network statement (`ospf_add_network`) or interface by interface (`ospf_add_interface`), one way at a time in a router: the second is refused in the router's own words, the other way round too ("Please remove all ip ospf area x.x.x.x commands first" on FRR, "Cannot use OSPF interface area and area network configuration at the same time" on VyOS). Remove the ones of the first way and send the others. `ospf_passive_default` and `ospf_passive_interface` go with both.
