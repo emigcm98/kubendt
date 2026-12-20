@@ -1170,6 +1170,23 @@
       ["delete high-availability vrrp group kubendt-eth1-10"]
     ]
   },
+  "vxlan_add_tunnel": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["set interfaces vxlan vxlan10 vni 10"],
+      ["set interfaces vxlan vxlan10 source-address 10.255.0.1"],
+      ["delete interfaces vxlan vxlan10 remote"],
+      ["set interfaces vxlan vxlan10 remote 10.255.0.2"],
+      ["set interfaces vxlan vxlan10 port 4789"],
+      ["set interfaces vxlan vxlan10 mtu 1450"]
+    ]
+  },
+  "vxlan_remove_tunnel": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete interfaces vxlan vxlan10"]
+    ]
+  },
   "wg_add_interface": { "unsupported": true },
   "wg_add_peer": { "unsupported": true },
   "wg_remove_interface": { "unsupported": true },

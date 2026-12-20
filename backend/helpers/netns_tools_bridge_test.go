@@ -16,6 +16,13 @@ func TestToolClassOfBridge(t *testing.T) {
 	if got := toolClassOf([]string{"ip", "link", "set", "eth1", "type", "bridge_slave", "cost", "50"}); got != toolBridge {
 		t.Errorf("ip ... type bridge_slave is class %q, want bridge", got)
 	}
+	// BusyBox's ip makes no VXLAN device and does not read one.
+	if got := toolClassOf([]string{"sh", "-c", "if ip link show vxlan10 >/dev/null 2>&1; then ip link set vxlan10 type vxlan id 10; else ip link add vxlan10 type vxlan id 10; fi"}); got != toolBridge {
+		t.Errorf("vxlan_add_tunnel's script is class %q, want bridge", got)
+	}
+	if got := toolClassOf([]string{"ip", "-d", "link", "show", "type", "vxlan"}); got != toolBridge {
+		t.Errorf("the VXLAN read is class %q, want bridge", got)
+	}
 	if got := toolClassOf([]string{"ip", "link", "add", "br0", "type", "bridge"}); got != toolNetns {
 		t.Errorf("a bare ip link add type bridge is class %q, want netns", got)
 	}

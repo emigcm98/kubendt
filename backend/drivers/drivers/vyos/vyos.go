@@ -80,8 +80,8 @@ func (VyOSRouterDriver) Runtime() string {
 
 // vyosIfacePath is the config path of an interface: `ethernet eth1`,
 // `ethernet eth1 vif 10` for the subinterface eth1.10, `loopback lo`,
-// `dummy dum0`, `tunnel tun0` and `bridge br0`. Everywhere else (protocols,
-// operational commands) VyOS names them as the kernel does.
+// `dummy dum0`, `tunnel tun0`, `vxlan vxlan10` and `bridge br0`. Everywhere
+// else (protocols, operational commands) VyOS names them as the kernel does.
 func vyosIfacePath(iface string) string {
 	if iface == "lo" {
 		return "loopback lo"
@@ -94,6 +94,9 @@ func vyosIfacePath(iface string) string {
 	}
 	if capabilities.IsGREName(iface) {
 		return "tunnel " + iface
+	}
+	if capabilities.IsVXLANName(iface) {
+		return "vxlan " + iface
 	}
 	if parent, vif, ok := strings.Cut(iface, "."); ok {
 		return "ethernet " + parent + " vif " + vif
@@ -155,6 +158,33 @@ func (VyOSRouterDriver) GRERemoveTunnel(iface string) [][]string {
 
 func (VyOSRouterDriver) GRETunnels(namespace, pod string) (capabilities.Rows, error) {
 	return capabilities.LinuxGRETunnelsThrough(func(argv []string) ([]byte, error) {
+		return executor.ExecAndGet(namespace, pod, append([]string{"ssh_qemu", "sudo"}, argv...))
+	})
+}
+
+var _ capabilities.VXLANCapable = (*VyOSRouterDriver)(nil)
+var _ capabilities.VXLANInspector = (*VyOSRouterDriver)(nil)
+
+// The other end is written anew: VyOS keeps a list of them, and one sent
+// again would stand beside the old.
+func (VyOSRouterDriver) VXLANAddTunnel(t capabilities.VXLANTunnel) [][]string {
+	path := "interfaces vxlan " + t.Iface
+	return [][]string{
+		{"set " + path + " vni " + strconv.Itoa(t.VNI)},
+		{"set " + path + " source-address " + t.Local},
+		{"delete " + path + " remote"},
+		{"set " + path + " remote " + t.Remote},
+		{"set " + path + " port " + strconv.Itoa(capabilities.VXLANPort)},
+		{"set " + path + " mtu " + strconv.Itoa(t.MTU)},
+	}
+}
+
+func (VyOSRouterDriver) VXLANRemoveTunnel(iface string) [][]string {
+	return [][]string{{"delete interfaces vxlan " + iface}}
+}
+
+func (VyOSRouterDriver) VXLANTunnels(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.LinuxVXLANTunnelsThrough(func(argv []string) ([]byte, error) {
 		return executor.ExecAndGet(namespace, pod, append([]string{"ssh_qemu", "sudo"}, argv...))
 	})
 }

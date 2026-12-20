@@ -292,7 +292,8 @@ definitions:
       local:
         description: |-
           Tunnels: the two addresses a tunnel runs between, this router's and
-          the other end's, and the MTU of the interface. Iface and CIDR are shared.
+          the other end's, the MTU of the interface and a VXLAN tunnel's number.
+          Iface and CIDR are shared.
         example: 172.16.0.1
         type: string
       local_preference:
@@ -501,6 +502,9 @@ definitions:
         items:
           type: integer
         type: array
+      vni:
+        example: 10
+        type: integer
       vrid:
         description: |-
           VRRP: the group's number on its LAN, 1 to 255, and the addresses its

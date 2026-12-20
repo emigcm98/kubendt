@@ -93,6 +93,10 @@ type GREInspector interface {
 	GRETunnels(namespace, pod string) (Rows, error)
 }
 
+type VXLANInspector interface {
+	VXLANTunnels(namespace, pod string) (Rows, error)
+}
+
 // DaemonNotRunningError is what a read answers when the daemon behind it is
 // not up on the node, a router deployed before its capability existed for
 // instance; the endpoint turns it into an empty result with a note.
@@ -216,6 +220,15 @@ func init() {
 			actions.Column{Name: "mtu", Label: "MTU", Description: "The same at both ends, or a routing protocol across it does not come up"},
 			actions.Column{Name: "state", Label: "State"}),
 			Run: func(c GREInspector, ns, pod string) (Rows, error) { return c.GRETunnels(ns, pod) }})
+	actions.RegisterInspections[VXLANInspector]("VXLANCapable",
+		actions.Inspection[VXLANInspector]{ID: "vxlan_tunnels", Label: "VXLAN tunnels", Columns: append(cols("interface", "Interface"),
+			actions.Column{Name: "vni", Label: "VNI", Description: "The tunnel's network number, the same at both ends"},
+			actions.Column{Name: "local", Label: "Local", Description: "This router's end, the address its packets leave from"},
+			actions.Column{Name: "remote", Label: "Remote", Description: "The other router's end"},
+			actions.Column{Name: "bridge", Label: "Bridge", Description: "The bridge it is a port of"},
+			actions.Column{Name: "mtu", Label: "MTU"},
+			actions.Column{Name: "state", Label: "State"}),
+			Run: func(c VXLANInspector, ns, pod string) (Rows, error) { return c.VXLANTunnels(ns, pod) }})
 	actions.RegisterInspections[DHCPClientInspector]("DHCPClientCapable",
 		actions.Inspection[DHCPClientInspector]{ID: "dhcp_client", Label: "DHCP client", Columns: append(cols("interface", "Interface"),
 			actions.Column{Name: "state", Label: "State", Description: "bound with a lease, asking while no server has answered"},

@@ -52,11 +52,11 @@ func (d OpenWrtRouterDriver) ReadinessProbeCommands() drivers_meta.ReadinessProb
 // makes it again from its configuration and drops what those tools set; and
 // in that configuration a port outside every VLAN carries none and the
 // bridge's own address is cut off, where a Linux bridge keeps both on VLAN 1.
-// A VLAN on this router is a subinterface. A GRE tunnel is left out too:
-// netifd has no protocol for one in the image, and one made with ip would
-// be none of its interfaces.
+// A VLAN on this router is a subinterface. GRE and VXLAN tunnels are left
+// out too: netifd has no protocol for either in the image, and one made
+// with ip would be none of its interfaces.
 func (OpenWrtRouterDriver) Declines(capability string) bool {
-	return capability == "VLANCapable" || capability == "STPCapable" || capability == "GRECapable"
+	return capability == "VLANCapable" || capability == "STPCapable" || capability == "GRECapable" || capability == "VXLANCapable"
 }
 
 func (OpenWrtRouterDriver) KnownImages() []string {

@@ -12,6 +12,7 @@ type LinuxRouterDriver struct {
 	capabilities.SubinterfaceBase
 	capabilities.LoopbackBase
 	capabilities.GREBase
+	capabilities.VXLANBase
 	capabilities.SwitchBase
 	capabilities.VLANBase
 	capabilities.STPBase
@@ -32,6 +33,7 @@ var _ capabilities.L3Capable = (*LinuxRouterDriver)(nil)
 var _ capabilities.SubinterfaceCapable = (*LinuxRouterDriver)(nil)
 var _ capabilities.LoopbackCapable = (*LinuxRouterDriver)(nil)
 var _ capabilities.GRECapable = (*LinuxRouterDriver)(nil)
+var _ capabilities.VXLANCapable = (*LinuxRouterDriver)(nil)
 var _ capabilities.SwitchCapable = (*LinuxRouterDriver)(nil)
 var _ capabilities.VLANCapable = (*LinuxRouterDriver)(nil)
 var _ capabilities.STPCapable = (*LinuxRouterDriver)(nil)

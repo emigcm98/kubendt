@@ -860,10 +860,10 @@ def ex6():
         if on_fork and any(p.get("name") == "router-0" and p.get("liveLinks") for p in (client.pods(ex.ns) or [])):
             uid = lambda: C.kubectl_json(["-n", ex.ns, "get", "pod", "router-0"])["metadata"]["uid"]
             before = uid()
-            link = {"node": "host-3", "localIntf": "eth2", "peerNode": "router-0", "peerIntf": "eth5", "localIp": "10.0.5.10/24", "peerIp": "10.0.5.1/24"}
+            link = {"node": "host-3", "localIntf": "eth2", "peerNode": "router-0", "peerIntf": "eth6", "localIp": "10.0.6.10/24", "peerIp": "10.0.6.1/24"}
             st, r = api("POST", f"/network/modify-network/{ex.ns}", body={"add": {"links": [link]}})
             ex.check("a link added to the running router-0, not recreated", st == 200 and "router-0" not in (r.get("restarted_pods") or []) and uid() == before, r if st != 200 else {k: r.get(k) for k in ("restarted_pods", "warnings")})
-            ok, det, w = retry(ping(ex.ns, "host-3", "10.0.5.1"), 60); ex.check("host-3 ping router-0 over the link added live", ok, det, w)
+            ok, det, w = retry(ping(ex.ns, "host-3", "10.0.6.1"), 60); ex.check("host-3 ping router-0 over the link added live", ok, det, w)
             ok, det, w = retry(inspect_has(ex.ns, "router-0", "ospf_neighbors", "state", "Full"), 30); ex.check("router-0 OSPF still Full after it", ok, det, w)
             st, r = api("POST", f"/network/modify-network/{ex.ns}", body={"delete": {"links": [link]}})
             ex.check("the link removed from the running router-0, not recreated", st == 200 and uid() == before and not [x for x in (r.get("warnings") or []) if x.get("kind") == "interface_not_released"], r if st != 200 else {k: r.get(k) for k in ("restarted_pods", "warnings")})
@@ -893,12 +893,28 @@ def ex6():
         ok, det, w = retry(contains(ex.ns, "host-3", "wget -qO- -T 5 http://web.lab 2>&1", "web-server"), 120); ex.check("host-3 opens the web server by the name router-1 answers", ok, det, w)
         ok, det, w = retry(contains(ex.ns, "host-2", "nslookup host-3.lab 2>&1", "10.0.3.1"), 120); ex.check("host-2, with its fixed address, resolves host-3 by the name of its lease", ok, det, w)
         ok, det, w = retry(ping(ex.ns, "host-0", "10.0.4.10"), 60); ex.check("the rest of the lab still routes", ok, det, w)
+        # One LAN on both routers: host-4 behind router-0 and host-5 behind router-1, on ports with no
+        # address, bridged at each end with a VXLAN tunnel between the loopbacks. The gateway is router-1's.
+        ok, det, w = retry(negated(ping(ex.ns, "host-4", "10.0.5.20", count=2)), 30); ex.check("host-4 does not reach host-5, no tunnel yet", ok, det, w)
+        configure(ex, f"{d}/network_conf_vxlan.json", label="configure (a vxlan tunnel and a bridge on both routers)")
+        for pod, local, remote in (("router-0", "10.255.0.1", "10.255.0.2"), ("router-1", "10.255.0.2", "10.255.0.1")):
+            ok, det, w = retry(inspect_row(ex.ns, pod, "vxlan_tunnels", interface="vxlan10", vni="10", local=local, remote=remote, bridge="br0", mtu="1450", state="UP"), 30); ex.check(f"{pod} holds its end of the tunnel, a port of br0 at the links' MTU", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "host-4", "10.0.5.20"), 60); ex.check("host-4 pings host-5, behind the other router on its own LAN", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "host-4", "traceroute -n -w 1 -q 1 -m 3 10.0.5.20 2>&1", " 1  10.0.5.20"), 30); ex.check("in one hop", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "host-4", "wget -qO- -T 5 http://10.0.4.10 2>&1", "<"), 60); ex.check("host-4 reaches web-server through a gateway that is on router-1", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "host-0", "10.0.5.10"), 90); ex.check("host-0 pings host-4, the LAN learnt by OSPF from router-1", ok, det, w)
+        rc, mac = kexec(ex.ns, "host-5", "cat /sys/class/net/eth1/address")
+        learnt = lambda: (any(r.get("mac") == mac.strip() and r.get("interface") == "vxlan10" for r in (inspect(ex.ns, "router-0", "bridge_fdb") or [])), mac.strip())
+        ok, det, w = retry(learnt, 30); ex.check("router-0's MAC table has host-5 behind the tunnel", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "host-4", "ping -c 2 -W 2 -s 1422 10.0.5.20 2>&1", " 0% packet loss"), 20); ex.check("a packet as large as the links carry crosses once the tunnel has told its size", ok, det, w)
         if restart(ex, "router-1"):
             ok, det, w = retry(ping(ex.ns, "host-0", "10.0.2.10"), 300); ex.check("host-0 ping 10.0.2.10 after router-1 restart (VyOS replay)", ok, det, w)
             ok, det, w = retry(inspect_has(ex.ns, "router-0", "ospf_neighbors", "state", "Full"), 120); ex.check("router-0 OSPF Full again after router-1 restart", ok, det, w)
             for ip, what in (("10.255.0.2", "its lo"), ("10.0.50.1", "its added loopback")):
                 ok, det, w = retry(ping(ex.ns, "host-0", ip), 120); ex.check(f"host-0 ping {ip} after router-1 restart ({what}, replayed)", ok, det, w)
             ok, det, w = retry(contains(ex.ns, "host-3", "wget -qO- -T 5 http://web.lab 2>&1", "web-server"), 300); ex.check("host-3 opens the web server by its name after router-1 restart (pool and names replayed)", ok, det, w)
+            ok, det, w = retry(ping(ex.ns, "host-4", "10.0.5.20"), 120); ex.check("host-4 pings host-5 after router-1 restart (tunnel and bridge replayed)", ok, det, w)
+            ok, det, w = retry(contains(ex.ns, "host-4", "wget -qO- -T 5 http://10.0.4.10 2>&1", "<"), 120); ex.check("and reaches web-server through the bridge's address again", ok, det, w)
         # A forward on a VyOS router's own eth0, for a port opened on the workers: the
         # image masquerades what it sends in, and nothing of the lab's own.
         configure(ex, body={"targets": [{"pod": "router-0", "actions": [
