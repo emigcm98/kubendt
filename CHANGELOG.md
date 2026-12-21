@@ -22,6 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - GRE tunnels on FRR, Linux and VyOS routers: `gre_add_tunnel` and `gre_remove_tunnel`, an interface between two routers that routes and routing protocols use like any other, and its read. Example 9 joins two organizations with one.
 - Bridges on VyOS routers: `setup_bridge` and the other bridge actions make VyOS's own bridges, named `br<N>`, with the MAC table read.
 - VXLAN tunnels on FRR, Linux and VyOS routers: `vxlan_add_tunnel` and `vxlan_remove_tunnel`, a port for a bridge that makes one LAN of two, and its read. Example 6 joins two hosts across its routers with one.
+- Multicast routing on FRR, VyOS and OpenWrt routers: PIM with IGMP by interface, `pim_add_interface`, and a rendezvous point, `pim_set_rp`, with reads of neighbours, group members and multicast routes.
+- Hosts join multicast groups: `multicast_join` and `multicast_leave` keep a receiver that counts what each stream brings. Example 2 sends one across its three routers.
 
 ### Changed
 
@@ -29,6 +31,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `ospf_set_bfd`, `ospf6_set_bfd` and `isis_set_bfd` no longer take `bfd_profile`: a protocol's session runs on its interface's timers. Example 8 sets them so.
 - A redistribution of connected, static or kernel routes on FRR, VyOS and OpenWrt routers leaves out the pod's own network and the cluster's routes. IS-IS still sends them.
 - FRR, VyOS and OpenWrt routers announce the opaque LSA capability when they join OSPF, which a freeRtr neighbour needs to form its adjacency.
+- FRR routers start `pimd`, and the OpenWrt image carries it. A lab deployed before has to be deployed again to use PIM.
+- The toolbox image carries iperf 2, for multicast receivers and streams.
 
 ### Fixed
 

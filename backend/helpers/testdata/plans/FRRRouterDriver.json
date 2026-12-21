@@ -424,6 +424,8 @@
     ]
   },
   "load_program": { "unsupported": true },
+  "multicast_join": { "unsupported": true },
+  "multicast_leave": { "unsupported": true },
   "nat64_disable": {
     "executor": "kubectl",
     "commands": [
@@ -794,6 +796,30 @@
     "executor": "kubectl",
     "commands": [
       ["vtysh","-c","configure terminal","-c","interface eth2","-c","ip ospf hello-interval 5","-c","ip ospf dead-interval 20"]
+    ]
+  },
+  "pim_add_interface": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ip pim","-c","ip igmp"]
+    ]
+  },
+  "pim_remove_interface": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","no ip igmp","-c","no ip pim"]
+    ]
+  },
+  "pim_remove_rp": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","router pim","-c","no rp 10.0.0.2 224.0.0.0/4"]
+    ]
+  },
+  "pim_set_rp": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","router pim","-c","rp 10.0.0.2 239.0.0.0/8"]
     ]
   },
   "ra_add_interface": {

@@ -569,3 +569,165 @@ func SortVRRPGroups(rows Rows) {
 		return len(rows[i]["vrid"]) < len(rows[j]["vrid"]) || len(rows[i]["vrid"]) == len(rows[j]["vrid"]) && rows[i]["vrid"] < rows[j]["vrid"]
 	})
 }
+
+// FRRPIMNeighbors is the routers PIM hears on each interface.
+func FRRPIMNeighbors(r VtyshRunner, namespace, pod string) (Rows, error) {
+	out, err := r.Vtysh(namespace, pod, "show ip pim neighbor json")
+	if err != nil {
+		return nil, err
+	}
+	return parseFRRPIMNeighbors(out)
+}
+
+func parseFRRPIMNeighbors(data []byte) (Rows, error) {
+	var byIface map[string]map[string]map[string]any
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return nil, nil
+	}
+	if err := json.Unmarshal(data, &byIface); err != nil {
+		return nil, err
+	}
+	rows := Rows{}
+	for iface, neighbors := range byIface {
+		for address, n := range neighbors {
+			rows = append(rows, map[string]string{"interface": iface, "neighbor": address, "uptime": str(n["upTime"]), "hold_time": str(n["holdTime"])})
+		}
+	}
+	sortRowsBy(rows, "interface", "neighbor")
+	return rows, nil
+}
+
+// FRRPIMRendezvousPoints is the rendezvous points the router was told, each
+// with the groups it serves and the way to it.
+func FRRPIMRendezvousPoints(r VtyshRunner, namespace, pod string) (Rows, error) {
+	out, err := r.Vtysh(namespace, pod, "show ip pim rp-info json")
+	if err != nil {
+		return nil, err
+	}
+	return parseFRRPIMRendezvousPoints(out)
+}
+
+func parseFRRPIMRendezvousPoints(data []byte) (Rows, error) {
+	var byRP map[string][]map[string]any
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return nil, nil
+	}
+	if err := json.Unmarshal(data, &byRP); err != nil {
+		return nil, err
+	}
+	rows := Rows{}
+	for rp, ranges := range byRP {
+		for _, g := range ranges {
+			iface := str(g["outboundInterface"])
+			if iface == "Unknown" {
+				iface = ""
+			}
+			this := "no"
+			if g["iAmRP"] == true {
+				this = "yes"
+			}
+			rows = append(rows, map[string]string{"rp": rp, "groups": str(g["group"]), "interface": iface, "this_router": this})
+		}
+	}
+	sortRowsBy(rows, "rp", "groups")
+	return rows, nil
+}
+
+// FRRIGMPGroups is the groups with a member on each interface, as IGMP
+// hears them.
+func FRRIGMPGroups(r VtyshRunner, namespace, pod string) (Rows, error) {
+	out, err := r.Vtysh(namespace, pod, "show ip igmp groups json")
+	if err != nil {
+		return nil, err
+	}
+	return parseFRRIGMPGroups(out)
+}
+
+// The interfaces sit beside two counters of the whole router.
+func parseFRRIGMPGroups(data []byte) (Rows, error) {
+	var top map[string]json.RawMessage
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return nil, nil
+	}
+	if err := json.Unmarshal(data, &top); err != nil {
+		return nil, err
+	}
+	rows := Rows{}
+	for iface, raw := range top {
+		var entry struct {
+			Groups []struct {
+				Group  string `json:"group"`
+				Uptime string `json:"uptime"`
+			} `json:"groups"`
+		}
+		if json.Unmarshal(raw, &entry) != nil {
+			continue
+		}
+		for _, g := range entry.Groups {
+			rows = append(rows, map[string]string{"interface": iface, "group": g.Group, "uptime": g.Uptime})
+		}
+	}
+	sortRowsBy(rows, "interface", "group")
+	return rows, nil
+}
+
+// FRRMulticastRoutes is the multicast routing table with what each route
+// has forwarded, two reads of pimd joined by source and group.
+func FRRMulticastRoutes(r VtyshRunner, namespace, pod string) (Rows, error) {
+	routes, err := r.Vtysh(namespace, pod, "show ip mroute json")
+	if err != nil {
+		return nil, err
+	}
+	counts, err := r.Vtysh(namespace, pod, "show ip mroute count json")
+	if err != nil {
+		return nil, err
+	}
+	return parseFRRMulticastRoutes(routes, counts)
+}
+
+// pimreg is the kernel's device for the packets a router registers with the
+// rendezvous point, not a way out of the router.
+func parseFRRMulticastRoutes(routes, counts []byte) (Rows, error) {
+	var table map[string]map[string]struct {
+		Input  string                    `json:"iif"`
+		Uptime string                    `json:"upTime"`
+		Out    map[string]map[string]any `json:"oil"`
+	}
+	var counted map[string]map[string]map[string]any
+	if len(strings.TrimSpace(string(routes))) == 0 {
+		return nil, nil
+	}
+	if err := json.Unmarshal(routes, &table); err != nil {
+		return nil, err
+	}
+	if len(strings.TrimSpace(string(counts))) > 0 {
+		if err := json.Unmarshal(counts, &counted); err != nil {
+			return nil, err
+		}
+	}
+	rows := Rows{}
+	for group, sources := range table {
+		for source, route := range sources {
+			outputs := []string{}
+			for oif := range route.Out {
+				if oif != "pimreg" {
+					outputs = append(outputs, oif)
+				}
+			}
+			sort.Strings(outputs)
+			rows = append(rows, map[string]string{"source": source, "group": group, "input": route.Input, "outputs": strings.Join(outputs, ", "),
+				"packets": str(counted[group][source]["packets"]), "uptime": route.Uptime})
+		}
+	}
+	sortRowsBy(rows, "group", "source")
+	return rows, nil
+}
+
+func sortRowsBy(rows Rows, first, second string) {
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i][first] != rows[j][first] {
+			return rows[i][first] < rows[j][first]
+		}
+		return rows[i][second] < rows[j][second]
+	})
+}

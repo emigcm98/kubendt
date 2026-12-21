@@ -239,6 +239,9 @@ definitions:
           to.
         example: 1
         type: integer
+      group_range:
+        example: 224.0.0.0/4
+        type: string
       hello_interval:
         example: 10
         type: integer
@@ -331,6 +334,9 @@ definitions:
       mtu:
         example: 1426
         type: integer
+      multicast_group:
+        example: 239.1.1.1
+        type: string
       multihop:
         example: 2
         type: integer
@@ -456,6 +462,12 @@ definitions:
         type: boolean
       router_id:
         example: 10.0.255.1
+        type: string
+      rp:
+        description: |-
+          Multicast: the rendezvous point of PIM and the groups it serves, all
+          of them when none is given, and the group a host joins.
+        example: 10.0.0.2
         type: string
       rule:
         example: 10

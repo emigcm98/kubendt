@@ -14,9 +14,9 @@ FROM docker.io/openwrt/rootfs:x86-64-${OPENWRT_VERSION}
 # behind, and WireGuard's tools with netifd's protocol for it. The module is
 # the worker's kernel's. No iptables: the node's firewall is its own, fw4.
 RUN mkdir -p /var/lock /var/run \
- && apk add frr frr-zebra frr-staticd frr-ospfd frr-ospf6d frr-ripd frr-ripngd frr-bgpd frr-isisd frr-bfdd frr-vrrpd frr-watchfrr \
+ && apk add frr frr-zebra frr-staticd frr-ospfd frr-ospf6d frr-ripd frr-ripngd frr-bgpd frr-isisd frr-bfdd frr-vrrpd frr-pimd frr-watchfrr \
       ip-full ip-bridge conntrack wireguard-tools \
- && sed -i 's/^\(ospfd\|ospf6d\|ripd\|ripngd\|bgpd\|isisd\|bfdd\|vrrpd\)=no/\1=yes/' /etc/frr/daemons \
+ && sed -i 's/^\(ospfd\|ospf6d\|ripd\|ripngd\|bgpd\|isisd\|bfdd\|vrrpd\|pimd\)=no/\1=yes/' /etc/frr/daemons \
  && /etc/init.d/frr enable \
  # No ssh and no time server: the platform reaches the node through the
  # cluster, and a lab has no way to a pool of them.

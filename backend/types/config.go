@@ -246,6 +246,12 @@ type ActionEntry struct {
 	MTU    int    `json:"mtu,omitempty" example:"1426"`
 	VNI    int    `json:"vni,omitempty" example:"10"`
 
+	// Multicast: the rendezvous point of PIM and the groups it serves, all
+	// of them when none is given, and the group a host joins.
+	RP             string `json:"rp,omitempty" example:"10.0.0.2"`
+	GroupRange     string `json:"group_range,omitempty" example:"224.0.0.0/4"`
+	MulticastGroup string `json:"multicast_group,omitempty" example:"239.1.1.1"`
+
 	// Custom, accepts a string ("sh -c" wrapper) or an array of args.
 	// Only used when type == "custom". No driver label required on the pod.
 	Command json.RawMessage `json:"command,omitempty" swaggertype:"string" example:"ip route show"`

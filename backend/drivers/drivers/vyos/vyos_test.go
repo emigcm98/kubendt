@@ -152,6 +152,46 @@ func TestVyOSGRETunnel(t *testing.T) {
 	}
 }
 
+func TestVyOSPIM(t *testing.T) {
+	var d VyOSRouterDriver
+	cases := []struct {
+		name string
+		got  [][]string
+		want [][]string
+	}{
+		{"an interface, with IGMP", d.PIMAddInterface("eth2"), [][]string{{"set protocols pim interface eth2 igmp"}}},
+		{"a loopback, without", d.PIMAddInterface("lo"), [][]string{{"set protocols pim interface lo"}}},
+		{"no interface", d.PIMRemoveInterface("eth2"), [][]string{{"delete protocols pim interface eth2"}}},
+		{"a rendezvous point", d.PIMSetRP("10.0.0.2", "224.0.0.0/4"), [][]string{{"set protocols pim rp address 10.0.0.2 group 224.0.0.0/4"}}},
+		{"no rendezvous point", d.PIMRemoveRP("10.0.0.2", "224.0.0.0/4"), [][]string{{"delete protocols pim rp address 10.0.0.2 group 224.0.0.0/4"}}},
+	}
+	for _, c := range cases {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s:\n got  %v\n want %v", c.name, c.got, c.want)
+		}
+	}
+}
+
+// A rendezvous point goes whole with its last range of groups, and stays
+// while it serves another.
+func TestVyOSPIMLeftovers(t *testing.T) {
+	var cfg map[string]interface{}
+	raw := `{"protocols":{"pim":{"rp":{"address":{"10.0.0.2":{"group":"224.0.0.0/4"},"10.0.0.3":{"group":["239.1.0.0/16","239.2.0.0/16"]}}}}}}`
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := vyosPIMLeftovers(cfg, "10.0.0.2", "224.0.0.0/4"); !reflect.DeepEqual(got, [][]string{{"delete protocols pim rp address 10.0.0.2"}}) {
+		t.Errorf("its only range: %v", got)
+	}
+	if got := vyosPIMLeftovers(cfg, "10.0.0.3", "239.1.0.0/16"); got != nil {
+		t.Errorf("one of two ranges: %v", got)
+	}
+	var d VyOSRouterDriver
+	if !d.LeavesLeftovers(types.ActionEntry{Type: "pim_remove_rp"}) || d.LeavesLeftovers(types.ActionEntry{Type: "pim_set_rp"}) {
+		t.Error("only the removal reads the node")
+	}
+}
+
 func TestVyOSVXLANTunnel(t *testing.T) {
 	var d VyOSRouterDriver
 	got := d.VXLANAddTunnel(capabilities.VXLANTunnel{Iface: "vxlan10", VNI: 10, Local: "10.255.0.1", Remote: "10.255.0.2", MTU: 1450})

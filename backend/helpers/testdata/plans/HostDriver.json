@@ -152,6 +152,18 @@
     ]
   },
   "load_program": { "unsupported": true },
+  "multicast_join": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","i=eth1; g=239.1.1.1; f=/tmp/kubendt-mcast-$i-$g\nip link show \"$i\" \u003e/dev/null 2\u003e\u00261 || { echo \"$i is not an interface of the node\"; exit 1; }\nif [ -f $f.pid ]; then p=$(cat $f.pid); kill \"$p\" 2\u003e/dev/null; n=0; while kill -0 \"$p\" 2\u003e/dev/null \u0026\u0026 [ $n -lt 15 ]; do sleep 0.2; n=$((n+1)); done; kill -9 \"$p\" 2\u003e/dev/null; fi; rm -f $f.pid $f.log\nnohup iperf -s -u -B \"$g%$i\" -y C \u003e $f.log 2\u003e\u00261 \u003c /dev/null \u0026\necho $! \u003e $f.pid; sleep 0.5\nkill -0 \"$(cat $f.pid)\" 2\u003e/dev/null || { echo \"the receiver of $g did not start on $i: $(cat $f.log)\"; rm -f $f.pid $f.log; exit 1; }"]
+    ]
+  },
+  "multicast_leave": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","f=/tmp/kubendt-mcast-eth1-239.1.1.1; if [ -f $f.pid ]; then p=$(cat $f.pid); kill \"$p\" 2\u003e/dev/null; n=0; while kill -0 \"$p\" 2\u003e/dev/null \u0026\u0026 [ $n -lt 15 ]; do sleep 0.2; n=$((n+1)); done; kill -9 \"$p\" 2\u003e/dev/null; fi; rm -f $f.pid $f.log"]
+    ]
+  },
   "nat64_disable": { "unsupported": true },
   "nat64_enable": { "unsupported": true },
   "ospf6_add_area_range": { "unsupported": true },
@@ -214,6 +226,10 @@
   "ospf_set_priority": { "unsupported": true },
   "ospf_set_router_id": { "unsupported": true },
   "ospf_set_timers": { "unsupported": true },
+  "pim_add_interface": { "unsupported": true },
+  "pim_remove_interface": { "unsupported": true },
+  "pim_remove_rp": { "unsupported": true },
+  "pim_set_rp": { "unsupported": true },
   "ra_add_interface": { "unsupported": true },
   "ra_remove_interface": { "unsupported": true },
   "remove_blackhole_route": {

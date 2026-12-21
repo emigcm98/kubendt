@@ -55,6 +55,17 @@ type RIPInspector interface {
 	RIPRoutes(namespace, pod string) (Rows, error)
 }
 
+type MulticastReceiverInspector interface {
+	MulticastGroups(namespace, pod string) (Rows, error)
+}
+
+type PIMInspector interface {
+	PIMNeighbors(namespace, pod string) (Rows, error)
+	PIMRendezvousPoints(namespace, pod string) (Rows, error)
+	IGMPGroups(namespace, pod string) (Rows, error)
+	MulticastRoutes(namespace, pod string) (Rows, error)
+}
+
 type BGPInspector interface {
 	BGPSummary(namespace, pod string) (Rows, error)
 	BGPRoutes(namespace, pod string) (Rows, error)
@@ -182,6 +193,34 @@ func init() {
 	actions.RegisterInspections[ISISInspector]("ISISCapable",
 		actions.Inspection[ISISInspector]{ID: "isis_neighbors", Label: "IS-IS neighbors", Columns: cols("neighbor", "Neighbor", "interface", "Interface", "level", "Level", "state", "State", "hold_time", "Hold time"),
 			Run: func(c ISISInspector, ns, pod string) (Rows, error) { return c.ISISNeighbors(ns, pod) }})
+	actions.RegisterInspections[MulticastReceiverInspector]("MulticastReceiverCapable",
+		actions.Inspection[MulticastReceiverInspector]{ID: "multicast_groups", Label: "Multicast groups", Columns: append(cols("interface", "Interface"),
+			actions.Column{Name: "group", Label: "Group", Description: "A group the node is a member of, through a receiver that listens for it"},
+			actions.Column{Name: "source", Label: "Source", Description: "Where the last stream came from"},
+			actions.Column{Name: "streams", Label: "Streams", Description: "Streams that ended; one still running is counted when it does"},
+			actions.Column{Name: "received", Label: "Received", Description: "Datagrams, over those streams"},
+			actions.Column{Name: "lost", Label: "Lost", Description: "Datagrams the sender numbered and the receiver did not get"}),
+			Run: func(c MulticastReceiverInspector, ns, pod string) (Rows, error) { return c.MulticastGroups(ns, pod) }})
+	actions.RegisterInspections[PIMInspector]("PIMCapable",
+		actions.Inspection[PIMInspector]{ID: "pim_neighbors", Label: "PIM neighbors", Columns: append(cols("interface", "Interface", "neighbor", "Neighbor", "uptime", "Uptime"),
+			actions.Column{Name: "hold_time", Label: "Hold time", Description: "What is left before the neighbour is given up, renewed by each of its hellos"}),
+			Run: func(c PIMInspector, ns, pod string) (Rows, error) { return c.PIMNeighbors(ns, pod) }},
+		actions.Inspection[PIMInspector]{ID: "pim_rp", Label: "Rendezvous points", Columns: append(cols("rp", "Rendezvous point", "groups", "Groups"),
+			actions.Column{Name: "interface", Label: "Interface", Description: "The way to it by the unicast routes, none while there is no route"},
+			actions.Column{Name: "this_router", Label: "This router", Description: "yes on the router that holds the address on an interface that runs PIM"}),
+			Run: func(c PIMInspector, ns, pod string) (Rows, error) { return c.PIMRendezvousPoints(ns, pod) }},
+		actions.Inspection[PIMInspector]{ID: "igmp_groups", Label: "Group members", Columns: append(cols("interface", "Interface"),
+			actions.Column{Name: "group", Label: "Group", Description: "A group some host on the interface's network has joined"},
+			actions.Column{Name: "uptime", Label: "Uptime"}),
+			Run: func(c PIMInspector, ns, pod string) (Rows, error) { return c.IGMPGroups(ns, pod) }},
+		actions.Inspection[PIMInspector]{ID: "multicast_routes", Label: "Multicast routes", Columns: append(
+			[]actions.Column{{Name: "source", Label: "Source", Description: "* is the shared tree, any source through the rendezvous point"}},
+			actions.Column{Name: "group", Label: "Group"},
+			actions.Column{Name: "input", Label: "Input", Description: "Where the group's packets are taken from"},
+			actions.Column{Name: "outputs", Label: "Outputs", Description: "Where they are sent on, towards members and routers that asked"},
+			actions.Column{Name: "packets", Label: "Packets", Description: "Forwarded on this route so far"},
+			actions.Column{Name: "uptime", Label: "Uptime"}),
+			Run: func(c PIMInspector, ns, pod string) (Rows, error) { return c.MulticastRoutes(ns, pod) }})
 	actions.RegisterInspections[RouterAdvertInspector]("RouterAdvertCapable",
 		actions.Inspection[RouterAdvertInspector]{ID: "router_adverts", Label: "Router advertisements", Columns: append(cols("interface", "Interface", "prefixes", "Prefixes"),
 			actions.Column{Name: "interval", Label: "Interval", Description: "Seconds between two advertisements at most; a host keeps the router for three of them"},

@@ -4317,6 +4317,10 @@ const docTemplate = `{
                     "type": "integer",
                     "example": 1
                 },
+                "group_range": {
+                    "type": "string",
+                    "example": "224.0.0.0/4"
+                },
                 "hello_interval": {
                     "type": "integer",
                     "example": 10
@@ -4417,6 +4421,10 @@ const docTemplate = `{
                 "mtu": {
                     "type": "integer",
                     "example": 1426
+                },
+                "multicast_group": {
+                    "type": "string",
+                    "example": "239.1.1.1"
                 },
                 "multihop": {
                     "type": "integer",
@@ -4564,6 +4572,11 @@ const docTemplate = `{
                 "router_id": {
                     "type": "string",
                     "example": "10.0.255.1"
+                },
+                "rp": {
+                    "description": "Multicast: the rendezvous point of PIM and the groups it serves, all\nof them when none is given, and the group a host joins.",
+                    "type": "string",
+                    "example": "10.0.0.2"
                 },
                 "rule": {
                     "type": "integer",

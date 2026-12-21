@@ -440,9 +440,51 @@ def ex2():
             kind("serial", "the OSPF link between router-0 and router-1 made serial")
             for pod, iface in ends:
                 ok, det, w = retry(cost(pod, iface, 50000), 30, every=2); ex.check(f"{pod} {iface} costs OSPF what a serial link does", ok, det, w)
+        # Multicast: PIM on the three routers with router-1's address as the rendezvous point, a receiver
+        # on host-0 and on host-2, and web-0 sending from its toolbox as a person would from its shell.
+        group = "239.1.1.1"
+        def receiver(pod):
+            return next((r for r in (inspect(ex.ns, pod, "multicast_groups") or []) if r.get("group") == group), {})
+        def echoes(pod):
+            lines = [l.split()[1:] for l in kexec(ex.ns, pod, "grep '^IcmpMsg' /proc/net/snmp")[1].splitlines()]
+            return int(dict(zip(*lines[:2])).get("InType8", 0)) if len(lines) >= 2 else 0
+        def stream(seconds=3):
+            names = [s["name"] for s in C.kubectl_json(["-n", ex.ns, "get", "pod", "web-0"]).get("status", {}).get("ephemeralContainerStatuses", []) if "running" in s["state"]]
+            return C.kexec(ex.ns, "web-0", f"iperf -c {group} -u -T 8 -t {seconds} -b 200K 2>&1 | tail -1", container=names[-1])[1] if names else "web-0 has no toolbox"
+        def counted(pod, more_than):
+            def f():
+                got = receiver(pod)
+                return int(got.get("received") or 0) > more_than and got.get("source") == "192.168.3.10", got
+            return f
+        configure(ex, f"{d}/network_conf_multicast.json", label="configure (multicast: pim on the routers, two hosts join)")
+        ok, det, w = retry(inspect_row(ex.ns, "router-1", "pim_rp", rp="10.0.0.2", groups="224.0.0.0/4", this_router="yes"), 60); ex.check("router-1 is the rendezvous point", ok, det, w)
+        for pod, peer, way in (("router-0", "10.0.0.2", "eth2"), ("router-2", "10.0.1.1", "eth2")):
+            ok, det, w = retry(inspect_row(ex.ns, pod, "pim_neighbors", neighbor=peer), 90); ex.check(f"{pod} hears router-1 as its PIM neighbour", ok, det, w)
+            ok, det, w = retry(inspect_row(ex.ns, pod, "pim_rp", rp="10.0.0.2", interface=way, this_router="no"), 60); ex.check(f"{pod} has a way to the rendezvous point", ok, det, w)
+            ok, det, w = retry(inspect_row(ex.ns, pod, "igmp_groups", interface="eth1", group=group), 60); ex.check(f"{pod} hears a member of {group} on its hosts' LAN", ok, det, w)
+        for pod in ("host-0", "host-2"):
+            got = receiver(pod); ex.check(f"{pod} reads the group it joined, nothing received yet", got.get("interface") == "eth1" and got.get("streams") == "0", got)
+        ex.check("host-1 joined nothing and reads no group", inspect(ex.ns, "host-1", "multicast_groups") == [], inspect(ex.ns, "host-1", "multicast_groups"))
+        sent = stream()
+        for pod in ("host-0", "host-2"):
+            ok, det, w = retry(counted(pod, 20), 20); ex.check(f"{pod} counted the datagrams of web-0's stream", ok, f"{det} {sent}", w)
+        ok, det, w = retry(inspect_row(ex.ns, "router-2", "multicast_routes", source="192.168.3.10", group=group, input="eth3", outputs="eth1, eth2"), 30); ex.check("router-2 sends the stream to its own member and on to router-1", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "router-0", "multicast_routes", source="192.168.3.10", group=group, input="eth2", outputs="eth1"), 30); ex.check("router-0 takes it from router-1 and hands it to its member", ok, det, w)
+        before = {pod: echoes(pod) for pod in ("host-0", "host-1", "host-3")}
+        kexec(ex.ns, "web-0", f"ping -c 5 -t 8 -I eth1 {group}")
+        got = {pod: echoes(pod) - before[pod] for pod in before}
+        ex.check("host-1 and host-3, on the members' switches, get none of a ping to the group", got["host-0"] >= 4 and got["host-1"] == 0 and got["host-3"] == 0, got)
         if restart(ex, "router-1"):
             ok, det, w = retry(inspect_has(ex.ns, "router-0", "ospf_neighbors", "state", "Full"), 150); ex.check("router-0 OSPF Full after the border router restart (replay)", ok, det, w)
             ok, det, w = retry(ping(ex.ns, "host-0", "192.168.3.10"), 90); ex.check("host-0 ping 192.168.3.10 after the border router restart (both protocols replayed)", ok, det, w)
+            ok, det, w = retry(inspect_row(ex.ns, "router-1", "pim_rp", rp="10.0.0.2", this_router="yes"), 90); ex.check("router-1 is the rendezvous point again after its restart (replay)", ok, det, w)
+            ok, det, w = retry(inspect_row(ex.ns, "router-0", "pim_neighbors", neighbor="10.0.0.2"), 120); ex.check("router-0 hears it as its PIM neighbour again", ok, det, w)
+            ok, det, w = retry(inspect_row(ex.ns, "router-0", "igmp_groups", interface="eth1", group=group), 60); ex.check("router-0 still hears host-0 in the group", ok, det, w)
+            had = int(receiver("host-0").get("received") or 0)
+            def again():
+                stream(2)
+                return counted("host-0", had)()
+            ok, det, w = retry(again, 90, every=5); ex.check("a stream reaches host-0 through the restarted router", ok, det, w)
             if cable:
                 ok, det, w = retry(cost("router-1", "eth1", 50000), 60, every=2); ex.check("router-1 knows its serial link's speed again after its restart", ok, det, w)
         if cable:

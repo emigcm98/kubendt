@@ -95,7 +95,7 @@ func (FRRRouterDriver) ReadinessProbeCommands() drivers_meta.ReadinessProbeSpec 
 
 // Daemons are the daemons behind the driver's capabilities, enabled by the
 // default startup command; an FRR image enables none out of the box.
-var Daemons = []string{"ospfd", "ospf6d", "ripd", "ripngd", "bgpd", "isisd", "bfdd", "vrrpd"}
+var Daemons = []string{"ospfd", "ospf6d", "ripd", "ripngd", "bgpd", "isisd", "bfdd", "vrrpd", "pimd"}
 
 // StartupCommands prepares a stock FRR image: the daemons the capabilities
 // need, the two config files the image ships without, then the image's own
@@ -130,6 +130,8 @@ func frrDaemonFor(capability string, a types.ActionEntry) string {
 		return "isisd"
 	case "VRRPCapable":
 		return "vrrpd"
+	case "PIMCapable":
+		return "pimd"
 	case "RIPCapable":
 		if a.Family == "6" || capabilities.IsIPv6(a.CIDR) {
 			return "ripngd"
@@ -152,6 +154,8 @@ func (FRRRouterDriver) CapabilityPrecondition(capability string, a types.ActionE
 		hint = "; a node deployed before KubeNDT had BFD has to be deployed again"
 	case "vrrpd":
 		hint = "; a node deployed before KubeNDT had VRRP has to be deployed again"
+	case "pimd":
+		hint = "; a node deployed before KubeNDT had PIM has to be deployed again"
 	}
 	return []string{"test", "-S", "/var/run/frr/" + daemon + ".vty"},
 		daemon + " is not running: enable it in /etc/frr/daemons before FRR starts (" + daemon + "=yes)" + hint,
@@ -1290,6 +1294,59 @@ func (FRRRouterDriver) BFDRemoveProfile(name string) [][]string {
 
 func (d FRRRouterDriver) BFDPeers(namespace, pod string) (capabilities.Rows, error) {
 	return capabilities.FRRBFDPeers(d, namespace, pod)
+}
+
+// ─── PIMCapable ──────────────────────────────────────────────────────────────
+
+var _ capabilities.PIMCapable = (*FRRRouterDriver)(nil)
+var _ capabilities.PIMInspector = (*FRRRouterDriver)(nil)
+
+func frrPIMIface(iface string, lines ...string) [][]string {
+	cmd := []string{"vtysh", "-c", "configure terminal", "-c", "interface " + iface}
+	for _, l := range lines {
+		cmd = append(cmd, "-c", l)
+	}
+	return [][]string{cmd}
+}
+
+// IGMP goes with PIM wherever a host can be, so a member is heard on any
+// of the router's networks. A loopback has none behind it.
+func (FRRRouterDriver) PIMAddInterface(iface string) [][]string {
+	if capabilities.IsLoopback(iface) {
+		return frrPIMIface(iface, "ip pim")
+	}
+	return frrPIMIface(iface, "ip pim", "ip igmp")
+}
+
+func (FRRRouterDriver) PIMRemoveInterface(iface string) [][]string {
+	if capabilities.IsLoopback(iface) {
+		return frrPIMIface(iface, "no ip pim")
+	}
+	return frrPIMIface(iface, "no ip igmp", "no ip pim")
+}
+
+func (FRRRouterDriver) PIMSetRP(rp, groups string) [][]string {
+	return [][]string{{"vtysh", "-c", "configure terminal", "-c", "router pim", "-c", "rp " + rp + " " + groups}}
+}
+
+func (FRRRouterDriver) PIMRemoveRP(rp, groups string) [][]string {
+	return [][]string{{"vtysh", "-c", "configure terminal", "-c", "router pim", "-c", "no rp " + rp + " " + groups}}
+}
+
+func (d FRRRouterDriver) PIMNeighbors(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRPIMNeighbors(d, namespace, pod)
+}
+
+func (d FRRRouterDriver) PIMRendezvousPoints(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRPIMRendezvousPoints(d, namespace, pod)
+}
+
+func (d FRRRouterDriver) IGMPGroups(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRIGMPGroups(d, namespace, pod)
+}
+
+func (d FRRRouterDriver) MulticastRoutes(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRMulticastRoutes(d, namespace, pod)
 }
 
 func (d FRRRouterDriver) ISISNeighbors(namespace, pod string) (capabilities.Rows, error) {

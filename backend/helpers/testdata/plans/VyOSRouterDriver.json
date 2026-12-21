@@ -540,6 +540,8 @@
     ]
   },
   "load_program": { "unsupported": true },
+  "multicast_join": { "unsupported": true },
+  "multicast_leave": { "unsupported": true },
   "nat64_disable": {
     "executor": "vyos_api_apply",
     "commands": [
@@ -929,6 +931,30 @@
     "commands": [
       ["set protocols ospf interface eth2 hello-interval 5"],
       ["set protocols ospf interface eth2 dead-interval 20"]
+    ]
+  },
+  "pim_add_interface": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["set protocols pim interface eth1 igmp"]
+    ]
+  },
+  "pim_remove_interface": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols pim interface eth1"]
+    ]
+  },
+  "pim_remove_rp": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols pim rp address 10.0.0.2 group 224.0.0.0/4"]
+    ]
+  },
+  "pim_set_rp": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["set protocols pim rp address 10.0.0.2 group 239.0.0.0/8"]
     ]
   },
   "ra_add_interface": {
