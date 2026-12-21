@@ -35,6 +35,7 @@ var waitingAllowlist = []string{
 	"/auth/me",
 	"/auth/login",
 	"/auth/logout",
+	"/auth/sso",
 	"/swagger",
 }
 

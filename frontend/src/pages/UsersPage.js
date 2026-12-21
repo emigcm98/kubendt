@@ -19,7 +19,9 @@ const quotaText = (n) => (n > 0 ? String(n) : 'default');
 
 const standingOf = (u) =>
   u.disabled ? 'disabled' : u.must_change_password ? 'password to change' : 'active';
+const withProvider = (u) => u.source === 'oidc';
 
+const SIGN_IN = { key: 'signin', label: 'Sign-in' };
 const COLUMNS = [
   { key: 'username', label: 'Account' },
   { key: 'role', label: 'Role' },
@@ -33,6 +35,8 @@ const cellValue = (u, key) => {
   switch (key) {
     case 'standing':
       return standingOf(u);
+    case 'signin':
+      return withProvider(u) ? 'provider' : 'password';
     case 'namespaces':
       return u.role === 'user' ? (u.can_create_namespaces ? 'may create' : 'shared only') : 'all';
     case 'quota':
@@ -51,6 +55,8 @@ const cellValue = (u, key) => {
 const UsersPage = () => {
   const auth = useAuth();
   const [users, setUsers] = useState(null);
+  // The provider accounts may sign in with, when one is set up.
+  const [sso, setSSO] = useState(null);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState('');
   const [shown, setShown] = useState(null); // {username, password} shown once
@@ -66,6 +72,7 @@ const UsersPage = () => {
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || `Error ${res.status}`);
       setUsers(Array.isArray(data.users) ? data.users : []);
+      setSSO(data.sso || null);
     } catch (e) {
       setError(e.message || 'Could not load the accounts');
       setUsers([]);
@@ -76,13 +83,22 @@ const UsersPage = () => {
     load();
   }, [load]);
 
+  // How each account signs in is a column only where there are two ways.
+  const columns = useMemo(
+    () =>
+      sso || (users || []).some(withProvider)
+        ? [...COLUMNS.slice(0, 3), SIGN_IN, ...COLUMNS.slice(3)]
+        : COLUMNS,
+    [sso, users]
+  );
+
   const rows = useMemo(() => {
     if (!users) return [];
     const q = query.trim().toLowerCase();
     const list = users.filter(
       (u) =>
         !q ||
-        COLUMNS.some((c) => String(cellValue(u, c.key)).toLowerCase().includes(q)) ||
+        columns.some((c) => String(cellValue(u, c.key)).toLowerCase().includes(q)) ||
         fmtDate(u.created_at).includes(q)
     );
     const sorted = [...list].sort((a, b) => {
@@ -92,7 +108,7 @@ const UsersPage = () => {
       return cmp * sort.dir || a.username.localeCompare(b.username);
     });
     return sorted;
-  }, [users, query, sort]);
+  }, [users, query, sort, columns]);
 
   const current = useMemo(
     () => (users || []).find((u) => u.username === selected) || null,
@@ -126,7 +142,7 @@ const UsersPage = () => {
 
       <div className="users-page">
         <aside className="users-side">
-          <NewAccount isOwner={isOwner} onCreated={load} onPassword={showPassword} />
+          <NewAccount isOwner={isOwner} sso={sso} onCreated={load} onPassword={showPassword} />
         </aside>
 
         <main className="users-main">
@@ -148,7 +164,7 @@ const UsersPage = () => {
             <table className="users-table">
               <thead>
                 <tr>
-                  {COLUMNS.map((c) => (
+                  {columns.map((c) => (
                     <th key={c.key}>
                       <button
                         type="button"
@@ -184,6 +200,9 @@ const UsersPage = () => {
                         {standingOf(u)}
                       </span>
                     </td>
+                    {columns.includes(SIGN_IN) && (
+                      <td className="users-muted">{cellValue(u, 'signin')}</td>
+                    )}
                     <td className="users-muted">{cellValue(u, 'namespaces')}</td>
                     <td
                       className="users-muted users-quota-cell"
@@ -208,6 +227,7 @@ const UsersPage = () => {
           <AccountDetail
             key={current.username}
             user={current}
+            sso={sso}
             isOwner={isOwner}
             self={current.username === auth.identity}
             others={(users || []).filter((u) => u.username !== current.username)}
@@ -279,10 +299,11 @@ const QuotaInput = ({ label, value, onChange }) => (
   </label>
 );
 
-const NewAccount = ({ isOwner, onCreated, onPassword }) => {
+const NewAccount = ({ isOwner, sso, onCreated, onPassword }) => {
   const [form, setForm] = useState({
     username: '',
     password: '',
+    source: 'local',
     role: 'user',
     can_create_namespaces: false,
     quota_namespaces: 0,
@@ -292,6 +313,9 @@ const NewAccount = ({ isOwner, onCreated, onPassword }) => {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const provider = Boolean(sso) && form.source === 'oidc';
+  // An account of the provider gets its role there when its groups decide.
+  const roleGiven = provider && sso.roles_from_provider;
 
   const submit = async (e) => {
     e.preventDefault();
@@ -303,6 +327,9 @@ const NewAccount = ({ isOwner, onCreated, onPassword }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...form,
+          source: provider ? 'oidc' : 'local',
+          password: provider ? '' : form.password,
+          role: roleGiven ? 'user' : form.role,
           username: form.username.trim(),
           quota_namespaces: Number(form.quota_namespaces) || 0,
           quota_pods: Number(form.quota_pods) || 0,
@@ -334,28 +361,54 @@ const NewAccount = ({ isOwner, onCreated, onPassword }) => {
         value={form.username}
         onChange={(e) => set('username', e.target.value)}
       />
-      <label className="users-label" htmlFor="new-password">
-        Password
-      </label>
-      <input
-        id="new-password"
-        className="users-input"
-        type="password"
-        placeholder="leave empty to generate one"
-        autoComplete="new-password"
-        value={form.password}
-        onChange={(e) => set('password', e.target.value)}
-      />
+      {sso && (
+        <>
+          <label className="users-label" htmlFor="new-source">
+            Signs in with
+          </label>
+          <select
+            id="new-source"
+            className="users-input"
+            value={form.source}
+            onChange={(e) => set('source', e.target.value)}
+          >
+            <option value="local">a password</option>
+            <option value="oidc">{sso.name}</option>
+          </select>
+        </>
+      )}
+      {!provider && (
+        <>
+          <label className="users-label" htmlFor="new-password">
+            Password
+          </label>
+          <input
+            id="new-password"
+            className="users-input"
+            type="password"
+            placeholder="leave empty to generate one"
+            autoComplete="new-password"
+            value={form.password}
+            onChange={(e) => set('password', e.target.value)}
+          />
+        </>
+      )}
       <label className="users-label" htmlFor="new-role">
         Role
       </label>
       <select
         id="new-role"
         className="users-input"
-        value={form.role}
+        value={roleGiven ? 'user' : form.role}
         onChange={(e) => set('role', e.target.value)}
-        disabled={!isOwner}
-        title={isOwner ? '' : 'Only the owner creates admins'}
+        disabled={!isOwner || roleGiven}
+        title={
+          roleGiven
+            ? `Its groups in ${sso.name} decide it`
+            : isOwner
+              ? ''
+              : 'Only the owner creates admins'
+        }
       >
         {ROLES.map((r) => (
           <option key={r} value={r}>
@@ -363,7 +416,7 @@ const NewAccount = ({ isOwner, onCreated, onPassword }) => {
           </option>
         ))}
       </select>
-      {form.role === 'user' && (
+      {(roleGiven || form.role === 'user') && (
         <>
           <label className="users-check">
             <input
@@ -385,13 +438,16 @@ const NewAccount = ({ isOwner, onCreated, onPassword }) => {
         {busy ? 'Creating…' : 'Create account'}
       </button>
       <p className="users-note">
-        It sets a new password at first sign-in. Access is given per namespace.
+        {provider
+          ? `It signs in with ${sso.name} under this same username.`
+          : 'It sets a new password at first sign-in.'}{' '}
+        Access is given per namespace.
       </p>
     </form>
   );
 };
 
-const AccountDetail = ({ user, isOwner, self, others, onChanged, onClose, onPassword }) => {
+const AccountDetail = ({ user, sso, isOwner, self, others, onChanged, onClose, onPassword }) => {
   const [form, setForm] = useState({
     role: user.role,
     disabled: user.disabled,
@@ -402,10 +458,16 @@ const AccountDetail = ({ user, isOwner, self, others, onChanged, onClose, onPass
   });
   const [reassign, setReassign] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Where a move waits to be confirmed to: '', 'oidc' or 'local'.
+  const [confirmMove, setConfirmMove] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const owner = user.role === 'owner';
+  const provider = withProvider(user);
+  const providerName = sso?.name || 'the provider';
+  // The provider's groups decide the role of an account of its own.
+  const roleGiven = provider && sso?.roles_from_provider === true;
   // The owner is nobody's to change; an admin changes plain users only.
   const frozen = owner || (!isOwner && user.role === 'admin');
 
@@ -437,8 +499,22 @@ const AccountDetail = ({ user, isOwner, self, others, onChanged, onClose, onPass
       quota_pods: Number(form.quota_pods) || 0,
       quota_pods_per_namespace: Number(form.quota_pods_per_namespace) || 0,
     };
-    if (isOwner && form.role !== user.role) patch.role = form.role;
+    if (isOwner && !roleGiven && form.role !== user.role) patch.role = form.role;
     if (await call('PUT', `/users/${encodeURIComponent(user.username)}`, patch)) onChanged();
+  };
+
+  // To the provider the account loses its password. Back to one, it gets a
+  // generated password, shown once like any reset. Either way its sessions
+  // and its tokens end.
+  const move = async (source) => {
+    setConfirmMove('');
+    const path = `/users/${encodeURIComponent(user.username)}`;
+    if (!(await call('PUT', path, { source }))) return;
+    if (source === 'local') {
+      const data = await call('POST', `${path}/password`, {});
+      if (data?.password) onPassword(user.username, data.password);
+    }
+    onChanged();
   };
 
   const reset = async () => {
@@ -489,6 +565,7 @@ const AccountDetail = ({ user, isOwner, self, others, onChanged, onClose, onPass
                 className="users-input"
                 value={form.role}
                 onChange={(e) => set('role', e.target.value)}
+                disabled={roleGiven}
               >
                 {ROLES.map((r) => (
                   <option key={r} value={r}>
@@ -496,6 +573,9 @@ const AccountDetail = ({ user, isOwner, self, others, onChanged, onClose, onPass
                   </option>
                 ))}
               </select>
+              {roleGiven && (
+                <p className="users-note">Its groups in {providerName} decide the role.</p>
+              )}
             </>
           )}
           <label className="users-check">
@@ -529,10 +609,36 @@ const AccountDetail = ({ user, isOwner, self, others, onChanged, onClose, onPass
             Save
           </button>
 
-          <div className="users-group-title users-group-title-sub">Password</div>
-          <button type="button" className="users-btn" onClick={reset} disabled={busy}>
-            Reset password
-          </button>
+          <div className="users-group-title users-group-title-sub">Sign-in</div>
+          {provider ? (
+            <>
+              <p className="users-note">With {providerName}, no password here.</p>
+              <button
+                type="button"
+                className="users-btn"
+                onClick={() => setConfirmMove('local')}
+                disabled={busy}
+              >
+                Give it a password instead
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="users-btn" onClick={reset} disabled={busy}>
+                Reset password
+              </button>
+              {sso && (
+                <button
+                  type="button"
+                  className="users-btn"
+                  onClick={() => setConfirmMove('oidc')}
+                  disabled={busy}
+                >
+                  Move to {sso.name}
+                </button>
+              )}
+            </>
+          )}
 
           {!self && (
             <>
@@ -580,6 +686,28 @@ const AccountDetail = ({ user, isOwner, self, others, onChanged, onClose, onPass
         confirmText="Delete account"
         onConfirm={remove}
         onCancel={() => setConfirmDelete(false)}
+      />
+      <AlertModal
+        isOpen={confirmMove !== ''}
+        type="warning"
+        title={confirmMove === 'local' ? 'Give it a password' : `Move to ${providerName}`}
+        message={
+          confirmMove === 'local' ? (
+            <>
+              <strong>{user.username}</strong> will sign in with a password, shown once now, and no
+              longer with {providerName}. Its sessions and API tokens end.
+            </>
+          ) : (
+            <>
+              <strong>{user.username}</strong> will sign in with {providerName}, under this same
+              username. Its password stops working, and its sessions and API tokens end.
+              {sso?.roles_from_provider && ' Its groups there give it its role.'}
+            </>
+          )
+        }
+        confirmText="Move account"
+        onConfirm={() => move(confirmMove)}
+        onCancel={() => setConfirmMove('')}
       />
     </section>
   );

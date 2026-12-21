@@ -159,6 +159,48 @@
   cursor: not-allowed;
 }
 
+.login-or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.75rem;
+  color: var(--text-subtle);
+}
+
+.login-or::before,
+.login-or::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+
+.login-btn-alt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text-body);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.login-btn-alt:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.login-btn-alt:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
 .login-link {
   align-self: center;
   padding: 4px;

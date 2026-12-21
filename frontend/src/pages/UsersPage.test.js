@@ -122,6 +122,96 @@ describe('UsersPage', () => {
     expect(screen.getByLabelText('Namespace to add')).toBeInTheDocument();
   });
 
+  describe('with a provider set up', () => {
+    const withProvider = (sso, more = []) => {
+      const list = [
+        ...users,
+        { username: 'bob', role: 'user', source: 'oidc', created_at: 1700000000 },
+        ...more,
+      ];
+      const inner = global.fetch.getMockImplementation();
+      global.fetch.mockImplementation(async (url, init = {}) => {
+        if (String(url).endsWith('/users') && (!init.method || init.method === 'GET')) {
+          return { ok: true, json: async () => ({ users: list, sso }) };
+        }
+        if (String(url).endsWith('/users/alice/password')) {
+          return { ok: true, json: async () => ({ password: 'a-new-one' }) };
+        }
+        return inner(url, init);
+      });
+    };
+    const sent = (method, tail) =>
+      global.fetch.mock.calls.find(
+        ([url, init]) => init?.method === method && String(url).endsWith(tail)
+      );
+
+    test('the table says how each account signs in', async () => {
+      withProvider({ name: 'authentik', roles_from_provider: false });
+      asOwner(<UsersPage />);
+      await screen.findByText('bob');
+      expect(screen.getByRole('button', { name: /^Sign-in/ })).toBeInTheDocument();
+      expect(screen.getByText('provider')).toBeInTheDocument();
+      expect(screen.getAllByText('password')).toHaveLength(2);
+    });
+
+    test('an account is made for the provider with no password', async () => {
+      withProvider({ name: 'authentik', roles_from_provider: false });
+      asOwner(<UsersPage />);
+      await screen.findByText('bob');
+      fireEvent.change(screen.getByLabelText('Signs in with'), { target: { value: 'oidc' } });
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText('Account'), { target: { value: 'carol' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+      await waitFor(() => expect(sent('POST', '/users')).toBeTruthy());
+      expect(JSON.parse(sent('POST', '/users')[1].body)).toMatchObject({
+        username: 'carol',
+        source: 'oidc',
+        password: '',
+      });
+    });
+
+    test('the role of its accounts is not changed here when its groups decide', async () => {
+      withProvider({ name: 'authentik', roles_from_provider: true });
+      asOwner(<UsersPage />);
+      fireEvent.click(await screen.findByText('bob'));
+      await screen.findByText('No namespaces yet.');
+      expect(screen.getAllByLabelText('Role')[1]).toBeDisabled();
+      expect(screen.getByText('Its groups in authentik decide the role.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Reset password' })).not.toBeInTheDocument();
+    });
+
+    test('an account moves to the provider and back to a password', async () => {
+      withProvider({ name: 'authentik', roles_from_provider: false });
+      asOwner(<UsersPage />);
+      fireEvent.click(await screen.findByText('alice'));
+      await screen.findByText('shared');
+      fireEvent.click(screen.getByRole('button', { name: 'Move to authentik' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Move account' }));
+      await waitFor(() => expect(sent('PUT', '/users/alice')).toBeTruthy());
+      expect(JSON.parse(sent('PUT', '/users/alice')[1].body)).toEqual({ source: 'oidc' });
+
+      fireEvent.click(screen.getByRole('cell', { name: 'bob' }));
+      await screen.findByText('No namespaces yet.');
+      fireEvent.click(screen.getByRole('button', { name: 'Give it a password instead' }));
+      expect(screen.getByText(/Its sessions and API tokens end/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Move account' }));
+      await waitFor(() => expect(sent('PUT', '/users/bob')).toBeTruthy());
+      expect(JSON.parse(sent('PUT', '/users/bob')[1].body)).toEqual({ source: 'local' });
+      await waitFor(() => expect(sent('POST', '/users/bob/password')).toBeTruthy());
+      await screen.findByText('No namespaces yet.');
+    });
+  });
+
+  test('without a provider the page is as it was', async () => {
+    asOwner(<UsersPage />);
+    fireEvent.click(await screen.findByText('alice'));
+    await screen.findByText('shared');
+    expect(screen.queryByRole('button', { name: /^Sign-in/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Signs in with')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Move to/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset password' })).toBeInTheDocument();
+  });
+
   test('the table filters and sorts', async () => {
     asOwner(<UsersPage />);
     await screen.findByText('alice');

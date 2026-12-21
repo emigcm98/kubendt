@@ -1,5 +1,6 @@
 import { render, screen, waitFor, act } from '@testing-library/react';
 import AuthGate from './AuthGate';
+import { useAuth } from '../auth/AuthContext';
 
 // Answers per path, each a function so a test can change them as it goes.
 const answering = (routes) =>
@@ -58,6 +59,35 @@ describe('AuthGate', () => {
     );
 
     expect(await screen.findByText('secret app')).toBeInTheDocument();
+  });
+
+  test('signing out asks again, so the login page offers the provider', async () => {
+    let me = owner;
+    answering({
+      '/auth/me': () => json(me)(),
+      '/auth/logout': json({}),
+      '/readyz': json({ status: 'ok', checks: {} }),
+    });
+    const SignOut = () => {
+      const auth = useAuth();
+      return (
+        <button type="button" onClick={auth.logout}>
+          out
+        </button>
+      );
+    };
+    render(
+      <AuthGate>
+        <SignOut />
+      </AuthGate>
+    );
+    const out = await screen.findByRole('button', { name: 'out' });
+    // The owner's own answer names no provider: only who is not in is told.
+    me = { enabled: true, authenticated: false, sso: { name: 'authentik' } };
+    await act(async () => out.click());
+    expect(
+      await screen.findByRole('button', { name: 'Sign in with authentik' })
+    ).toBeInTheDocument();
   });
 
   test('a backend that does not answer gets its own page, not a login', async () => {

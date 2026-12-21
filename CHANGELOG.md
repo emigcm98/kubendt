@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - VXLAN tunnels on FRR, Linux and VyOS routers: `vxlan_add_tunnel` and `vxlan_remove_tunnel`, a port for a bridge that makes one LAN of two, and its read. Example 6 joins two hosts across its routers with one.
 - Multicast routing on FRR, VyOS and OpenWrt routers: PIM with IGMP by interface, `pim_add_interface`, and a rendezvous point, `pim_set_rp`, with reads of neighbours, group members and multicast routes.
 - Hosts join multicast groups: `multicast_join` and `multicast_leave` keep a receiver that counts what each stream brings. Example 2 sends one across its three routers.
+- Optional sign-in with an OpenID Connect provider next to the passwords, set from the settings page or `KUBENDT_OIDC_*`. Roles are kept in KubeNDT, or the provider's groups decide who signs in and who is an admin.
 
 ### Changed
 

@@ -55,6 +55,8 @@ type UserPatch struct {
 	QuotaNamespaces     *int    `json:"quota_namespaces"`
 	QuotaPods           *int    `json:"quota_pods"`
 	QuotaPodsPerNS      *int    `json:"quota_pods_per_namespace"`
+	// Source moves an account between a password here and the provider.
+	Source *string `json:"source"`
 }
 
 func (u *userRecord) view() User {
@@ -139,52 +141,81 @@ func GetUser(name string) (*User, bool) {
 // shown once; a created user changes it at the first login either way. Only
 // the owner creates admins.
 func CreateUser(actor *Principal, name, password, role string, canCreate bool, quota [3]int) (generated string, err error) {
-	if !IsBound() {
-		return "", ErrNoStore
-	}
-	name = strings.TrimSpace(name)
-	if !usernameRe.MatchString(name) {
-		return "", ErrBadUsername
-	}
-	if role == "" {
-		role = RoleUser
-	}
-	if !validRole(role) || role == RoleOwner {
-		return "", ErrBadRole
-	}
-	if !actor.IsAdmin() || (role == RoleAdmin && actor.Role != RoleOwner) {
-		return "", ErrNotAllowed
-	}
-	if err := reloadStore(); err != nil {
+	u, err := newUser(actor, name, role, canCreate, quota)
+	if err != nil {
 		return "", err
-	}
-	mu.RLock()
-	_, exists := users[name]
-	mu.RUnlock()
-	if exists {
-		return "", ErrUserExists
 	}
 	if password == "" {
 		if generated, err = randomToken(12); err != nil {
 			return "", err
 		}
 		password = generated
-	} else if err := checkPassword(name, password); err != nil {
+	} else if err := checkPassword(u.Name, password); err != nil {
 		return "", err
 	}
-	hash, err := hashPassword(password)
+	if u.Hash, err = hashPassword(password); err != nil {
+		return "", err
+	}
+	u.MustChangePassword, u.Source = true, SourceLocal
+	return generated, keepNewUser(u)
+}
+
+// CreateProviderUser adds an account that signs in with the provider, ahead
+// of its first sign-in, so it finds its namespaces and quota there.
+func CreateProviderUser(actor *Principal, name, role string, canCreate bool, quota [3]int) error {
+	u, err := newUser(actor, name, role, canCreate, quota)
 	if err != nil {
-		return "", err
+		return err
 	}
-	u := &userRecord{Name: name, Hash: hash, Role: role, MustChangePassword: true, CanCreateNamespaces: canCreate,
-		QuotaNamespaces: quota[0], QuotaPods: quota[1], QuotaPodsPerNamespace: quota[2], Source: SourceLocal, CreatedAt: nowUnix()}
-	if err := writeUser(u); err != nil {
-		return "", err
+	if u.Role != RoleUser && OIDC().RolesFromProvider() {
+		return ErrRoleProvider
+	}
+	u.Source = SourceOIDC
+	return keepNewUser(u)
+}
+
+// newUser is the record of an account the actor may create, not yet kept.
+func newUser(actor *Principal, name, role string, canCreate bool, quota [3]int) (*userRecord, error) {
+	if !IsBound() {
+		return nil, ErrNoStore
+	}
+	name = strings.TrimSpace(name)
+	if !usernameRe.MatchString(name) {
+		return nil, ErrBadUsername
+	}
+	if role == "" {
+		role = RoleUser
+	}
+	if !validRole(role) || role == RoleOwner {
+		return nil, ErrBadRole
+	}
+	if !actor.IsAdmin() || (role == RoleAdmin && actor.Role != RoleOwner) {
+		return nil, ErrNotAllowed
+	}
+	if err := reloadStore(); err != nil {
+		return nil, err
+	}
+	mu.RLock()
+	_, exists := users[name]
+	mu.RUnlock()
+	if exists {
+		return nil, ErrUserExists
+	}
+	// No session older than the account counts: a cookie of a deleted
+	// account of the same name is not this one's.
+	now := nowUnix()
+	return &userRecord{Name: name, Role: role, CanCreateNamespaces: canCreate,
+		QuotaNamespaces: quota[0], QuotaPods: quota[1], QuotaPodsPerNamespace: quota[2], CreatedAt: now, SessionsValidAfter: now}, nil
+}
+
+func keepNewUser(u *userRecord) error {
+	if err := createUser(u); err != nil {
+		return err
 	}
 	mu.Lock()
-	users[name] = u
+	users[u.Name] = u
 	mu.Unlock()
-	return generated, nil
+	return nil
 }
 
 // UpdateUser changes an account's role, standing, flags or quotas. A user
@@ -206,6 +237,13 @@ func UpdateUser(actor *Principal, name string, patch UserPatch) error {
 		return ErrNotAllowed
 	}
 	u := *current
+	moved := patch.Source != nil && *patch.Source != u.Source
+	if moved && *patch.Source != SourceLocal && *patch.Source != SourceOIDC {
+		return ErrBadSource
+	}
+	// The provider's groups give the role of an account that signs in there,
+	// the one it is moved to included.
+	given := OIDC().RolesFromProvider() && ((moved && *patch.Source == SourceOIDC) || (!moved && u.Source == SourceOIDC))
 	if patch.Role != nil {
 		if !validRole(*patch.Role) || *patch.Role == RoleOwner {
 			return ErrBadRole
@@ -213,7 +251,23 @@ func UpdateUser(actor *Principal, name string, patch UserPatch) error {
 		if *patch.Role != u.Role && actor.Role != RoleOwner {
 			return ErrNotAllowed
 		}
+		if *patch.Role != u.Role && given {
+			return ErrRoleProvider
+		}
 		u.Role = *patch.Role
+	}
+	// To the provider: the password goes, and the account is whoever of the
+	// provider signs in under its name next. Back: it has no password until
+	// one is set for it. Either way its sessions and its tokens end, and
+	// where the groups decide it is a user until its first sign-in.
+	if moved {
+		if err := dropTokensOf(name); err != nil {
+			return err
+		}
+		u.Source, u.Hash, u.Subject, u.MustChangePassword, u.SessionsValidAfter = *patch.Source, "", "", false, nowUnix()
+		if given {
+			u.Role = RoleUser
+		}
 	}
 	if patch.Disabled != nil {
 		u.Disabled = *patch.Disabled
@@ -242,6 +296,31 @@ func UpdateUser(actor *Principal, name string, patch UserPatch) error {
 	return nil
 }
 
+// dropTokensOf revokes every API token of an account.
+func dropTokensOf(name string) error {
+	mu.RLock()
+	var owned []*tokenEntry
+	for _, t := range tokens {
+		if t.User == name {
+			owned = append(owned, t)
+		}
+	}
+	mu.RUnlock()
+	for _, t := range owned {
+		if _, err := deleteToken(t.ID); err != nil {
+			return err
+		}
+	}
+	mu.Lock()
+	for h, t := range tokens {
+		if t.User == name {
+			delete(tokens, h)
+		}
+	}
+	mu.Unlock()
+	return nil
+}
+
 // DeleteUser removes an account and its tokens. The owner stays.
 func DeleteUser(actor *Principal, name string) error {
 	if !IsBound() {
@@ -259,29 +338,14 @@ func DeleteUser(actor *Principal, name string) error {
 	if !mayManage(actor, current) {
 		return ErrNotAllowed
 	}
-	mu.RLock()
-	var owned []*tokenEntry
-	for _, t := range tokens {
-		if t.User == name {
-			owned = append(owned, t)
-		}
-	}
-	mu.RUnlock()
-	for _, t := range owned {
-		if _, err := deleteToken(t.ID); err != nil {
-			return err
-		}
+	if err := dropTokensOf(name); err != nil {
+		return err
 	}
 	if err := deleteUserSecret(name); err != nil {
 		return err
 	}
 	mu.Lock()
 	delete(users, name)
-	for h, t := range tokens {
-		if t.User == name {
-			delete(tokens, h)
-		}
-	}
 	mu.Unlock()
 	return nil
 }
@@ -303,6 +367,9 @@ func ResetPassword(actor *Principal, name, password string) (generated string, e
 	}
 	if !mayManage(actor, current) {
 		return "", ErrNotAllowed
+	}
+	if current.Source == SourceOIDC {
+		return "", ErrNoPassword
 	}
 	if password == "" {
 		if generated, err = randomToken(12); err != nil {
@@ -332,12 +399,21 @@ func ChangePassword(name, current, next string) error {
 	if strings.TrimSpace(next) == "" {
 		return errors.New("the new password is empty")
 	}
-	refreshStoreIfStale()
+	// Read anew: another backend may have moved the account to the provider
+	// since, and a copy of before would give it its password back.
+	if IsBound() {
+		if err := reloadStore(); err != nil {
+			return err
+		}
+	}
 	mu.RLock()
 	u, ok := users[name]
 	mu.RUnlock()
 	if !ok {
 		return ErrUserNotFound
+	}
+	if u.Source == SourceOIDC {
+		return ErrNoPassword
 	}
 	if bcrypt.CompareHashAndPassword([]byte(u.Hash), []byte(current)) != nil {
 		return ErrBadPassword

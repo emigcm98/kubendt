@@ -284,7 +284,7 @@ const NamespacesCard = ({ me, onOpen }) => {
 
 // One's own page: who one is, the password, the API tokens, the quota and
 // the namespaces one is in. It takes the place of the dialogs the account
-// menu used to open.
+// menu used to open. An account of the provider has no password to change.
 const ProfilePage = () => {
   const auth = useAuth();
   const navigate = useNavigate();
@@ -316,6 +316,9 @@ const ProfilePage = () => {
                     : 'works in shared namespaces'}
                 </span>
               )}
+              {auth.hasPassword === false && (
+                <span className="me-chip">signs in with {auth.provider || 'the provider'}</span>
+              )}
             </div>
           </div>
           <button type="button" className="me-btn-quiet" onClick={() => auth.logout()}>
@@ -327,7 +330,7 @@ const ProfilePage = () => {
             <TokensCard admin={auth.isAdmin} />
           </div>
           <div className="me-col">
-            <PasswordCard />
+            {auth.hasPassword !== false && <PasswordCard />}
             {!auth.isAdmin && <QuotaCard namespaces={[]} me={me} />}
             <NamespacesCard me={me} onOpen={(ns) => navigate(`/${ns}`)} />
           </div>

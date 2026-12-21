@@ -11,6 +11,8 @@ type: Opaque
 stringData:
   # The owner's first password, ignored once the cluster has an owner.
   KUBENDT_ADMIN_PASSWORD: change-me
+  # The secret of the provider's client, with the sign-in below.
+  # KUBENDT_OIDC_CLIENT_SECRET: from-the-provider
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -32,6 +34,17 @@ data:
   KUBENDT_TRUSTED_PROXIES: private
   # The least a chosen password may be long.
   KUBENDT_PASSWORD_MIN_LENGTH: "8"
+  # Sign-in with an OpenID Connect provider, next to the passwords. The
+  # owner can set all of it on the Settings page instead. The redirect is
+  # the address registered in the provider. With the admin group named the
+  # provider's groups decide who is an admin, doc/USERS.md has the rules.
+  # KUBENDT_OIDC_ENABLED: "true"
+  # KUBENDT_OIDC_NAME: authentik
+  # KUBENDT_OIDC_ISSUER: https://idp.example.org/application/o/kubendt/
+  # KUBENDT_OIDC_CLIENT_ID: from-the-provider
+  # KUBENDT_OIDC_REDIRECT_URL: https://kubendt.example.org/api/auth/sso/callback
+  # KUBENDT_OIDC_ACCESS_GROUP: kubendt
+  # KUBENDT_OIDC_ADMIN_GROUP: kubendt-admins
   # The quota of an account without figures of its own, "0" for none:
   # namespaces owned, pods across them, pods in any one.
   KUBENDT_QUOTA_NAMESPACES: "0"

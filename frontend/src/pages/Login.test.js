@@ -47,6 +47,51 @@ describe('Login', () => {
     expect(await screen.findByText(/invalid credentials/i)).toBeInTheDocument();
     expect(onSuccess).not.toHaveBeenCalled();
   });
+
+  test('offers the provider only when one is set up', () => {
+    const { rerender } = render(<Login onSuccess={jest.fn()} />);
+    expect(screen.queryByRole('button', { name: /sign in with/i })).not.toBeInTheDocument();
+    rerender(<Login onSuccess={jest.fn()} sso={{ name: 'authentik' }} />);
+    expect(screen.getByRole('button', { name: 'Sign in with authentik' })).toBeInTheDocument();
+    // The password form is still there next to it.
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+  });
+
+  test('the provider button goes once and says it is on its way', () => {
+    const assign = jest.fn();
+    const real = window.location;
+    delete window.location;
+    window.location = { ...real, origin: 'http://localhost:3000', search: '', assign };
+    try {
+      render(<Login onSuccess={jest.fn()} sso={{ name: 'authentik' }} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in with authentik' }));
+      const gone = screen.getByRole('button', { name: 'Going to authentik…' });
+      expect(gone).toBeDisabled();
+      fireEvent.click(gone);
+      expect(assign).toHaveBeenCalledTimes(1);
+      expect(assign.mock.calls[0][0]).toMatch(
+        /\/auth\/sso\/start\?return=http%3A%2F%2Flocalhost%3A3000$/
+      );
+    } finally {
+      window.location = real;
+    }
+  });
+
+  test('says why a sign-in with the provider came back, and cleans the address', async () => {
+    window.history.pushState(null, '', '/?sso=not_member');
+    render(<Login onSuccess={jest.fn()} sso={{ name: 'authentik' }} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Your account is not in the group that may use KubeNDT.'
+    );
+    expect(window.location.search).toBe('');
+  });
+
+  test('an unknown word from the backend still gets an answer', async () => {
+    window.history.pushState(null, '', '/?sso=something-new');
+    render(<Login onSuccess={jest.fn()} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/did not go through/);
+    window.history.pushState(null, '', '/');
+  });
 });
 
 describe('SetPassword', () => {

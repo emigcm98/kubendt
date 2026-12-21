@@ -48,13 +48,13 @@ Understanding what KubeNDT is helps set expectations:
 
 - **Change the default password.** The example compose files ship `KUBENDT_ADMIN_PASSWORD=admin123` for convenience. Set your own before any real deployment.
 - **Use TLS when exposed.** The stock compose serves plain HTTP behind nginx. For anything beyond a trusted local network, terminate TLS in front and set `KUBENDT_COOKIE_SECURE=true`.
-- **Run on a trusted network**, or front KubeNDT with an authenticating proxy (e.g. oauth2-proxy) or SSO for stronger, per-user access control.
+- **Run on a trusted network**, or front KubeNDT with an authenticating proxy (e.g. oauth2-proxy) for stronger access control. KubeNDT can also sign accounts in with an OpenID Connect provider, which keeps their passwords out of it, see [doc/USERS.md](doc/USERS.md#sign-in-with-a-provider).
 - `KUBENDT_AUTH_DISABLED=true` turns off authentication entirely. Use it only on a trusted, isolated network.
 - **A port opened on the workers has no login.** A node's port exposed through KubeNDT is a NodePort of the cluster: whoever reaches a worker reaches it, past any proxy in front of KubeNDT. Only admins may open one by default, and `KUBENDT_EXPOSE_PORTS=off` turns it off.
 
 ## Known Limitations
 
 - **Users are trusted people, not tenants.** Access is enforced by KubeNDT's API over one kubeconfig. An account with a shell in a privileged lab node can reach the worker, and labs are not confined from each other on the cluster network. See the trust model in [doc/USERS.md](doc/USERS.md).
-- **No single sign-on.** Accounts are KubeNDT's own, there is no identity provider login yet.
+- **A provider's sign-in is checked at sign-in only.** An account that left the provider or its group keeps its open session and its API tokens until an admin disables it.
 - **API tokens carry their account's whole scope.** There are no per-token permission scopes.
 - **Clients behind one address share the login's address limit**: a NAT, a NodePort reached with no proxy in front (the cluster hides who connects), or a proxy that is not trusted.

@@ -8,7 +8,7 @@
    <a href="https://doi.org/10.5281/zenodo.21276320"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.21276320.svg" alt="DOI" /></a>
 </p>
 
-> Last reviewed: 20 Dec 2026
+> Last reviewed: 21 Dec 2026
 
 **KubeNDT** is a platform for deploying and operating virtual network topologies on Kubernetes.
 
@@ -79,7 +79,7 @@ KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRI
 ### Enterprise Features
 
 - **Multi-namespace support** - a lab per namespace, each with its own files, history, layout and access
-- **Authentication** - password login, browser sessions and revocable API tokens
+- **Authentication** - password login, optional sign-in with an OpenID Connect provider, browser sessions and revocable API tokens
 - **Users and workspaces** - accounts with a role, namespaces owned and shared by level (viewer, operator, editor), quotas per account
 - **State browser** - every Kubernetes object KubeNDT keeps in the cluster, told for what it is, per namespace or cluster-wide, with the orphans marked
 - **Horizontal scaling** - support for large clusters with many pods

@@ -40,6 +40,7 @@ const (
 	keyQuotaPods           = "quota_pods"
 	keyQuotaPodsPerNS      = "quota_pods_per_namespace"
 	keySource              = "source"
+	keySubject             = "subject"
 	keySessionsValidFrom   = "sessions_valid_after"
 	keyHash                = "hash"
 	keyName                = "name"
@@ -85,8 +86,10 @@ type userRecord struct {
 	QuotaPods             int
 	QuotaPodsPerNamespace int
 	Source                string
-	CreatedAt             int64
-	SessionsValidAfter    int64
+	// Subject is the provider's own id of who the account was made for.
+	Subject            string
+	CreatedAt          int64
+	SessionsValidAfter int64
 }
 
 func userSecretName(name string) string { return userSecretPrefix + name }
@@ -119,6 +122,7 @@ func userFromSecret(s *corev1.Secret) *userRecord {
 		QuotaPods:             intOf(s.Data[keyQuotaPods]),
 		QuotaPodsPerNamespace: intOf(s.Data[keyQuotaPodsPerNS]),
 		Source:                string(s.Data[keySource]),
+		Subject:               string(s.Data[keySubject]),
 		CreatedAt:             int64Of(s.Data[keyCreatedAt]),
 		SessionsValidAfter:    int64Of(s.Data[keySessionsValidFrom]),
 	}
@@ -135,6 +139,7 @@ func userData(u *userRecord) map[string][]byte {
 		keyQuotaPods:           []byte(strconv.Itoa(u.QuotaPods)),
 		keyQuotaPodsPerNS:      []byte(strconv.Itoa(u.QuotaPodsPerNamespace)),
 		keySource:              []byte(u.Source),
+		keySubject:             []byte(u.Subject),
 		keyCreatedAt:           []byte(strconv.FormatInt(u.CreatedAt, 10)),
 		keySessionsValidFrom:   []byte(strconv.FormatInt(u.SessionsValidAfter, 10)),
 	}
@@ -167,6 +172,22 @@ func writeUser(u *userRecord) error {
 	labels := internalLabels("user")
 	labels["kubendt/user"] = u.Name
 	return upsertSecret(userSecretName(u.Name), labels, userData(u))
+}
+
+// createUser keeps an account that must not be there yet: two backends, or
+// a sign-in and an admin, making one name at once leave one account.
+func createUser(u *userRecord) error {
+	labels := internalLabels("user")
+	labels["kubendt/user"] = u.Name
+	s := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: userSecretName(u.Name), Labels: labels}, Data: userData(u)}
+	_, err := homeSecrets.Create(context.TODO(), s, metav1.CreateOptions{})
+	if apierrors.IsAlreadyExists(err) {
+		return ErrUserExists
+	}
+	if err != nil {
+		return fmt.Errorf("could not write the user %s: %w", u.Name, err)
+	}
+	return nil
 }
 
 func deleteUserSecret(name string) error {

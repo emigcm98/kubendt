@@ -173,6 +173,56 @@ const docTemplate = `{
                 }
             }
         },
+        "/auth/sso/callback": {
+            "get": {
+                "description": "Where the provider sends the browser back with its code. The address registered in the provider as the redirect URI.",
+                "tags": [
+                    "auth"
+                ],
+                "summary": "The provider's answer to a sign-in",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "The provider's code",
+                        "name": "code",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "The state this sign-in started with",
+                        "name": "state",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "302": {
+                        "description": "Found"
+                    }
+                }
+            }
+        },
+        "/auth/sso/start": {
+            "get": {
+                "description": "Sends the browser to the OpenID Connect provider the settings name. It comes back to /auth/sso/callback, gets the session cookie a password gives and is sent to the UI, with ?sso=\u003ccode\u003e when the sign-in did not go through.",
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Sign in with the provider",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "The UI's origin when it is not the backend's own host; one of CORS_ALLOWED_ORIGINS or it is ignored",
+                        "name": "return",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "302": {
+                        "description": "Found"
+                    }
+                }
+            }
+        },
         "/auth/tokens": {
             "get": {
                 "description": "Lists API token metadata (never the secrets). Requires a session or the admin password.",
@@ -3802,7 +3852,7 @@ const docTemplate = `{
         },
         "/users/{name}": {
             "put": {
-                "description": "Role, standing, flags or quotas. An admin changes plain users only and never a role; the owner changes anyone but its own standing. Disabling ends the account's sessions.",
+                "description": "Role, standing, flags, quotas or how it signs in. An admin changes plain users only and never a role; the owner changes anyone but its own standing. Disabling ends the account's sessions. Moving it between a password and the provider ends its sessions and revokes its API tokens. The role of an account that signs in with the provider is not changed while the provider's groups decide it (409 ROLE_FROM_PROVIDER).",
                 "consumes": [
                     "application/json"
                 ],
@@ -3846,6 +3896,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/types.ErrorResponse"
                         }
@@ -4726,6 +4782,15 @@ const docTemplate = `{
                 }
             }
         },
+        "types.AuthSSO": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "example": "authentik"
+                }
+            }
+        },
         "types.AuthStatus": {
             "type": "object",
             "properties": {
@@ -4765,6 +4830,23 @@ const docTemplate = `{
                     },
                     "example": [
                         "owner"
+                    ]
+                },
+                "source": {
+                    "description": "How the account signs in: local with a password here, oidc with the provider.",
+                    "type": "string",
+                    "enum": [
+                        "local",
+                        "oidc"
+                    ],
+                    "example": "local"
+                },
+                "sso": {
+                    "description": "The provider: the one the login page may offer, before signing in, or the one the account signed in with.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.AuthSSO"
+                        }
                     ]
                 },
                 "username": {
@@ -5230,6 +5312,15 @@ const docTemplate = `{
                 "role": {
                     "type": "string",
                     "example": "user"
+                },
+                "source": {
+                    "description": "oidc makes an account that signs in with the provider and has no password, a user while the provider's groups decide roles.",
+                    "type": "string",
+                    "enum": [
+                        "local",
+                        "oidc"
+                    ],
+                    "example": "local"
                 },
                 "username": {
                     "type": "string",
@@ -8654,9 +8745,11 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "passwords",
+                        "signin",
                         "quotas",
                         "resources",
-                        "labs"
+                        "labs",
+                        "backend"
                     ],
                     "example": "labs"
                 },
@@ -8682,6 +8775,15 @@ const docTemplate = `{
                     "type": "string",
                     "example": "1400"
                 },
+                "secret": {
+                    "description": "A secret lists no value from anywhere, only whether it has one.",
+                    "type": "boolean",
+                    "example": false
+                },
+                "set": {
+                    "type": "boolean",
+                    "example": false
+                },
                 "source": {
                     "type": "string",
                     "enum": [
@@ -8690,6 +8792,11 @@ const docTemplate = `{
                         "default"
                     ],
                     "example": "saved"
+                },
+                "text": {
+                    "description": "Text says the value is free text and not a number.",
+                    "type": "boolean",
+                    "example": false
                 },
                 "unit": {
                     "type": "string",
@@ -9230,6 +9337,14 @@ const docTemplate = `{
         "types.UserListResponse": {
             "type": "object",
             "properties": {
+                "sso": {
+                    "description": "SSO is there when sign-in with a provider is set up.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.UsersSSO"
+                        }
+                    ]
+                },
                 "users": {
                     "type": "array",
                     "items": {
@@ -9279,6 +9394,15 @@ const docTemplate = `{
                 "role": {
                     "type": "string",
                     "example": "admin"
+                },
+                "source": {
+                    "description": "local or oidc: moves the account between a password here and the provider. Its password, its sessions and its API tokens go.",
+                    "type": "string",
+                    "enum": [
+                        "local",
+                        "oidc"
+                    ],
+                    "example": "oidc"
                 }
             }
         },
@@ -9291,6 +9415,20 @@ const docTemplate = `{
                 },
                 "user": {
                     "$ref": "#/definitions/types.UserDoc"
+                }
+            }
+        },
+        "types.UsersSSO": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "example": "authentik"
+                },
+                "roles_from_provider": {
+                    "description": "RolesFromProvider says the provider's groups decide who is an admin.",
+                    "type": "boolean",
+                    "example": false
                 }
             }
         },
