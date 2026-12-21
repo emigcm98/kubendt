@@ -271,6 +271,8 @@
     ]
   },
   "load_program": { "unsupported": true },
+  "multicast_join": { "unsupported": true },
+  "multicast_leave": { "unsupported": true },
   "nat64_disable": { "unsupported": true },
   "nat64_enable": { "unsupported": true },
   "ospf6_add_area_range": { "unsupported": true },
@@ -565,6 +567,10 @@
       ["interface ethernet2 / router ospf4 1 hello-time 5000 / router ospf4 1 dead-time 20000"]
     ]
   },
+  "pim_add_interface": { "unsupported": true },
+  "pim_remove_interface": { "unsupported": true },
+  "pim_remove_rp": { "unsupported": true },
+  "pim_set_rp": { "unsupported": true },
   "ra_add_interface": { "unsupported": true },
   "ra_remove_interface": { "unsupported": true },
   "remove_blackhole_route": { "unsupported": true },

@@ -226,9 +226,9 @@ func ReleaseRemovedInterfaces(namespace string, removed map[string]*RemovedEnds,
 		var failed []string
 		for _, iface := range ifaces {
 			for _, cmd := range rel.ReleaseInterface(iface) {
-				// A DHCP client lives where the image had its tool, which a
-				// toolbox on the pod may be.
-				if toolClassOf(cmd) == toolDHCP {
+				// A DHCP client or a multicast receiver lives where the
+				// image had its tool, which a toolbox on the pod may be.
+				if keepsFiles(toolClassOf(cmd)) {
 					if toolbox := findRunningToolbox(namespace, podName); toolbox != "" {
 						if _, stderr, err := ExecInContainer(namespace, podName, toolbox, cmd); err != nil {
 							applog.Warnf("Modify: could not release %s in the toolbox of %s/%s: %v %s", iface, namespace, podName, err, stderr)

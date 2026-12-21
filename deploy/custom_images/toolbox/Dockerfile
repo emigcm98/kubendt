@@ -9,11 +9,13 @@
 # elsewhere (nicolaka/netshoot works, it carries the same tools but tayga).
 #
 # The backend execs: tshark and editcap for capture, traceroute,
-# tcptraceroute and mtr for the trace, iperf3 for throughput, ip and bridge
-# from iproute2, tc, iptables and ip6tables, conntrack after a change of NAT,
-# tayga for NAT64, BusyBox's udhcpc for the DHCP client; tini keeps it alive
-# over a sleep and reaps what the tools leave behind. nft is there for
-# whoever opens the toolbox shell of a node, the backend does not call it.
+# tcptraceroute and mtr for the trace, iperf3 for throughput, iperf (2) for
+# a multicast receiver, ip and bridge from iproute2, tc, iptables and
+# ip6tables, conntrack after a change of NAT, tayga for NAT64, BusyBox's
+# udhcpc for the DHCP client; tini keeps it alive over a sleep and reaps what
+# the tools leave behind. nft is there for whoever opens the toolbox shell
+# of a node, the backend does not call it, and iperf also sends a stream to a
+# group from that shell.
 
 # tayga, the NAT64 of the Linux routers, built from source: no Alpine release
 # carries it. Static, so the binary does not care which libc the final
@@ -30,5 +32,5 @@ RUN apk add --no-cache build-base linux-headers curl \
 
 FROM alpine:3.24
 
-RUN apk add --no-cache tini tshark iproute2 traceroute tcptraceroute mtr iperf3 iptables conntrack-tools nftables
+RUN apk add --no-cache tini tshark iproute2 traceroute tcptraceroute mtr iperf3 iperf iptables conntrack-tools nftables
 COPY --from=tayga /usr/local/sbin/tayga /usr/sbin/tayga

@@ -7,6 +7,7 @@ FRR routing end-to-end scenario with two interior gateway protocols side by side
 - OSPF on one side of the network, RIP on the other, redistributed both ways by the router in the middle
 - FRR daemon configuration from the UI
 - L3 connectivity across three routers and four subnets
+- Multicast: PIM on the three routers, over both protocols, and hosts that join a group
 
 ## Topology Overview
 
@@ -41,6 +42,7 @@ Network segments:
 - `network_conf_ospf.json`: the OSPF side: its hosts, switches and addresses, `router-0` with OSPF, and the OSPF face of `router-1` plus its SNAT
 - `network_conf_rip.json`: the RIP side: its hosts, switches and addresses, `router-2` with RIP, and the RIP face of `router-1`
 - `network_conf_redistribute.json`: the two lines on `router-1` that put each protocol into the other, the step that joins the two sides
+- `network_conf_multicast.json`: step 6, PIM on the three routers with their rendezvous point, and the two hosts that join a group
 
 ## Notable Characteristics
 
@@ -148,6 +150,30 @@ Create a namespace (e.g. `frr-ospf-rip` or any name you prefer).
 
 - Trace the path from the **Tools** menu of `host-0` to `192.168.3.10`: three hops, `router-0`, `router-1` and `router-2`.
 
+### 6. Multicast
+
+Every packet so far had one destination. Here `web-0` sends a stream to a group, `239.1.1.1`, and it reaches the hosts that asked for it and no other. The routers run PIM, which makes the tree a group's packets follow out of the routes OSPF and RIP already brought.
+
+- Load `network_conf_multicast.json`. Each router is told the rendezvous point, `10.0.0.2` on `router-1`, where the senders and the receivers of a group first meet, and runs PIM on its links to the other routers and to the hosts' LANs. `host-0` and `host-2` join the group, each with a receiver.
+- Panel of `router-0`, tab **State**: **PIM neighbors** lists `10.0.0.2`, **Rendezvous points** `10.0.0.2` through `eth2`, and **Group members** `239.1.1.1` on `eth1`, heard from `host-0`. `router-1` reads `yes` under **This router**.
+- From the menu of `web-0`, under **Tools**, open **network tools (toolbox)**, a shell with the tools its image lacks, and send the group five seconds of UDP. `-T 8` is the TTL: a packet for a group starts with 1 and would stop at the first router.
+
+  ```bash
+  iperf -c 239.1.1.1 -u -T 8 -t 5 -b 500K
+  ```
+
+- Panel of `host-0`, **State**, **Multicast groups**: one stream from `192.168.3.10` with its datagrams received. The same on `host-2`. `host-1` and `host-3` sit on the same switches, joined nothing and got nothing: a switch hands a group's packets only to the ports that asked.
+- **Multicast routes** on each router, the route from `192.168.3.10` to `239.1.1.1` with its packets: `router-2` takes it in on `eth3` and sends it out on `eth1` and `eth2`, `router-1` passes it from `eth2` to `eth1`, `router-0` hands it to `eth1`. It crossed a RIP link and an OSPF link.
+- To try: `multicast_leave` on `host-0` with the same `iface` and `multicast_group`. Within seconds `router-0` reads no member on `eth1`, and the next stream is no longer sent to it.
+
+Notes on multicast:
+
+- `pim_add_interface` runs PIM on an interface and IGMP with it, which is how a router hears the hosts that join. `pim_set_rp` names the rendezvous point, for every group or for a `group_range`, and every router of the lab is told the same one. VyOS and OpenWrt routers take the same actions.
+- PIM has no routes of its own. It looks up the way back to a source, or to the rendezvous point, in the routing table, whoever filled it: `router-2` reaches `10.0.0.2` by its default route.
+- `multicast_join` starts a receiver for the group on the interface, UDP port 5001, and `multicast_leave` stops it. It is iperf 2, in the node's toolbox, and counts a stream when it ends.
+- A router has to see a few packets of a new stream before it sends them on the shortest way, so the first datagrams of a first stream may be lost.
+- A plain `ping -t 8 239.1.1.1` from `web-0` crosses the routers too, and reads every echo lost: a host does not answer an echo sent to a group.
+
 ## Experiments
 
 - **One-way redistribution.** Apply `ospf_remove_redistribute` with `redistribute: "rip"` on `router-1` (or load `network_conf_redistribute.json` with only its `rip_redistribute` line): the OSPF side loses the RIP side's routes while the RIP side keeps the OSPF ones, so `host-0` cannot reach `192.168.2.51`, and `host-2` pinging `192.168.4.10` fails too because the reply has no route back, which is the point. Put it back with `ospf_redistribute`, or give `router-0` a default route instead and compare.
@@ -162,6 +188,7 @@ Create a namespace (e.g. `frr-ospf-rip` or any name you prefer).
 - If an OSPF or RIP action fails with "ospfd is not running" or "ripd is not running", the router was started without that daemon: the startup command in the topology enables it, see the troubleshooting guide.
 - If inter-subnet ping fails, check which side is missing routes with `vtysh -c "show ip route"` on `router-0` and `router-2`; each needs the other side's LANs, which only the two lines of `network_conf_redistribute.json` on `router-1` provide.
 - If same-subnet ping fails, verify `br0` exists on the corresponding `switch-*` node and includes all expected interfaces.
+- If a host that joined gets nothing, check **Group members** on its router, then **Rendezvous points** on every router: an empty **Interface** is a router with no route to `10.0.0.2`. See the troubleshooting guide.
 - If outbound internet access is required from downstream networks, verify `router-1` has `SNAT` enabled on `eth0` and that the other two routers keep their default route towards it.
 
-> Last reviewed: 19 Dec 2026
+> Last reviewed: 20 Dec 2026

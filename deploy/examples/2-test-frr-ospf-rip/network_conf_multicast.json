@@ -1,0 +1,79 @@
+{
+    "targets": [
+        {
+            "pod": "router-0",
+            "actions": [
+                {
+                    "type": "pim_set_rp",
+                    "rp": "10.0.0.2"
+                },
+                {
+                    "type": "pim_add_interface",
+                    "iface": "eth1"
+                },
+                {
+                    "type": "pim_add_interface",
+                    "iface": "eth2"
+                }
+            ]
+        },
+        {
+            "pod": "router-1",
+            "actions": [
+                {
+                    "type": "pim_set_rp",
+                    "rp": "10.0.0.2"
+                },
+                {
+                    "type": "pim_add_interface",
+                    "iface": "eth1"
+                },
+                {
+                    "type": "pim_add_interface",
+                    "iface": "eth2"
+                }
+            ]
+        },
+        {
+            "pod": "router-2",
+            "actions": [
+                {
+                    "type": "pim_set_rp",
+                    "rp": "10.0.0.2"
+                },
+                {
+                    "type": "pim_add_interface",
+                    "iface": "eth1"
+                },
+                {
+                    "type": "pim_add_interface",
+                    "iface": "eth2"
+                },
+                {
+                    "type": "pim_add_interface",
+                    "iface": "eth3"
+                }
+            ]
+        },
+        {
+            "pod": "host-0",
+            "actions": [
+                {
+                    "type": "multicast_join",
+                    "iface": "eth1",
+                    "multicast_group": "239.1.1.1"
+                }
+            ]
+        },
+        {
+            "pod": "host-2",
+            "actions": [
+                {
+                    "type": "multicast_join",
+                    "iface": "eth1",
+                    "multicast_group": "239.1.1.1"
+                }
+            ]
+        }
+    ]
+}

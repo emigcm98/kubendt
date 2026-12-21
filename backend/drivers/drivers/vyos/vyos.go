@@ -307,6 +307,7 @@ var vyosInterfaceNodes = [][]string{
 	{"protocols", "ospf", "interface"},
 	{"protocols", "ospfv3", "interface"},
 	{"protocols", "isis", "interface"},
+	{"protocols", "pim", "interface"},
 	{"protocols", "static", "arp", "interface"},
 	{"service", "router-advert", "interface"},
 }
@@ -317,7 +318,11 @@ var vyosInterfaceNodes = [][]string{
 // takes the bindings and leaves them, and nothing is ever bound to a policy
 // that is gone. And the default route kept to its own place.
 func (VyOSRouterDriver) LeavesLeftovers(a types.ActionEntry) bool {
-	return a.Type == "bgp_remove_router" || a.Type == "set_default_route" || a.Type == "remove_default_route" || a.Type == "dhcp_remove_pool"
+	switch a.Type {
+	case "bgp_remove_router", "set_default_route", "remove_default_route", "dhcp_remove_pool", "pim_remove_rp":
+		return true
+	}
+	return false
 }
 
 func (d VyOSRouterDriver) LeftoverCommands(namespace, pod string, a types.ActionEntry) [][]string {
@@ -333,6 +338,13 @@ func (d VyOSRouterDriver) LeftoverCommands(namespace, pod string, a types.Action
 	}
 	if a.Type == "dhcp_remove_pool" {
 		return vyosDHCPLeftovers(cfg, a.CIDR)
+	}
+	if a.Type == "pim_remove_rp" {
+		rp, groups, err := capabilities.PIMRendezvousPoint(a)
+		if err != nil {
+			return nil
+		}
+		return vyosPIMLeftovers(cfg, rp, groups)
 	}
 	return vyosDefaultRouteLeftovers(cfg, a)
 }
@@ -1115,6 +1127,58 @@ func (d VyOSRouterDriver) BGPRoutes(namespace, pod string) (capabilities.Rows, e
 
 func (d VyOSRouterDriver) ISISNeighbors(namespace, pod string) (capabilities.Rows, error) {
 	return capabilities.FRRISISNeighbors(d, namespace, pod)
+}
+
+var _ capabilities.PIMCapable = (*VyOSRouterDriver)(nil)
+var _ capabilities.PIMInspector = (*VyOSRouterDriver)(nil)
+
+// IGMP hangs from the interface's PIM node, and goes with it wherever a
+// host can be.
+func (VyOSRouterDriver) PIMAddInterface(iface string) [][]string {
+	if capabilities.IsLoopback(iface) {
+		return [][]string{{"set protocols pim interface " + iface}}
+	}
+	return [][]string{{"set protocols pim interface " + iface + " igmp"}}
+}
+
+func (VyOSRouterDriver) PIMRemoveInterface(iface string) [][]string {
+	return [][]string{{"delete protocols pim interface " + iface}}
+}
+
+func (VyOSRouterDriver) PIMSetRP(rp, groups string) [][]string {
+	return [][]string{{"set protocols pim rp address " + rp + " group " + groups}}
+}
+
+func (VyOSRouterDriver) PIMRemoveRP(rp, groups string) [][]string {
+	return [][]string{{"delete protocols pim rp address " + rp + " group " + groups}}
+}
+
+// vyosPIMLeftovers takes a rendezvous point out with its last range of
+// groups, since VyOS refuses the commit that leaves one with none.
+func vyosPIMLeftovers(cfg map[string]interface{}, rp, groups string) [][]string {
+	node := []string{"protocols", "pim", "rp", "address", rp}
+	for _, g := range cfgLeaves(cfg, append(node, "group")...) {
+		if g != groups {
+			return nil
+		}
+	}
+	return [][]string{{"delete " + strings.Join(node, " ")}}
+}
+
+func (d VyOSRouterDriver) PIMNeighbors(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRPIMNeighbors(d, namespace, pod)
+}
+
+func (d VyOSRouterDriver) PIMRendezvousPoints(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRPIMRendezvousPoints(d, namespace, pod)
+}
+
+func (d VyOSRouterDriver) IGMPGroups(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRIGMPGroups(d, namespace, pod)
+}
+
+func (d VyOSRouterDriver) MulticastRoutes(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRMulticastRoutes(d, namespace, pod)
 }
 
 // NATRules lists the source and destination rules of nat and nat66 as the

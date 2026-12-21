@@ -33,7 +33,7 @@ import (
 // DefaultToolboxImage is KubeNDT's own, built from deploy/custom_images/toolbox
 // and published with every release under the release's version, since the
 // backend decides what runs inside it (tshark, traceroute, mtr, tc, iperf3,
-// ip, iptables, tayga). A development backend takes latest. KUBENDT_TOOLBOX_IMAGE
+// iperf, ip, iptables, tayga). A development backend takes latest. KUBENDT_TOOLBOX_IMAGE
 // overrides it, nicolaka/netshoot works too.
 func DefaultToolboxImage() string {
 	version := os.Getenv("KUBENDT_VERSION")

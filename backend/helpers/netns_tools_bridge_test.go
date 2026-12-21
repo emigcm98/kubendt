@@ -16,6 +16,16 @@ func TestToolClassOfBridge(t *testing.T) {
 	if got := toolClassOf([]string{"ip", "link", "set", "eth1", "type", "bridge_slave", "cost", "50"}); got != toolBridge {
 		t.Errorf("ip ... type bridge_slave is class %q, want bridge", got)
 	}
+	// A multicast receiver's commands go where its files are, whatever else they call.
+	if got := toolClassOf([]string{"sh", "-c", "i=eth1; g=239.1.1.1; f=/tmp/kubendt-mcast-$i-$g\nip link show \"$i\" >/dev/null"}); got != toolMulticast {
+		t.Errorf("a join is class %q, want multicast", got)
+	}
+	if got := toolProbe(toolMulticast); got != "iperf" {
+		t.Errorf("the receiver's tool is %q", got)
+	}
+	if !keepsFiles(toolMulticast) || !keepsFiles(toolDHCP) || keepsFiles(toolBridge) || keepsFiles(toolTayga) {
+		t.Error("a receiver and a DHCP client keep files where they run, a bridge tool and the translator none that is read")
+	}
 	// BusyBox's ip makes no VXLAN device and does not read one.
 	if got := toolClassOf([]string{"sh", "-c", "if ip link show vxlan10 >/dev/null 2>&1; then ip link set vxlan10 type vxlan id 10; else ip link add vxlan10 type vxlan id 10; fi"}); got != toolBridge {
 		t.Errorf("vxlan_add_tunnel's script is class %q, want bridge", got)
