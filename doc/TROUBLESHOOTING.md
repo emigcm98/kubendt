@@ -127,7 +127,7 @@ A tunnel is two actions, one on each router, and each names the other's address 
 
 Both ends take the same MTU, the platform's link MTU less 24, unless the action gives one. Over a link that declares an MTU of its own, give both actions that link's less 24. OSPF across a tunnel whose ends disagree stays in `ExStart`.
 
-A node's first tunnel has the worker's kernel load `ip_gre`, which then gives every pod of that worker three interfaces of its own, `gre0`, `gretap0` and `erspan0`. They are down and carry nothing, and the platform leaves them out of what it lists. A `gre_add_tunnel` that fails with `No such device` means the worker's kernel has no such module (`modinfo ip_gre` on the worker says).
+A node's first tunnel has the worker's kernel load `ip_gre`, which by the kernel's default gives every pod of that worker three interfaces of its own, `gre0`, `gretap0` and `erspan0`. They are down and carry nothing, the platform leaves them out of what it lists and no node is handed them. `net.core.fb_tunnels_only_for_init_net=1` on the worker keeps them out of the pods made from then on. When `gre_add_tunnel` fails on every FRR and Linux router of one worker, look for the module there: `modinfo ip_gre` on the worker says whether its kernel has it.
 
 ## Two hosts on a VXLAN tunnel do not reach each other, or a first large packet is lost
 

@@ -60,12 +60,15 @@ cleanup() {
 trap cleanup EXIT
 
 get_data_ifaces() {
-  # Everything but lo, eth0 (the cluster, which stays with the pod), the
-  # taps and the usual system interfaces, in name order: eth1, eth2, eth10.
+  # The pod's link ends and nothing else, in name order: eth1, eth2, eth10.
+  # A link end of this node is named eth<N>, and eth0 is the cluster's,
+  # which stays with the pod. A tunnel module loaded on the worker puts
+  # devices of the kernel's own in every pod (gre0, tunl0, sit0), which are
+  # no port of the switch's.
   ip -o link show \
     | awk -F': ' '{print $2}' \
     | sed 's/@.*//' \
-    | grep -Ev '^(lo$|eth0$|tap[0-9]|tun[0-9]|veth|docker|cni|flannel|dummy)' \
+    | { grep -E '^eth[1-9][0-9]*$' || true; } \
     | sort -V
 }
 

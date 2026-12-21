@@ -37,6 +37,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - `ospf6_add_interface` on an FRR router with no OSPFv3 router id set starts the OSPFv3 process.
+- VyOS and EXOS nodes hand their guest the pod's link ends alone, so they start on a worker whose kernel left tunnel devices of its own in every pod. Both images have to be built again.
+- GRE tunnels on FRR and Linux routers no longer go through the kernel's `gre0`, which a pod may not have, and a tunnels read no longer fails on a BusyBox image before the node's first action.
 
 ## [1.19.0] - 2026-12-17
 
