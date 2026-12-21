@@ -2,7 +2,7 @@
 
 Extreme Networks' Switch Engine (EXOS) VM running as a QEMU/KVM guest inside a pod: a vendor switch with its own CLI and API next to VyOS, the vendor router. A simple lab switch, VLANs and spanning tree with a real CLI: the VM has no OpenFlow and its link aggregation does not come up, so the SDN and LACP labs stay on Open vSwitch. Same mechanics as the VyOS node (taps, tc redirects, a loopback hostfwd for the control channel), see [README-vyos.md](../vyos-router/README-vyos.md) for the deep dive on the QEMU wiring; this file covers what differs.
 
-> Last reviewed: 5 Nov 2026
+> Last reviewed: 21 Dec 2026
 
 ## What the image is
 
@@ -76,6 +76,7 @@ The UI's interface list and states come from `show ports information`: a port is
 ## Troubleshooting
 
 - **The pod takes four minutes to get Ready.** One boot in five, EXOS prints "Failed to load configuration: timed out (after 150 seconds) while waiting for all applications to get ready", and sometimes it then sits at the login prompt with the API dead. The entrypoint reboots the guest when it sees that line (`[WARN] ... rebooting the guest` in `kubectl logs`), the driver's readiness budget is nine minutes for two of those, and the deploy waits. `kubectl logs` shows the serial console: a normal boot takes 50 to 60 s to the login prompt and the API another 30 s.
+- **The container restarts as soon as it starts.** `kubectl logs` ends with QEMU's `Property 'virtio-net-device.mac' doesn't take value '00:00:00:00'` and lists `gre0`, `gretap0` or `erspan0` among the interfaces it wired: an image built before the entrypoint took the pod's `eth<N>` alone, on a worker whose kernel has a tunnel module loaded and gives every pod those devices. Build the image again.
 - **The pod never gets Ready.** If the bootloader menu stays on screen, the worker has no KVM or exposes a generic CPU model to the VM (`egrep -c vmx /proc/cpuinfo` on the worker must not be 0).
 - **A port is missing in the guest, or an action says an interface "was not there when the switch booted".** The interface was not there when QEMU started: `kubectl logs` lists the interfaces found and the port map, the iface-counts ConfigMap tells the entrypoint how many to wait for. Restart the node.
 - **Every host sees a DHCP request per VLAN tag once a minute.** The switch's auto-provision is still running: `kubectl logs` should show `startup: configure vlan Default ipaddress 169.254.0.2/16`, and `exos_show 'show auto-provision'` says Disabled on both VRs.

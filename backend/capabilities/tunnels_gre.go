@@ -102,15 +102,17 @@ func init() {
 	)
 }
 
-// GREBase is the Linux implementation, with `ip tunnel`, which BusyBox has
-// where its `ip link` knows no GRE. Sent again it changes the tunnel there,
+// GREBase is the Linux implementation, over netlink with iproute2's ip:
+// `ip tunnel` works through the kernel's own gre0, which a pod has only by
+// the accident of a module loaded on its worker, and BusyBox's ip makes a
+// tunnel with no ends. Sent again it changes the tunnel where it stands,
 // which keeps its addresses and what runs on it.
 type GREBase struct{}
 
 func (GREBase) GREAddTunnel(t GRETunnel) [][]string {
-	spec := t.Iface + " mode gre local " + t.Local + " remote " + t.Remote + " ttl 64"
+	spec := t.Iface + " type gre local " + t.Local + " remote " + t.Remote + " ttl 64"
 	cmds := [][]string{
-		{"sh", "-c", "if ip link show " + t.Iface + " >/dev/null 2>&1; then ip tunnel change " + spec + "; else ip tunnel add " + spec + "; fi"},
+		{"sh", "-c", "if ip link show " + t.Iface + " >/dev/null 2>&1; then ip link set " + spec + "; else ip link add " + spec + "; fi"},
 		{"ip", "link", "set", t.Iface, "mtu", strconv.Itoa(t.MTU), "up"},
 	}
 	if t.CIDR != "" {
@@ -120,7 +122,7 @@ func (GREBase) GREAddTunnel(t GRETunnel) [][]string {
 }
 
 func (GREBase) GRERemoveTunnel(iface string) [][]string {
-	return [][]string{{"ip", "tunnel", "del", iface}}
+	return [][]string{{"ip", "link", "del", iface}}
 }
 
 func (GREBase) GRETunnels(namespace, pod string) (Rows, error) {
@@ -134,7 +136,7 @@ func LinuxGRETunnelsThrough(read func(argv []string) ([]byte, error)) (Rows, err
 }
 
 func linuxGRETunnels(read linuxReader) (Rows, error) {
-	links, err := read([]string{"ip", "tunnel", "show"})
+	links, err := read([]string{"ip", "-d", "link", "show", "type", "gre"})
 	if err != nil {
 		return nil, err
 	}
@@ -145,27 +147,33 @@ func linuxGRETunnels(read linuxReader) (Rows, error) {
 	return greRows(string(links), parseIPAddr(string(addrs))), nil
 }
 
-// greRows reads `ip tunnel show`, a line per tunnel of any kind ("tun0:
-// gre/ip remote R local L ttl 64"), and takes each GRE one's state, MTU and
-// addresses from the interfaces already read.
-func greRows(tunnels string, interfaces Rows) Rows {
+// greRows reads `ip -d link show type gre`: a header per tunnel and under it
+// a line "gre remote R local L ttl 64". The kernel's own gre0 is of the kind
+// and is left out. State, MTU and addresses come from the interfaces
+// already read.
+func greRows(links string, interfaces Rows) Rows {
 	known := map[string]map[string]string{}
 	for _, row := range interfaces {
 		known[row["interface"]] = row
 	}
 	rows := Rows{}
-	for _, line := range strings.Split(tunnels, "\n") {
+	name := ""
+	for _, line := range strings.Split(links, "\n") {
 		tokens := strings.Fields(line)
-		if len(tokens) < 2 || !strings.HasSuffix(tokens[0], ":") || tokens[1] != "gre/ip" {
+		if len(tokens) == 0 {
 			continue
 		}
-		name := strings.TrimSuffix(tokens[0], ":")
-		if types.IsPseudoInterface(name) {
+		if !strings.HasPrefix(line, " ") && len(tokens) >= 2 && strings.HasSuffix(tokens[1], ":") {
+			name, _, _ = strings.Cut(strings.TrimSuffix(tokens[1], ":"), "@")
 			continue
 		}
-		kv := keyed(tokens[2:], "remote", "local", "ttl", "dev", "key", "ikey", "okey", "tos")
+		if tokens[0] != "gre" || name == "" || types.IsPseudoInterface(name) {
+			continue
+		}
+		kv := keyed(tokens[1:], "remote", "local", "ttl", "dev", "key", "ikey", "okey", "tos")
 		iface := known[name]
 		rows = append(rows, map[string]string{"interface": name, "local": kv["local"], "remote": kv["remote"], "addresses": iface["addresses"], "mtu": iface["mtu"], "state": iface["state"]})
+		name = ""
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i]["interface"] < rows[j]["interface"] })
 	return rows

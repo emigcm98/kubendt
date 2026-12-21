@@ -763,6 +763,8 @@ While the guest boots the port answers before VyOS has loaded its config, about 
 
 `entrypoint.sh` moves the pod's addresses and its cluster IP into the guest's config and removes them from the pod, so a container that starts again in the same pod has nothing to hand over: it would boot a router with no links that still answers Ready. It marks the pod's network namespace before the handover (an alias on `lo`) and refuses to start when the mark is there, with a message in the log. Recreate the pod, with Restart in KubeNDT or `kubectl delete pod`. KubeNDT does it by itself unless `KUBENDT_RECOVERY=off`.
 
+A pod that says so at once, on a first deploy, had its first start fail and the kubelet start the container again: that first log holds the cause and is gone a few restarts later, `kubectl logs -f` from the pod's creation keeps it. An image built before the entrypoint took the pod's `eth<N>` alone fails that way on a worker whose kernel has a tunnel module loaded (`gre0` and its kin appear in every pod and QEMU refuses one as a NIC): build the image again.
+
 ### QEMU Not Starting
 
 ```bash

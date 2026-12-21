@@ -46,11 +46,12 @@ const toolAt = `(?:^|[;&|({!]\s*|\b(?:sh|bash)\s+-c\s+["']\s*)`
 var (
 	netnsToolRe = regexp.MustCompile(toolAt + `(ip|tc)(?:\s|$)`)
 	// An ip call with bridge options (`type bridge stp_state 1`, `type
-	// bridge_slave cost 10`), one that makes or reads a VXLAN device, or a
-	// neighbour write (busybox's `ip neigh` only shows and flushes) needs
-	// iproute2's ip, which ships next to the bridge tool, so it is of that
-	// class too; a bare `type bridge` is not, busybox creates a bridge fine.
-	bridgeToolRe    = regexp.MustCompile(toolAt + `bridge(?:\s|$)|\btype bridge_slave\b|\btype bridge\s+\S|\btype vxlan\b|\bneigh\s+(?:add|del|change|replace)\b`)
+	// bridge_slave cost 10`), one that makes or reads a VXLAN or a GRE
+	// device, or a neighbour write (busybox's `ip neigh` only shows and
+	// flushes) needs iproute2's ip, which ships next to the bridge tool, so it
+	// is of that class too; a bare `type bridge` is not, busybox creates a
+	// bridge fine.
+	bridgeToolRe    = regexp.MustCompile(toolAt + `bridge(?:\s|$)|\btype bridge_slave\b|\btype bridge\s+\S|\btype (?:vxlan|gre)\b|\bneigh\s+(?:add|del|change|replace)\b`)
 	iptablesToolRe  = regexp.MustCompile(toolAt + `(iptables|ip6tables)(?:\s|$)`)
 	taygaToolRe     = regexp.MustCompile(toolAt + `tayga(?:\s|$)`)
 	conntrackToolRe = regexp.MustCompile(toolAt + `conntrack(?:\s|$)`)
@@ -214,6 +215,12 @@ func ExecNetns(namespace, podName string, argv []string) (stdout, stderr string,
 	class := toolClassOf(argv)
 	if class == toolNone {
 		return ExecInPod(namespace, podName, argv)
+	}
+	// BusyBox has an ip of its own, which answers an option of iproute2's
+	// with its usage and not as a program that is missing: for what needs
+	// iproute2 the pod is asked for the bridge tool first, as an action does.
+	if class == toolBridge && runsInToolbox(namespace, podName, class) {
+		return execNetnsInToolbox(namespace, podName, argv)
 	}
 	// What a DHCP client or a multicast receiver left is read where it runs,
 	// by a script that calls no tool the pod could be found to lack. With no

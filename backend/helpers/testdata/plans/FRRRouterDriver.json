@@ -253,7 +253,7 @@
   "gre_add_tunnel": {
     "executor": "kubectl",
     "commands": [
-      ["sh","-c","if ip link show tun0 \u003e/dev/null 2\u003e\u00261; then ip tunnel change tun0 mode gre local 172.16.0.1 remote 172.18.0.1 ttl 64; else ip tunnel add tun0 mode gre local 172.16.0.1 remote 172.18.0.1 ttl 64; fi"],
+      ["sh","-c","if ip link show tun0 \u003e/dev/null 2\u003e\u00261; then ip link set tun0 type gre local 172.16.0.1 remote 172.18.0.1 ttl 64; else ip link add tun0 type gre local 172.16.0.1 remote 172.18.0.1 ttl 64; fi"],
       ["ip","link","set","tun0","mtu","1426","up"],
       ["ip","addr","replace","10.255.13.1/30","dev","tun0"]
     ]
@@ -261,7 +261,7 @@
   "gre_remove_tunnel": {
     "executor": "kubectl",
     "commands": [
-      ["ip","tunnel","del","tun0"],
+      ["ip","link","del","tun0"],
       ["sh","-c","i=tun0; held() { vtysh -c 'show running-config' | awk -v i=\"$i\" '$1 == \"interface\" { name = $2; on = ($2 == i || index($2, i \".\") == 1); next } $0 == \"exit\" { on = 0 } on { sub(/^ /, \"\"); l[++n] = name \" \" $0 } END { while (n \u003e 0) print l[n--] }'; }; passive() { vtysh -c 'show running-config' | awk -v i=\"$i\" '$1 == \"router\" { r = $2 } $0 == \"exit\" { r = \"\" } (r == \"rip\" || r == \"ripng\") \u0026\u0026 $1 == \"passive-interface\" \u0026\u0026 ($2 == i || index($2, i \".\") == 1) { print r \" \" $2 }'; }; drop() { vtysh -c 'show running-config' | awk -v i=\"$i\" '$1 == \"interface\" \u0026\u0026 ($2 == i || index($2, i \".\") == 1) { print $2 }' | while read -r name; do vtysh -c 'configure terminal' -c \"no interface $name\" \u003e/dev/null 2\u003e\u00261; done; }; undo() { vtysh -c 'configure terminal' -c \"interface $1\" -c \"$2\" \u003e/dev/null 2\u003e\u00261; }; for pass in 1 2 3; do held | while read -r name line; do case $line in \"no \"*) undo \"$name\" \"${line#no }\";; *) line=\"no $line\"; until undo \"$name\" \"$line\"; do case $line in *\" \"*\" \"*) line=${line% *};; *) break;; esac; done;; esac; done; [ -n \"$(held)\" ] || break; done; drop; tries=0; while [ -n \"$(held)\" ] \u0026\u0026 [ $tries -lt 4 ]; do sleep 0.5; drop; tries=$((tries + 1)); done; passive | while read -r r name; do vtysh -c 'configure terminal' -c \"router $r\" -c \"no passive-interface $name\" \u003e/dev/null 2\u003e\u00261; done; left=$(held; passive); [ -z \"$left\" ] || { echo \"FRR still holds of $i: $left\"; exit 1; }"]
     ]
   },

@@ -54,23 +54,38 @@ func TestGRETunnelMTU(t *testing.T) {
 
 func TestGREBaseRows(t *testing.T) {
 	got := GREBase{}.GREAddTunnel(GRETunnel{Iface: "tun1", Local: "10.0.0.1", Remote: "10.0.0.2", MTU: 1426})
+	spec := "tun1 type gre local 10.0.0.1 remote 10.0.0.2 ttl 64"
 	want := [][]string{
-		{"sh", "-c", "if ip link show tun1 >/dev/null 2>&1; then ip tunnel change tun1 mode gre local 10.0.0.1 remote 10.0.0.2 ttl 64; else ip tunnel add tun1 mode gre local 10.0.0.1 remote 10.0.0.2 ttl 64; fi"},
+		{"sh", "-c", "if ip link show tun1 >/dev/null 2>&1; then ip link set " + spec + "; else ip link add " + spec + "; fi"},
 		{"ip", "link", "set", "tun1", "mtu", "1426", "up"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("a tunnel with no address:\n got  %v\n want %v", got, want)
 	}
+	if got := (GREBase{}).GRERemoveTunnel("tun1"); !reflect.DeepEqual(got, [][]string{{"ip", "link", "del", "tun1"}}) {
+		t.Errorf("no tunnel: %v", got)
+	}
+	// Nothing of it goes through the kernel's own gre0, which a pod may not have.
+	for _, row := range append(got, GREBase{}.GRERemoveTunnel("tun1")...) {
+		if strings.Contains(strings.Join(row, " "), "ip tunnel") {
+			t.Errorf("a row through the ioctl interface: %v", row)
+		}
+	}
 }
 
-// The tunnels of a router as `ip tunnel show` prints them, iproute2's way
-// and BusyBox's, with the kernel's own gre0 and a tunnel of another kind
-// among them, and their addresses from `ip addr`.
+// The tunnels of a router as `ip -d link show type gre` prints them, with
+// the kernel's own gre0 among them where a worker's module left it, and
+// their addresses from `ip addr`.
 func TestGRERows(t *testing.T) {
-	links := `gre0: gre/ip remote any local any ttl inherit nopmtudisc
-tunl0: any/ip remote any local any ttl inherit nopmtudisc
-tun1: gre/ip remote 172.18.0.1 local 172.16.0.1 ttl 64
-tun0: gre/ip  remote 10.0.0.2  local 10.0.0.1  ttl 64 
+	links := `5: gre0@NONE: <NOARP> mtu 1476 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/gre 0.0.0.0 brd 0.0.0.0 promiscuity 0 allmulti 0 minmtu 0 maxmtu 0 
+    gre remote any local any ttl inherit nopmtudisc addrgenmode eui64 numtxqueues 1 numrxqueues 1
+8: tun0@NONE: <POINTOPOINT,NOARP> mtu 1400 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/gre 10.0.0.1 peer 10.0.0.2 promiscuity 0 allmulti 0 minmtu 0 maxmtu 0 
+    gre remote 10.0.0.2 local 10.0.0.1 ttl 64 addrgenmode eui64 numtxqueues 1 numrxqueues 1
+9: tun1@NONE: <POINTOPOINT,NOARP,UP,LOWER_UP> mtu 1426 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/gre 172.16.0.1 peer 172.18.0.1 promiscuity 0 allmulti 0 minmtu 0 maxmtu 0 
+    gre remote 172.18.0.1 local 172.16.0.1 ttl 64 addrgenmode eui64 numtxqueues 1 numrxqueues 1
 `
 	addrs := `1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
     inet 127.0.0.1/8 scope host lo
@@ -99,5 +114,8 @@ tun0: gre/ip  remote 10.0.0.2  local 10.0.0.1  ttl 64
 	}
 	if got := greRows(links, interfaces); !reflect.DeepEqual(got, want) {
 		t.Errorf("the tunnels:\n got  %v\n want %v", got, want)
+	}
+	if got := greRows("", interfaces); len(got) != 0 {
+		t.Errorf("no tunnels: %v", got)
 	}
 }

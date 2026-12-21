@@ -96,11 +96,14 @@ cleanup() {
 trap cleanup EXIT
 
 get_data_ifaces() {
-  # Return all data interfaces: everything except lo, eth0, tap*, tun*, veth*, and other system interfaces.
+  # The pod's link ends and nothing else: a link end of this node is named
+  # eth<N>, and eth0 is the cluster's. A tunnel module loaded on the worker
+  # puts devices of the kernel's own in every pod (gre0, tunl0, sit0), which
+  # are no NIC of the guest's.
   ip -o link show \
     | awk -F': ' '{print $2}' \
     | sed 's/@.*//' \
-    | grep -Ev '^(lo$|eth0$|tap[0-9]|tun[0-9]|veth|docker|cni|flannel|dummy)' \
+    | { grep -E '^eth[1-9][0-9]*$' || true; } \
     | sort -V
 }
 

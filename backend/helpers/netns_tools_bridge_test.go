@@ -26,6 +26,16 @@ func TestToolClassOfBridge(t *testing.T) {
 	if !keepsFiles(toolMulticast) || !keepsFiles(toolDHCP) || keepsFiles(toolBridge) || keepsFiles(toolTayga) {
 		t.Error("a receiver and a DHCP client keep files where they run, a bridge tool and the translator none that is read")
 	}
+	// Nor a GRE tunnel with its ends, and its relatives are another kind.
+	if got := toolClassOf([]string{"sh", "-c", "if ip link show tun0 >/dev/null 2>&1; then ip link set tun0 type gre local 10.0.0.1 remote 10.0.0.2 ttl 64; else ip link add tun0 type gre local 10.0.0.1 remote 10.0.0.2 ttl 64; fi"}); got != toolBridge {
+		t.Errorf("gre_add_tunnel's script is class %q, want bridge", got)
+	}
+	if got := toolClassOf([]string{"ip", "-d", "link", "show", "type", "gre"}); got != toolBridge {
+		t.Errorf("the GRE read is class %q, want bridge", got)
+	}
+	if got := toolClassOf([]string{"ip", "link", "show", "type", "gretap"}); got != toolNetns {
+		t.Errorf("a gretap listing is class %q, want netns", got)
+	}
 	// BusyBox's ip makes no VXLAN device and does not read one.
 	if got := toolClassOf([]string{"sh", "-c", "if ip link show vxlan10 >/dev/null 2>&1; then ip link set vxlan10 type vxlan id 10; else ip link add vxlan10 type vxlan id 10; fi"}); got != toolBridge {
 		t.Errorf("vxlan_add_tunnel's script is class %q, want bridge", got)
