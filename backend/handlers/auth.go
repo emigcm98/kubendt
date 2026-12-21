@@ -279,6 +279,11 @@ func meOf(p *auth.Principal) gin.H {
 	}
 	if u, ok := auth.GetUser(p.Identity); ok {
 		out["can_create_namespaces"] = u.CanCreateNamespaces || p.IsAdmin()
+		out["source"] = u.Source
+		// Its profile names where it signs in, in place of a password form.
+		if offer := ssoOffer(); offer != nil && u.Source == auth.SourceOIDC {
+			out["sso"] = offer
+		}
 	}
 	return out
 }
@@ -302,6 +307,10 @@ func ChangePassword(c *gin.Context) {
 	if err := auth.ChangePassword(p.Identity, req.Current, req.New); err != nil {
 		if errors.Is(err, auth.ErrBadPassword) {
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "The current password does not match", "code": "INVALID_CREDENTIALS"})
+			return
+		}
+		if errors.Is(err, auth.ErrNoPassword) {
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "NO_PASSWORD"})
 			return
 		}
 		var weak *auth.WeakPasswordError
@@ -343,7 +352,11 @@ func AuthMe(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"enabled": true, "authenticated": false, "cluster_waiting": true})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"enabled": true, "authenticated": false})
+	out := gin.H{"enabled": true, "authenticated": false}
+	if offer := ssoOffer(); offer != nil {
+		out["sso"] = offer
+	}
+	c.JSON(http.StatusOK, out)
 }
 
 // CreateAPIToken mints a token; its value is returned only once. An optional

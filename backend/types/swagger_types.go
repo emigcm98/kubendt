@@ -956,6 +956,15 @@ type AuthStatus struct {
 	// True while the backend waits for a cluster whose API has not answered
 	// since it started: nobody can sign in until it does.
 	ClusterWaiting bool `json:"cluster_waiting,omitempty" example:"false"`
+	// How the account signs in: local with a password here, oidc with the provider.
+	Source string `json:"source,omitempty" example:"local" enums:"local,oidc"`
+	// The provider: the one the login page may offer, before signing in, or the one the account signed in with.
+	SSO *AuthSSO `json:"sso,omitempty"`
+}
+
+// AuthSSO is the provider a sign-in may go through.
+type AuthSSO struct {
+	Name string `json:"name" example:"authentik"`
 }
 
 // ChangePasswordRequest is the body for PUT /auth/password.
@@ -981,6 +990,15 @@ type UserDoc struct {
 // UserListResponse is returned by GET /users.
 type UserListResponse struct {
 	Users []UserDoc `json:"users"`
+	// SSO is there when sign-in with a provider is set up.
+	SSO *UsersSSO `json:"sso,omitempty"`
+}
+
+// UsersSSO is the provider as the accounts' page needs it.
+type UsersSSO struct {
+	Name string `json:"name" example:"authentik"`
+	// RolesFromProvider says the provider's groups decide who is an admin.
+	RolesFromProvider bool `json:"roles_from_provider" example:"false"`
 }
 
 // CreateUserRequest is the body for POST /users. Without a password one is
@@ -993,6 +1011,8 @@ type CreateUserRequest struct {
 	QuotaNamespaces     int    `json:"quota_namespaces,omitempty" example:"0"`
 	QuotaPods           int    `json:"quota_pods,omitempty" example:"0"`
 	QuotaPodsPerNS      int    `json:"quota_pods_per_namespace,omitempty" example:"0"`
+	// oidc makes an account that signs in with the provider and has no password, a user while the provider's groups decide roles.
+	Source string `json:"source,omitempty" example:"local" enums:"local,oidc"`
 }
 
 // UserResponse is returned by POST /users and PUT /users/{name}; the
@@ -1011,6 +1031,8 @@ type UserPatchRequest struct {
 	QuotaNamespaces     *int    `json:"quota_namespaces,omitempty" example:"3"`
 	QuotaPods           *int    `json:"quota_pods,omitempty" example:"40"`
 	QuotaPodsPerNS      *int    `json:"quota_pods_per_namespace,omitempty" example:"20"`
+	// local or oidc: moves the account between a password here and the provider. Its password, its sessions and its API tokens go.
+	Source *string `json:"source,omitempty" example:"oidc" enums:"local,oidc"`
 }
 
 // QuotaDoc is the limits an account is under, zero for none.
@@ -1252,7 +1274,7 @@ type StateOrphanDeletedDoc struct {
 // SettingDoc is one setting the portal may change.
 type SettingDoc struct {
 	Key     string   `json:"key" example:"KUBENDT_LINK_MTU"`
-	Group   string   `json:"group" example:"labs" enums:"passwords,quotas,resources,labs"`
+	Group   string   `json:"group" example:"labs" enums:"passwords,signin,quotas,resources,labs,backend"`
 	Label   string   `json:"label" example:"Link MTU"`
 	Hint    string   `json:"hint,omitempty" example:"Every link of a lab deployed from now on."`
 	Unit    string   `json:"unit,omitempty" example:"bytes"`
@@ -1263,6 +1285,11 @@ type SettingDoc struct {
 	Saved  *string `json:"saved" example:"1400"`
 	Value  string  `json:"value" example:"1400"`
 	Source string  `json:"source" example:"saved" enums:"saved,environment,default"`
+	// A secret lists no value from anywhere, only whether it has one.
+	Secret bool `json:"secret,omitempty" example:"false"`
+	Set    bool `json:"set,omitempty" example:"false"`
+	// Text says the value is free text and not a number.
+	Text bool `json:"text,omitempty" example:"false"`
 }
 
 // SettingsResponse is returned by GET and PUT /settings.

@@ -29,6 +29,8 @@ var routePermissions = []routeRule{
 	{"POST", "/auth/login", auth.PermAny},
 	{"POST", "/auth/logout", auth.PermAny},
 	{"GET", "/auth/me", auth.PermAny},
+	{"GET", "/auth/sso/start", auth.PermAny},
+	{"GET", "/auth/sso/callback", auth.PermAny},
 	{"PUT", "/auth/password", auth.PermAny},
 	{"GET", "/auth/quota", auth.PermAny},
 	{"GET", "/auth/tokens", auth.PermAny},

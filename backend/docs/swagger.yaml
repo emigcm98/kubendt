@@ -584,6 +584,12 @@ definitions:
       z:
         type: integer
     type: object
+  types.AuthSSO:
+    properties:
+      name:
+        example: authentik
+        type: string
+    type: object
   types.AuthStatus:
     properties:
       authenticated:
@@ -616,6 +622,19 @@ definitions:
         items:
           type: string
         type: array
+      source:
+        description: 'How the account signs in: local with a password here, oidc with
+          the provider.'
+        enum:
+        - local
+        - oidc
+        example: local
+        type: string
+      sso:
+        allOf:
+        - $ref: '#/definitions/types.AuthSSO'
+        description: 'The provider: the one the login page may offer, before signing
+          in, or the one the account signed in with.'
       username:
         example: admin
         type: string
@@ -965,6 +984,14 @@ definitions:
         type: integer
       role:
         example: user
+        type: string
+      source:
+        description: oidc makes an account that signs in with the provider and has
+          no password, a user while the provider's groups decide roles.
+        enum:
+        - local
+        - oidc
+        example: local
         type: string
       username:
         example: alice
@@ -3545,9 +3572,11 @@ definitions:
       group:
         enum:
         - passwords
+        - signin
         - quotas
         - resources
         - labs
+        - backend
         example: labs
         type: string
       hint:
@@ -3566,6 +3595,13 @@ definitions:
       saved:
         example: "1400"
         type: string
+      secret:
+        description: A secret lists no value from anywhere, only whether it has one.
+        example: false
+        type: boolean
+      set:
+        example: false
+        type: boolean
       source:
         enum:
         - saved
@@ -3573,6 +3609,10 @@ definitions:
         - default
         example: saved
         type: string
+      text:
+        description: Text says the value is free text and not a number.
+        example: false
+        type: boolean
       unit:
         example: bytes
         type: string
@@ -3986,6 +4026,10 @@ definitions:
     type: object
   types.UserListResponse:
     properties:
+      sso:
+        allOf:
+        - $ref: '#/definitions/types.UsersSSO'
+        description: SSO is there when sign-in with a provider is set up.
       users:
         items:
           $ref: '#/definitions/types.UserDoc'
@@ -4021,6 +4065,14 @@ definitions:
       role:
         example: admin
         type: string
+      source:
+        description: 'local or oidc: moves the account between a password here and
+          the provider. Its password, its sessions and its API tokens go.'
+        enum:
+        - local
+        - oidc
+        example: oidc
+        type: string
     type: object
   types.UserResponse:
     properties:
@@ -4029,6 +4081,17 @@ definitions:
         type: string
       user:
         $ref: '#/definitions/types.UserDoc'
+    type: object
+  types.UsersSSO:
+    properties:
+      name:
+        example: authentik
+        type: string
+      roles_from_provider:
+        description: RolesFromProvider says the provider's groups decide who is an
+          admin.
+        example: false
+        type: boolean
     type: object
   types.VersionResponse:
     properties:
@@ -4175,6 +4238,42 @@ paths:
           schema:
             $ref: '#/definitions/types.QuotaResponse'
       summary: The account's quota
+      tags:
+      - auth
+  /auth/sso/callback:
+    get:
+      description: Where the provider sends the browser back with its code. The address
+        registered in the provider as the redirect URI.
+      parameters:
+      - description: The provider's code
+        in: query
+        name: code
+        type: string
+      - description: The state this sign-in started with
+        in: query
+        name: state
+        type: string
+      responses:
+        "302":
+          description: Found
+      summary: The provider's answer to a sign-in
+      tags:
+      - auth
+  /auth/sso/start:
+    get:
+      description: Sends the browser to the OpenID Connect provider the settings name.
+        It comes back to /auth/sso/callback, gets the session cookie a password gives
+        and is sent to the UI, with ?sso=<code> when the sign-in did not go through.
+      parameters:
+      - description: The UI's origin when it is not the backend's own host; one of
+          CORS_ALLOWED_ORIGINS or it is ignored
+        in: query
+        name: return
+        type: string
+      responses:
+        "302":
+          description: Found
+      summary: Sign in with the provider
       tags:
       - auth
   /auth/tokens:
@@ -6809,9 +6908,12 @@ paths:
     put:
       consumes:
       - application/json
-      description: Role, standing, flags or quotas. An admin changes plain users only
-        and never a role; the owner changes anyone but its own standing. Disabling
-        ends the account's sessions.
+      description: Role, standing, flags, quotas or how it signs in. An admin changes
+        plain users only and never a role; the owner changes anyone but its own standing.
+        Disabling ends the account's sessions. Moving it between a password and the
+        provider ends its sessions and revokes its API tokens. The role of an account
+        that signs in with the provider is not changed while the provider's groups
+        decide it (409 ROLE_FROM_PROVIDER).
       parameters:
       - description: Username
         in: path
@@ -6837,6 +6939,10 @@ paths:
             $ref: '#/definitions/types.ErrorResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/types.ErrorResponse'
       summary: Update an account

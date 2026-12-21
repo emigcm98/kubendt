@@ -40,6 +40,8 @@ export default function AuthGate({ children }) {
     roles: [],
     canCreateNamespaces: false,
     mustChangePassword: false,
+    source: '',
+    sso: null,
   });
 
   const refresh = useCallback(async () => {
@@ -71,6 +73,10 @@ export default function AuthGate({ children }) {
       roles: Array.isArray(data.roles) ? data.roles : role ? [role] : [],
       canCreateNamespaces: !enabled || data.can_create_namespaces === true || isAdminRole(role),
       mustChangePassword: data.must_change_password === true,
+      source: data.source || '',
+      // The provider: the one the login page offers, or the one the account
+      // signed in with.
+      sso: data.sso || null,
     });
   }, []);
 
@@ -80,8 +86,10 @@ export default function AuthGate({ children }) {
     } catch {
       // ignore network errors; we drop to login regardless
     }
-    setState((s) => ({ ...s, status: 'anon', identity: '', role: '', roles: [] }));
-  }, []);
+    setState((s) => ({ ...s, status: 'anon', identity: '', role: '', roles: [], source: '' }));
+    // What the login page may offer is told only to who is not in.
+    refresh();
+  }, [refresh]);
 
   useEffect(() => {
     refresh();
@@ -139,7 +147,7 @@ export default function AuthGate({ children }) {
   }
 
   if (state.status === 'anon') {
-    return <Login onSuccess={refresh} />;
+    return <Login onSuccess={refresh} sso={state.sso} />;
   }
 
   if (state.status === 'change') {
@@ -158,6 +166,8 @@ export default function AuthGate({ children }) {
         isAdmin: !state.enabled || isAdminRole(state.role),
         canCreateNamespaces: state.canCreateNamespaces,
         mustChangePassword: state.mustChangePassword,
+        hasPassword: state.source !== 'oidc',
+        provider: state.sso?.name || '',
         refresh,
         logout,
       }}

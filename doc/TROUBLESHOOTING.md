@@ -257,6 +257,18 @@ go run github.com/swaggo/swag/cmd/swag@v1.16.6 init -g main.go
 
 `KUBENDT_ADMIN_PASSWORD` only sets the owner's password on a cluster with no owner yet, so on one where KubeNDT has run the owner's own password stands, and the backend's log says the variable was ignored. Sign in with that password, or reset it: delete the Secret `kubendt-user-admin` of the system namespace and restart the backend, which then takes the variable.
 
+## A sign-in with the provider does not get in
+
+The login page says why when the browser comes back to it, and the backend's log has the provider's own words.
+
+- The provider shows a redirect error and the browser stays there: the redirect address registered in it is not `KUBENDT_OIDC_REDIRECT_URL` to the letter.
+- "The provider did not sign you in", before its login shows: it refused the request. Its client for KubeNDT does not allow the authorization code flow, which in authentik is one of the provider's grant types.
+- "The sign-in did not go through": the backend could not finish it with the provider. The issuer address does not serve `/.well-known/openid-configuration` to the backend, the client secret is not the provider's, or the provider signs its tokens with the secret because it has no signing key.
+- "Your username at the provider is not one KubeNDT can use": it has capitals, dots or an `@`. Name another claim with `KUBENDT_OIDC_USERNAME_CLAIM`, or have the provider send a name that fits.
+- "An account with your username signs in with a password here": an admin moves it to the provider from its card on the Accounts page.
+- "The account with your username belongs to another identity of the provider": it was first used by another of the provider's users, or the provider changed. Moved to a password and back to the provider, the account goes to whoever signs in next under its name.
+- "Your account is not in the group that may use KubeNDT", for someone who is: the backend's log lists the groups the provider sent. With none, the provider does not send them in the claim `KUBENDT_OIDC_GROUPS_CLAIM` names, which authentik does with the `profile` scope. With others, the group's name in the settings is not the provider's to the letter.
+
 ## CORS issues from frontend
 
 - Check `CORS_ALLOWED_ORIGINS` matches frontend origin.

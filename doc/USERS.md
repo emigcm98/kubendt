@@ -47,6 +47,17 @@ With `KUBENDT_POD_CPU_REQUEST`, `KUBENDT_POD_MEMORY_REQUEST`, `KUBENDT_POD_CPU_L
 - The owner's lost password is reset from the cluster: delete the Secret `kubendt-user-admin` of the system namespace and restart the backend, which sets it from `KUBENDT_ADMIN_PASSWORD` or generates one.
 - A session is a signed cookie that holds for the idle and absolute lifetimes of [DEPLOYMENT.md](DEPLOYMENT.md#authentication). The role is read from the account at every request, so a change applies within seconds.
 
+## Sign-in with a provider
+
+Optional, and next to the passwords. With an OpenID Connect provider set up, authentik for one, the login page gains a "Sign in with" button and both ways work. The provider says who somebody is. The account, its namespaces, its levels and its quota stay KubeNDT's.
+
+- **Which account.** The provider's username (the `preferred_username` claim) has to be a KubeNDT username as it comes: lowercase letters, digits and dashes. Nothing is folded, so `Erin.Smith` is refused. A first sign-in creates a plain user with no namespace, or finds the account an admin created for the provider beforehand. The account keeps the provider's identity it was first used by, and another identity under the same name is refused. Until that first use it belongs to whoever signs in under its name, so the provider must not let people pick their own username, which in authentik is a system setting.
+- **One way in per account.** An account signs in with a password or with the provider, never both, and a sign-in never takes an account that has a password. An admin moves an account either way from its card: to the provider it loses its password, back it gets a new one, and either way its sessions and API tokens end. The owner keeps its password.
+- **Roles.** By default the role is the account's own, changed on the Accounts page. With `KUBENDT_OIDC_ADMIN_GROUP` set the provider's groups decide: its members are admins and the rest users, read at every sign-in, and the role of such an account is not changed in KubeNDT. An account made for the provider or moved to it is a user until its first sign-in. `KUBENDT_OIDC_ACCESS_GROUP` keeps the sign-in to the members of one group, in either case. The levels inside a namespace are always KubeNDT's.
+- **What it does not do.** Leaving a group or the provider closes the next sign-in, not an open session or an API token: disable the account to cut it off at once. Signing out of KubeNDT does not sign out of the provider.
+
+The owner sets it on the Settings page, or the environment does (`KUBENDT_OIDC_*` in [DEPLOYMENT.md](DEPLOYMENT.md#authentication)). The provider needs a confidential OpenID Connect client for KubeNDT with the authorization code flow, a key that signs its tokens, the scopes `openid`, `profile` and `email`, and the redirect address `https://<host>/api/auth/sso/callback` (`http://localhost:8080/auth/sso/callback` for a backend run from source). KubeNDT needs back the issuer address, the client ID and the client secret. In authentik that is an OAuth2/OpenID provider with its application, and the issuer is its "OpenID Configuration Issuer".
+
 ## API tokens
 
 Each account mints and revokes its tokens and changes its password on its profile page, `/profile`. A token acts as the account that minted it and never above it. It is minted with a session or the password, never with another token. The owner sees and revokes everyone's tokens, an admin those of the plain users, each account its own. Tokens minted before accounts existed are the owner's.
@@ -57,7 +68,7 @@ Everything is an object of the cluster, readable with `kubectl` and shown by the
 
 | What | Object |
 |---|---|
-| An account | Secret `kubendt-user-<name>` in the system namespace: password hash, role, standing, flags, quota |
+| An account | Secret `kubendt-user-<name>` in the system namespace: password hash or the provider's identity, role, standing, flags, quota |
 | An API token | Secret `kubendt-token-<id>` in the system namespace, with its account |
 | A namespace's owner and guests | Annotations `kubendt/owner` and `kubendt/access` on the Namespace |
 
@@ -69,8 +80,6 @@ Access is enforced by KubeNDT's API, and KubeNDT talks to the cluster with one k
 - **Labs are not confined from each other on the network.** A pod reaches other namespaces over the cluster network unless the cluster's CNI enforces NetworkPolicies and you write them.
 - **Anyone with the kubeconfig is outside all of this.** `kubectl` sees and changes every lab, account and token.
 - **Every changing request is logged** by the backend with the account, its level, the method and the path.
-
-Signing in through an identity provider is not there yet. The accounts are KubeNDT's own.
 
 ## Two users, one lab
 

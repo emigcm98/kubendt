@@ -27,6 +27,8 @@ func SetupRoutes(router *gin.Engine) {
 		authGroup.POST("/login", handlers.Login)
 		authGroup.POST("/logout", handlers.Logout)
 		authGroup.GET("/me", handlers.AuthMe)
+		authGroup.GET("/sso/start", handlers.SSOStart)
+		authGroup.GET("/sso/callback", handlers.SSOCallback)
 		// One's own password: a session or the password itself, never a token.
 		authGroup.PUT("/password", handlers.RequireSessionOrPassword(), handlers.ChangePassword)
 		authGroup.GET("/quota", handlers.AuthQuota)

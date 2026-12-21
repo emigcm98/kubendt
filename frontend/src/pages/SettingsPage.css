@@ -57,6 +57,16 @@
   border-top: 1px solid var(--border-light);
 }
 
+/* Addresses and names need more room than a number: the card takes the
+   grid's width and its controls half of it. */
+.set-card-wide {
+  grid-column: 1 / -1;
+}
+
+.set-card-wide .set-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
 .set-label {
   display: flex;
   flex-direction: column;
@@ -244,7 +254,8 @@
     padding: 12px;
   }
 
-  .set-row {
+  .set-row,
+  .set-card-wide .set-row {
     grid-template-columns: minmax(0, 1fr);
   }
 }

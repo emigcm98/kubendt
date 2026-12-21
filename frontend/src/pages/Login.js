@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { API_BASE_URL } from '../config';
 import kubendtLogo from '../assets/images/kubendt-logo.svg';
 import { ReactComponent as LockIcon } from '../assets/images/icons/lock.svg';
 import { ReactComponent as GlobeIcon } from '../assets/images/icons/globe.svg';
+import { ReactComponent as KeyIcon } from '../assets/images/icons/key.svg';
 import GithubMark from '../components/GithubMark';
 import './Login.css';
 
@@ -51,15 +52,68 @@ const Field = ({ id, label, children }) => (
   </div>
 );
 
+// Why a sign-in with the provider came back without a session, by the word
+// the backend sends in the address.
+const SSO_REFUSED = {
+  off: 'Sign-in with a provider is not set up.',
+  not_member: 'Your account is not in the group that may use KubeNDT.',
+  bad_name:
+    'Your username at the provider is not one KubeNDT can use: lowercase letters, digits and dashes. Ask an admin.',
+  local_account:
+    'An account with your username signs in with a password here. An admin can move it to the provider.',
+  other_identity:
+    'The account with your username belongs to another identity of the provider. Ask an admin.',
+  disabled: 'Your account is disabled.',
+  state: 'The sign-in took too long, or was not started here. Try again.',
+  provider: 'The provider did not sign you in.',
+  cluster: 'KubeNDT is waiting for its cluster. Try again in a moment.',
+};
+const SSO_FAILED = "The sign-in did not go through. The backend's log says why.";
+
+// The word is read once and taken off the address, so a reload is clean.
+const ssoRefusal = () => {
+  const query = new URLSearchParams(window.location.search);
+  const code = query.get('sso');
+  if (!code) return '';
+  query.delete('sso');
+  const rest = query.toString();
+  window.history.replaceState(
+    null,
+    '',
+    `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`
+  );
+  return SSO_REFUSED[code] || SSO_FAILED;
+};
+
 // The sign-in screen: an account and its password. The account is admin
 // when left empty, as it was before there were accounts. On success it calls
 // onSuccess so AuthGate re-checks and renders the app, or asks for a new
-// password first.
-export default function Login({ onSuccess }) {
+// password first. With a provider set up, a second button goes there.
+export default function Login({ onSuccess, sso }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  // The page stays as it is while the browser goes to the provider and
+  // back, so the button says it is on its way: a second click would drop
+  // the sign-in under way.
+  const [leaving, setLeaving] = useState(false);
+
+  useEffect(() => {
+    const refused = ssoRefusal();
+    if (refused) setError(refused);
+    // Back with the browser's own button, the page is shown as it was left.
+    const shown = (e) => e.persisted && setLeaving(false);
+    window.addEventListener('pageshow', shown);
+    return () => window.removeEventListener('pageshow', shown);
+  }, []);
+
+  const toProvider = () => {
+    setLeaving(true);
+    const back = encodeURIComponent(window.location.origin);
+    window.location.assign(`${API_BASE_URL}/auth/sso/start?return=${back}`);
+  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -120,6 +174,15 @@ export default function Login({ onSuccess }) {
         <button type="submit" className="login-btn" disabled={busy || !password}>
           {busy ? 'Signing in…' : 'Sign in'}
         </button>
+        {sso && (
+          <>
+            <div className="login-or">or</div>
+            <button type="button" className="login-btn-alt" onClick={toProvider} disabled={leaving}>
+              <KeyIcon className="app-icon" aria-hidden="true" />
+              {leaving ? `Going to ${sso.name}…` : `Sign in with ${sso.name}`}
+            </button>
+          </>
+        )}
       </form>
     </Shell>
   );

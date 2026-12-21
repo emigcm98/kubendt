@@ -946,6 +946,27 @@ func swaggerLogout() {}
 //	@Router       /auth/me [get]
 func swaggerAuthMe() {}
 
+// swaggerSSOStart godoc
+//
+//	@Summary      Sign in with the provider
+//	@Description  Sends the browser to the OpenID Connect provider the settings name. It comes back to /auth/sso/callback, gets the session cookie a password gives and is sent to the UI, with ?sso=<code> when the sign-in did not go through.
+//	@Tags         auth
+//	@Param        return  query  string  false  "The UI's origin when it is not the backend's own host; one of CORS_ALLOWED_ORIGINS or it is ignored"
+//	@Success      302
+//	@Router       /auth/sso/start [get]
+func swaggerSSOStart() {}
+
+// swaggerSSOCallback godoc
+//
+//	@Summary      The provider's answer to a sign-in
+//	@Description  Where the provider sends the browser back with its code. The address registered in the provider as the redirect URI.
+//	@Tags         auth
+//	@Param        code   query  string  false  "The provider's code"
+//	@Param        state  query  string  false  "The state this sign-in started with"
+//	@Success      302
+//	@Router       /auth/sso/callback [get]
+func swaggerSSOCallback() {}
+
 // swaggerChangePassword godoc
 //
 //	@Summary      Change one's password
@@ -1024,7 +1045,7 @@ func swaggerCreateUser() {}
 // swaggerUpdateUser godoc
 //
 //	@Summary      Update an account
-//	@Description  Role, standing, flags or quotas. An admin changes plain users only and never a role; the owner changes anyone but its own standing. Disabling ends the account's sessions.
+//	@Description  Role, standing, flags, quotas or how it signs in. An admin changes plain users only and never a role; the owner changes anyone but its own standing. Disabling ends the account's sessions. Moving it between a password and the provider ends its sessions and revokes its API tokens. The role of an account that signs in with the provider is not changed while the provider's groups decide it (409 ROLE_FROM_PROVIDER).
 //	@Tags         users
 //	@Accept       json
 //	@Produce      json
@@ -1033,6 +1054,7 @@ func swaggerCreateUser() {}
 //	@Success      200  {object}  types.UserResponse
 //	@Failure      403  {object}  types.ErrorResponse
 //	@Failure      404  {object}  types.ErrorResponse
+//	@Failure      409  {object}  types.ErrorResponse
 //	@Router       /users/{name} [put]
 func swaggerUpdateUser() {}
 

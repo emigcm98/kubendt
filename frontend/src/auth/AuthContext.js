@@ -12,6 +12,8 @@ export const AuthContext = createContext({
   isAdmin: false,
   canCreateNamespaces: false,
   mustChangePassword: false,
+  hasPassword: true,
+  provider: '',
   refresh: () => {},
   logout: async () => {},
 });
