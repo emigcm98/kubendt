@@ -163,7 +163,11 @@ VyOS commits LDP only with its id and one interface or more together. Send `ldp_
 
 ## One loopback does not reach another across routers that run LDP
 
-LDP gives labels to the routers' loopbacks and to nothing else, so the hosts' networks cross as plain IP and keep answering whatever LDP does. For the loopbacks, read it on each router of the path. **LDP neighbors** lists the next router as `operational` on the link between them: one that reads `found` says hello on the link and no session comes up, which is an id that is not an address of that router or one the routing protocol does not carry, since the sessions run between the ids. **LDP labels** then marks **In use** the neighbor the routing table goes through, and the **Label table** holds an entry from `ldp` for each loopback behind the router.
+LDP gives labels to the routers' loopbacks and to nothing else, so the hosts' networks cross as plain IP and keep answering whatever LDP does. For the loopbacks, LDP has to run on every router between the two, at both ends of each link: a router that runs it and whose next router gave it no label for a loopback drops what comes in with the label it handed out itself. Read it on each router of the path. **LDP neighbors** lists the next router as `operational` on the link between them: one that reads `found`, or `opening` on a freeRtr router, says hello on the link and no session comes up, which is an id that is not an address of that router or one the routing protocol does not carry, since the sessions run between the ids. **LDP labels** then marks **In use** the neighbor the routing table goes through, and the **Label table** holds an entry from `ldp` for each loopback behind the router.
+
+## LDP on a freeRtr router
+
+freeRtr runs LDP by interface and has no id for the router as a whole, so `ldp_set_router` is declined there and `ldp_add_interface` on each link is all it takes. Each link speaks from its own address: an FRR or a VyOS neighbor lists a freeRtr router under the address of its end of the link, and the freeRtr lists them under their ids. freeRtr can be told another interface to speak from, but an FRR or a VyOS neighbor refuses the session it opens then.
 
 ## A path of labels written by hand carries nothing
 
