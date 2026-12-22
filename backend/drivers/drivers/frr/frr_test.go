@@ -102,9 +102,45 @@ func TestFRRLabelsByHand(t *testing.T) {
 		"a route without":      {"L3Capable", types.ActionEntry{Type: "add_static_route"}, false},
 		"an address on a link": {"L3Capable", types.ActionEntry{Type: "set_ip"}, false},
 	} {
+		// The command says why itself: the modules, or a node made before them.
 		cmd, failure, ok := d.CapabilityPrecondition(c.capability, c.a)
-		if ok != c.asked || (ok && (!strings.Contains(cmd[2], "/proc/sys/net/mpls") || !strings.Contains(failure, "mpls_router and mpls_iptunnel"))) {
+		if ok != c.asked || (ok && (failure != "" || !strings.Contains(cmd[2], "/proc/sys/net/mpls") || !strings.Contains(cmd[2], "modprobe -a mpls_router mpls_iptunnel") ||
+			!strings.Contains(cmd[2], "show mpls status") || !strings.Contains(cmd[2], "restart this node"))) {
 			t.Errorf("%s: %v %q %v", name, cmd, failure, ok)
+		}
+	}
+}
+
+func TestFRRLDP(t *testing.T) {
+	var d FRRRouterDriver
+	on := []string{"sh", "-c", frrMPLSOn}
+	cases := []struct {
+		name      string
+		got, want [][]string
+	}{
+		{"the id, which the sessions run from too, and labels for host routes alone", d.LDPSetRouter("10.0.255.1"), [][]string{on,
+			{"vtysh", "-c", "configure terminal", "-c", "mpls ldp", "-c", "router-id 10.0.255.1", "-c", "address-family ipv4", "-c", "discovery transport-address 10.0.255.1", "-c", "label local allocate host-routes"}}},
+		{"an interface, with the kernel taking labels on it", d.LDPAddInterface("eth2"), [][]string{on,
+			{"vtysh", "-c", "configure terminal", "-c", "mpls ldp", "-c", "address-family ipv4", "-c", "interface eth2"}}},
+		{"all of it", d.LDPRemoveRouter(), [][]string{{"vtysh", "-c", "configure terminal", "-c", "no mpls ldp"}}},
+	}
+	for _, c := range cases {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s:\n got  %q\n want %q", c.name, c.got, c.want)
+		}
+	}
+	// Entering the block makes an LDP with nothing in it, so an interface
+	// leaves only where LDP has it.
+	if got := d.LDPRemoveInterface("eth2"); len(got) != 1 || !strings.Contains(got[0][2], "|| exit 0; ") ||
+		!strings.HasSuffix(got[0][2], "vtysh -c 'configure terminal' -c 'mpls ldp' -c 'address-family ipv4' -c 'no interface eth2'") {
+		t.Errorf("an interface out: %v", got)
+	}
+	// Its daemon and the kernel's MPLS, each with its own reason.
+	for _, typ := range []string{"ldp_set_router", "ldp_add_interface", "ldp_remove_interface", "ldp_remove_router"} {
+		cmd, failure, ok := d.CapabilityPrecondition("LDPCapable", types.ActionEntry{Type: typ})
+		if !ok || failure != "" || len(cmd) != 3 || !strings.HasPrefix(cmd[2], "test -S /var/run/frr/ldpd.vty || { echo \"ldpd is not running: ") ||
+			!strings.Contains(cmd[2], "a node deployed before KubeNDT had LDP has to be deployed again") || !strings.HasSuffix(cmd[2], frrMPLSCheck) {
+			t.Errorf("%s: %v %q %v", typ, cmd, failure, ok)
 		}
 	}
 }
@@ -711,10 +747,14 @@ echo "$*" >> "$STUB/calls.log"
 [ "$2" != "show running-config" ] || { cat "$conf"; exit 0; }
 ctx="$4"; line="$6"
 case "$ctx" in
+"mpls ldp")
+	name=${8#no interface }
+	awk -v i="$name" '$0 == "mpls ldp" { on = 1 } $0 == "exit" { on = 0 } on && $1 == "interface" && $2 == i { skip = 1; next } skip && $1 == "exit" { skip = 0; next } !skip' "$conf" > "$conf.new" && mv "$conf.new" "$conf"
+	exit 0;;
 "no interface "*)
 	name=${ctx#no interface }
 	! grep -qx "$name" "$STUB/live" || exit 1
-	awk -v i="$name" '$1 == "interface" && $2 == i { skip = 1; next } skip && $0 == "exit" { skip = 0; next } !skip' "$conf" > "$conf.new" && mv "$conf.new" "$conf"
+	awk -v i="$name" '$0 == "interface " i { skip = 1; next } skip && $0 == "exit" { skip = 0; next } !skip' "$conf" > "$conf.new" && mv "$conf.new" "$conf"
 	exit 0;;
 esac
 case "$line" in
@@ -807,6 +847,15 @@ exit
 		_, _, out, err := run(t, "interface eth1\n ip ospf cost 30\n stuck line\nexit\n", "eth1\n", "eth1")
 		if err == nil || !strings.Contains(out, "FRR still holds of eth1: eth1 stuck line") {
 			t.Errorf("got %v %q", err, out)
+		}
+	})
+	// LDP names its interfaces inside its own block, which is no interface's.
+	ldp := "mpls ldp\n router-id 10.0.255.1\n !\n address-family ipv4\n  discovery transport-address 10.0.255.1\n  !\n  interface eth1\n  exit\n  !\n  interface eth10\n  exit\n  !\n exit-address-family\n !\nexit\n!\n"
+	t.Run("an interface LDP runs on", func(t *testing.T) {
+		left, _, out, err := run(t, config+ldp, "eth10\n", "eth1")
+		want := "!\n!\n!\ninterface eth10\n ip ospf cost 10\nexit\n!\n" + strings.Replace(ldp, "  interface eth1\n  exit\n", "", 1)
+		if err != nil || left != want {
+			t.Errorf("%v %s\nleft:\n%s", err, out, left)
 		}
 	})
 	t.Run("nothing held, nothing done", func(t *testing.T) {

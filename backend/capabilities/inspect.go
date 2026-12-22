@@ -100,14 +100,15 @@ type WireGuardInspector interface {
 	WGPeers(namespace, pod string) (Rows, error)
 }
 
-// LabelInspector reads the node's label table: what it does with a packet
-// that comes in with each label.
-type LabelInspector interface {
-	MPLSLabels(namespace, pod string) (Rows, error)
-}
-
 type GREInspector interface {
 	GRETunnels(namespace, pod string) (Rows, error)
+}
+
+// LDPInspector reads who the node speaks LDP with and the labels it and
+// they gave each prefix.
+type LDPInspector interface {
+	LDPNeighbors(namespace, pod string) (Rows, error)
+	LDPBindings(namespace, pod string) (Rows, error)
 }
 
 type VXLANInspector interface {
@@ -257,9 +258,16 @@ func init() {
 			actions.Column{Name: "received", Label: "Received", Description: "Bytes"}, actions.Column{Name: "sent", Label: "Sent", Description: "Bytes"},
 			actions.Column{Name: "keepalive", Label: "Keepalive", Description: "Seconds between the packets that keep a NAT on the way open"}),
 			Run: func(c WireGuardInspector, ns, pod string) (Rows, error) { return c.WGPeers(ns, pod) }})
-	actions.RegisterInspections[LabelInspector]("StaticLabelCapable",
-		actions.Inspection[LabelInspector]{ID: "mpls_labels", Label: "Label table", Columns: cols("label", "Label", "out_label", "Out", "gateway", "Next hop", "interface", "Interface", "origin", "From", "status", "Status"),
-			Run: func(c LabelInspector, ns, pod string) (Rows, error) { return c.MPLSLabels(ns, pod) }})
+	actions.RegisterInspections[MPLSCapable]("MPLSCapable",
+		actions.Inspection[MPLSCapable]{ID: "mpls_labels", Label: "Label table", Columns: cols("label", "Label", "out_label", "Out", "gateway", "Next hop", "interface", "Interface", "origin", "From", "status", "Status"),
+			Run: func(c MPLSCapable, ns, pod string) (Rows, error) { return c.MPLSLabels(ns, pod) }})
+	actions.RegisterInspections[LDPInspector]("LDPCapable",
+		actions.Inspection[LDPInspector]{ID: "ldp_neighbors", Label: "LDP neighbors", Columns: cols("neighbor", "Neighbor", "address", "Address", "interface", "Interface", "state", "State", "uptime", "Uptime"),
+			Run: func(c LDPInspector, ns, pod string) (Rows, error) { return c.LDPNeighbors(ns, pod) }},
+		actions.Inspection[LDPInspector]{ID: "ldp_bindings", Label: "LDP labels", Columns: append(cols("prefix", "Prefix", "neighbor", "Neighbor"),
+			actions.Column{Name: "local_label", Label: "Local", Description: "The label this router gave the prefix"}, actions.Column{Name: "remote_label", Label: "Remote", Description: "The label the neighbor gave it"},
+			actions.Column{Name: "in_use", Label: "In use", Description: "The neighbor is this router's way to the prefix"}),
+			Run: func(c LDPInspector, ns, pod string) (Rows, error) { return c.LDPBindings(ns, pod) }})
 	actions.RegisterInspections[GREInspector]("GRECapable",
 		actions.Inspection[GREInspector]{ID: "gre_tunnels", Label: "GRE tunnels", Columns: append(cols("interface", "Interface"),
 			actions.Column{Name: "local", Label: "Local", Description: "This router's end, the address its packets leave from"},

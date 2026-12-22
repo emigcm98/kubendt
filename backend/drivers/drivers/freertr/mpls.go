@@ -20,7 +20,7 @@ import (
 // comes in.
 
 var _ capabilities.StaticLabelCapable = (*FreeRtrRouterDriver)(nil)
-var _ capabilities.LabelInspector = (*FreeRtrRouterDriver)(nil)
+var _ capabilities.MPLSCapable = (*FreeRtrRouterDriver)(nil)
 
 const (
 	freertrMPLSRoute  = "mpls route"

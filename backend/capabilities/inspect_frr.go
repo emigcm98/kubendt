@@ -3,6 +3,8 @@ package capabilities
 import (
 	"encoding/json"
 	"fmt"
+	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -617,6 +619,144 @@ func parseFRRMPLSLabels(data []byte) (Rows, error) {
 	}
 	sortLabels(rows)
 	return rows, nil
+}
+
+// FRRLDPNeighbors is ldpd's sessions, each with the links its neighbour was
+// found on. A neighbour that is found and has no session up stays in a
+// state short of OPERATIONAL.
+func FRRLDPNeighbors(r VtyshRunner, namespace, pod string) (Rows, error) {
+	sessions, err := r.Vtysh(namespace, pod, "show mpls ldp neighbor json")
+	if err != nil {
+		return nil, err
+	}
+	found, err := r.Vtysh(namespace, pod, "show mpls ldp discovery json")
+	if err != nil {
+		return nil, err
+	}
+	return parseFRRLDPNeighbors(sessions, found)
+}
+
+func parseFRRLDPNeighbors(sessions, found []byte) (Rows, error) {
+	var nbrs struct {
+		Neighbors []struct {
+			ID      string `json:"neighborId"`
+			State   string `json:"state"`
+			Address string `json:"transportAddress"`
+			UpTime  string `json:"upTime"`
+		} `json:"neighbors"`
+	}
+	var disc struct {
+		Adjacencies []struct {
+			ID        string `json:"neighborId"`
+			Interface string `json:"interface"`
+		} `json:"adjacencies"`
+	}
+	if len(strings.TrimSpace(string(sessions))) > 0 {
+		if err := json.Unmarshal(sessions, &nbrs); err != nil {
+			return nil, err
+		}
+	}
+	if len(strings.TrimSpace(string(found))) > 0 {
+		if err := json.Unmarshal(found, &disc); err != nil {
+			return nil, err
+		}
+	}
+	links := map[string][]string{}
+	for _, a := range disc.Adjacencies {
+		if a.Interface != "" && !slices.Contains(links[a.ID], a.Interface) {
+			links[a.ID] = append(links[a.ID], a.Interface)
+		}
+	}
+	rows := Rows{}
+	seen := map[string]bool{}
+	for _, n := range nbrs.Neighbors {
+		seen[n.ID] = true
+		uptime := ""
+		if n.State == "OPERATIONAL" {
+			uptime = n.UpTime
+		}
+		sort.Strings(links[n.ID])
+		rows = append(rows, map[string]string{"neighbor": n.ID, "address": n.Address, "interface": strings.Join(links[n.ID], ", "), "state": strings.ToLower(n.State), "uptime": uptime})
+	}
+	// One that says hello on a link and has no session yet.
+	for id, on := range links {
+		if !seen[id] {
+			sort.Strings(on)
+			rows = append(rows, map[string]string{"neighbor": id, "address": "", "interface": strings.Join(on, ", "), "state": "found", "uptime": ""})
+		}
+	}
+	sort.Slice(rows, func(i, j int) bool { return ipLess(rows[i]["neighbor"], rows[j]["neighbor"]) })
+	return rows, nil
+}
+
+// FRRLDPBindings is the label this router gave each prefix and the one each
+// neighbour did. ldpd lists every connected network with no label and no
+// neighbour, also where LDP no longer runs: those rows say nothing.
+func FRRLDPBindings(r VtyshRunner, namespace, pod string) (Rows, error) {
+	out, err := r.Vtysh(namespace, pod, "show mpls ldp binding json")
+	if err != nil {
+		return nil, err
+	}
+	return parseFRRLDPBindings(out)
+}
+
+func parseFRRLDPBindings(data []byte) (Rows, error) {
+	var table struct {
+		Bindings []struct {
+			Prefix   string `json:"prefix"`
+			Neighbor string `json:"neighborId"`
+			Local    string `json:"localLabel"`
+			Remote   string `json:"remoteLabel"`
+			InUse    int    `json:"inUse"`
+		} `json:"bindings"`
+	}
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return nil, nil
+	}
+	if err := json.Unmarshal(data, &table); err != nil {
+		return nil, err
+	}
+	label := func(l string) string {
+		switch l {
+		case "imp-null":
+			return "none"
+		case "-":
+			return ""
+		}
+		return l
+	}
+	rows := Rows{}
+	for _, b := range table.Bindings {
+		used := ""
+		if b.InUse != 0 {
+			used = "yes"
+		}
+		if b.Neighbor == "0.0.0.0" {
+			b.Neighbor = ""
+		}
+		if b.Neighbor == "" && (b.Local == "imp-null" || b.Local == "-") {
+			continue
+		}
+		rows = append(rows, map[string]string{"prefix": b.Prefix, "neighbor": b.Neighbor, "local_label": label(b.Local), "remote_label": label(b.Remote), "in_use": used})
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		a, b := strings.SplitN(rows[i]["prefix"], "/", 2)[0], strings.SplitN(rows[j]["prefix"], "/", 2)[0]
+		if a != b {
+			return ipLess(a, b)
+		}
+		return ipLess(rows[i]["neighbor"], rows[j]["neighbor"])
+	})
+	return rows, nil
+}
+
+// ipLess orders two addresses as numbers, and what is no address as text.
+func ipLess(a, b string) bool {
+	x, errA := netip.ParseAddr(a)
+	y, errB := netip.ParseAddr(b)
+	if errA != nil || errB != nil {
+		return a < b
+	}
+	return x.Less(y)
 }
 
 // sortLabels orders a label table by label, as numbers.

@@ -46,6 +46,11 @@ func TestShellScriptPrecondition(t *testing.T) {
 	if !strings.HasPrefix(script, want) {
 		t.Errorf("guarded action:\n got  %q\n want %q", script, want)
 	}
+	// A check with no message of its own is left to say why.
+	own := &Precondition{Command: []string{"sh", "-c", "echo which; exit 1"}}
+	if got, want := preconditionGuard(own), "( 'sh' '-c' 'echo which; exit 1' || exit 96; )"; got != want {
+		t.Errorf("a check that says why itself:\n got  %q\n want %q", got, want)
+	}
 	res := parseShellScript("ospfd is not running\n__kubendt_rc__ 0 96\n__kubendt_rc__ 1 0\n", 2)
 	if err := res[0].err(); err == nil || err.Error() != "ospfd is not running" {
 		t.Errorf("guard failure reported as %v", err)

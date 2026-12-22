@@ -188,6 +188,10 @@
   "isis_set_overload_bit": { "unsupported": true },
   "isis_set_router": { "unsupported": true },
   "isis_set_timers": { "unsupported": true },
+  "ldp_add_interface": { "unsupported": true },
+  "ldp_remove_interface": { "unsupported": true },
+  "ldp_remove_router": { "unsupported": true },
+  "ldp_set_router": { "unsupported": true },
   "link_down": {
     "executor": "kubectl",
     "commands": [

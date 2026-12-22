@@ -41,7 +41,8 @@ type PlannedAction struct {
 
 // Precondition is what the action's capability needs on the pod, checked
 // right before its commands: a command that exits 0 when the need is met,
-// and the message the action fails with otherwise.
+// and the message the action fails with otherwise. With no message the
+// command says why itself, as one that looks at more than one thing does.
 type Precondition struct {
 	Command []string
 	Failure string
@@ -53,7 +54,11 @@ const preconditionRC = 96
 
 // The check runs in a subshell so its exit ends the action, not the script.
 func preconditionGuard(pc *Precondition) string {
-	return "( " + shellJoin(pc.Command) + " || { echo " + shellQuote(pc.Failure) + "; exit " + strconv.Itoa(preconditionRC) + "; }; )"
+	rc := strconv.Itoa(preconditionRC)
+	if pc.Failure == "" {
+		return "( " + shellJoin(pc.Command) + " || exit " + rc + "; )"
+	}
+	return "( " + shellJoin(pc.Command) + " || { echo " + shellQuote(pc.Failure) + "; exit " + rc + "; }; )"
 }
 
 // CommandStrings renders the commands the way the executor runs them, for

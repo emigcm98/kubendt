@@ -68,6 +68,10 @@ func TestOpenWrtImageFollowsTheDriver(t *testing.T) {
 		on[d] = true
 	}
 	for _, d := range frrdriver.Daemons {
+		// LDP is declined with the rest of MPLS, and its daemon stays out.
+		if d == "ldpd" {
+			continue
+		}
 		if !on[d] {
 			t.Errorf("%s is not enabled in the image", d)
 		}
@@ -202,7 +206,7 @@ func TestOpenWrtDeclinesWhatItsBridgesCannotKeep(t *testing.T) {
 		return out
 	}
 	mine, its := offered(d), offered(frr)
-	for _, c := range []string{"VLANCapable", "STPCapable", "GRECapable", "VXLANCapable", "StaticLabelCapable"} {
+	for _, c := range []string{"VLANCapable", "STPCapable", "GRECapable", "VXLANCapable", "MPLSCapable", "StaticLabelCapable", "LDPCapable"} {
 		if mine[c] || !its[c] {
 			t.Errorf("%s: OpenWrt offers it %v, FRR %v", c, mine[c], its[c])
 		}

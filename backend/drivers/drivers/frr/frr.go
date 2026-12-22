@@ -45,7 +45,9 @@ var _ capabilities.SubinterfaceCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.LoopbackCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.GRECapable = (*FRRRouterDriver)(nil)
 var _ capabilities.StaticLabelCapable = (*FRRRouterDriver)(nil)
-var _ capabilities.LabelInspector = (*FRRRouterDriver)(nil)
+var _ capabilities.MPLSCapable = (*FRRRouterDriver)(nil)
+var _ capabilities.LDPCapable = (*FRRRouterDriver)(nil)
+var _ capabilities.LDPInspector = (*FRRRouterDriver)(nil)
 var _ capabilities.GREInspector = (*FRRRouterDriver)(nil)
 var _ capabilities.VXLANCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.VXLANInspector = (*FRRRouterDriver)(nil)
@@ -98,7 +100,7 @@ func (FRRRouterDriver) ReadinessProbeCommands() drivers_meta.ReadinessProbeSpec 
 
 // Daemons are the daemons behind the driver's capabilities, enabled by the
 // default startup command; an FRR image enables none out of the box.
-var Daemons = []string{"ospfd", "ospf6d", "ripd", "ripngd", "bgpd", "isisd", "bfdd", "vrrpd", "pimd"}
+var Daemons = []string{"ospfd", "ospf6d", "ripd", "ripngd", "bgpd", "isisd", "bfdd", "vrrpd", "pimd", "ldpd"}
 
 // StartupCommands prepares a stock FRR image: the daemons the capabilities
 // need, the two config files the image ships without, then the image's own
@@ -135,6 +137,8 @@ func frrDaemonFor(capability string, a types.ActionEntry) string {
 		return "vrrpd"
 	case "PIMCapable":
 		return "pimd"
+	case "LDPCapable":
+		return "ldpd"
 	case "RIPCapable":
 		if a.Family == "6" || capabilities.IsIPv6(a.CIDR) {
 			return "ripngd"
@@ -147,7 +151,7 @@ func frrDaemonFor(capability string, a types.ActionEntry) string {
 func (FRRRouterDriver) CapabilityPrecondition(capability string, a types.ActionEntry) ([]string, string, bool) {
 	// A label, in an entry or on a route, needs MPLS in the kernel.
 	if capability == "StaticLabelCapable" || (a.Type == "add_static_route" && a.Label != 0) {
-		return frrMPLSInKernel, frrMPLSMissing, true
+		return frrMPLSReady, "", true
 	}
 	daemon := frrDaemonFor(capability, a)
 	if daemon == "" {
@@ -163,10 +167,15 @@ func (FRRRouterDriver) CapabilityPrecondition(capability string, a types.ActionE
 		hint = "; a node deployed before KubeNDT had VRRP has to be deployed again"
 	case "pimd":
 		hint = "; a node deployed before KubeNDT had PIM has to be deployed again"
+	case "ldpd":
+		hint = "; a node deployed before KubeNDT had LDP has to be deployed again"
 	}
-	return []string{"test", "-S", "/var/run/frr/" + daemon + ".vty"},
-		daemon + " is not running: enable it in /etc/frr/daemons before FRR starts (" + daemon + "=yes)" + hint,
-		true
+	failure := daemon + " is not running: enable it in /etc/frr/daemons before FRR starts (" + daemon + "=yes)" + hint
+	// LDP needs its daemon and MPLS in the kernel: the command says which.
+	if daemon == "ldpd" {
+		return []string{"sh", "-c", `test -S /var/run/frr/ldpd.vty || { echo "` + failure + `"; exit 1; }; ` + frrMPLSCheck}, "", true
+	}
+	return []string{"test", "-S", "/var/run/frr/" + daemon + ".vty"}, failure, true
 }
 
 // ─── Interfaces that go ──────────────────────────────────────────────────────
@@ -178,21 +187,23 @@ func (FRRRouterDriver) CapabilityPrecondition(capability string, a types.ActionE
 // last first since a profile hangs from its bfd line, and with fewer words
 // when FRR wants its no shorter, as for a description; then the blocks,
 // which FRR only drops once it has seen the kernel lose the interface, a
-// moment after it does, and RIP's passive lines, which hang from its
-// process. It works on an interface that is there, gone or made again, and
-// fails with what it could not undo.
+// moment after it does, and RIP's passive lines and LDP's interfaces, which
+// hang from their process. It works on an interface that is there, gone or
+// made again, and fails with what it could not undo.
 func frrForgetInterface(iface string) string {
 	names := `($2 == i || index($2, i ".") == 1)`
 	return "i=" + iface + `; ` +
-		`held() { vtysh -c 'show running-config' | awk -v i="$i" '$1 == "interface" { name = $2; on = ` + names + `; next } $0 == "exit" { on = 0 } on { sub(/^ /, ""); l[++n] = name " " $0 } END { while (n > 0) print l[n--] }'; }; ` +
+		`held() { vtysh -c 'show running-config' | awk -v i="$i" '/^interface / { name = $2; on = ` + names + `; next } $0 == "exit" { on = 0 } on { sub(/^ /, ""); l[++n] = name " " $0 } END { while (n > 0) print l[n--] }'; }; ` +
 		`passive() { vtysh -c 'show running-config' | awk -v i="$i" '$1 == "router" { r = $2 } $0 == "exit" { r = "" } (r == "rip" || r == "ripng") && $1 == "passive-interface" && ` + names + ` { print r " " $2 }'; }; ` +
-		`drop() { vtysh -c 'show running-config' | awk -v i="$i" '$1 == "interface" && ` + names + ` { print $2 }' | while read -r name; do vtysh -c 'configure terminal' -c "no interface $name" >/dev/null 2>&1; done; }; ` +
+		`ldp() { vtysh -c 'show running-config' | awk -v i="$i" '$0 == "mpls ldp" { on = 1 } $0 == "exit" { on = 0 } on && $1 == "interface" && ` + names + ` { print "ldp " $2 }'; }; ` +
+		`drop() { vtysh -c 'show running-config' | awk -v i="$i" '/^interface / && ` + names + ` { print $2 }' | while read -r name; do vtysh -c 'configure terminal' -c "no interface $name" >/dev/null 2>&1; done; }; ` +
 		`undo() { vtysh -c 'configure terminal' -c "interface $1" -c "$2" >/dev/null 2>&1; }; ` +
 		`for pass in 1 2 3; do held | while read -r name line; do case $line in "no "*) undo "$name" "${line#no }";; ` +
 		`*) line="no $line"; until undo "$name" "$line"; do case $line in *" "*" "*) line=${line% *};; *) break;; esac; done;; esac; done; [ -n "$(held)" ] || break; done; ` +
 		`drop; tries=0; while [ -n "$(held)" ] && [ $tries -lt 4 ]; do sleep 0.5; drop; tries=$((tries + 1)); done; ` +
 		`passive | while read -r r name; do vtysh -c 'configure terminal' -c "router $r" -c "no passive-interface $name" >/dev/null 2>&1; done; ` +
-		`left=$(held; passive); [ -z "$left" ] || { echo "FRR still holds of $i: $left"; exit 1; }`
+		`ldp | while read -r r name; do vtysh -c 'configure terminal' -c 'mpls ldp' -c 'address-family ipv4' -c "no interface $name" >/dev/null 2>&1; done; ` +
+		`left=$(held; passive; ldp); [ -z "$left" ] || { echo "FRR still holds of $i: $left"; exit 1; }`
 }
 
 // ReleaseInterface is for an interface whose link went while the router runs.
@@ -353,11 +364,18 @@ func (FRRRouterDriver) RemoveStaticRoute(dstCIDR, via, dev string) [][]string {
 const frrMPLSOn = `[ "$(cat /proc/sys/net/mpls/platform_labels)" -ge 1048575 ] || echo 1048575 > /proc/sys/net/mpls/platform_labels; ` +
 	`for f in /proc/sys/net/mpls/conf/eth[1-9]*/input; do [ ! -e "$f" ] || echo 1 > "$f"; done`
 
-// frrMPLSInKernel passes when the pod's kernel has both. A kernel with them
-// built in lists neither as a module.
-var frrMPLSInKernel = []string{"sh", "-c", `[ -d /proc/sys/net/mpls ] && { ! grep -q '^mpls_router ' /proc/modules || grep -q '^mpls_iptunnel ' /proc/modules; }`}
+// frrMPLSReady passes when the pod's kernel has both and zebra uses them. It
+// looks for MPLS once, as it starts, so a node made before the modules were
+// loaded goes on without it. A kernel with them built in lists neither as a
+// module. The command says which of the two it is.
+const (
+	frrMPLSMissing = "the worker's kernel has no MPLS: load the modules mpls_router and mpls_iptunnel on every worker (modprobe -a mpls_router mpls_iptunnel) and restart this node"
+	frrMPLSUnseen  = "FRR started before the worker's kernel had MPLS and goes on without it: restart this node"
+	frrMPLSCheck   = `if [ ! -d /proc/sys/net/mpls ] || { grep -q '^mpls_router ' /proc/modules && ! grep -q '^mpls_iptunnel ' /proc/modules; }; then echo "` + frrMPLSMissing + `"; exit 1; fi; ` +
+		`vtysh -c 'show mpls status' 2>/dev/null | grep -q 'enabled: yes' || { echo "` + frrMPLSUnseen + `"; exit 1; }`
+)
 
-const frrMPLSMissing = "the worker's kernel has no MPLS: load the modules mpls_router and mpls_iptunnel on every worker (modprobe mpls_router mpls_iptunnel) and send the action again"
+var frrMPLSReady = []string{"sh", "-c", frrMPLSCheck}
 
 // The label is one more word of the route's line, sent again to change it,
 // and the line without it takes it off.
@@ -388,6 +406,53 @@ func (FRRRouterDriver) MPLSRemoveLabelSwap(label int) [][]string {
 
 func (d FRRRouterDriver) MPLSLabels(namespace, pod string) (capabilities.Rows, error) {
 	return capabilities.FRRMPLSLabels(d, namespace, pod)
+}
+
+// ─── LDPCapable ──────────────────────────────────────────────────────────────
+// ldpd speaks from the id's address. It gives labels to host routes alone,
+// which VyOS does by itself, so the routers of a core label the same
+// networks. The id and the interfaces come in either order.
+
+func frrLDP(lines ...string) []string {
+	argv := []string{"vtysh", "-c", "configure terminal", "-c", "mpls ldp"}
+	for _, l := range lines {
+		argv = append(argv, "-c", l)
+	}
+	return argv
+}
+
+func (FRRRouterDriver) LDPSetRouter(routerID string) [][]string {
+	return [][]string{
+		{"sh", "-c", frrMPLSOn},
+		frrLDP("router-id "+routerID, "address-family ipv4", "discovery transport-address "+routerID, "label local allocate host-routes"),
+	}
+}
+
+func (FRRRouterDriver) LDPRemoveRouter() [][]string {
+	return [][]string{{"vtysh", "-c", "configure terminal", "-c", "no mpls ldp"}}
+}
+
+func (FRRRouterDriver) LDPAddInterface(iface string) [][]string {
+	return [][]string{
+		{"sh", "-c", frrMPLSOn},
+		frrLDP("address-family ipv4", "interface "+iface),
+	}
+}
+
+// Only when LDP has the interface: the block's first line makes an LDP
+// with nothing in it on a router that runs none.
+func (FRRRouterDriver) LDPRemoveInterface(iface string) [][]string {
+	return [][]string{{"sh", "-c",
+		"vtysh -c 'show running-config' | awk -v i=" + iface + ` '$0 == "mpls ldp" { on = 1 } $0 == "exit" { on = 0 } on && $1 == "interface" && $2 == i { found = 1 } END { exit !found }' || exit 0; ` +
+			"vtysh -c 'configure terminal' -c 'mpls ldp' -c 'address-family ipv4' -c 'no interface " + iface + "'"}}
+}
+
+func (d FRRRouterDriver) LDPNeighbors(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRLDPNeighbors(d, namespace, pod)
+}
+
+func (d FRRRouterDriver) LDPBindings(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRLDPBindings(d, namespace, pod)
 }
 
 // staticd moves a blackhole sent again with another distance, and refuses

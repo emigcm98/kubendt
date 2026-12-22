@@ -526,6 +526,51 @@ func TestVyOSLoopbacks(t *testing.T) {
 
 // What the guest's config holds of a removed interface outside the
 // interface's own node, and only that.
+func TestVyOSLDP(t *testing.T) {
+	var d VyOSRouterDriver
+	cases := []struct {
+		name      string
+		got, want [][]string
+	}{
+		{"the id, which the sessions run from too", d.LDPSetRouter("10.0.255.1"), [][]string{{"set protocols mpls ldp router-id 10.0.255.1"}, {"set protocols mpls ldp discovery transport-ipv4-address 10.0.255.1"}}},
+		{"an interface, with MPLS on it", d.LDPAddInterface("eth2"), [][]string{{"set protocols mpls interface eth2"}, {"set protocols mpls ldp interface eth2"}}},
+		{"an interface out, and MPLS off it", d.LDPRemoveInterface("eth2"), [][]string{{"delete protocols mpls ldp interface eth2"}, {"delete protocols mpls interface eth2"}}},
+		{"all of it", d.LDPRemoveRouter(), [][]string{{"delete protocols mpls"}}},
+	}
+	for _, c := range cases {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s:\n got  %q\n want %q", c.name, c.got, c.want)
+		}
+	}
+
+	// An interface that goes takes its LDP and its MPLS, which VyOS holds as a
+	// list and would not let the interface go from. The only one LDP has stays
+	// in it and is said, VyOS keeps LDP with one or more, and MPLS still goes.
+	var cfg map[string]interface{}
+	raw := `{"protocols":{"mpls":{"interface":["eth1","eth2"],"ldp":{"router-id":"10.0.255.1","interface":{"eth1":{},"eth2":{}}}}}}`
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	lines, kept := vyosForgetInterfaceLines(cfg, []string{"eth2"})
+	if !reflect.DeepEqual(lines, [][]string{{"delete protocols mpls ldp interface eth2"}, {"delete protocols mpls interface eth2"}}) || len(kept) != 0 {
+		t.Errorf("one of two: %v, kept %v", lines, kept)
+	}
+	lines, kept = vyosForgetInterfaceLines(cfg, []string{"eth1", "eth2"})
+	if !reflect.DeepEqual(lines, [][]string{{"delete protocols mpls interface eth1"}, {"delete protocols mpls interface eth2"}}) || !reflect.DeepEqual(kept, map[string][]string{"ldp": {"eth1", "eth2"}}) {
+		t.Errorf("both: %v, kept %v", lines, kept)
+	}
+	// With one interface VyOS shows the list as a word.
+	raw = `{"protocols":{"mpls":{"interface":"eth1","ldp":{"router-id":"10.0.255.1","interface":{"eth1":{}}}}}}`
+	cfg = nil
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	lines, kept = vyosForgetInterfaceLines(cfg, []string{"eth1"})
+	if !reflect.DeepEqual(lines, [][]string{{"delete protocols mpls interface eth1"}}) || !reflect.DeepEqual(kept, map[string][]string{"ldp": {"eth1"}}) {
+		t.Errorf("the only one: %v, kept %v", lines, kept)
+	}
+}
+
 func TestVyOSForgetInterfaceLines(t *testing.T) {
 	var cfg map[string]interface{}
 	raw := `{"interfaces":{"ethernet":{"eth1":{},"eth2":{},"eth3":{}}},
@@ -539,7 +584,7 @@ func TestVyOSForgetInterfaceLines(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
 		t.Fatal(err)
 	}
-	var kept []string
+	var kept map[string][]string
 	lines := func(ifaces ...string) []string {
 		var out []string
 		var commands [][]string
@@ -561,7 +606,7 @@ func TestVyOSForgetInterfaceLines(t *testing.T) {
 	}
 	// eth3 is the router's only IS-IS interface: VyOS would refuse its delete,
 	// so it is left and said, and the rest still goes.
-	if got := lines("eth3"); !reflect.DeepEqual(got, []string{"delete protocols ripng passive-interface eth3"}) || !reflect.DeepEqual(kept, []string{"eth3"}) {
+	if got := lines("eth3"); !reflect.DeepEqual(got, []string{"delete protocols ripng passive-interface eth3"}) || !reflect.DeepEqual(kept, map[string][]string{"isis": {"eth3"}}) {
 		t.Errorf("eth3: %v, kept %v", got, kept)
 	}
 	// With another interface in IS-IS it goes like the others.
