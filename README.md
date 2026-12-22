@@ -8,7 +8,7 @@
    <a href="https://doi.org/10.5281/zenodo.21276320"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.21276320.svg" alt="DOI" /></a>
 </p>
 
-> Last reviewed: 21 Dec 2026
+> Last reviewed: 22 Dec 2026
 
 **KubeNDT** is a platform for deploying and operating virtual network topologies on Kubernetes.
 
@@ -71,6 +71,7 @@ KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRI
 - **WireGuard**: tunnels that end on an OpenWrt router, an interface with its key and its peers, with what is behind each routed through it and the peers' handshakes and traffic as a read; a host joins as a client with its own tools
 - **GRE tunnels**: an interface between two routers across the networks in between, on FRR, Linux and VyOS routers, which static routes and routing protocols use like any other, with both ends on the same MTU
 - **VXLAN tunnels**: a LAN stretched between two routers across the networks in between, on FRR, Linux and VyOS routers, the tunnel a port of a bridge at each end
+- **MPLS labels by hand**: a static route that puts a label on what it carries and entries that hand a label on or take it off, on FRR and freeRtr routers, with the label table as a read
 - **Network diagnostics**: Real-time interface status, IP address tracking, traffic analysis
 - **Live packet capture**: Wireshark-like per-interface capture streamed to the dashboard, with `.pcap` export, stopping by itself at a size cap so a capture left running cannot fill a worker
 - **Packet-path visualization**: run a traceroute from any node and watch the packet hop across the graph, with tunnel and drop/delivery detection and optional per-hop latency stats. Also available as a REST endpoint

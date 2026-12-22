@@ -4426,6 +4426,11 @@ const docTemplate = `{
                     "type": "integer",
                     "example": 3
                 },
+                "label": {
+                    "description": "MPLS: the label a route puts on what it carries, or the one an entry\ntakes in, and the label that entry hands it on with, none to take it\noff. DstCIDR and Gateway are shared.",
+                    "type": "integer",
+                    "example": 2003
+                },
                 "level": {
                     "type": "string",
                     "example": "level-2"
@@ -4528,6 +4533,10 @@ const docTemplate = `{
                 "out_iface": {
                     "type": "string",
                     "example": "eth0"
+                },
+                "out_label": {
+                    "type": "integer",
+                    "example": 2004
                 },
                 "params": {
                     "type": "string",

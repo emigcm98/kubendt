@@ -97,7 +97,7 @@ func init() {
 				}
 				return r.RemoveDefaultRoute6(), nil
 			}},
-		actions.Action[L3Capable]{Type: "add_static_route", Label: "Add static route", Params: actions.P(actions.DstCIDR, actions.Gateway, actions.Device.Optional(), actions.Distance, actions.BFD, actions.BFDProfile.Optional()), State: "static_route", Key: keyStaticRoute,
+		actions.Action[L3Capable]{Type: "add_static_route", Label: "Add static route", Params: actions.P(actions.DstCIDR, actions.Gateway, actions.Device.Optional(), actions.Distance, actions.BFD, actions.BFDProfile.Optional(), actions.Label.Optional()), State: "static_route", Key: keyStaticRoute,
 			Run: func(c L3Capable, a types.ActionEntry) ([][]string, error) {
 				if err := errors.Join(routeDistance(a), notTheDefaultRoute(a)); err != nil {
 					return nil, err
@@ -105,6 +105,17 @@ func init() {
 				profile, err := bfdOption(a)
 				if err != nil {
 					return nil, err
+				}
+				// A label makes it the first step of a path written by hand.
+				if a.Label != 0 {
+					if err := labelledRoute(a); err != nil {
+						return nil, err
+					}
+					m, ok := actions.As[StaticLabelCapable](c, "StaticLabelCapable")
+					if !ok {
+						return nil, fmt.Errorf("%s: label needs a router whose labels are written by hand, which this node is not", a.Type)
+					}
+					return m.AddLabelledStaticRoute(a.DstCIDR, a.Gateway, a.Device, a.Distance, a.Label), nil
 				}
 				if !a.BFD {
 					return c.AddStaticRoute(a.DstCIDR, a.Gateway, a.Device, a.Distance), nil

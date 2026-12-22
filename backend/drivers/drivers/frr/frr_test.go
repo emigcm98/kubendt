@@ -64,6 +64,51 @@ func TestFRRRoutesGoThroughStaticd(t *testing.T) {
 	}
 }
 
+// A label by hand: the kernel is told to take labels on every link first,
+// the route's label is one more word of its line, and an entry is cleared
+// before it is set so one label has one next hop.
+func TestFRRLabelsByHand(t *testing.T) {
+	var d FRRRouterDriver
+	on := []string{"sh", "-c", frrMPLSOn}
+	route := d.AddLabelledStaticRoute("10.0.0.4/32", "10.0.0.2", "", 0, 2003)
+	if len(route) != 2 || !reflect.DeepEqual(route[0], on) || !strings.HasSuffix(route[1][2], "-c 'ip route 10.0.0.4/32 10.0.0.2 label 2003'") {
+		t.Errorf("a route with a label: %v", route)
+	}
+	if got := d.AddLabelledStaticRoute("10.0.0.4/32", "10.0.0.2", "eth2", 200, 2003); !strings.HasSuffix(got[1][2], "-c 'ip route 10.0.0.4/32 10.0.0.2 eth2 200 label 2003'") {
+		t.Errorf("with a device and a distance: %v", got)
+	}
+	swap := d.MPLSAddLabelSwap(capabilities.LabelSwap{Label: 2003, Gateway: "10.0.0.2", OutLabel: 2004})
+	if len(swap) != 2 || !reflect.DeepEqual(swap[0], on) ||
+		swap[1][2] != "vtysh -c 'configure terminal' -c 'no mpls lsp 2003' >/dev/null 2>&1; vtysh -c 'configure terminal' -c 'mpls lsp 2003 10.0.0.2 2004'" {
+		t.Errorf("an entry: %v", swap)
+	}
+	if got := d.MPLSAddLabelSwap(capabilities.LabelSwap{Label: 2003, Gateway: "10.0.0.2"}); !strings.HasSuffix(got[1][2], "'mpls lsp 2003 10.0.0.2 implicit-null'") {
+		t.Errorf("an entry that takes the label off: %v", got)
+	}
+	if got := d.MPLSRemoveLabelSwap(2003); len(got) != 1 || !strings.Contains(got[0][2], "grep -q '^mpls lsp 2003 ' || exit 0") || !strings.HasSuffix(got[0][2], "-c 'no mpls lsp 2003'") {
+		t.Errorf("an entry removed, or nothing where there is none: %v", got)
+	}
+	if !strings.Contains(frrMPLSOn, "platform_labels") || !strings.Contains(frrMPLSOn, "conf/eth[1-9]*/input") {
+		t.Errorf("what makes the kernel take labels: %s", frrMPLSOn)
+	}
+	// The kernel's MPLS is asked for wherever a label is, and nowhere else.
+	for name, c := range map[string]struct {
+		capability string
+		a          types.ActionEntry
+		asked      bool
+	}{
+		"an entry":             {"StaticLabelCapable", types.ActionEntry{Type: "mpls_add_label_swap", Label: 2003}, true},
+		"a route with a label": {"L3Capable", types.ActionEntry{Type: "add_static_route", Label: 2003}, true},
+		"a route without":      {"L3Capable", types.ActionEntry{Type: "add_static_route"}, false},
+		"an address on a link": {"L3Capable", types.ActionEntry{Type: "set_ip"}, false},
+	} {
+		cmd, failure, ok := d.CapabilityPrecondition(c.capability, c.a)
+		if ok != c.asked || (ok && (!strings.Contains(cmd[2], "/proc/sys/net/mpls") || !strings.Contains(failure, "mpls_router and mpls_iptunnel"))) {
+			t.Errorf("%s: %v %q %v", name, cmd, failure, ok)
+		}
+	}
+}
+
 func TestFRRCapabilityPrecondition(t *testing.T) {
 	var d FRRRouterDriver
 	cmd, failure, ok := d.CapabilityPrecondition("OSPFCapable", types.ActionEntry{})

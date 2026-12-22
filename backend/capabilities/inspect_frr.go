@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -567,6 +568,63 @@ func SortVRRPGroups(rows Rows) {
 			return rows[i]["interface"] < rows[j]["interface"]
 		}
 		return len(rows[i]["vrid"]) < len(rows[j]["vrid"]) || len(rows[i]["vrid"]) == len(rows[j]["vrid"]) && rows[i]["vrid"] < rows[j]["vrid"]
+	})
+}
+
+// FRRMPLSLabels is zebra's label table, a row per label and next hop.
+func FRRMPLSLabels(r VtyshRunner, namespace, pod string) (Rows, error) {
+	out, err := r.Vtysh(namespace, pod, "show mpls table json")
+	if err != nil {
+		return nil, err
+	}
+	return parseFRRMPLSLabels(out)
+}
+
+func parseFRRMPLSLabels(data []byte) (Rows, error) {
+	var table map[string]struct {
+		Nexthops []struct {
+			Type      string `json:"type"`
+			OutLabel  any    `json:"outLabel"`
+			Stack     []any  `json:"outLabelStack"`
+			Installed bool   `json:"installed"`
+			Nexthop   string `json:"nexthop"`
+			Interface string `json:"interface"`
+		} `json:"nexthops"`
+	}
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return nil, nil
+	}
+	if err := json.Unmarshal(data, &table); err != nil {
+		return nil, err
+	}
+	rows := Rows{}
+	for label, entry := range table {
+		for _, n := range entry.Nexthops {
+			out := str(n.OutLabel)
+			if len(n.Stack) > 1 {
+				parts := make([]string, len(n.Stack))
+				for i, l := range n.Stack {
+					parts[i] = str(l)
+				}
+				out = strings.Join(parts, "/")
+			}
+			status := "not installed"
+			if n.Installed {
+				status = "installed"
+			}
+			rows = append(rows, map[string]string{"label": label, "out_label": LabelOut(out), "gateway": n.Nexthop, "interface": n.Interface, "origin": strings.ToLower(n.Type), "status": status})
+		}
+	}
+	sortLabels(rows)
+	return rows, nil
+}
+
+// sortLabels orders a label table by label, as numbers.
+func sortLabels(rows Rows) {
+	sort.SliceStable(rows, func(i, j int) bool {
+		a, _ := strconv.Atoi(rows[i]["label"])
+		b, _ := strconv.Atoi(rows[j]["label"])
+		return a < b || a == b && rows[i]["gateway"] < rows[j]["gateway"]
 	})
 }
 

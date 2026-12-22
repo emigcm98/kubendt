@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"sort"
+	"strconv"
 	"strings"
 
 	"kubendt/capabilities"
@@ -43,6 +44,8 @@ var _ capabilities.DefaultRouteMonitor = (*FRRRouterDriver)(nil)
 var _ capabilities.SubinterfaceCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.LoopbackCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.GRECapable = (*FRRRouterDriver)(nil)
+var _ capabilities.StaticLabelCapable = (*FRRRouterDriver)(nil)
+var _ capabilities.LabelInspector = (*FRRRouterDriver)(nil)
 var _ capabilities.GREInspector = (*FRRRouterDriver)(nil)
 var _ capabilities.VXLANCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.VXLANInspector = (*FRRRouterDriver)(nil)
@@ -142,6 +145,10 @@ func frrDaemonFor(capability string, a types.ActionEntry) string {
 }
 
 func (FRRRouterDriver) CapabilityPrecondition(capability string, a types.ActionEntry) ([]string, string, bool) {
+	// A label, in an entry or on a route, needs MPLS in the kernel.
+	if capability == "StaticLabelCapable" || (a.Type == "add_static_route" && a.Label != 0) {
+		return frrMPLSInKernel, frrMPLSMissing, true
+	}
 	daemon := frrDaemonFor(capability, a)
 	if daemon == "" {
 		return nil, "", false
@@ -335,6 +342,52 @@ func (FRRRouterDriver) AddMonitoredStaticRoute(dstCIDR, via, dev string, distanc
 // error, and the line without a distance removes it on whichever it has.
 func (FRRRouterDriver) RemoveStaticRoute(dstCIDR, via, dev string) [][]string {
 	return [][]string{{"vtysh", "-c", "configure terminal", "-c", "no " + frrRouteLine(dstCIDR, frrHop(via, dev), 0)}}
+}
+
+// ─── StaticLabelCapable ──────────────────────────────────────────────────────
+// FRR hands labels to the pod's kernel, which is the worker's: MPLS is there
+// with mpls_router loaded, and a route carries a label with mpls_iptunnel.
+// The kernel's table holds no label until it is given a size, and takes a
+// labelled packet only on an interface told to. Both are set for every link
+// of the node, the label saying nothing of where it comes in.
+const frrMPLSOn = `[ "$(cat /proc/sys/net/mpls/platform_labels)" -ge 1048575 ] || echo 1048575 > /proc/sys/net/mpls/platform_labels; ` +
+	`for f in /proc/sys/net/mpls/conf/eth[1-9]*/input; do [ ! -e "$f" ] || echo 1 > "$f"; done`
+
+// frrMPLSInKernel passes when the pod's kernel has both. A kernel with them
+// built in lists neither as a module.
+var frrMPLSInKernel = []string{"sh", "-c", `[ -d /proc/sys/net/mpls ] && { ! grep -q '^mpls_router ' /proc/modules || grep -q '^mpls_iptunnel ' /proc/modules; }`}
+
+const frrMPLSMissing = "the worker's kernel has no MPLS: load the modules mpls_router and mpls_iptunnel on every worker (modprobe mpls_router mpls_iptunnel) and send the action again"
+
+// The label is one more word of the route's line, sent again to change it,
+// and the line without it takes it off.
+func (FRRRouterDriver) AddLabelledStaticRoute(dstCIDR, via, dev string, distance, label int) [][]string {
+	line := frrRouteLine(dstCIDR, frrHop(via, dev), distance) + " label " + strconv.Itoa(label)
+	return append([][]string{{"sh", "-c", frrMPLSOn}}, frrStaticRoute(dstCIDR, via, dev, line)...)
+}
+
+// An entry is one label and one next hop: sent with another next hop it
+// would stand beside the first, so the label is cleared before it is set.
+func (FRRRouterDriver) MPLSAddLabelSwap(s capabilities.LabelSwap) [][]string {
+	out := "implicit-null"
+	if s.OutLabel != 0 {
+		out = strconv.Itoa(s.OutLabel)
+	}
+	label := strconv.Itoa(s.Label)
+	return [][]string{
+		{"sh", "-c", frrMPLSOn},
+		{"sh", "-c", "vtysh -c 'configure terminal' -c 'no mpls lsp " + label + "' >/dev/null 2>&1; " +
+			"vtysh -c 'configure terminal' -c 'mpls lsp " + label + " " + s.Gateway + " " + out + "'"},
+	}
+}
+
+func (FRRRouterDriver) MPLSRemoveLabelSwap(label int) [][]string {
+	return [][]string{{"sh", "-c", "vtysh -c 'show running-config' | grep -q '^mpls lsp " + strconv.Itoa(label) + " ' || exit 0; " +
+		"vtysh -c 'configure terminal' -c 'no mpls lsp " + strconv.Itoa(label) + "'"}}
+}
+
+func (d FRRRouterDriver) MPLSLabels(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRMPLSLabels(d, namespace, pod)
 }
 
 // staticd moves a blackhole sent again with another distance, and refuses

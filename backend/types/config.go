@@ -246,6 +246,12 @@ type ActionEntry struct {
 	MTU    int    `json:"mtu,omitempty" example:"1426"`
 	VNI    int    `json:"vni,omitempty" example:"10"`
 
+	// MPLS: the label a route puts on what it carries, or the one an entry
+	// takes in, and the label that entry hands it on with, none to take it
+	// off. DstCIDR and Gateway are shared.
+	Label    int `json:"label,omitempty" example:"2003"`
+	OutLabel int `json:"out_label,omitempty" example:"2004"`
+
 	// Multicast: the rendezvous point of PIM and the groups it serves, all
 	// of them when none is given, and the group a host joins.
 	RP             string `json:"rp,omitempty" example:"10.0.0.2"`

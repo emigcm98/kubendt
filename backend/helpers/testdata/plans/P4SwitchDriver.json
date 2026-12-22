@@ -123,6 +123,8 @@
       ["sh","-c","out=$(printf '%s\\n' 'load_new_config_file /run/kubendt/program.json\nswap_configs' | simple_switch_CLI --thrift-port 9090 2\u003e\u00261); printf '%s\\n' \"$out\" | grep -v 'Obtaining JSON\\|^Done$\\|Control utility'; ! printf '%s\\n' \"$out\" | grep -q 'Invalid \\|Error\\|Could not connect'"]
     ]
   },
+  "mpls_add_label_swap": { "unsupported": true },
+  "mpls_remove_label_swap": { "unsupported": true },
   "multicast_join": { "unsupported": true },
   "multicast_leave": { "unsupported": true },
   "nat64_disable": { "unsupported": true },

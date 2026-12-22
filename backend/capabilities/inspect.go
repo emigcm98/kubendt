@@ -100,6 +100,12 @@ type WireGuardInspector interface {
 	WGPeers(namespace, pod string) (Rows, error)
 }
 
+// LabelInspector reads the node's label table: what it does with a packet
+// that comes in with each label.
+type LabelInspector interface {
+	MPLSLabels(namespace, pod string) (Rows, error)
+}
+
 type GREInspector interface {
 	GRETunnels(namespace, pod string) (Rows, error)
 }
@@ -251,6 +257,9 @@ func init() {
 			actions.Column{Name: "received", Label: "Received", Description: "Bytes"}, actions.Column{Name: "sent", Label: "Sent", Description: "Bytes"},
 			actions.Column{Name: "keepalive", Label: "Keepalive", Description: "Seconds between the packets that keep a NAT on the way open"}),
 			Run: func(c WireGuardInspector, ns, pod string) (Rows, error) { return c.WGPeers(ns, pod) }})
+	actions.RegisterInspections[LabelInspector]("StaticLabelCapable",
+		actions.Inspection[LabelInspector]{ID: "mpls_labels", Label: "Label table", Columns: cols("label", "Label", "out_label", "Out", "gateway", "Next hop", "interface", "Interface", "origin", "From", "status", "Status"),
+			Run: func(c LabelInspector, ns, pod string) (Rows, error) { return c.MPLSLabels(ns, pod) }})
 	actions.RegisterInspections[GREInspector]("GRECapable",
 		actions.Inspection[GREInspector]{ID: "gre_tunnels", Label: "GRE tunnels", Columns: append(cols("interface", "Interface"),
 			actions.Column{Name: "local", Label: "Local", Description: "This router's end, the address its packets leave from"},
