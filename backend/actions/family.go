@@ -12,6 +12,7 @@ var (
 	FamilyInterfaces = CapabilityFamily{ID: "interfaces", Label: "Interfaces and addressing"}
 	FamilySwitching  = CapabilityFamily{ID: "switching", Label: "Switching"}
 	FamilyRouting    = CapabilityFamily{ID: "routing", Label: "Routing protocols"}
+	FamilyMPLS       = CapabilityFamily{ID: "mpls", Label: "MPLS and segment routing"}
 	FamilyServices   = CapabilityFamily{ID: "services", Label: "LAN services"}
 	FamilySecurity   = CapabilityFamily{ID: "security", Label: "NAT and firewall"}
 	FamilyTunnels    = CapabilityFamily{ID: "tunnels", Label: "VPN and tunnels"}
@@ -21,7 +22,7 @@ var (
 
 // Families in the order a listing shows them.
 var Families = []CapabilityFamily{
-	FamilyInterfaces, FamilySwitching, FamilyRouting, FamilyServices,
+	FamilyInterfaces, FamilySwitching, FamilyRouting, FamilyMPLS, FamilyServices,
 	FamilySecurity, FamilyTunnels, FamilySDN, FamilyPlatform,
 }
 

@@ -271,6 +271,19 @@
     ]
   },
   "load_program": { "unsupported": true },
+  "mpls_add_label_swap": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / mpls enable"],
+      ["mpls route 2003 ethernet1 10.0.0.2 2004"]
+    ]
+  },
+  "mpls_remove_label_swap": {
+    "executor": "freertr_config",
+    "commands": [
+      ["no mpls route 2003"]
+    ]
+  },
   "multicast_join": { "unsupported": true },
   "multicast_leave": { "unsupported": true },
   "nat64_disable": { "unsupported": true },

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- MPLS labels written by hand on FRR and freeRtr routers: `add_static_route` takes a `label`, `mpls_add_label_swap` hands a label on or takes it off, and the label table is a read. FRR needs the `mpls_router` and `mpls_iptunnel` modules on the workers.
+
 ## [1.20.0] - 2026-12-21
 
 ### Added

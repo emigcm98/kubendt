@@ -540,6 +540,8 @@
     ]
   },
   "load_program": { "unsupported": true },
+  "mpls_add_label_swap": { "unsupported": true },
+  "mpls_remove_label_swap": { "unsupported": true },
   "multicast_join": { "unsupported": true },
   "multicast_leave": { "unsupported": true },
   "nat64_disable": {

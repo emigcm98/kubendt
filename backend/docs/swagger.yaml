@@ -283,6 +283,13 @@ definitions:
         description: The timers of the BGP process, in seconds.
         example: 3
         type: integer
+      label:
+        description: |-
+          MPLS: the label a route puts on what it carries, or the one an entry
+          takes in, and the label that entry hands it on with, none to take it
+          off. DstCIDR and Gateway are shared.
+        example: 2003
+        type: integer
       level:
         example: level-2
         type: string
@@ -375,6 +382,9 @@ definitions:
       out_iface:
         example: eth0
         type: string
+      out_label:
+        example: 2004
+        type: integer
       params:
         example: 08:00:00:00:02:22 2
         type: string

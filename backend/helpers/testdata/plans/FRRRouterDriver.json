@@ -424,6 +424,19 @@
     ]
   },
   "load_program": { "unsupported": true },
+  "mpls_add_label_swap": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","[ \"$(cat /proc/sys/net/mpls/platform_labels)\" -ge 1048575 ] || echo 1048575 \u003e /proc/sys/net/mpls/platform_labels; for f in /proc/sys/net/mpls/conf/eth[1-9]*/input; do [ ! -e \"$f\" ] || echo 1 \u003e \"$f\"; done"],
+      ["sh","-c","vtysh -c 'configure terminal' -c 'no mpls lsp 2003' \u003e/dev/null 2\u003e\u00261; vtysh -c 'configure terminal' -c 'mpls lsp 2003 10.0.0.2 2004'"]
+    ]
+  },
+  "mpls_remove_label_swap": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","vtysh -c 'show running-config' | grep -q '^mpls lsp 2003 ' || exit 0; vtysh -c 'configure terminal' -c 'no mpls lsp 2003'"]
+    ]
+  },
   "multicast_join": { "unsupported": true },
   "multicast_leave": { "unsupported": true },
   "nat64_disable": {

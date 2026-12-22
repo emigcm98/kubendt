@@ -612,6 +612,7 @@ type freertrRoute struct {
 	iface    string
 	id       int
 	distance int
+	label    int
 }
 
 func (c freertrConfig) routes() []freertrRoute {
@@ -635,6 +636,8 @@ func (c freertrConfig) routes() []freertrRoute {
 				r.id, _ = strconv.Atoi(f[i+1])
 			case "distance":
 				r.distance, _ = strconv.Atoi(f[i+1])
+			case "mplsval":
+				r.label, _ = strconv.Atoi(f[i+1])
 			}
 		}
 		out = append(out, r)
@@ -684,7 +687,7 @@ func (FreeRtrRouterDriver) ReadsNode(a types.ActionEntry) bool {
 	case "set_dns":
 		return len(a.DNSSearch) > 1
 	}
-	return freertrOSPF2.reads(a) || freertrOSPF3.reads(a) || freertrISISReads(a) || freertrVRRPReads(a) || freertrBFDReads(a) || freertrRIPReads(a)
+	return freertrOSPF2.reads(a) || freertrOSPF3.reads(a) || freertrISISReads(a) || freertrVRRPReads(a) || freertrBFDReads(a) || freertrRIPReads(a) || freertrMPLSReads(a)
 }
 
 // freertrRefusal is why freeRtr cannot do what an action asks whatever it
@@ -743,6 +746,9 @@ func freertrFromConfig(cfg freertrConfig, a types.ActionEntry) ([][]string, erro
 	if a.Type == "rip_add_interface" || a.Type == "rip_remove_interface" {
 		return freertrRIPFromConfig(cfg, a)
 	}
+	if freertrMPLSReads(a) {
+		return freertrMPLSFromConfig(cfg, a)
+	}
 	switch a.Type {
 	case "set_ip", "replace_ip", "remove_ip", "add_loopback":
 		return freertrAddress(cfg, a.Type, a.Iface, a.CIDR)
@@ -760,12 +766,17 @@ func freertrFromConfig(cfg freertrConfig, a types.ActionEntry) ([][]string, erro
 		lines = append(lines, freertrISISBack(block, lines)...)
 		return freertrIn(a.Iface, lines...), nil
 	case "add_static_route":
-		want := freertrStaticRoute(a.DstCIDR, a.Gateway, a.Device, a.Distance)
+		want := freertrLabelledRoute(a.DstCIDR, a.Gateway, a.Device, a.Distance, a.Label)
 		var rows [][]string
+		// A route with a label needs the links to take labelled packets back.
+		if a.Label != 0 {
+			rows = cfg.mplsOn()
+		}
 		there := false
 		for _, r := range cfg.routesLike(a.DstCIDR, a.Gateway, a.Device) {
 			if r.id == freertrRouteID(a.Gateway, a.Device) && r.distance == max(a.Distance, 1) {
-				there = true
+				// The line sent again changes its label, or takes it off.
+				there = r.label == a.Label
 				continue
 			}
 			rows = append(rows, []string{"no " + r.line})

@@ -202,7 +202,7 @@ func TestOpenWrtDeclinesWhatItsBridgesCannotKeep(t *testing.T) {
 		return out
 	}
 	mine, its := offered(d), offered(frr)
-	for _, c := range []string{"VLANCapable", "STPCapable", "GRECapable", "VXLANCapable"} {
+	for _, c := range []string{"VLANCapable", "STPCapable", "GRECapable", "VXLANCapable", "StaticLabelCapable"} {
 		if mine[c] || !its[c] {
 			t.Errorf("%s: OpenWrt offers it %v, FRR %v", c, mine[c], its[c])
 		}

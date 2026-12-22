@@ -151,6 +151,16 @@ IS-IS is the exception on these three routers: its daemon cannot match a route b
 
 FRR and VyOS take OSPF by network statement (`ospf_add_network`) or interface by interface (`ospf_add_interface`), one way at a time in a router: the second is refused in the router's own words, the other way round too ("Please remove all ip ospf area x.x.x.x commands first" on FRR, "Cannot use OSPF interface area and area network configuration at the same time" on VyOS). Remove the ones of the first way and send the others. `ospf_passive_default` and `ospf_passive_interface` go with both.
 
+## An action fails with "the worker's kernel has no MPLS"
+
+An FRR router hands its labels to the pod's kernel, which is the worker's, and that kernel has MPLS only with the modules `mpls_router` and `mpls_iptunnel` loaded. It does not load them when asked for a label, so the backend looks before a route with a label or a label entry and fails the action naming them. Load both on every worker, `modprobe mpls_router mpls_iptunnel`, keep them with a file under `/etc/modules-load.d/`, and send the action again: the node needs no restart. A freeRtr router has a dataplane of its own and is never refused for this.
+
+## A path of labels written by hand carries nothing
+
+A path is one action on each router it crosses, and a missing one drops the packets with nothing said: the first router's `add_static_route` with its `label`, then on each router after it a `mpls_add_label_swap` whose `label` is the one the router before hands on. The last entry of a path leaves `out_label` out, so the packet reaches the router of the destination as plain IP. The Label table of each node says what it does with each label, and the gateway of every step is the next router's address on the link between the two. The way back is a path of its own. On a VyOS, an OpenWrt or a Linux router there are no labels by hand, so a path cannot cross one: it can end at one, with the label taken off before it.
+
+Labels by hand share the node's label table with what a protocol writes there. Pick them away from the ones a protocol uses, between 1000 and 9999 for instance.
+
 ## An action fails with "ospfd is not running"
 
 The capability behind the action needs a daemon the FRR image starts only when its line in `/etc/frr/daemons` says `yes`, and the node was started without it (`ospfd=no` is the file's default). FRR does not start daemons on the fly, so the backend checks the daemon's vty socket before the actions of that capability and fails them with this message instead of a vtysh error. It happens on a node that sets its own `commands` without enabling the daemon: when a node sets none, `FRRRouterDriver` enables every daemon behind its capabilities at startup. Enable it in those `commands` (`sed -i 's/^ospfd=no/ospfd=yes/' /etc/frr/daemons` before FRR starts) or drop them, and restart or redeploy the node. `bfdd`, `vrrpd` and `pimd` are one more case: the driver starts them since KubeNDT has BFD, VRRP and PIM, and a node keeps the startup command it was deployed with, so on a lab deployed before that their actions fail with "bfdd is not running", or "vrrpd is not running", until the node is deployed again.

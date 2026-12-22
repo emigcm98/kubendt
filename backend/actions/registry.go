@@ -153,6 +153,17 @@ func declines(driver any, capability string) bool {
 	return ok && d.Declines(capability)
 }
 
+// As is the driver as a capability's interface, when it offers the
+// capability: one built on another carries the methods of what it declines.
+func As[T any](driver any, capability string) (T, bool) {
+	c, ok := driver.(T)
+	if !ok || declines(driver, capability) {
+		var none T
+		return none, false
+	}
+	return c, true
+}
+
 // ActionDecliner is implemented by a driver that offers a capability short
 // of an action or two its node has no way to do. It answers why for one of
 // those, which a request for it is told, and "" for any other.
