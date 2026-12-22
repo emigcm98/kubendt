@@ -258,9 +258,26 @@
       ["interface ethernet1 / router isis4 1 hello-time 1000 / router isis4 1 dead-time 3000"]
     ]
   },
-  "ldp_add_interface": { "unsupported": true },
-  "ldp_remove_interface": { "unsupported": true },
-  "ldp_remove_router": { "unsupported": true },
+  "ldp_add_interface": {
+    "executor": "freertr_config",
+    "commands": [
+      ["vrf definition v1 / label4mode host-route"],
+      ["interface ethernet1 / mpls enable / mpls ldp4"]
+    ]
+  },
+  "ldp_remove_interface": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / no mpls ldp4"]
+    ]
+  },
+  "ldp_remove_router": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / no mpls ldp4"],
+      ["vrf definition v1 / no label4mode"]
+    ]
+  },
   "ldp_set_router": { "unsupported": true },
   "link_down": {
     "executor": "freertr_config",

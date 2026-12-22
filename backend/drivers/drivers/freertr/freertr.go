@@ -110,6 +110,7 @@ var freertrDeclined = func() map[string]string {
 		ripIface  = "freeRtr runs RIP by interface, with rip_add_interface"
 		ripTimers = "freeRtr keeps RIP's timers on each interface and has none for the process"
 		ripRoute  = "freeRtr originates RIP's default route from an interface and has no setting for the process"
+		ldpID     = "freeRtr runs LDP by interface, each speaking from its own address, with ldp_add_interface"
 	)
 	declined := map[string]string{
 		"add_blackhole_route": blackhole, "remove_blackhole_route": blackhole,
@@ -124,6 +125,7 @@ var freertrDeclined = func() map[string]string {
 	declined["rip_add_network"], declined["rip_remove_network"] = ripIface, ripIface
 	declined["rip_set_timers"], declined["rip_remove_timers"] = ripTimers, ripTimers
 	declined["rip_originate_default"], declined["rip_remove_originate_default"] = ripRoute, ripRoute
+	declined["ldp_set_router"] = ldpID
 	return declined
 }()
 
@@ -687,7 +689,7 @@ func (FreeRtrRouterDriver) ReadsNode(a types.ActionEntry) bool {
 	case "set_dns":
 		return len(a.DNSSearch) > 1
 	}
-	return freertrOSPF2.reads(a) || freertrOSPF3.reads(a) || freertrISISReads(a) || freertrVRRPReads(a) || freertrBFDReads(a) || freertrRIPReads(a) || freertrMPLSReads(a)
+	return freertrOSPF2.reads(a) || freertrOSPF3.reads(a) || freertrISISReads(a) || freertrVRRPReads(a) || freertrBFDReads(a) || freertrRIPReads(a) || freertrMPLSReads(a) || freertrLDPReads(a)
 }
 
 // freertrRefusal is why freeRtr cannot do what an action asks whatever it
@@ -748,6 +750,9 @@ func freertrFromConfig(cfg freertrConfig, a types.ActionEntry) ([][]string, erro
 	}
 	if freertrMPLSReads(a) {
 		return freertrMPLSFromConfig(cfg, a)
+	}
+	if freertrLDPReads(a) {
+		return freertrLDPFromConfig(cfg, a)
 	}
 	switch a.Type {
 	case "set_ip", "replace_ip", "remove_ip", "add_loopback":
