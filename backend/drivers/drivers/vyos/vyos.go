@@ -3,6 +3,7 @@ package vyos
 import (
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net"
@@ -56,6 +57,9 @@ var _ capabilities.OSPF6Inspector = (*VyOSRouterDriver)(nil)
 var _ capabilities.RIPInspector = (*VyOSRouterDriver)(nil)
 var _ capabilities.BGPInspector = (*VyOSRouterDriver)(nil)
 var _ capabilities.ISISInspector = (*VyOSRouterDriver)(nil)
+var _ capabilities.MPLSCapable = (*VyOSRouterDriver)(nil)
+var _ capabilities.LDPCapable = (*VyOSRouterDriver)(nil)
+var _ capabilities.LDPInspector = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.EffectiveInterfaceInspector = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.EffectiveSingleInterfaceInspector = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.EffectiveInterfaceStateInspector = (*VyOSRouterDriver)(nil)
@@ -301,12 +305,13 @@ func (VyOSRouterDriver) ReleaseInterface(iface string) [][]string {
 
 // The per-interface nodes this driver's actions write outside the interface's
 // own. With the interface gone VyOS refuses every later commit of OSPF,
-// OSPFv3 or IS-IS while one of theirs still names it, and radvd would
-// advertise again on one that came back under the name.
+// OSPFv3 or IS-IS while one of theirs still names it, and LDP and radvd
+// would run again on one that came back under the name.
 var vyosInterfaceNodes = [][]string{
 	{"protocols", "ospf", "interface"},
 	{"protocols", "ospfv3", "interface"},
 	{"protocols", "isis", "interface"},
+	{"protocols", "mpls", "ldp", "interface"},
 	{"protocols", "pim", "interface"},
 	{"protocols", "static", "arp", "interface"},
 	{"service", "router-advert", "interface"},
@@ -442,27 +447,35 @@ func vyosPolicyLeftovers(cfg map[string]interface{}) [][]string {
 	return lines
 }
 
+// The protocols VyOS commits only with an interface, and what stops each.
+var vyosNeedsInterface = map[string]struct{ name, stop string }{
+	"isis": {"IS-IS", "isis_remove_router"},
+	"ldp":  {"LDP", "ldp_remove_router"},
+}
+
 // ForgetInterfaceCommands deletes what the guest's config holds of the
 // interfaces under those nodes, as a RIP passive interface, as the
 // interface of a VRRP group and as a bridge's port, read from the guest so
-// that only what is there is deleted. A router's only IS-IS
-// interface cannot go while IS-IS stays, VyOS refuses it: that one is left
-// and said, with the rest still taken out.
+// that only what is there is deleted. A router's only IS-IS or LDP
+// interface cannot go while the protocol stays, VyOS refuses it: that one
+// is left and said, with the rest still taken out.
 func (VyOSRouterDriver) ForgetInterfaceCommands(namespace, pod string, ifaces []string) ([][]string, error) {
 	cfg, err := vyosFetchConfig(namespace, pod)
 	if err != nil {
 		return nil, err
 	}
 	lines, kept := vyosForgetInterfaceLines(cfg, ifaces)
-	if len(kept) > 0 {
-		return lines, fmt.Errorf("%s is all the IS-IS interfaces the router has and VyOS does not let them go while IS-IS stays (isis_remove_router stops it)", strings.Join(kept, ", "))
+	var stays []error
+	for _, protocol := range slices.Sorted(maps.Keys(kept)) {
+		p := vyosNeedsInterface[protocol]
+		stays = append(stays, fmt.Errorf("%s is all the %s interfaces the router has and VyOS does not let them go while %s stays (%s stops it)", strings.Join(kept[protocol], ", "), p.name, p.name, p.stop))
 	}
-	return lines, nil
+	return lines, errors.Join(stays...)
 }
 
-// vyosForgetInterfaceLines is the deletes, and the IS-IS interfaces left in
-// place because none other would remain.
-func vyosForgetInterfaceLines(cfg map[string]interface{}, ifaces []string) (lines [][]string, kept []string) {
+// vyosForgetInterfaceLines is the deletes, and by protocol the interfaces
+// left in place because none other would remain.
+func vyosForgetInterfaceLines(cfg map[string]interface{}, ifaces []string) (lines [][]string, kept map[string][]string) {
 	// A vif is named after its interface, eth2.10, and goes with it.
 	names := func(name string) bool {
 		return slices.ContainsFunc(ifaces, func(iface string) bool { return name == iface || strings.HasPrefix(name, iface+".") })
@@ -476,12 +489,24 @@ func vyosForgetInterfaceLines(cfg map[string]interface{}, ifaces []string) (line
 			}
 		}
 		sort.Strings(held)
-		if path[1] == "isis" && len(held) > 0 && len(held) == len(node) {
-			kept = held
+		// The node before `interface` names the protocol.
+		protocol := path[len(path)-2]
+		if _, needs := vyosNeedsInterface[protocol]; needs && len(held) > 0 && len(held) == len(node) {
+			if kept == nil {
+				kept = map[string][]string{}
+			}
+			kept[protocol] = held
 			continue
 		}
 		for _, name := range held {
 			lines = append(lines, []string{"delete " + strings.Join(path, " ") + " " + name})
+		}
+	}
+	// MPLS on an interface is a list under its node, and VyOS does not drop
+	// an interface that is in it.
+	for _, name := range cfgLeaves(cfg, "protocols", "mpls", "interface") {
+		if names(name) {
+			lines = append(lines, []string{"delete protocols mpls interface " + name})
 		}
 	}
 	for _, v6 := range []bool{false, true} {
@@ -1127,6 +1152,18 @@ func (d VyOSRouterDriver) BGPRoutes(namespace, pod string) (capabilities.Rows, e
 
 func (d VyOSRouterDriver) ISISNeighbors(namespace, pod string) (capabilities.Rows, error) {
 	return capabilities.FRRISISNeighbors(d, namespace, pod)
+}
+
+func (d VyOSRouterDriver) MPLSLabels(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRMPLSLabels(d, namespace, pod)
+}
+
+func (d VyOSRouterDriver) LDPNeighbors(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRLDPNeighbors(d, namespace, pod)
+}
+
+func (d VyOSRouterDriver) LDPBindings(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRLDPBindings(d, namespace, pod)
 }
 
 var _ capabilities.PIMCapable = (*VyOSRouterDriver)(nil)
@@ -1906,6 +1943,38 @@ func (VyOSRouterDriver) BGPRemoveAggregate(prefix string, v6 bool) [][]string {
 
 func (VyOSRouterDriver) BGPRemoveRedistribute(source string, v6 bool) [][]string {
 	return [][]string{{"delete " + vyosBGPFamily(v6) + "redistribute " + vyosBGPSource(source, v6)}}
+}
+
+// ─── LDP ─────────────────────────────────────────────────────────────────────
+// VyOS commits LDP only with an id and an interface together, so
+// ldp_set_router and the first ldp_add_interface go in one configure, and
+// the last interface leaves by stopping LDP. An LDP interface takes
+// labelled packets only with MPLS on it, a node of its own, which nothing
+// else of this driver writes: stopping LDP takes all of `protocols mpls`.
+
+func (VyOSRouterDriver) LDPSetRouter(routerID string) [][]string {
+	return [][]string{
+		{"set protocols mpls ldp router-id " + routerID},
+		{"set protocols mpls ldp discovery transport-ipv4-address " + routerID},
+	}
+}
+
+func (VyOSRouterDriver) LDPRemoveRouter() [][]string {
+	return [][]string{{"delete protocols mpls"}}
+}
+
+func (VyOSRouterDriver) LDPAddInterface(iface string) [][]string {
+	return [][]string{
+		{"set protocols mpls interface " + iface},
+		{"set protocols mpls ldp interface " + iface},
+	}
+}
+
+func (VyOSRouterDriver) LDPRemoveInterface(iface string) [][]string {
+	return [][]string{
+		{"delete protocols mpls ldp interface " + iface},
+		{"delete protocols mpls interface " + iface},
+	}
 }
 
 // ─── IS-IS ───────────────────────────────────────────────────────────────────

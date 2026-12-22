@@ -258,6 +258,10 @@
       ["interface ethernet1 / router isis4 1 hello-time 1000 / router isis4 1 dead-time 3000"]
     ]
   },
+  "ldp_add_interface": { "unsupported": true },
+  "ldp_remove_interface": { "unsupported": true },
+  "ldp_remove_router": { "unsupported": true },
+  "ldp_set_router": { "unsupported": true },
   "link_down": {
     "executor": "freertr_config",
     "commands": [

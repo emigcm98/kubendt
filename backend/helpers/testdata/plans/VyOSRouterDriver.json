@@ -527,6 +527,33 @@
       ["set protocols isis interface eth1 hello-multiplier 3"]
     ]
   },
+  "ldp_add_interface": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["set protocols mpls interface eth1"],
+      ["set protocols mpls ldp interface eth1"]
+    ]
+  },
+  "ldp_remove_interface": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols mpls ldp interface eth1"],
+      ["delete protocols mpls interface eth1"]
+    ]
+  },
+  "ldp_remove_router": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["delete protocols mpls"]
+    ]
+  },
+  "ldp_set_router": {
+    "executor": "vyos_api_apply",
+    "commands": [
+      ["set protocols mpls ldp router-id 10.0.255.1"],
+      ["set protocols mpls ldp discovery transport-ipv4-address 10.0.255.1"]
+    ]
+  },
   "link_down": {
     "executor": "vyos_api_apply",
     "commands": [

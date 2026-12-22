@@ -151,9 +151,19 @@ IS-IS is the exception on these three routers: its daemon cannot match a route b
 
 FRR and VyOS take OSPF by network statement (`ospf_add_network`) or interface by interface (`ospf_add_interface`), one way at a time in a router: the second is refused in the router's own words, the other way round too ("Please remove all ip ospf area x.x.x.x commands first" on FRR, "Cannot use OSPF interface area and area network configuration at the same time" on VyOS). Remove the ones of the first way and send the others. `ospf_passive_default` and `ospf_passive_interface` go with both.
 
-## An action fails with "the worker's kernel has no MPLS"
+## An action fails with "the worker's kernel has no MPLS", or "FRR started before the worker's kernel had MPLS"
 
-An FRR router hands its labels to the pod's kernel, which is the worker's, and that kernel has MPLS only with the modules `mpls_router` and `mpls_iptunnel` loaded. It does not load them when asked for a label, so the backend looks before a route with a label or a label entry and fails the action naming them. Load both on every worker, `modprobe mpls_router mpls_iptunnel`, keep them with a file under `/etc/modules-load.d/`, and send the action again: the node needs no restart. A freeRtr router has a dataplane of its own and is never refused for this.
+An FRR router hands its labels to the pod's kernel, which is the worker's, and that kernel has MPLS only with the modules `mpls_router` and `mpls_iptunnel` loaded. It does not load them when asked for a label, so the backend looks before an action that needs MPLS and fails it naming them. Load both on every worker, `modprobe -a mpls_router mpls_iptunnel` (without `-a` the second name is taken for an option of the first), and keep them with a file under `/etc/modules-load.d/`.
+
+FRR looks for MPLS once, as it starts. A node that was running when the modules were loaded goes on without it and gets the second message: restart it from its menu, which brings its configuration back. A freeRtr or a VyOS router has a dataplane of its own and is never refused for either.
+
+## LDP on a VyOS router is refused with "An LDP interface is mandatory" or "An LDP router id is mandatory"
+
+VyOS commits LDP only with its id and one interface or more together. Send `ldp_set_router` and the first `ldp_add_interface` in the same configure, and take the last interface out by stopping LDP, with `ldp_remove_router`. An FRR router takes them in either order.
+
+## One loopback does not reach another across routers that run LDP
+
+LDP gives labels to the routers' loopbacks and to nothing else, so the hosts' networks cross as plain IP and keep answering whatever LDP does. For the loopbacks, read it on each router of the path. **LDP neighbors** lists the next router as `operational` on the link between them: one that reads `found` says hello on the link and no session comes up, which is an id that is not an address of that router or one the routing protocol does not carry, since the sessions run between the ids. **LDP labels** then marks **In use** the neighbor the routing table goes through, and the **Label table** holds an entry from `ldp` for each loopback behind the router.
 
 ## A path of labels written by hand carries nothing
 
@@ -163,7 +173,7 @@ Labels by hand share the node's label table with what a protocol writes there. P
 
 ## An action fails with "ospfd is not running"
 
-The capability behind the action needs a daemon the FRR image starts only when its line in `/etc/frr/daemons` says `yes`, and the node was started without it (`ospfd=no` is the file's default). FRR does not start daemons on the fly, so the backend checks the daemon's vty socket before the actions of that capability and fails them with this message instead of a vtysh error. It happens on a node that sets its own `commands` without enabling the daemon: when a node sets none, `FRRRouterDriver` enables every daemon behind its capabilities at startup. Enable it in those `commands` (`sed -i 's/^ospfd=no/ospfd=yes/' /etc/frr/daemons` before FRR starts) or drop them, and restart or redeploy the node. `bfdd`, `vrrpd` and `pimd` are one more case: the driver starts them since KubeNDT has BFD, VRRP and PIM, and a node keeps the startup command it was deployed with, so on a lab deployed before that their actions fail with "bfdd is not running", or "vrrpd is not running", until the node is deployed again.
+The capability behind the action needs a daemon the FRR image starts only when its line in `/etc/frr/daemons` says `yes`, and the node was started without it (`ospfd=no` is the file's default). FRR does not start daemons on the fly, so the backend checks the daemon's vty socket before the actions of that capability and fails them with this message instead of a vtysh error. It happens on a node that sets its own `commands` without enabling the daemon: when a node sets none, `FRRRouterDriver` enables every daemon behind its capabilities at startup. Enable it in those `commands` (`sed -i 's/^ospfd=no/ospfd=yes/' /etc/frr/daemons` before FRR starts) or drop them, and restart or redeploy the node. `bfdd`, `vrrpd`, `pimd` and `ldpd` are one more case: the driver starts them since KubeNDT has BFD, VRRP, PIM and LDP, and a node keeps the startup command it was deployed with, so on a lab deployed before that their actions fail with "bfdd is not running", or "vrrpd is not running", until the node is deployed again.
 
 ## A host that joined a group gets nothing, or a ping to a group loses every echo
 
