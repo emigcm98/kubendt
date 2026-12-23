@@ -4429,9 +4429,19 @@
                     "example": 3
                 },
                 "label": {
-                    "description": "MPLS: the label a route puts on what it carries, or the one an entry\ntakes in, and the label that entry hands it on with, none to take it\noff. DstCIDR and Gateway are shared.",
                     "type": "integer",
                     "example": 2003
+                },
+                "labels": {
+                    "description": "MPLS: the labels a route puts on what it carries, the outermost first,\nthe label an entry takes in and the one it hands it on with, none to\ntake it off. DstCIDR and Gateway are shared.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    },
+                    "example": [
+                        16005,
+                        16004
+                    ]
                 },
                 "last_label": {
                     "type": "integer",

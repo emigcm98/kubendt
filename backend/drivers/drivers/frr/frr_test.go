@@ -71,12 +71,16 @@ func TestFRRRoutesGoThroughStaticd(t *testing.T) {
 func TestFRRLabelsByHand(t *testing.T) {
 	var d FRRRouterDriver
 	on := []string{"sh", "-c", frrMPLSOn}
-	route := d.AddLabelledStaticRoute("10.0.0.4/32", "10.0.0.2", "", 0, 2003)
+	route := d.AddLabelledStaticRoute("10.0.0.4/32", "10.0.0.2", "", 0, []int{2003})
 	if len(route) != 2 || !reflect.DeepEqual(route[0], on) || !strings.HasSuffix(route[1][2], "-c 'ip route 10.0.0.4/32 10.0.0.2 label 2003'") {
 		t.Errorf("a route with a label: %v", route)
 	}
-	if got := d.AddLabelledStaticRoute("10.0.0.4/32", "10.0.0.2", "eth2", 200, 2003); !strings.HasSuffix(got[1][2], "-c 'ip route 10.0.0.4/32 10.0.0.2 eth2 200 label 2003'") {
+	if got := d.AddLabelledStaticRoute("10.0.0.4/32", "10.0.0.2", "eth2", 200, []int{2003}); !strings.HasSuffix(got[1][2], "-c 'ip route 10.0.0.4/32 10.0.0.2 eth2 200 label 2003'") {
 		t.Errorf("with a device and a distance: %v", got)
+	}
+	// More than one, the outermost first, as FRR writes them.
+	if got := d.AddLabelledStaticRoute("10.0.2.0/24", "10.0.0.2", "", 0, []int{16005, 16003, 16004}); !strings.HasSuffix(got[1][2], "-c 'ip route 10.0.2.0/24 10.0.0.2 label 16005/16003/16004'") {
+		t.Errorf("three labels: %v", got)
 	}
 	swap := d.MPLSAddLabelSwap(capabilities.LabelSwap{Label: 2003, Gateway: "10.0.0.2", OutLabel: 2004})
 	if len(swap) != 2 || !reflect.DeepEqual(swap[0], on) ||
@@ -99,7 +103,7 @@ func TestFRRLabelsByHand(t *testing.T) {
 		asked      bool
 	}{
 		"an entry":             {"StaticLabelCapable", types.ActionEntry{Type: "mpls_add_label_swap", Label: 2003}, true},
-		"a route with a label": {"L3Capable", types.ActionEntry{Type: "add_static_route", Label: 2003}, true},
+		"a route with a label": {"L3Capable", types.ActionEntry{Type: "add_static_route", Labels: []int{2003}}, true},
 		"a route without":      {"L3Capable", types.ActionEntry{Type: "add_static_route"}, false},
 		"an address on a link": {"L3Capable", types.ActionEntry{Type: "set_ip"}, false},
 	} {

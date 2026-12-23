@@ -168,6 +168,7 @@ var (
 	RP             = Param{Name: "rp", Kind: KindIP, Required: true}
 	GroupRange     = Param{Name: "group_range", Kind: KindCIDR, Required: false}
 	MulticastGroup = Param{Name: "multicast_group", Kind: KindIP, Required: true}
+	Labels         = Param{Name: "labels", Kind: KindNumberList, Required: false}
 	Label          = Param{Name: "label", Kind: KindNumber, Required: true}
 	OutLabel       = Param{Name: "out_label", Kind: KindNumber, Required: false}
 	FirstLabel     = Param{Name: "first_label", Kind: KindNumber, Required: false}

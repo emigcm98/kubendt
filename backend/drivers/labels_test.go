@@ -22,7 +22,7 @@ func TestLabelOnAStaticRouteByDriver(t *testing.T) {
 	if !ok {
 		t.Fatal("add_static_route is not registered")
 	}
-	a := types.ActionEntry{Type: "add_static_route", DstCIDR: "10.0.0.4/32", Gateway: "10.0.0.2", Label: 2003}
+	a := types.ActionEntry{Type: "add_static_route", DstCIDR: "10.0.0.4/32", Gateway: "10.0.0.2", Labels: []int{2003}}
 	text := func(rows [][]string) string {
 		var out []string
 		for _, r := range rows {
@@ -37,9 +37,9 @@ func TestLabelOnAStaticRouteByDriver(t *testing.T) {
 	}{
 		"FRR":     {frr.NewFRRRouterDriver(), "ip route 10.0.0.4/32 10.0.0.2 label 2003", true},
 		"freeRtr": {freertr.NewFreeRtrRouterDriver(), "10.0.0.2 id ", true},
-		"VyOS":    {vyos.NewVyOSRouterDriver(), "label needs a router whose labels are written by hand", false},
-		"Linux":   {linuxrouter.NewLinuxRouterDriver(), "label needs a router whose labels are written by hand", false},
-		"OpenWrt": {openwrt.NewOpenWrtRouterDriver(), "label needs a router whose labels are written by hand", false},
+		"VyOS":    {vyos.NewVyOSRouterDriver(), "labels need a router whose labels are written by hand", false},
+		"Linux":   {linuxrouter.NewLinuxRouterDriver(), "labels need a router whose labels are written by hand", false},
+		"OpenWrt": {openwrt.NewOpenWrtRouterDriver(), "labels need a router whose labels are written by hand", false},
 	} {
 		rows, err := desc.Run(c.driver, a)
 		switch {
@@ -49,8 +49,13 @@ func TestLabelOnAStaticRouteByDriver(t *testing.T) {
 			t.Errorf("%s takes a label it has no way to write: %v %q", name, err, text(rows))
 		}
 	}
+	// More than one label, the outermost first: FRR writes them all.
+	a.Labels = []int{16005, 16004}
+	if rows, err := desc.Run(frr.NewFRRRouterDriver(), a); err != nil || !strings.Contains(text(rows), "ip route 10.0.0.4/32 10.0.0.2 label 16005/16004") {
+		t.Errorf("FRR, two labels: %v %q", err, text(rows))
+	}
 	// Without a label the route is the one it always was, everywhere.
-	a.Label = 0
+	a.Labels = nil
 	for name, driver := range map[string]any{"VyOS": vyos.NewVyOSRouterDriver(), "OpenWrt": openwrt.NewOpenWrtRouterDriver()} {
 		if rows, err := desc.Run(driver, a); err != nil || len(rows) == 0 {
 			t.Errorf("%s, a plain route: %v %v", name, err, rows)

@@ -35,8 +35,17 @@ func freertrLabelledRoute(dstCIDR, via, dev string, distance, label int) string 
 	return line + " mplsval " + strconv.Itoa(label)
 }
 
-func (FreeRtrRouterDriver) AddLabelledStaticRoute(dstCIDR, via, dev string, distance, label int) [][]string {
-	line := freertrLabelledRoute(dstCIDR, via, dev, distance, label)
+// freertrRouteLabel is the label a route carries, 0 for none. The router
+// keeps one on a route whatever is typed, so more are refused.
+func freertrRouteLabel(labels []int) int {
+	if len(labels) == 0 {
+		return 0
+	}
+	return labels[0]
+}
+
+func (FreeRtrRouterDriver) AddLabelledStaticRoute(dstCIDR, via, dev string, distance int, labels []int) [][]string {
+	line := freertrLabelledRoute(dstCIDR, via, dev, distance, freertrRouteLabel(labels))
 	if line == "" {
 		return nil
 	}

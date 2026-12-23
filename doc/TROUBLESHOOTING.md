@@ -195,9 +195,15 @@ After segment routing stops on a freeRtr router, its **Label table** may keep on
 
 ## A path of labels written by hand carries nothing
 
-A path is one action on each router it crosses, and a missing one drops the packets with nothing said: the first router's `add_static_route` with its `label`, then on each router after it a `mpls_add_label_swap` whose `label` is the one the router before hands on. The last entry of a path leaves `out_label` out, so the packet reaches the router of the destination as plain IP. The Label table of each node says what it does with each label, and the gateway of every step is the next router's address on the link between the two. The way back is a path of its own. On a VyOS, an OpenWrt or a Linux router there are no labels by hand, so a path cannot cross one: it can end at one, with the label taken off before it.
+A path is one action on each router it crosses, and a missing one drops the packets with nothing said: the first router's `add_static_route` with its `labels`, then on each router after it a `mpls_add_label_swap` whose `label` is the one the router before hands on. The last entry of a path leaves `out_label` out, so the packet reaches the router of the destination as plain IP. The Label table of each node says what it does with each label, and the gateway of every step is the next router's address on the link between the two. The way back is a path of its own. On a VyOS, an OpenWrt or a Linux router there are no labels by hand, so a path cannot cross one: it can end at one, with the label taken off before it.
 
 Labels by hand share the node's label table with what a protocol writes there. Pick them away from the ones a protocol uses, between 1000 and 9999 for instance.
+
+## A route with more than one label does not get there
+
+On an FRR router `labels` takes several, to send traffic through a router that is no neighbor: where segment routing runs, a router's label is its block's first plus its index, and the route lists the ones to go through, the last being the router the traffic is for. The first label is the outermost, the one the gateway reads, and each one after it is read by the router the label before led to. In the other order the packets are lost. A freeRtr router keeps one label on a route and refuses more, and a VyOS, an OpenWrt or a Linux router writes none.
+
+Every label is four bytes more on the links of the core. The links toward the hosts declare a lower `mtu` in the topology to leave room for them.
 
 ## An action fails with "ospfd is not running"
 

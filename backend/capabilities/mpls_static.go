@@ -10,12 +10,14 @@ import (
 )
 
 // StaticLabelCapable is a node whose MPLS labels can be written by hand,
-// with no protocol handing them out. A static route puts a label on what it
-// carries, which add_static_route does when it is given one, and an entry
+// with no protocol handing them out. A static route puts labels on what it
+// carries, which add_static_route does when it is given any, and an entry
 // here takes a label in and hands the packet on with another, or with none.
-// A path is those written one router after the other.
+// A path is those written one router after the other. A route with more
+// than one label names the routers on its way, the outermost the first to
+// be read: not every router writes more than one.
 type StaticLabelCapable interface {
-	AddLabelledStaticRoute(dstCIDR, via, dev string, distance, label int) [][]string
+	AddLabelledStaticRoute(dstCIDR, via, dev string, distance int, labels []int) [][]string
 	MPLSAddLabelSwap(s LabelSwap) [][]string
 	MPLSRemoveLabelSwap(label int) [][]string
 }
@@ -35,6 +37,9 @@ const (
 	MaxLabel = 1048575
 )
 
+// MaxRouteLabels is how many labels a route may put on a packet.
+const MaxRouteLabels = 8
+
 // LabelPop is the label that asks the next router for none, which is how a
 // router shows an entry that takes the label off.
 const LabelPop = 3
@@ -46,19 +51,24 @@ func labelInRange(actionType, field string, label int) error {
 	return nil
 }
 
-// labelledRoute checks what a static route needs to carry a label.
+// labelledRoute checks what a static route needs to carry labels.
 func labelledRoute(a types.ActionEntry) error {
-	if err := labelInRange(a.Type, "label", a.Label); err != nil {
-		return err
+	if len(a.Labels) > MaxRouteLabels {
+		return fmt.Errorf("%s: a route carries up to %d labels, got %d", a.Type, MaxRouteLabels, len(a.Labels))
+	}
+	for _, label := range a.Labels {
+		if err := labelInRange(a.Type, "labels", label); err != nil {
+			return err
+		}
 	}
 	if ip, _, err := net.ParseCIDR(a.DstCIDR); err != nil || ip.To4() == nil {
-		return fmt.Errorf("%s: a label goes on a route to an IPv4 prefix, got %q", a.Type, a.DstCIDR)
+		return fmt.Errorf("%s: labels go on a route to an IPv4 prefix, got %q", a.Type, a.DstCIDR)
 	}
 	if ip := net.ParseIP(a.Gateway); ip == nil || ip.To4() == nil {
-		return fmt.Errorf("%s: a route with a label goes through an IPv4 gateway, got %q", a.Type, a.Gateway)
+		return fmt.Errorf("%s: a route with labels goes through an IPv4 gateway, got %q", a.Type, a.Gateway)
 	}
 	if a.BFD {
-		return fmt.Errorf("%s: a route with a label is not watched with bfd", a.Type)
+		return fmt.Errorf("%s: a route with labels is not watched with bfd", a.Type)
 	}
 	return nil
 }

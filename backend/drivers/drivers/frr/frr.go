@@ -153,7 +153,7 @@ func frrDaemonFor(capability string, a types.ActionEntry) string {
 
 func (FRRRouterDriver) CapabilityPrecondition(capability string, a types.ActionEntry) ([]string, string, bool) {
 	// A label, in an entry or on a route, needs MPLS in the kernel.
-	if capability == "StaticLabelCapable" || (a.Type == "add_static_route" && a.Label != 0) {
+	if capability == "StaticLabelCapable" || (a.Type == "add_static_route" && len(a.Labels) > 0) {
 		return frrMPLSReady, "", true
 	}
 	daemon := frrDaemonFor(capability, a)
@@ -388,10 +388,14 @@ func (FRRRouterDriver) AttachInterface(iface string) [][]string {
 	return [][]string{{"sh", "-c", `[ "$(cat /proc/sys/net/mpls/platform_labels 2>/dev/null || echo 0)" -ge 1048575 ] || exit 0; echo 1 > /proc/sys/net/mpls/conf/` + iface + `/input`}}
 }
 
-// The label is one more word of the route's line, sent again to change it,
-// and the line without it takes it off.
-func (FRRRouterDriver) AddLabelledStaticRoute(dstCIDR, via, dev string, distance, label int) [][]string {
-	line := frrRouteLine(dstCIDR, frrHop(via, dev), distance) + " label " + strconv.Itoa(label)
+// The labels are one more word of the route's line, the outermost first,
+// sent again to change them, and the line without them takes them off.
+func (FRRRouterDriver) AddLabelledStaticRoute(dstCIDR, via, dev string, distance int, labels []int) [][]string {
+	stack := make([]string, len(labels))
+	for i, label := range labels {
+		stack[i] = strconv.Itoa(label)
+	}
+	line := frrRouteLine(dstCIDR, frrHop(via, dev), distance) + " label " + strings.Join(stack, "/")
 	return append([][]string{{"sh", "-c", frrMPLSOn}}, frrStaticRoute(dstCIDR, via, dev, line)...)
 }
 

@@ -294,12 +294,19 @@ definitions:
         example: 3
         type: integer
       label:
-        description: |-
-          MPLS: the label a route puts on what it carries, or the one an entry
-          takes in, and the label that entry hands it on with, none to take it
-          off. DstCIDR and Gateway are shared.
         example: 2003
         type: integer
+      labels:
+        description: |-
+          MPLS: the labels a route puts on what it carries, the outermost first,
+          the label an entry takes in and the one it hands it on with, none to
+          take it off. DstCIDR and Gateway are shared.
+        example:
+        - 16005
+        - 16004
+        items:
+          type: integer
+        type: array
       last_label:
         example: 23999
         type: integer

@@ -246,11 +246,12 @@ type ActionEntry struct {
 	MTU    int    `json:"mtu,omitempty" example:"1426"`
 	VNI    int    `json:"vni,omitempty" example:"10"`
 
-	// MPLS: the label a route puts on what it carries, or the one an entry
-	// takes in, and the label that entry hands it on with, none to take it
-	// off. DstCIDR and Gateway are shared.
-	Label    int `json:"label,omitempty" example:"2003"`
-	OutLabel int `json:"out_label,omitempty" example:"2004"`
+	// MPLS: the labels a route puts on what it carries, the outermost first,
+	// the label an entry takes in and the one it hands it on with, none to
+	// take it off. DstCIDR and Gateway are shared.
+	Labels   []int `json:"labels,omitempty" example:"16005,16004"`
+	Label    int   `json:"label,omitempty" example:"2003"`
+	OutLabel int   `json:"out_label,omitempty" example:"2004"`
 
 	// Segment routing: the block of labels a router keeps for it, 16000 to
 	// 23999 when none is given, and the number its own address has in it.
