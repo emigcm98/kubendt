@@ -21,6 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - FRR routers start `ldpd`. A lab deployed before has to be deployed again to use LDP.
 - Every example's README says what it needs: pods, memory and CPU, images, licences and what it asks of the cluster.
 
+### Fixed
+
+- A request sent the instant a deploy answers is no longer refused with a 409 by the recovery of recreated pods.
+
 ## [1.20.0] - 2026-12-21
 
 ### Added
