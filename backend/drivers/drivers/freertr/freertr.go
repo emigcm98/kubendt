@@ -698,6 +698,9 @@ func freertrRefusal(a types.ActionEntry) error {
 	if a.Type == "set_dns" && len(a.DNSSearch) > 1 {
 		return fmt.Errorf("freeRtr keeps one search domain and %d were given", len(a.DNSSearch))
 	}
+	if a.Type == "add_static_route" && len(a.Labels) > 1 {
+		return fmt.Errorf("%s: freeRtr puts one label on a route and %d were given", a.Type, len(a.Labels))
+	}
 	if err := freertrOSPF2.refusal(a); err != nil {
 		return err
 	}
@@ -774,17 +777,18 @@ func freertrFromConfig(cfg freertrConfig, a types.ActionEntry) ([][]string, erro
 		lines = append(lines, freertrISISBack(block, lines)...)
 		return freertrIn(a.Iface, lines...), nil
 	case "add_static_route":
-		want := freertrLabelledRoute(a.DstCIDR, a.Gateway, a.Device, a.Distance, a.Label)
+		label := freertrRouteLabel(a.Labels)
+		want := freertrLabelledRoute(a.DstCIDR, a.Gateway, a.Device, a.Distance, label)
 		var rows [][]string
 		// A route with a label needs the links to take labelled packets back.
-		if a.Label != 0 {
+		if label != 0 {
 			rows = cfg.mplsOn()
 		}
 		there := false
 		for _, r := range cfg.routesLike(a.DstCIDR, a.Gateway, a.Device) {
 			if r.id == freertrRouteID(a.Gateway, a.Device) && r.distance == max(a.Distance, 1) {
 				// The line sent again changes its label, or takes it off.
-				there = r.label == a.Label
+				there = r.label == label
 				continue
 			}
 			rows = append(rows, []string{"no " + r.line})

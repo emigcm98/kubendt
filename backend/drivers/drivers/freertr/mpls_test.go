@@ -59,13 +59,13 @@ func TestFreeRtrLabelsByHandFromItsConfig(t *testing.T) {
 		"one that is not there": {
 			types.ActionEntry{Type: "mpls_remove_label_swap", Label: 7777}, "", ""},
 		"a route with a label": {
-			types.ActionEntry{Type: "add_static_route", DstCIDR: "10.0.0.8/32", Gateway: "10.0.2.2", Label: 5003},
+			types.ActionEntry{Type: "add_static_route", DstCIDR: "10.0.0.8/32", Gateway: "10.0.2.2", Labels: []int{5003}},
 			on + " ; ipv4 route v1 10.0.0.8 255.255.255.255 10.0.2.2 " + id("10.0.2.2") + " mplsval 5003", ""},
 		"the route it has, another label": {
-			types.ActionEntry{Type: "add_static_route", DstCIDR: "10.0.0.9/32", Gateway: "10.0.1.2", Label: 4009},
+			types.ActionEntry{Type: "add_static_route", DstCIDR: "10.0.0.9/32", Gateway: "10.0.1.2", Labels: []int{4009}},
 			on + " ; ipv4 route v1 10.0.0.9 255.255.255.255 10.0.1.2 id 807089473 mplsval 4009", ""},
 		"the route it has, the same label: only the link": {
-			types.ActionEntry{Type: "add_static_route", DstCIDR: "10.0.0.9/32", Gateway: "10.0.1.2", Label: 4003}, on, ""},
+			types.ActionEntry{Type: "add_static_route", DstCIDR: "10.0.0.9/32", Gateway: "10.0.1.2", Labels: []int{4003}}, on, ""},
 		"the route it has with no label: the label goes, the links stay": {
 			types.ActionEntry{Type: "add_static_route", DstCIDR: "10.0.0.9/32", Gateway: "10.0.1.2"}, "ipv4 route v1 10.0.0.9 255.255.255.255 10.0.1.2 id 807089473", ""},
 		"the route removed, label and all": {
@@ -117,13 +117,30 @@ func TestFreeRtrLabelTable(t *testing.T) {
 	}
 }
 
+// The router keeps one label on a route whatever is typed, so a route with
+// more is refused before anything is read.
+func TestFreeRtrRouteTakesOneLabel(t *testing.T) {
+	d := NewFreeRtrRouterDriver()
+	two := types.ActionEntry{Type: "add_static_route", DstCIDR: "10.0.2.0/24", Gateway: "10.0.1.2", Labels: []int{16005, 16004}}
+	if !d.ReadsNode(two) {
+		t.Fatal("a static route is built from the node")
+	}
+	if err := freertrRefusal(two); err == nil || !strings.Contains(err.Error(), "freeRtr puts one label on a route and 2 were given") {
+		t.Errorf("two labels: %v", err)
+	}
+	two.Labels = two.Labels[:1]
+	if err := freertrRefusal(two); err != nil {
+		t.Errorf("one label: %v", err)
+	}
+}
+
 func TestFreeRtrLabelsPlanned(t *testing.T) {
 	d := NewFreeRtrRouterDriver()
 	got := d.MPLSAddLabelSwap(capabilities.LabelSwap{Label: 2003, Gateway: "10.0.0.2"})
 	if len(got) != 2 || got[1][0] != "mpls route 2003 ethernet1 10.0.0.2 3" {
 		t.Errorf("an entry planned without the node: %v", got)
 	}
-	if got := d.AddLabelledStaticRoute("10.0.0.4/32", "10.0.0.2", "", 0, 2003); len(got) != 1 || !strings.HasSuffix(got[0][0], " mplsval 2003") {
+	if got := d.AddLabelledStaticRoute("10.0.0.4/32", "10.0.0.2", "", 0, []int{2003}); len(got) != 1 || !strings.HasSuffix(got[0][0], " mplsval 2003") {
 		t.Errorf("a route with a label, planned: %v", got)
 	}
 }

@@ -40,10 +40,11 @@ func TestLabelSwapChecks(t *testing.T) {
 	}
 }
 
-// A label on a static route is the first step of a path written by hand,
-// over IPv4 and with no bfd beside it.
+// Labels on a static route make it the first step of a path written by
+// hand, over IPv4 and with no bfd beside it. More than one names the
+// routers on the way, the outermost first.
 func TestLabelledRouteChecks(t *testing.T) {
-	ok := types.ActionEntry{Type: "add_static_route", DstCIDR: "10.0.0.4/32", Gateway: "10.0.0.2", Label: 2003}
+	ok := types.ActionEntry{Type: "add_static_route", DstCIDR: "10.0.0.4/32", Gateway: "10.0.0.2", Labels: []int{2003}}
 	with := func(change func(*types.ActionEntry)) types.ActionEntry {
 		a := ok
 		change(&a)
@@ -55,7 +56,11 @@ func TestLabelledRouteChecks(t *testing.T) {
 	}{
 		"a loopback with a label":  {ok, ""},
 		"a network with one":       {with(func(a *types.ActionEntry) { a.DstCIDR = "10.9.0.0/16" }), ""},
-		"a reserved label":         {with(func(a *types.ActionEntry) { a.Label = 15 }), "between 16 and 1048575"},
+		"two labels":               {with(func(a *types.ActionEntry) { a.Labels = []int{16005, 16004} }), ""},
+		"as many as a route takes": {with(func(a *types.ActionEntry) { a.Labels = []int{16, 17, 18, 19, 20, 21, 22, 23} }), ""},
+		"one more than that":       {with(func(a *types.ActionEntry) { a.Labels = []int{16, 17, 18, 19, 20, 21, 22, 23, 24} }), "a route carries up to 8 labels, got 9"},
+		"a reserved label":         {with(func(a *types.ActionEntry) { a.Labels = []int{15} }), "labels is a label between 16 and 1048575"},
+		"a reserved one under it":  {with(func(a *types.ActionEntry) { a.Labels = []int{16005, 3} }), "labels is a label between 16 and 1048575"},
 		"an IPv6 destination":      {with(func(a *types.ActionEntry) { a.DstCIDR = "fd00::4/128" }), "an IPv4 prefix"},
 		"an IPv6 gateway":          {with(func(a *types.ActionEntry) { a.Gateway = "fd00::2" }), "an IPv4 gateway"},
 		"bfd watching the gateway": {with(func(a *types.ActionEntry) { a.BFD = true }), "not watched with bfd"},
