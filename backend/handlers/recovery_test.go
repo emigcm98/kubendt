@@ -1,7 +1,11 @@
 package handlers
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,11 +17,15 @@ import (
 	"kubendt/drivers/drivers/p4bmv2"
 	"kubendt/drivers/drivers/vyos"
 	"kubendt/helpers"
+	"kubendt/kubeclient"
 	"kubendt/types"
 
+	coordinationv1 "k8s.io/api/coordination/v1"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8stypes "k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 )
 
 func recoveryPod(name, stamp string, ready bool) *v1.Pod {
@@ -237,6 +245,84 @@ func TestRecoveryInterfacesMode(t *testing.T) {
 		t.Setenv(RecoveryInterfacesEnv, value)
 		if got := recoveryInterfaces(); got != want {
 			t.Errorf("%q: got %q, want %q", value, got, want)
+		}
+	}
+}
+
+// A deploy stamps its pods and then lets go of the lock, and a sweep that read
+// them a moment before still has them as tasks. The API here is that moment:
+// the pod reads as stamped once the lock has been seen free. None of it may
+// take the lock or a claim, the request that follows the deploy would be
+// refused for nothing.
+func TestRecoveryLeavesAPodStampedSinceAlone(t *testing.T) {
+	pod := recoveryPod("a-0", "", true)
+	pod.TypeMeta = metav1.TypeMeta{Kind: "Pod", APIVersion: "v1"}
+	var mu sync.Mutex
+	var writes []string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method != http.MethodGet:
+			writes = append(writes, r.Method+" "+r.URL.Path)
+			w.WriteHeader(http.StatusForbidden)
+		case strings.HasSuffix(r.URL.Path, "/pods/a-0"):
+			_ = json.NewEncoder(w).Encode(pod)
+		case strings.HasSuffix(r.URL.Path, "/leases"):
+			_ = json.NewEncoder(w).Encode(coordinationv1.LeaseList{TypeMeta: metav1.TypeMeta{Kind: "LeaseList", APIVersion: "coordination.k8s.io/v1"}})
+		default:
+			// The lock, gone: the deploy has ended and its pods are stamped.
+			pod.Annotations = map[string]string{helpers.PodStampAnnotation: "0"}
+			http.NotFound(w, r)
+		}
+	}))
+	defer api.Close()
+	cs, err := kubernetes.NewForConfig(&rest.Config{Host: api.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := kubeclient.Clientset
+	kubeclient.Clientset = cs
+	t.Cleanup(func() { kubeclient.Clientset = prev })
+
+	w := newRecoveryWatcher()
+	w.work(t.Context(), "lab", []recoveryTask{{Pod: "a-0", UID: pod.UID, Kind: recoveryRecover}})
+	mu.Lock()
+	defer mu.Unlock()
+	if len(writes) > 0 {
+		t.Errorf("a pod with nothing to recover was locked or claimed: %v", writes)
+	}
+}
+
+func TestRecoveryTaskStands(t *testing.T) {
+	task := func(pod *v1.Pod, kind string) recoveryTask {
+		return recoveryTask{Pod: pod.Name, UID: pod.UID, Kind: kind}
+	}
+	gone := recoveryPod("gone-0", "", true)
+	gone.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+	another := recoveryPod("new-0", "", true)
+	another.UID = "another"
+	cases := []struct {
+		name string
+		pod  *v1.Pod
+		task recoveryTask
+		want bool
+	}{
+		{"recreated and Ready", recoveryPod("new-0", "", true), task(recoveryPod("new-0", "", true), recoveryRecover), true},
+		{"recreated, not Ready yet", recoveryPod("new-0", "", false), task(recoveryPod("new-0", "", false), recoveryRecover), false},
+		{"stamped since the sweep", recoveryPod("new-0", "0", true), task(recoveryPod("new-0", "", true), recoveryRecover), false},
+		{"restarted in place", recoveryPodAt("up-0", "0", true, 1), task(recoveryPodAt("up-0", "0", true, 1), recoveryRestarted), true},
+		{"an interface made anew", recoveryPod("up-0", "0", true), task(recoveryPod("up-0", "0", true), recoveryRewired), true},
+		{"left half configured", recoveryPod("half-0", helpers.PodStampApplying, true), task(recoveryPod("half-0", "", true), recoveryRecreate), true},
+		{"given up on", recoveryPod("bad-0", helpers.PodStampFailed, true), task(recoveryPod("bad-0", "", true), recoveryRecover), false},
+		{"being deleted", gone, task(gone, recoveryRecover), false},
+		{"another pod under the name", another, task(recoveryPod("new-0", "", true), recoveryRecover), false},
+		{"not there", nil, recoveryTask{Pod: "new-0", UID: "uid-new-0", Kind: recoveryRecover}, false},
+	}
+	for _, c := range cases {
+		if got := c.task.stands(c.pod); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
 	}
 }

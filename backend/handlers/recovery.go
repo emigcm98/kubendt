@@ -342,13 +342,20 @@ func (w *recoveryWatcher) work(ctx context.Context, namespace string, tasks []re
 	w.slots <- struct{}{}
 	defer func() { <-w.slots }()
 
+	// The sweep read a cache, and an operation stamps its pods before it lets
+	// go of the lock. So the lock is seen free first and the pods read after:
+	// one stamped by then takes no lock or claim of ours, which would refuse
+	// whatever comes right after that operation.
+	if lock, err := helpers.GetNamespaceOperationLock(namespace); err != nil || lock != nil {
+		return
+	}
 	claims, err := helpers.PodClaims(namespace)
 	if err != nil {
 		return
 	}
 	var free []recoveryTask
 	for _, t := range tasks {
-		if claims[t.Pod] == nil {
+		if claims[t.Pod] == nil && t.stands(livePod(namespace, t.Pod)) {
 			free = append(free, t)
 		}
 	}
@@ -372,7 +379,36 @@ func (w *recoveryWatcher) work(ctx context.Context, namespace string, tasks []re
 	}
 }
 
+// stands says whether a task still holds for the pod as it is now.
+func (t recoveryTask) stands(pod *v1.Pod) bool {
+	if pod == nil || pod.UID != t.UID || pod.DeletionTimestamp != nil {
+		return false
+	}
+	switch state, restarts := helpers.StampOf(pod); state {
+	case "":
+		return podIsReady(pod)
+	case helpers.PodStampApplied:
+		return t.Kind == recoveryRewired || restarts != helpers.MainRestarts(pod)
+	default:
+		return state == helpers.PodStampApplying
+	}
+}
+
+// livePod reads a pod from the API server, nil when it cannot.
+func livePod(namespace, name string) *v1.Pod {
+	pod, err := kubeclient.Clientset.CoreV1().Pods(namespace).Get(context.TODO(), name, metav1.GetOptions{})
+	if err != nil {
+		return nil
+	}
+	return pod
+}
+
 func (w *recoveryWatcher) workOne(namespace string, t recoveryTask, cluster MeshnetStatus, daemons map[string]string) {
+	// The tasks before this one took their time: asked again, a claim for
+	// nothing would refuse a configure.
+	if !t.stands(livePod(namespace, t.Pod)) {
+		return
+	}
 	if _, claimed, err := helpers.AcquirePodClaim(namespace, t.Pod, "recovery"); err != nil || !claimed {
 		return
 	}
@@ -381,9 +417,9 @@ func (w *recoveryWatcher) workOne(namespace string, t recoveryTask, cluster Mesh
 			applog.Warnf("Recovery: could not release the claim on %s/%s: %v", namespace, t.Pod, err)
 		}
 	}()
-	// The sweep read a cache: the pod as it is now decides.
-	pod, err := kubeclient.Clientset.CoreV1().Pods(namespace).Get(context.TODO(), t.Pod, metav1.GetOptions{})
-	if err != nil || pod.UID != t.UID || pod.DeletionTimestamp != nil {
+	// And once more under the claim, a Restart may have held it meanwhile.
+	pod := livePod(namespace, t.Pod)
+	if !t.stands(pod) {
 		return
 	}
 	id := helpers.IdentifyPod(namespace, t.Pod)
