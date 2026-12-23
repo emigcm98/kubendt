@@ -199,7 +199,7 @@ The full technical details were moved out of this top-level README to keep first
 
 ## Use Cases & Examples
 
-KubeNDT ships **12 reference deployments** in `deploy/examples/`, numbered in the order worth trying them. Each one has a README with the steps and the checks, and the regression in [experiments/](experiments/) runs them all end to end, with a restart in each to exercise the replay.
+KubeNDT ships **13 reference deployments** in `deploy/examples/`, numbered in the order worth trying them. Each one has a README with the steps and the checks, and the regression in [experiments/](experiments/) runs them all end to end, with a restart in each to exercise the replay.
 
 | Example | Guide | What it exercises | Needs beyond the cluster | Complexity |
 | --- | --- | --- | --- | --- |
@@ -215,6 +215,7 @@ KubeNDT ships **12 reference deployments** in `deploy/examples/`, numbered in th
 | [10-test-layer2-sdn](deploy/examples/10-test-layer2-sdn/) | [10-README](deploy/examples/10-test-layer2-sdn/README.md) | One site at layer 2: VLANs across OVS and Linux switches in a triangle, classic spanning tree with a chosen root, a router on a stick and an SVI, then the OVS pair handed to a Faucet controller with its VLANs from a YAML and an ACL applied live | Nothing | ⭐⭐⭐ |
 | [11-test-p4](deploy/examples/11-test-p4/) | [11-README](deploy/examples/11-test-p4/README.md) | Three P4 switches (BMv2) in a triangle running the tutorials' `basic.p4` with the entries from files, a path changed by one entry, then one switch swapped live to an ECMP program that spreads flows over its two uplinks, multicast groups forming a tree over the triangle, and a program that resolves the hosts by ARP itself | Nothing | ⭐⭐⭐ |
 | [12-test-openwrt-home-office](deploy/examples/12-test-openwrt-home-office/) | [12-README](deploy/examples/12-test-openwrt-home-office/README.md) | Working from home: two homes behind OpenWrt routers whose PCs join the office's WireGuard VPN, an office router with three VLANs, a public web in a DMZ and an internal one, DHCP and DNS on every site, and a firewall that lets the user into the staff network and the administrator into management too | Internet access from the pods, the `wireguard` kernel module | ⭐⭐⭐ |
+| [13-test-mpls-core](deploy/examples/13-test-mpls-core/) | [13-README](deploy/examples/13-test-mpls-core/README.md) | A provider's core that knows no customer network: two sites told over BGP between the edges cross four FRR routers and a freeRtr by label, first with a path written by hand, then with LDP, then with segment routing over IS-IS, and last through a router of choice with a route of two labels | The `mpls_router` and `mpls_iptunnel` kernel modules | ⭐⭐⭐ |
 
 The VyOS image is built once with `build-vyos-qcow2.sh` and imported on the workers, see [deploy/custom_images/qemu/vyos-router/](deploy/custom_images/qemu/vyos-router/); the EXOS switch image the same way with `build-exos-qcow2.sh`, see [deploy/custom_images/qemu/exos-switch/](deploy/custom_images/qemu/exos-switch/). The external uplink is a second interface of a pod on the host network the workers hang from. The examples label it "External Network" and their READMEs say which steps need it.
 

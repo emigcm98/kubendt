@@ -1,0 +1,84 @@
+{
+  "targets": [
+    {
+      "pod": "pe1-0",
+      "actions": [
+        {
+          "type": "ldp_remove_router"
+        },
+        {
+          "type": "isis_set_segment_routing"
+        },
+        {
+          "type": "isis_set_node_index",
+          "cidr": "10.255.0.1/32",
+          "index": 1
+        }
+      ]
+    },
+    {
+      "pod": "p1-0",
+      "actions": [
+        {
+          "type": "ldp_remove_router"
+        },
+        {
+          "type": "isis_set_segment_routing"
+        },
+        {
+          "type": "isis_set_node_index",
+          "cidr": "10.255.0.2/32",
+          "index": 2
+        }
+      ]
+    },
+    {
+      "pod": "p2-0",
+      "actions": [
+        {
+          "type": "ldp_remove_router"
+        },
+        {
+          "type": "isis_set_segment_routing"
+        },
+        {
+          "type": "isis_set_node_index",
+          "cidr": "10.255.0.3/32",
+          "index": 3
+        }
+      ]
+    },
+    {
+      "pod": "pe2-0",
+      "actions": [
+        {
+          "type": "ldp_remove_router"
+        },
+        {
+          "type": "isis_set_segment_routing"
+        },
+        {
+          "type": "isis_set_node_index",
+          "cidr": "10.255.0.4/32",
+          "index": 4
+        }
+      ]
+    },
+    {
+      "pod": "p3-0",
+      "actions": [
+        {
+          "type": "ldp_remove_router"
+        },
+        {
+          "type": "isis_set_segment_routing"
+        },
+        {
+          "type": "isis_set_node_index",
+          "cidr": "10.255.0.5/32",
+          "index": 5
+        }
+      ]
+    }
+  ]
+}
