@@ -689,7 +689,7 @@ func (FreeRtrRouterDriver) ReadsNode(a types.ActionEntry) bool {
 	case "set_dns":
 		return len(a.DNSSearch) > 1
 	}
-	return freertrOSPF2.reads(a) || freertrOSPF3.reads(a) || freertrISISReads(a) || freertrVRRPReads(a) || freertrBFDReads(a) || freertrRIPReads(a) || freertrMPLSReads(a) || freertrLDPReads(a)
+	return freertrOSPF2.reads(a) || freertrOSPF3.reads(a) || freertrISISReads(a) || freertrVRRPReads(a) || freertrBFDReads(a) || freertrRIPReads(a) || freertrMPLSReads(a) || freertrLDPReads(a) || freertrSRReads(a)
 }
 
 // freertrRefusal is why freeRtr cannot do what an action asks whatever it
@@ -735,6 +735,9 @@ func freertrFromConfig(cfg freertrConfig, a types.ActionEntry) ([][]string, erro
 		if _, its := ospf.kind(a); its {
 			return ospf.fromConfig(cfg, a)
 		}
+	}
+	if freertrSRReads(a) {
+		return freertrSRFromConfig(cfg, a)
 	}
 	if strings.HasPrefix(a.Type, "isis_") {
 		return freertrISISFromConfig(cfg, a)

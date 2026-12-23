@@ -173,11 +173,25 @@ freeRtr runs LDP by interface and has no id for the router as a whole, so `ldp_s
 
 Segment routing gives a label to each address that has an index and to nothing else, so the hosts' networks cross as plain IP, and so does what goes to a loopback with no index. Read **Segment routing nodes** on a router of the path: it lists every router that runs it with its block and, for each address it gave one, the index and the label that makes. A router missing from it has no `isis_set_segment_routing`, and one listed with no index has no `isis_set_node_index`. The **Label table** of each router then holds an entry from `sr (is-is)` for every other, `installed`.
 
+Segment routing has to run on every router between the two. One that runs it and whose next router does not has no way on for the label, and drops what comes in with it.
+
 An index is a number under the size of the block, and a router refuses any other in its own words. Leave the block out and every router keeps 16000 to 23999. A router with a block of its own still works, its neighbors use its labels, but the label for a loopback is then not the same on the whole path.
 
 A VyOS router runs segment routing from the first of the two actions it is given, an FRR router from `isis_set_segment_routing`. A router that left IS-IS stays in the list until what it told the others ages out, some twenty minutes.
 
 LDP and segment routing are two ways to give the same loopbacks a label. Run one of them in a core.
+
+## Segment routing on a freeRtr router
+
+freeRtr keeps an index only while segment routing runs, so `isis_set_node_index` is refused there until `isis_set_segment_routing` has been sent, where an FRR or a VyOS router takes them in either order. The index goes on the interface whose own address is the one given, which has to be in IS-IS, and one that does not fit the block is refused by KubeNDT, since the router would take it and announce it.
+
+The index is the interface's on freeRtr. When the loopback's address changes it goes with the new one, where an FRR or a VyOS router keeps it on the address it was given for.
+
+**Segment routing nodes** on a freeRtr router shows its own block and, for every other router, the index and the label it sends with. It does not tell another router's block, nor list one that runs segment routing with no index.
+
+A freeRtr router does not always keep its block where it is asked. It picks the labels it needs for itself anywhere, and when one of them is inside the block asked, about one start in ten, it keeps a block of that size somewhere else and says nothing, its own configuration still naming the one asked. **Segment routing nodes** shows the block it really keeps, on the router and on its neighbors. Packets still cross, each neighbor using the block it was told, but the label for a router is then not the same on the whole path. Restart the node to have it pick again.
+
+After segment routing stops on a freeRtr router, its **Label table** may keep one entry toward each neighbor, which freeRtr made for the adjacency, until the router restarts. No link takes labelled packets by then.
 
 ## A path of labels written by hand carries nothing
 

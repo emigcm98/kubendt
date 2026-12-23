@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - MPLS with LDP on FRR and VyOS routers: `ldp_set_router` and `ldp_add_interface`, with the sessions and the labels learned as reads.
 - LDP on freeRtr routers, by interface with `ldp_add_interface`, and its two reads.
 - Segment routing over IS-IS on FRR and VyOS routers: `isis_set_segment_routing` and `isis_set_node_index`, with the nodes and their indexes as a read.
+- Segment routing over IS-IS on freeRtr routers, with the same two actions and read.
 
 ### Changed
 
