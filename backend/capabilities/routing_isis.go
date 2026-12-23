@@ -125,7 +125,7 @@ func init() {
 				}
 				return c.ISISSetRouter(net, level), nil
 			}},
-		actions.Action[ISISCapable]{Type: "isis_remove_router", Label: "Stop IS-IS", State: "isis_router", Clears: true, ClearsAlso: append([]string{"isis_interface", "isis_redistribute", "isis_originate_default", "isis_overload", "isis_area_auth"}, onInterface...),
+		actions.Action[ISISCapable]{Type: "isis_remove_router", Label: "Stop IS-IS", State: "isis_router", Clears: true, ClearsAlso: append([]string{"isis_interface", "isis_redistribute", "isis_originate_default", "isis_overload", "isis_area_auth", "isis_segment_routing", "isis_node_index"}, onInterface...),
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) { return c.ISISRemoveRouter(), nil }},
 		actions.Action[ISISCapable]{Type: "isis_add_interface", Label: "Add interface", Params: actions.P(actions.Iface, actions.Level, actions.AddressFamily), State: "isis_interface", Key: keyIface, KeepsPlace: true,
 			Run: func(c ISISCapable, a types.ActionEntry) ([][]string, error) {

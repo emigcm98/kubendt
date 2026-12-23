@@ -169,6 +169,16 @@ LDP gives labels to the routers' loopbacks and to nothing else, so the hosts' ne
 
 freeRtr runs LDP by interface and has no id for the router as a whole, so `ldp_set_router` is declined there and `ldp_add_interface` on each link is all it takes. Each link speaks from its own address: an FRR or a VyOS neighbor lists a freeRtr router under the address of its end of the link, and the freeRtr lists them under their ids. freeRtr can be told another interface to speak from, but an FRR or a VyOS neighbor refuses the session it opens then.
 
+## One loopback does not reach another across routers that run segment routing
+
+Segment routing gives a label to each address that has an index and to nothing else, so the hosts' networks cross as plain IP, and so does what goes to a loopback with no index. Read **Segment routing nodes** on a router of the path: it lists every router that runs it with its block and, for each address it gave one, the index and the label that makes. A router missing from it has no `isis_set_segment_routing`, and one listed with no index has no `isis_set_node_index`. The **Label table** of each router then holds an entry from `sr (is-is)` for every other, `installed`.
+
+An index is a number under the size of the block, and a router refuses any other in its own words. Leave the block out and every router keeps 16000 to 23999. A router with a block of its own still works, its neighbors use its labels, but the label for a loopback is then not the same on the whole path.
+
+A VyOS router runs segment routing from the first of the two actions it is given, an FRR router from `isis_set_segment_routing`. A router that left IS-IS stays in the list until what it told the others ages out, some twenty minutes.
+
+LDP and segment routing are two ways to give the same loopbacks a label. Run one of them in a core.
+
 ## A path of labels written by hand carries nothing
 
 A path is one action on each router it crosses, and a missing one drops the packets with nothing said: the first router's `add_static_route` with its `label`, then on each router after it a `mpls_add_label_swap` whose `label` is the one the router before hands on. The last entry of a path leaves `out_label` out, so the packet reaches the router of the destination as plain IP. The Label table of each node says what it does with each label, and the gateway of every step is the next router's address on the link between the two. The way back is a path of its own. On a VyOS, an OpenWrt or a Linux router there are no labels by hand, so a path cannot cross one: it can end at one, with the label taken off before it.

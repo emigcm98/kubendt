@@ -4360,6 +4360,11 @@ const docTemplate = `{
                     "type": "string",
                     "example": "faucet.yaml"
                 },
+                "first_label": {
+                    "description": "Segment routing: the block of labels a router keeps for it, 16000 to\n23999 when none is given, and the number its own address has in it.\nCIDR is shared.",
+                    "type": "integer",
+                    "example": 16000
+                },
                 "flow": {
                     "type": "string",
                     "example": "priority=100,in_port=1,actions=drop"
@@ -4409,6 +4414,10 @@ const docTemplate = `{
                     "type": "string",
                     "example": "eth1"
                 },
+                "index": {
+                    "type": "integer",
+                    "example": 1
+                },
                 "internalIP": {
                     "type": "string",
                     "example": "10.0.0.5"
@@ -4430,6 +4439,10 @@ const docTemplate = `{
                     "description": "MPLS: the label a route puts on what it carries, or the one an entry\ntakes in, and the label that entry hands it on with, none to take it\noff. DstCIDR and Gateway are shared.",
                     "type": "integer",
                     "example": 2003
+                },
+                "last_label": {
+                    "type": "integer",
+                    "example": 23999
                 },
                 "level": {
                     "type": "string",

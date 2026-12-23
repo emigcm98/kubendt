@@ -71,7 +71,7 @@ KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRI
 - **WireGuard**: tunnels that end on an OpenWrt router, an interface with its key and its peers, with what is behind each routed through it and the peers' handshakes and traffic as a read; a host joins as a client with its own tools
 - **GRE tunnels**: an interface between two routers across the networks in between, on FRR, Linux and VyOS routers, which static routes and routing protocols use like any other, with both ends on the same MTU
 - **VXLAN tunnels**: a LAN stretched between two routers across the networks in between, on FRR, Linux and VyOS routers, the tunnel a port of a bridge at each end
-- **MPLS**: labels handed out by LDP on FRR, VyOS and freeRtr routers, over the routes an interior protocol brought, or written by hand on FRR and freeRtr routers, with the label table, the LDP sessions and the labels learned as reads
+- **MPLS**: labels handed out by LDP on FRR, VyOS and freeRtr routers, over the routes an interior protocol brought, taken from each router's index with segment routing over IS-IS on FRR and VyOS routers, or written by hand on FRR and freeRtr routers, with the label table, the LDP sessions, the labels learned and the segment routing nodes as reads
 - **Network diagnostics**: Real-time interface status, IP address tracking, traffic analysis
 - **Live packet capture**: Wireshark-like per-interface capture streamed to the dashboard, with `.pcap` export, stopping by itself at a size cap so a capture left running cannot fill a worker
 - **Packet-path visualization**: run a traceroute from any node and watch the packet hop across the graph, with tunnel and drop/delivery detection and optional per-hop latency stats. Also available as a REST endpoint

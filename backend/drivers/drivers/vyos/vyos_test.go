@@ -534,8 +534,8 @@ func TestVyOSLDP(t *testing.T) {
 	}{
 		{"the id, which the sessions run from too", d.LDPSetRouter("10.0.255.1"), [][]string{{"set protocols mpls ldp router-id 10.0.255.1"}, {"set protocols mpls ldp discovery transport-ipv4-address 10.0.255.1"}}},
 		{"an interface, with MPLS on it", d.LDPAddInterface("eth2"), [][]string{{"set protocols mpls interface eth2"}, {"set protocols mpls ldp interface eth2"}}},
-		{"an interface out, and MPLS off it", d.LDPRemoveInterface("eth2"), [][]string{{"delete protocols mpls ldp interface eth2"}, {"delete protocols mpls interface eth2"}}},
-		{"all of it", d.LDPRemoveRouter(), [][]string{{"delete protocols mpls"}}},
+		{"an interface out", d.LDPRemoveInterface("eth2"), [][]string{{"delete protocols mpls ldp interface eth2"}}},
+		{"all of it", d.LDPRemoveRouter(), [][]string{{"delete protocols mpls ldp"}}},
 	}
 	for _, c := range cases {
 		if !reflect.DeepEqual(c.got, c.want) {
@@ -568,6 +568,94 @@ func TestVyOSLDP(t *testing.T) {
 	lines, kept = vyosForgetInterfaceLines(cfg, []string{"eth1"})
 	if !reflect.DeepEqual(lines, [][]string{{"delete protocols mpls interface eth1"}}) || !reflect.DeepEqual(kept, map[string][]string{"ldp": {"eth1"}}) {
 		t.Errorf("the only one: %v, kept %v", lines, kept)
+	}
+}
+
+func TestVyOSSegmentRouting(t *testing.T) {
+	var d VyOSRouterDriver
+	cases := []struct {
+		name      string
+		got, want [][]string
+	}{
+		{"the block", d.ISISSetSegmentRouting(16000, 23999), [][]string{{"set protocols isis segment-routing global-block low-label-value 16000"}, {"set protocols isis segment-routing global-block high-label-value 23999"}}},
+		{"all of it", d.ISISRemoveSegmentRouting(), [][]string{{"delete protocols isis segment-routing"}}},
+		{"an index, by its prefix", d.ISISSetNodeIndex("10.0.255.1/32", 1), [][]string{{"set protocols isis segment-routing prefix 10.0.255.1/32 index value 1"}}},
+		{"an index out", d.ISISRemoveNodeIndex("10.0.255.1/32"), [][]string{{"delete protocols isis segment-routing prefix 10.0.255.1/32"}}},
+	}
+	for _, c := range cases {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s:\n got  %q\n want %q", c.name, c.got, c.want)
+		}
+	}
+	// A link that comes to a running router: its NIC, then MPLS on it where
+	// segment routing runs and nothing where it does not.
+	got := d.AttachInterface("eth3")
+	if len(got) != 2 || !reflect.DeepEqual(got[0], []string{vyosHotplug, "add", "eth3"}) ||
+		!strings.HasPrefix(got[1][2], `vyos_api retrieve '{"op":"showConfig","path":["protocols","isis","segment-routing"]}' >/dev/null 2>&1 || exit 0; `) ||
+		!strings.Contains(got[1][2], `vyos_api configure '[{"op":"set","path":["protocols","mpls","interface","eth3"]}]'`) {
+		t.Errorf("a link that comes: %q", got)
+	}
+}
+
+// MPLS on the links is one list for LDP and segment routing: what each
+// action leaves of it, from the guest's config before the action.
+func TestVyOSMPLSLeftovers(t *testing.T) {
+	const links = `"interfaces":{"ethernet":{"eth0":{},"eth1":{},"eth2":{},"eth10":{}},"dummy":{"dum0":{}}}`
+	const block = `"global-block":{"low-label-value":"16000","high-label-value":"23999"}`
+	const index = `"prefix":{"10.0.255.1/32":{"index":{"value":"1"}}}`
+	const ldp = `"ldp":{"router-id":"10.0.255.1","interface":{"eth1":{}}}`
+	on := [][]string{{"set protocols mpls interface eth1"}, {"set protocols mpls interface eth2"}, {"set protocols mpls interface eth10"}}
+	for _, c := range []struct {
+		name string
+		cfg  string
+		a    types.ActionEntry
+		want [][]string
+	}{
+		{"segment routing starts: every link, eth0 and the loopbacks left out", `{` + links + `,"protocols":{"isis":{}}}`,
+			types.ActionEntry{Type: "isis_set_segment_routing"}, on},
+		{"an index ahead of the block starts it too", `{` + links + `,"protocols":{"isis":{}}}`,
+			types.ActionEntry{Type: "isis_set_node_index", CIDR: "10.0.255.1/32", Index: 1}, on},
+		{"beside LDP only the links it lacks", `{` + links + `,"protocols":{"isis":{},"mpls":{"interface":"eth1",` + ldp + `}}}`,
+			types.ActionEntry{Type: "isis_set_segment_routing"}, on[1:]},
+		{"set again, nothing", `{` + links + `,"protocols":{"isis":{"segment-routing":{` + block + `}},"mpls":{"interface":["eth1","eth2","eth10"]}}}`,
+			types.ActionEntry{Type: "isis_set_segment_routing"}, nil},
+		{"segment routing stops with nothing else: the whole node", `{` + links + `,"protocols":{"isis":{"segment-routing":{` + block + `}},"mpls":{"interface":["eth1","eth2","eth10"]}}}`,
+			types.ActionEntry{Type: "isis_remove_segment_routing"}, [][]string{{"delete protocols mpls"}}},
+		{"it stops beside LDP: LDP's interface stays", `{` + links + `,"protocols":{"isis":{"segment-routing":{` + block + `}},"mpls":{"interface":["eth1","eth2","eth10"],` + ldp + `}}}`,
+			types.ActionEntry{Type: "isis_remove_segment_routing"}, [][]string{{"delete protocols mpls interface eth2"}, {"delete protocols mpls interface eth10"}}},
+		{"IS-IS stops and takes it along", `{` + links + `,"protocols":{"isis":{"segment-routing":{` + block + `}},"mpls":{"interface":["eth1","eth2","eth10"]}}}`,
+			types.ActionEntry{Type: "isis_remove_router"}, [][]string{{"delete protocols mpls"}}},
+		{"IS-IS stops with no segment routing: LDP's MPLS is not its own", `{` + links + `,"protocols":{"isis":{},"mpls":{"interface":"eth1",` + ldp + `}}}`,
+			types.ActionEntry{Type: "isis_remove_router"}, nil},
+		{"an index out with the block set", `{` + links + `,"protocols":{"isis":{"segment-routing":{` + block + `,` + index + `}},"mpls":{"interface":["eth1","eth2","eth10"]}}}`,
+			types.ActionEntry{Type: "isis_remove_node_index", CIDR: "10.0.255.1"}, nil},
+		{"the only index of a router with no block: segment routing goes", `{` + links + `,"protocols":{"isis":{"segment-routing":{` + index + `}},"mpls":{"interface":["eth1","eth2","eth10"]}}}`,
+			types.ActionEntry{Type: "isis_remove_node_index", CIDR: "10.0.255.1"}, [][]string{{"delete protocols isis segment-routing"}, {"delete protocols mpls"}}},
+		{"an index that is not there", `{` + links + `,"protocols":{"isis":{"segment-routing":{` + index + `}},"mpls":{"interface":["eth1","eth2","eth10"]}}}`,
+			types.ActionEntry{Type: "isis_remove_node_index", CIDR: "10.0.255.9"}, nil},
+		{"LDP stops alone: the whole node", `{` + links + `,"protocols":{"mpls":{"interface":"eth1",` + ldp + `}}}`,
+			types.ActionEntry{Type: "ldp_remove_router"}, [][]string{{"delete protocols mpls"}}},
+		{"LDP stops beside segment routing: MPLS stays on the links", `{` + links + `,"protocols":{"isis":{"segment-routing":{` + block + `}},"mpls":{"interface":["eth1","eth2","eth10"],` + ldp + `}}}`,
+			types.ActionEntry{Type: "ldp_remove_router"}, nil},
+		{"an LDP interface out: MPLS off it", `{` + links + `,"protocols":{"mpls":{"interface":["eth1","eth2"],"ldp":{"router-id":"10.0.255.1","interface":{"eth1":{},"eth2":{}}}}}}`,
+			types.ActionEntry{Type: "ldp_remove_interface", Iface: "eth2"}, [][]string{{"delete protocols mpls interface eth2"}}},
+		{"LDP's last interface out: MPLS off it alone, the commit is VyOS's to refuse", `{` + links + `,"protocols":{"mpls":{"interface":"eth1",` + ldp + `}}}`,
+			types.ActionEntry{Type: "ldp_remove_interface", Iface: "eth1"}, [][]string{{"delete protocols mpls interface eth1"}}},
+		{"an LDP interface that is not there, on a router with no LDP", `{` + links + `,"protocols":{"isis":{}}}`,
+			types.ActionEntry{Type: "ldp_remove_interface", Iface: "eth1"}, nil},
+		{"an LDP interface out beside segment routing: MPLS stays", `{` + links + `,"protocols":{"isis":{"segment-routing":{` + block + `}},"mpls":{"interface":["eth1","eth2","eth10"],` + ldp + `}}}`,
+			types.ActionEntry{Type: "ldp_remove_interface", Iface: "eth1"}, nil},
+	} {
+		var cfg map[string]interface{}
+		if err := json.Unmarshal([]byte(c.cfg), &cfg); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if !(VyOSRouterDriver{}).LeavesLeftovers(c.a) {
+			t.Errorf("%s: %s reads nothing", c.name, c.a.Type)
+		}
+		if got := vyosMPLSLeftovers(cfg, c.a); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s:\n got  %q\n want %q", c.name, got, c.want)
+		}
 	}
 }
 

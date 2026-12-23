@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -766,6 +767,127 @@ func sortLabels(rows Rows) {
 		b, _ := strconv.Atoi(rows[j]["label"])
 		return a < b || a == b && rows[i]["gateway"] < rows[j]["gateway"]
 	})
+}
+
+// FRRSRNodes is the routers in isisd's database that keep a block for
+// segment routing, each with the indexes it gave its prefixes.
+func FRRSRNodes(r VtyshRunner, namespace, pod string) (Rows, error) {
+	out, err := r.Vtysh(namespace, pod, "show isis database detail json")
+	if err != nil {
+		return nil, err
+	}
+	return parseFRRSRNodes(out)
+}
+
+// An LSP is named after its router, then the pseudonode and the fragment.
+var lspIDRe = regexp.MustCompile(`^(.+)\.[0-9a-fA-F]{2}-[0-9a-fA-F]{2}$`)
+
+// A router of both levels is in both databases and its LSP may come in
+// fragments, so what each one says is gathered by router first.
+func parseFRRSRNodes(data []byte) (Rows, error) {
+	var db struct {
+		Areas []struct {
+			Levels []struct {
+				LSPs []struct {
+					LSP struct {
+						ID string `json:"id"`
+					} `json:"lsp"`
+					Hostname string `json:"hostname"`
+					Block    *struct {
+						Base  int `json:"globalBlockBase"`
+						Range int `json:"globalBlockRange"`
+					} `json:"segmentRoutingGb"`
+					Reach []struct {
+						Prefix string `json:"ipReach"`
+						Sub    struct {
+							SR []struct {
+								Index *int `json:"index"`
+							} `json:"sr"`
+						} `json:"subtlvs"`
+					} `json:"extIpReach"`
+				} `json:"lsps"`
+			} `json:"levels"`
+		} `json:"areas"`
+	}
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return nil, nil
+	}
+	if err := json.Unmarshal(data, &db); err != nil {
+		return nil, err
+	}
+	type node struct {
+		name        string
+		base, size  int
+		indexes     map[string]int
+		hasBlock    bool
+		prefixOrder []string
+	}
+	nodes := map[string]*node{}
+	var order []string
+	for _, area := range db.Areas {
+		for _, level := range area.Levels {
+			for _, lsp := range level.LSPs {
+				id := lsp.LSP.ID
+				if m := lspIDRe.FindStringSubmatch(id); m != nil {
+					id = m[1]
+				}
+				n := nodes[id]
+				if n == nil {
+					n = &node{name: id, indexes: map[string]int{}}
+					nodes[id] = n
+					order = append(order, id)
+				}
+				if lsp.Hostname != "" {
+					n.name = lsp.Hostname
+				}
+				if lsp.Block != nil {
+					n.base, n.size, n.hasBlock = lsp.Block.Base, lsp.Block.Range, true
+				}
+				for _, reach := range lsp.Reach {
+					for _, sr := range reach.Sub.SR {
+						if sr.Index == nil {
+							continue
+						}
+						if _, seen := n.indexes[reach.Prefix]; !seen {
+							n.prefixOrder = append(n.prefixOrder, reach.Prefix)
+						}
+						n.indexes[reach.Prefix] = *sr.Index
+					}
+				}
+			}
+		}
+	}
+	rows := Rows{}
+	for _, id := range order {
+		n := nodes[id]
+		if !n.hasBlock && len(n.indexes) == 0 {
+			continue
+		}
+		block := ""
+		if n.hasBlock {
+			block = fmt.Sprintf("%d-%d", n.base, n.base+n.size-1)
+		}
+		if len(n.indexes) == 0 {
+			rows = append(rows, map[string]string{"node": n.name, "prefix": "", "index": "", "label": "", "block": block})
+			continue
+		}
+		for _, prefix := range n.prefixOrder {
+			label := ""
+			if n.hasBlock {
+				label = strconv.Itoa(n.base + n.indexes[prefix])
+			}
+			rows = append(rows, map[string]string{"node": n.name, "prefix": prefix, "index": strconv.Itoa(n.indexes[prefix]), "label": label, "block": block})
+		}
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		if rows[i]["node"] != rows[j]["node"] {
+			return rows[i]["node"] < rows[j]["node"]
+		}
+		a, _ := strconv.Atoi(rows[i]["index"])
+		b, _ := strconv.Atoi(rows[j]["index"])
+		return a < b
+	})
+	return rows, nil
 }
 
 // FRRPIMNeighbors is the routers PIM hears on each interface.

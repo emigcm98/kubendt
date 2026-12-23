@@ -48,6 +48,8 @@ var _ capabilities.StaticLabelCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.MPLSCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.LDPCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.LDPInspector = (*FRRRouterDriver)(nil)
+var _ capabilities.SegmentRoutingCapable = (*FRRRouterDriver)(nil)
+var _ capabilities.SegmentRoutingInspector = (*FRRRouterDriver)(nil)
 var _ capabilities.GREInspector = (*FRRRouterDriver)(nil)
 var _ capabilities.VXLANCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.VXLANInspector = (*FRRRouterDriver)(nil)
@@ -79,6 +81,7 @@ var _ drivers_meta.LinkBandwidthSetter = (*FRRRouterDriver)(nil)
 var _ drivers_meta.ShellProvider = (*FRRRouterDriver)(nil)
 var _ drivers_meta.CapabilityPrecondition = (*FRRRouterDriver)(nil)
 var _ drivers_meta.StartupCommandsProvider = (*FRRRouterDriver)(nil)
+var _ drivers_meta.InterfaceAttacher = (*FRRRouterDriver)(nil)
 var _ drivers_meta.InterfaceReleaser = (*FRRRouterDriver)(nil)
 var _ drivers_meta.StaticRouteKeeper = (*FRRRouterDriver)(nil)
 
@@ -131,7 +134,7 @@ func frrDaemonFor(capability string, a types.ActionEntry) string {
 		return "ospf6d"
 	case "BGPCapable":
 		return "bgpd"
-	case "ISISCapable":
+	case "ISISCapable", "SegmentRoutingCapable":
 		return "isisd"
 	case "VRRPCapable":
 		return "vrrpd"
@@ -171,9 +174,10 @@ func (FRRRouterDriver) CapabilityPrecondition(capability string, a types.ActionE
 		hint = "; a node deployed before KubeNDT had LDP has to be deployed again"
 	}
 	failure := daemon + " is not running: enable it in /etc/frr/daemons before FRR starts (" + daemon + "=yes)" + hint
-	// LDP needs its daemon and MPLS in the kernel: the command says which.
-	if daemon == "ldpd" {
-		return []string{"sh", "-c", `test -S /var/run/frr/ldpd.vty || { echo "` + failure + `"; exit 1; }; ` + frrMPLSCheck}, "", true
+	// LDP and segment routing need their daemon and MPLS in the kernel: the
+	// command says which.
+	if daemon == "ldpd" || capability == "SegmentRoutingCapable" {
+		return []string{"sh", "-c", "test -S /var/run/frr/" + daemon + `.vty || { echo "` + failure + `"; exit 1; }; ` + frrMPLSCheck}, "", true
 	}
 	return []string{"test", "-S", "/var/run/frr/" + daemon + ".vty"}, failure, true
 }
@@ -377,6 +381,13 @@ const (
 
 var frrMPLSReady = []string{"sh", "-c", frrMPLSCheck}
 
+// AttachInterface is for a link that comes while the router runs: with MPLS
+// on in the node it takes labelled packets like the links that were there.
+// Segment routing has no action by interface that would see to it later.
+func (FRRRouterDriver) AttachInterface(iface string) [][]string {
+	return [][]string{{"sh", "-c", `[ "$(cat /proc/sys/net/mpls/platform_labels 2>/dev/null || echo 0)" -ge 1048575 ] || exit 0; echo 1 > /proc/sys/net/mpls/conf/` + iface + `/input`}}
+}
+
 // The label is one more word of the route's line, sent again to change it,
 // and the line without it takes it off.
 func (FRRRouterDriver) AddLabelledStaticRoute(dstCIDR, via, dev string, distance, label int) [][]string {
@@ -453,6 +464,47 @@ func (d FRRRouterDriver) LDPNeighbors(namespace, pod string) (capabilities.Rows,
 
 func (d FRRRouterDriver) LDPBindings(namespace, pod string) (capabilities.Rows, error) {
 	return capabilities.FRRLDPBindings(d, namespace, pod)
+}
+
+// ─── SegmentRoutingCapable ───────────────────────────────────────────────────
+// isisd hands zebra a label for each index it learns, and zebra gives the
+// kernel a label once: one that comes while the kernel has no MPLS is never
+// installed. So MPLS goes on ahead of the switch. An index waits for the
+// switch, and stays in the config when the switch goes.
+
+func (FRRRouterDriver) ISISSetSegmentRouting(first, last int) [][]string {
+	return append([][]string{{"sh", "-c", frrMPLSOn}},
+		frrISIS(fmt.Sprintf("segment-routing global-block %d %d", first, last), "segment-routing on")...)
+}
+
+// frrHasISISLine passes when the process holds a line that starts so. The
+// process's own first line would make one on a router that runs none.
+func frrHasISISLine(start string) string {
+	return "vtysh -c 'show running-config' | awk -v s='" + start + `' '$0 == "router isis ` + frrISISTag + `" { on = 1 } $0 == "exit" { on = 0 } on && index($0, s) == 1 { found = 1 } END { exit !found }'`
+}
+
+// The indexes go with the switch, each by its prefix.
+func (FRRRouterDriver) ISISRemoveSegmentRouting() [][]string {
+	isis := "vtysh -c 'configure terminal' -c 'router isis " + frrISISTag + "'"
+	return [][]string{{"sh", "-c",
+		frrHasISISLine(" segment-routing ") + " || exit 0; " +
+			`vtysh -c 'show running-config' | awk '$0 == "router isis ` + frrISISTag + `" { on = 1 } $0 == "exit" { on = 0 } on && $1 == "segment-routing" && $2 == "prefix" { print $3 }' | ` +
+			"while read -r p; do " + isis + ` -c "no segment-routing prefix $p"; done; ` +
+			isis + " -c 'no segment-routing on' -c 'no segment-routing global-block'"}}
+}
+
+func (FRRRouterDriver) ISISSetNodeIndex(prefix string, index int) [][]string {
+	return frrISIS(fmt.Sprintf("segment-routing prefix %s index %d", prefix, index))
+}
+
+func (FRRRouterDriver) ISISRemoveNodeIndex(prefix string) [][]string {
+	return [][]string{{"sh", "-c",
+		frrHasISISLine(" segment-routing prefix "+prefix+" ") + " || exit 0; " +
+			"vtysh -c 'configure terminal' -c 'router isis " + frrISISTag + "' -c 'no segment-routing prefix " + prefix + "'"}}
+}
+
+func (d FRRRouterDriver) SRNodes(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRSRNodes(d, namespace, pod)
 }
 
 // staticd moves a blackhole sent again with another distance, and refuses

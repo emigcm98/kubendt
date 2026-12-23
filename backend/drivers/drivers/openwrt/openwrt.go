@@ -58,7 +58,7 @@ func (d OpenWrtRouterDriver) ReadinessProbeCommands() drivers_meta.ReadinessProb
 // router, labels by hand included.
 func (OpenWrtRouterDriver) Declines(capability string) bool {
 	switch capability {
-	case "VLANCapable", "STPCapable", "GRECapable", "VXLANCapable", "MPLSCapable", "StaticLabelCapable", "LDPCapable":
+	case "VLANCapable", "STPCapable", "GRECapable", "VXLANCapable", "MPLSCapable", "StaticLabelCapable", "LDPCapable", "SegmentRoutingCapable":
 		return true
 	}
 	return false
