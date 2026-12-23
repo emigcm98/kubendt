@@ -12,6 +12,7 @@ Medium-scale scenario that exercises the most common KubeNDT features together i
 
 ## Table of Contents
 
+- [Prerequisites](#prerequisites)
 - [Topology Overview](#topology-overview)
 - [DNS Zone (`kubendt.local`)](#dns-zone-kubendtlocal)
 - [Files In This Folder](#files-in-this-folder)
@@ -20,6 +21,17 @@ Medium-scale scenario that exercises the most common KubeNDT features together i
 - [Apply Traffic Shaping (TC)](#apply-traffic-shaping-tc-and-observe-bandwidth-drop)
 - [Firewall](#14-firewall)
 - [Troubleshooting](#troubleshooting)
+
+## Prerequisites
+
+| What it needs | |
+| --- | --- |
+| Pods | 18 |
+| Memory | Up to about 250 MiB |
+| CPU | Under half a core |
+| Images | All public, pulled when it deploys |
+| Licences | None |
+| Cluster | A worker interface on an external network for the checks from outside, and internet from the pods for step 12 |
 
 ## Topology Overview
 
@@ -480,4 +492,4 @@ Notes on the rules:
 - **Internet access not working**: verify the masquerade on `edge-router-0 eth0` in **NAT rules** and that pods in the cluster can reach the internet at all; the external IP on `eth1` only matters for the DNAT tests.
 - **A path stops after step 14**: **Firewall rules** on `edge-router-0` and `svc-router-0` shows each rule with its counter; a rule that should match and stays at zero has its interfaces swapped (`in_iface` is where the packet came in) or names the address the packet had before the DNAT. Setting the policies back to `accept` opens a router while looking.
 
-> Last reviewed: 16 Dec 2026
+> Last reviewed: 23 Dec 2026

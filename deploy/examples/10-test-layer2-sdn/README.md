@@ -7,6 +7,17 @@ One site at layer 2: three switches in a triangle with two VLANs across their tr
 - Inter-VLAN routing twice: FRR subinterfaces on one trunk (router on a stick), then VLAN interfaces on the Linux bridge itself (an SVI), with the hosts' gateway moved from one to the other
 - The OVS pair under Faucet: the VLANs from its YAML, the datapaths, ports and learned hosts read from the controller, an ACL that cuts a host applied by a reload, fail mode secure through a controller restart, and the OpenFlow session in a capture on the management link
 
+## Prerequisites
+
+| What it needs | |
+| --- | --- |
+| Pods | 10 |
+| Memory | Up to about 150 MiB |
+| CPU | Up to about 1 core |
+| Images | All public, pulled when it deploys |
+| Licences | None |
+| Cluster | Nothing beyond [the cluster guide](../../../doc/How-to-deploy-a-K8s-cluster.md) |
+
 ## Topology Overview
 
 ![Topology](../../../doc/images/tests/10-test-layer2-sdn.png)
@@ -162,4 +173,4 @@ Create a namespace (e.g. `layer2-sdn` or any name you prefer).
 - `controller_apply_config` fails with "not valid YAML": the file in the file manager has a tab or an indentation slip. Faucet keeps the previous one.
 - The hosts lose each other for a few seconds right after `network_conf_sdn.json`: Faucet installs its tables when the switches connect, and the hosts are learned again as they talk.
 
-> Last reviewed: 14 Dec 2026
+> Last reviewed: 23 Dec 2026

@@ -13,6 +13,15 @@ A provider's core that knows nothing of its customer: two sites of one customer 
 
 ## Prerequisites
 
+| What it needs | |
+| --- | --- |
+| Pods | 7 |
+| Memory | Up to about 650 MiB |
+| CPU | Up to about 1 core |
+| Images | All public, pulled when it deploys |
+| Licences | None |
+| Cluster | The `mpls_router` and `mpls_iptunnel` kernel modules loaded on the workers |
+
 An FRR router forwards labels with the kernel of the worker it runs on, so every worker needs the modules `mpls_router` and `mpls_iptunnel` loaded before the example is deployed (`modprobe -a mpls_router mpls_iptunnel`). The [cluster guide](../../../doc/How-to-deploy-a-K8s-cluster.md) has it. Without them the first action that needs a label is refused saying so.
 
 ## Topology Overview
@@ -71,10 +80,10 @@ Apply them in that order.
 - Every label is four bytes in front of the packet. The links of the core carry 1450 bytes, so the two links toward the sites declare `mtu` 1400 in the topology and a full-size packet of a host still fits with three labels on it.
 - A path by hand is one action on each router it crosses: the first router's `add_static_route` with its `labels`, then a `mpls_add_label_swap` on each router after it, the last one with no `out_label` so the packet reaches the far edge as plain IP. The way back is a path of its own.
 - LDP and segment routing are two ways to give the same loopbacks a label, and a core runs one of them. `network_conf_segment_routing.json` stops the first as it starts the second.
-- With segment routing every router keeps the same block of labels and announces an index for its loopback in IS-IS itself. The label for `pe2` is 16004 on every router of the path, where LDP gives each hop a number of its own.
+- With segment routing every router keeps the same block of labels and announces an index for its loopback in IS-IS itself. The label for `pe2` is 16004 on every router that keeps that block, where LDP gives each hop a number of its own.
 - `labels` on a route takes several, the outermost first: `[16005, 16004]` on `pe1` says go to `p3`, then to `pe2`. `p1` reads the first, `p3` the second. This is what segment routing adds over LDP, a path the first router chooses.
 - `p2` is a freeRtr. It runs LDP by interface with no id for the router, so its file has no `ldp_set_router` and its neighbors list it under the address of its end of each link. It keeps a segment routing index only once segment routing runs, so `isis_set_segment_routing` goes before `isis_set_node_index` in its file, as it does for all five.
-- A freeRtr does not always keep its block of labels where it is asked: about one start in ten it keeps it somewhere else, and its neighbors use the labels it tells them, so everything here still works. No label written in these files is read by `p2`, which is why it sits where it does. See [Troubleshooting](../../../doc/TROUBLESHOOTING.md).
+- A freeRtr does not always keep its block of labels where it is asked: about one start in ten it keeps it somewhere else, and its neighbors use the labels it tells them, so everything here still works. Only the labels `p1`, `p3` and `pe2` put on what they send to `p2` change then. No label written in these files is read by `p2`, which is why it sits where it does. See [Troubleshooting](../../../doc/TROUBLESHOOTING.md).
 - A core router has no route back to a host, so an FRR one does not answer a trace: the hops between the edges show as stars. The freeRtr does answer.
 
 ## Step-By-Step (UI)
@@ -132,7 +141,8 @@ Six actions for two networks and one path each way, and nothing to fall back on 
 
 - Load `network_conf_segment_routing.json`. It stops LDP and starts segment routing on the five.
 - Panel of `pe1`, **State**, **Segment routing nodes**: the five routers, each with its index, its label and the block `16000-23999`. **LDP neighbors** is empty.
-- `ip route get 192.168.2.10` on `pe1` now says `encap mpls 16004`, `pe2`'s label, and `ip route get 192.168.1.10` on `pe2` says `16001`. **Label table** on `p1`: `16004` handed on toward `p2`, and `16001` taken off toward `pe1`.
+- `ip route get 192.168.2.10` on `pe1` now says `encap mpls 16004`, `pe2`'s label. **Label table** on `p1`: `16004` handed on toward `p2`, and `16001` taken off toward `pe1`.
+- On `pe2`, `ip route get 192.168.1.10` carries `pe1`'s label as its neighbor `p2` reads it: 16001 while the freeRtr keeps the common block, and its own block's first label plus 1 when it does not.
 - From `site-a`, a packet that fills its link:
 
   ```bash

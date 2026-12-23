@@ -14,6 +14,15 @@ This is the reference scenario used in the KubeNDT paper for the dynamic-modific
 
 ## Prerequisites
 
+| What it needs | |
+| --- | --- |
+| Pods | 6, up to 9 along its steps |
+| Memory | Up to about 1.2 GiB |
+| CPU | Up to about 2 cores |
+| Images | Public ones, and the VyOS image `localhost/vyos-router:dev`, built once and imported on the workers ([how](../../custom_images/qemu/vyos-router/README-vyos.md)) |
+| Licences | None |
+| Cluster | `/dev/kvm` on the workers |
+
 The VyOS router is a VM-based node and therefore requires a locally built QEMU image. Unlike the container nodes (which pull public images), you must build `localhost/vyos-router:dev` yourself before deploying this scenario. Build instructions are in [`deploy/custom_images/qemu/vyos-router/`](../../custom_images/qemu/vyos-router/README-vyos.md). The worker nodes must expose `/dev/kvm` for hardware-assisted virtualization.
 
 ## Topology Overview
@@ -213,4 +222,4 @@ No manual reconfiguration is required in either case. The switch ports facing th
 - If `alpine-host-1` or `alpine-host-2` does not get an IP on `eth1`, verify that the corresponding link entry exists in `modify-phase2-scaleup.json` and that `switch-1` bridge includes the new interface.
 - If after deleting a router pod the OSPF neighbor never returns to `Full`, check the KubeNDT backend logs for replay results. The expected sequence after restart is: IP assignment on `eth1` and `eth2`, then the `ospf_*` actions on both LAN and transit subnets.
 
-> Last reviewed: 13 Dec 2026
+> Last reviewed: 23 Dec 2026

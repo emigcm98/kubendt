@@ -7,6 +7,17 @@ Two organizations, each with its own interior routing, joined by a border router
 - Routing tables, neighbours and traceroutes read from the routers' consoles, link failures and captures from the UI
 - Every link between two routers is a serial line (`kind: serial`, 1.544 Mbit/s each way) and the rest FastEthernet (`kind: fastethernet`). FRR is told each speed, so OSPF's costs in B follow the cables: 50000 for a serial, 1000 for a LAN. It needs KubeNDT Meshnet with link kinds (`supported` in `GET /network/link-kinds`); on another Meshnet drop the `kind` fields of the topology file.
 
+## Prerequisites
+
+| What it needs | |
+| --- | --- |
+| Pods | 27 |
+| Memory | Up to about 750 MiB |
+| CPU | Up to about 1.5 cores |
+| Images | All public, pulled when it deploys |
+| Licences | None |
+| Cluster | KubeNDT Meshnet for its link kinds |
+
 ## Topology Overview
 
 ![Topology](../../../doc/images/tests/8-test-two-orgs-rip-ospf.png)
@@ -243,4 +254,4 @@ OSPF finds out that a neighbour is gone when its hellos stop coming, 40 s after 
 - The range summaries carry the last address of their block as Link State ID in `show ip ospf database summary` (`172.22.16.127` for `172.22.16.64/26`): the driver sets them that way on purpose, see the troubleshooting guide. Do not add a range to this network once it has converged: the other ABR already announced the covered subnets and FRR's ospfd crashes when it re-summarizes them (FRR 9.1 to 10.7.1). Ranges go with the network statements, as here.
 - If RIP on `ra-3` never shows B's prefixes, check `rb-0` has `rip_add_network 172.22.50.196/30` and `rip_redistribute ospf` applied (`show running-config` under `router rip`) and wait one update.
 
-> Last reviewed: 19 Dec 2026
+> Last reviewed: 23 Dec 2026

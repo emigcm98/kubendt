@@ -12,6 +12,17 @@ IPv6 end-to-end scenario, dual stack where it makes sense and IPv6 only where a 
 - Router advertisements on the lab router: a host finds its gateway and makes an address with nothing set on it
 - A router restart that brings back its addresses and its IPv6 routes
 
+## Prerequisites
+
+| What it needs | |
+| --- | --- |
+| Pods | 10 |
+| Memory | Up to about 500 MiB |
+| CPU | Under half a core |
+| Images | All public, pulled when it deploys |
+| Licences | None |
+| Cluster | Nothing beyond [the cluster guide](../../../doc/How-to-deploy-a-K8s-cluster.md) |
+
 ## Topology Overview
 
 ![Topology](../../../doc/images/tests/7-test-dual-stack.png)
@@ -206,4 +217,4 @@ A host keeps the router for three intervals after its last advertisement, and th
 - If a router pod stays in `SysctlForbidden`, the kubelet does not allow `net.ipv6.conf.all.forwarding`; the cluster guide has the `allowedUnsafeSysctls` list.
 - If `wget http://[fd00:20::10]` fails while the ping works, make sure the mounted page is in place and that `web-0` has its IPv6 default route; the nginx image listens on `[::]:80` by default.
 
-> Last reviewed: 20 Dec 2026
+> Last reviewed: 23 Dec 2026

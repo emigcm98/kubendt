@@ -11,6 +11,15 @@ Working from home: two people, each behind the router of their own home, connect
 
 ## Prerequisites
 
+| What it needs | |
+| --- | --- |
+| Pods | 12 |
+| Memory | Up to about 300 MiB |
+| CPU | Up to about 1 core |
+| Images | All public, pulled when it deploys |
+| Licences | None |
+| Cluster | Internet from the pods, and the `wireguard` kernel module on the workers |
+
 The two PCs install WireGuard's tools from Alpine's packages when they start, so the cluster's pods need a way out to the internet. The workers' kernel has to carry the `wireguard` module, in Linux since 5.6; see [the cluster guide](../../../doc/How-to-deploy-a-K8s-cluster.md).
 
 ## Topology Overview
@@ -210,4 +219,4 @@ Neither port has a login of KubeNDT's in front of it, and from here on whoever r
 - A server does not start: it waits for the address of its management leg before nginx listens on it. `ip addr` on the server shows whether `eth2` has it.
 - `staff` gets no address: the switch's ports are not in their VLANs yet, or the pool is not on `eth2.10`. **VLAN ports** on `switch` and **DHCP leases** on `office` show which.
 
-> Last reviewed: 16 Dec 2026
+> Last reviewed: 23 Dec 2026

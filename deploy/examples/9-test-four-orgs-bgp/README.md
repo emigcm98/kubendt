@@ -11,6 +11,17 @@ Four organizations, each with its own interior routing, joined in a ring by eBGP
 - A GRE tunnel between the borders of two organizations that are not neighbours, across the two in between
 - A 32 pod, 36 link topology deployed and configured from twelve files, read back from the State tab of the node panel (BGP and IS-IS neighbours, BGP and kernel routes) and the routers' consoles
 
+## Prerequisites
+
+| What it needs | |
+| --- | --- |
+| Pods | 32 |
+| Memory | Up to about 950 MiB |
+| CPU | Up to about 1 core |
+| Images | All public, pulled when it deploys |
+| Licences | None |
+| Cluster | KubeNDT Meshnet for its link kinds, and internet from the pods for the last check of step 11 |
+
 ## Topology Overview
 
 ![Topology](../../../doc/images/tests/9-test-four-orgs-bgp.png)
@@ -305,4 +316,4 @@ A and C are not neighbours on the ring: what one sends the other crosses B or D,
 - If `hd-0` cannot reach `64:ff9b::172.16.1.10`, check in this order: `ip -6 route` on `rd-2` holds `64:ff9b::/96` by IS-IS (the `kernel` redistribution on `rd-0`), `show ip bgp 172.19.0.0/24` on `ra-0` has the pool, and `tayga` is running on `rd-0` (`pgrep tayga` in its toolbox). The platform starts tayga with `wkpf-strict no`, so private IPv4 addresses behind the well known prefix are translated, which a stock tayga refuses.
 - The hosts of D resolve nothing: no DNS64 here. Use addresses, `64:ff9b::` followed by the IPv4 one.
 
-> Last reviewed: 20 Dec 2026
+> Last reviewed: 23 Dec 2026
