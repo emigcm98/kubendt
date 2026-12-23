@@ -1,0 +1,166 @@
+{
+  "nodes": [
+    {
+      "name": "site-a",
+      "image": "alpine:3.24.2",
+      "driver": "HostDriver",
+      "icon": "desktop"
+    },
+    {
+      "name": "site-b",
+      "image": "alpine:3.24.2",
+      "driver": "HostDriver",
+      "icon": "desktop"
+    },
+    {
+      "name": "pe1",
+      "image": "quay.io/frrouting/frr:10.7.1",
+      "driver": "FRRRouterDriver"
+    },
+    {
+      "name": "p1",
+      "image": "quay.io/frrouting/frr:10.7.1",
+      "driver": "FRRRouterDriver"
+    },
+    {
+      "name": "p2",
+      "image": "ghcr.io/emigcm98/kubendt-freertr:26.12.18",
+      "driver": "FreeRtrRouterDriver"
+    },
+    {
+      "name": "pe2",
+      "image": "quay.io/frrouting/frr:10.7.1",
+      "driver": "FRRRouterDriver"
+    },
+    {
+      "name": "p3",
+      "image": "quay.io/frrouting/frr:10.7.1",
+      "driver": "FRRRouterDriver"
+    }
+  ],
+  "links": [
+    {
+      "node": "site-a",
+      "localIntf": "eth1",
+      "localIp": "192.168.1.10/24",
+      "peerNode": "pe1",
+      "peerIntf": "eth1",
+      "peerIp": "192.168.1.1/24",
+      "mtu": 1400
+    },
+    {
+      "node": "pe1",
+      "localIntf": "eth2",
+      "localIp": "10.0.0.1/30",
+      "peerNode": "p1",
+      "peerIntf": "eth1",
+      "peerIp": "10.0.0.2/30"
+    },
+    {
+      "node": "p1",
+      "localIntf": "eth2",
+      "localIp": "10.0.0.5/30",
+      "peerNode": "p2",
+      "peerIntf": "eth1",
+      "peerIp": "10.0.0.6/30"
+    },
+    {
+      "node": "p2",
+      "localIntf": "eth2",
+      "localIp": "10.0.0.9/30",
+      "peerNode": "pe2",
+      "peerIntf": "eth2",
+      "peerIp": "10.0.0.10/30"
+    },
+    {
+      "node": "p1",
+      "localIntf": "eth3",
+      "localIp": "10.0.0.13/30",
+      "peerNode": "p3",
+      "peerIntf": "eth1",
+      "peerIp": "10.0.0.14/30"
+    },
+    {
+      "node": "p3",
+      "localIntf": "eth2",
+      "localIp": "10.0.0.17/30",
+      "peerNode": "p2",
+      "peerIntf": "eth3",
+      "peerIp": "10.0.0.18/30"
+    },
+    {
+      "node": "pe2",
+      "localIntf": "eth1",
+      "localIp": "192.168.2.1/24",
+      "peerNode": "site-b",
+      "peerIntf": "eth1",
+      "peerIp": "192.168.2.10/24",
+      "mtu": 1400
+    }
+  ],
+  "layout": {
+    "positions": {
+      "site-a-0": {
+        "x": 60,
+        "y": 160
+      },
+      "pe1-0": {
+        "x": 250,
+        "y": 160
+      },
+      "p1-0": {
+        "x": 440,
+        "y": 160
+      },
+      "p2-0": {
+        "x": 680,
+        "y": 160
+      },
+      "pe2-0": {
+        "x": 870,
+        "y": 160
+      },
+      "site-b-0": {
+        "x": 1060,
+        "y": 160
+      },
+      "p3-0": {
+        "x": 560,
+        "y": 330
+      }
+    },
+    "annotations": [
+      {
+        "id": "core",
+        "type": "rect",
+        "x": 205,
+        "y": 85,
+        "width": 760,
+        "height": 345,
+        "text": "Provider, AS 65000: IS-IS in the core, BGP between pe1 and pe2",
+        "border": "dashed",
+        "text_anchor": "top-left"
+      },
+      {
+        "id": "site-a",
+        "type": "note",
+        "x": 20,
+        "y": 235,
+        "width": 150,
+        "height": 26,
+        "text": "Site A, 192.168.1.0/24",
+        "text_size": "sm"
+      },
+      {
+        "id": "site-b",
+        "type": "note",
+        "x": 1020,
+        "y": 235,
+        "width": 150,
+        "height": 26,
+        "text": "Site B, 192.168.2.0/24",
+        "text_size": "sm"
+      }
+    ]
+  }
+}

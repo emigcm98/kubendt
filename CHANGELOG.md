@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Segment routing over IS-IS on FRR and VyOS routers: `isis_set_segment_routing` and `isis_set_node_index`, with the nodes and their indexes as a read.
 - Segment routing over IS-IS on freeRtr routers, with the same two actions and read.
 - A static route with more than one label on FRR routers, the outermost first, to send traffic through a router that is no neighbor.
+- Example 13, `13-test-mpls-core`: a provider's core that knows no customer network, crossed by label with a path by hand, LDP, segment routing and a route of two labels.
 
 ### Changed
 

@@ -1,0 +1,269 @@
+{
+  "targets": [
+    {
+      "pod": "site-a-0",
+      "actions": [
+        {
+          "type": "set_default_route",
+          "gateway": "192.168.1.1"
+        }
+      ]
+    },
+    {
+      "pod": "site-b-0",
+      "actions": [
+        {
+          "type": "set_default_route",
+          "gateway": "192.168.2.1"
+        }
+      ]
+    },
+    {
+      "pod": "pe1-0",
+      "actions": [
+        {
+          "type": "add_loopback",
+          "iface": "dum0",
+          "cidr": "10.255.0.1/32"
+        },
+        {
+          "type": "isis_set_router",
+          "net": "49.0001.0000.0000.0001.00",
+          "level": "level-2"
+        },
+        {
+          "type": "isis_add_interface",
+          "iface": "dum0"
+        },
+        {
+          "type": "isis_passive_interface",
+          "iface": "dum0"
+        },
+        {
+          "type": "isis_add_interface",
+          "iface": "eth2"
+        },
+        {
+          "type": "isis_set_network_type",
+          "iface": "eth2",
+          "network_type": "point-to-point"
+        }
+      ]
+    },
+    {
+      "pod": "p1-0",
+      "actions": [
+        {
+          "type": "add_loopback",
+          "iface": "dum0",
+          "cidr": "10.255.0.2/32"
+        },
+        {
+          "type": "isis_set_router",
+          "net": "49.0001.0000.0000.0002.00",
+          "level": "level-2"
+        },
+        {
+          "type": "isis_add_interface",
+          "iface": "dum0"
+        },
+        {
+          "type": "isis_passive_interface",
+          "iface": "dum0"
+        },
+        {
+          "type": "isis_add_interface",
+          "iface": "eth1"
+        },
+        {
+          "type": "isis_set_network_type",
+          "iface": "eth1",
+          "network_type": "point-to-point"
+        },
+        {
+          "type": "isis_add_interface",
+          "iface": "eth2"
+        },
+        {
+          "type": "isis_set_network_type",
+          "iface": "eth2",
+          "network_type": "point-to-point"
+        },
+        {
+          "type": "isis_add_interface",
+          "iface": "eth3"
+        },
+        {
+          "type": "isis_set_network_type",
+          "iface": "eth3",
+          "network_type": "point-to-point"
+        }
+      ]
+    },
+    {
+      "pod": "p2-0",
+      "actions": [
+        {
+          "type": "add_loopback",
+          "iface": "dum0",
+          "cidr": "10.255.0.3/32"
+        },
+        {
+          "type": "isis_set_router",
+          "net": "49.0001.0000.0000.0003.00",
+          "level": "level-2"
+        },
+        {
+          "type": "isis_add_interface",
+          "iface": "dum0"
+        },
+        {
+          "type": "isis_passive_interface",
+          "iface": "dum0"
+        },
+        {
+          "type": "isis_add_interface",
+          "iface": "eth1"
+        },
+        {
+          "type": "isis_set_network_type",
+          "iface": "eth1",
+          "network_type": "point-to-point"
+        },
+        {
+          "type": "isis_add_interface",
+          "iface": "eth2"
+        },
+        {
+          "type": "isis_set_network_type",
+          "iface": "eth2",
+          "network_type": "point-to-point"
+        },
+        {
+          "type": "isis_add_interface",
+          "iface": "eth3"
+        },
+        {
+          "type": "isis_set_network_type",
+          "iface": "eth3",
+          "network_type": "point-to-point"
+        }
+      ]
+    },
+    {
+      "pod": "pe2-0",
+      "actions": [
+        {
+          "type": "add_loopback",
+          "iface": "dum0",
+          "cidr": "10.255.0.4/32"
+        },
+        {
+          "type": "isis_set_router",
+          "net": "49.0001.0000.0000.0004.00",
+          "level": "level-2"
+        },
+        {
+          "type": "isis_add_interface",
+          "iface": "dum0"
+        },
+        {
+          "type": "isis_passive_interface",
+          "iface": "dum0"
+        },
+        {
+          "type": "isis_add_interface",
+          "iface": "eth2"
+        },
+        {
+          "type": "isis_set_network_type",
+          "iface": "eth2",
+          "network_type": "point-to-point"
+        }
+      ]
+    },
+    {
+      "pod": "p3-0",
+      "actions": [
+        {
+          "type": "add_loopback",
+          "iface": "dum0",
+          "cidr": "10.255.0.5/32"
+        },
+        {
+          "type": "isis_set_router",
+          "net": "49.0001.0000.0000.0005.00",
+          "level": "level-2"
+        },
+        {
+          "type": "isis_add_interface",
+          "iface": "dum0"
+        },
+        {
+          "type": "isis_passive_interface",
+          "iface": "dum0"
+        },
+        {
+          "type": "isis_add_interface",
+          "iface": "eth1"
+        },
+        {
+          "type": "isis_set_network_type",
+          "iface": "eth1",
+          "network_type": "point-to-point"
+        },
+        {
+          "type": "isis_add_interface",
+          "iface": "eth2"
+        },
+        {
+          "type": "isis_set_network_type",
+          "iface": "eth2",
+          "network_type": "point-to-point"
+        }
+      ]
+    },
+    {
+      "pod": "pe1-0",
+      "actions": [
+        {
+          "type": "bgp_set_router",
+          "as": 65000,
+          "router_id": "10.255.0.1"
+        },
+        {
+          "type": "bgp_add_neighbor",
+          "neighbor": "10.255.0.4",
+          "remote_as": 65000,
+          "update_source": "dum0",
+          "next_hop_self": true
+        },
+        {
+          "type": "bgp_add_network",
+          "cidr": "192.168.1.0/24"
+        }
+      ]
+    },
+    {
+      "pod": "pe2-0",
+      "actions": [
+        {
+          "type": "bgp_set_router",
+          "as": 65000,
+          "router_id": "10.255.0.4"
+        },
+        {
+          "type": "bgp_add_neighbor",
+          "neighbor": "10.255.0.1",
+          "remote_as": 65000,
+          "update_source": "dum0",
+          "next_hop_self": true
+        },
+        {
+          "type": "bgp_add_network",
+          "cidr": "192.168.2.0/24"
+        }
+      ]
+    }
+  ]
+}

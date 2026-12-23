@@ -1,0 +1,62 @@
+{
+  "targets": [
+    {
+      "pod": "pe1-0",
+      "actions": [
+        {
+          "type": "add_static_route",
+          "dst_cidr": "192.168.2.0/24",
+          "gateway": "10.0.0.2",
+          "labels": [
+            2001
+          ]
+        }
+      ]
+    },
+    {
+      "pod": "p1-0",
+      "actions": [
+        {
+          "type": "mpls_add_label_swap",
+          "label": 2001,
+          "gateway": "10.0.0.6",
+          "out_label": 2002
+        },
+        {
+          "type": "mpls_add_label_swap",
+          "label": 3002,
+          "gateway": "10.0.0.1"
+        }
+      ]
+    },
+    {
+      "pod": "p2-0",
+      "actions": [
+        {
+          "type": "mpls_add_label_swap",
+          "label": 2002,
+          "gateway": "10.0.0.10"
+        },
+        {
+          "type": "mpls_add_label_swap",
+          "label": 3001,
+          "gateway": "10.0.0.5",
+          "out_label": 3002
+        }
+      ]
+    },
+    {
+      "pod": "pe2-0",
+      "actions": [
+        {
+          "type": "add_static_route",
+          "dst_cidr": "192.168.1.0/24",
+          "gateway": "10.0.0.9",
+          "labels": [
+            3001
+          ]
+        }
+      ]
+    }
+  ]
+}

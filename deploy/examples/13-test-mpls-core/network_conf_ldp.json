@@ -1,0 +1,111 @@
+{
+  "targets": [
+    {
+      "pod": "pe1-0",
+      "actions": [
+        {
+          "type": "remove_static_route",
+          "dst_cidr": "192.168.2.0/24",
+          "gateway": "10.0.0.2"
+        },
+        {
+          "type": "ldp_set_router",
+          "router_id": "10.255.0.1"
+        },
+        {
+          "type": "ldp_add_interface",
+          "iface": "eth2"
+        }
+      ]
+    },
+    {
+      "pod": "p1-0",
+      "actions": [
+        {
+          "type": "mpls_remove_label_swap",
+          "label": 2001
+        },
+        {
+          "type": "mpls_remove_label_swap",
+          "label": 3002
+        },
+        {
+          "type": "ldp_set_router",
+          "router_id": "10.255.0.2"
+        },
+        {
+          "type": "ldp_add_interface",
+          "iface": "eth1"
+        },
+        {
+          "type": "ldp_add_interface",
+          "iface": "eth2"
+        },
+        {
+          "type": "ldp_add_interface",
+          "iface": "eth3"
+        }
+      ]
+    },
+    {
+      "pod": "p2-0",
+      "actions": [
+        {
+          "type": "mpls_remove_label_swap",
+          "label": 2002
+        },
+        {
+          "type": "mpls_remove_label_swap",
+          "label": 3001
+        },
+        {
+          "type": "ldp_add_interface",
+          "iface": "eth1"
+        },
+        {
+          "type": "ldp_add_interface",
+          "iface": "eth2"
+        },
+        {
+          "type": "ldp_add_interface",
+          "iface": "eth3"
+        }
+      ]
+    },
+    {
+      "pod": "pe2-0",
+      "actions": [
+        {
+          "type": "remove_static_route",
+          "dst_cidr": "192.168.1.0/24",
+          "gateway": "10.0.0.9"
+        },
+        {
+          "type": "ldp_set_router",
+          "router_id": "10.255.0.4"
+        },
+        {
+          "type": "ldp_add_interface",
+          "iface": "eth2"
+        }
+      ]
+    },
+    {
+      "pod": "p3-0",
+      "actions": [
+        {
+          "type": "ldp_set_router",
+          "router_id": "10.255.0.5"
+        },
+        {
+          "type": "ldp_add_interface",
+          "iface": "eth1"
+        },
+        {
+          "type": "ldp_add_interface",
+          "iface": "eth2"
+        }
+      ]
+    }
+  ]
+}

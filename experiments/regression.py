@@ -1466,6 +1466,87 @@ def ex12():
             ok, det, w = retry(web("user-pc-0", "http://192.168.1.10", "NAS"), 180); ex.check("and its home's NAS still answers at home", ok, det, w)
     teardown(ex); return ex
 
+def ex13():
+    d = f"{EX}/13-test-mpls-core"; ex = Example("13-test-mpls-core", "mpls-core"); setup(ex)
+    A, B = "192.168.1.10", "192.168.2.10"
+    def cut(pod, ip):
+        def f():
+            ok, det = ping(ex.ns, pod, ip, count=2)()
+            return not ok, det
+        return f
+    def knows_no_site(pod):
+        """A core router with no route for either site: the hosts' networks are in BGP alone, which the core does not run."""
+        def f():
+            rows = inspect(ex.ns, pod, "routes")
+            held = [r.get("destination") for r in rows or [] if str(r.get("destination", "")).startswith("192.168.")]
+            return rows is not None and not held, held
+        return f
+    def through_p3(want):
+        """Twenty pings from site-a to site-b, and whether they came into p3 from p1, read from p3's interface counters."""
+        def f():
+            before = (counters_of(ex.ns, "p3-0").get("eth1") or {}).get("rx_packets", 0)
+            rc, out = kexec(ex.ns, "site-a-0", f"ping -c 20 -i 0.2 -W 1 {B} 2>&1 | tail -2", timeout=40)
+            came = (counters_of(ex.ns, "p3-0").get("eth1") or {}).get("rx_packets", 0) - before
+            return " 0% packet loss" in out and (came >= 18 if want else came <= 6), f"{came} packets into p3, {out.strip()[-80:]}"
+        return f
+    if deploy(ex, f"{d}/topology-network-test-mpls-core.json"):
+        # The core in IS-IS and BGP between the two edges, the sites' networks in BGP alone: nothing crosses.
+        configure(ex, f"{d}/network_conf_core.json", label="configure (the core's IS-IS and BGP between the edges)")
+        ok, det, w = retry(inspect_row(ex.ns, "pe1-0", "bgp_summary", neighbor="10.255.0.4", state="Established"), 150); ex.check("pe1 BGP Established with pe2, loopback to loopback across the core", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "pe1-0", "bgp_routes", prefix="192.168.2.0/24", next_hop="10.255.0.4", best="yes"), 90); ex.check("pe1 holds site B's network from pe2", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "pe2-0", "bgp_routes", prefix="192.168.1.0/24", next_hop="10.255.0.1", best="yes"), 90); ex.check("pe2 holds site A's from pe1", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "p1-0", "isis_neighbors", interface="eth2", state="Up"), 60); ex.check("p1 IS-IS Up with p2, a freeRtr", ok, det, w)
+        for pod in ("p1-0", "p2-0", "p3-0"):
+            ok, det, w = retry(knows_no_site(pod), 30); ex.check(f"{pod} has no route for either site", ok, det, w)
+        ok, det, w = retry(cut("site-a-0", B), 30); ex.check("site-a cannot reach site-b: the core drops what it has no route for", ok, det, w)
+        # A path written by hand, one action a router, each way.
+        configure(ex, f"{d}/network_conf_by_hand.json", label="configure (a path written by hand, each way)")
+        ok, det, w = retry(ping(ex.ns, "site-a-0", B), 60); ex.check("site-a ping site-b over the path written by hand", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "pe1-0", f"ip route get {B}", "encap mpls  2001"), 30); ex.check("pe1 sends it with label 2001", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "p1-0", "mpls_labels", label="2001", out_label="2002", gateway="10.0.0.6"), 30); ex.check("p1 hands 2001 on to p2 as 2002", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "p2-0", "mpls_labels", label="2002", out_label="none", gateway="10.0.0.10"), 30); ex.check("p2, the freeRtr, takes 2002 off toward pe2", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "p2-0", "mpls_labels", label="3001", out_label="3002", gateway="10.0.0.5"), 30); ex.check("and carries the way back, 3001 as 3002", ok, det, w)
+        ok, det, w = retry(knows_no_site("p1-0"), 30); ex.check("p1 still has no route for either site", ok, det, w)
+        # LDP in its place: the path by hand goes and the routers hand the labels out themselves.
+        configure(ex, f"{d}/network_conf_ldp.json", label="configure (the path by hand out, LDP on the five)")
+        ok, det, w = retry(inspect_row(ex.ns, "pe1-0", "ldp_neighbors", neighbor="10.255.0.2", interface="eth2", state="operational"), 120); ex.check("pe1 LDP session up with p1", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "p1-0", "ldp_neighbors", neighbor="10.0.0.6", interface="eth2", state="operational"), 120); ex.check("p1 LDP session up with the freeRtr, known by its link's address", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "p2-0", "ldp_neighbors", neighbor="10.255.0.4", interface="eth2", state="operational"), 120); ex.check("the freeRtr LDP session up with pe2", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "pe1-0", "ldp_bindings", prefix="10.255.0.4/32", neighbor="10.255.0.2", in_use="yes"), 90); ex.check("pe1 learned a label for pe2's loopback from p1, in use", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "site-a-0", B), 90); ex.check("site-a ping site-b over LDP's labels", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "pe1-0", f"ip route get {B}", "encap mpls"), 30); ex.check("pe1 sends it with a label, BGP's route resolved over the labelled way to pe2", ok, det, w)
+        rc, out = kexec(ex.ns, "pe1-0", "vtysh -c 'show running-config' | grep -c '^ip route'; true"); ex.check("pe1 holds no route by hand", out.strip().splitlines()[-1:] == ["0"], out)
+        ok, det, w = retry(inspect_no_row(ex.ns, "p1-0", "mpls_labels", origin="static"), 30); ex.check("p1 holds no label entry by hand", ok, det, w)
+        ok, det, w = retry(knows_no_site("p2-0"), 30); ex.check("the freeRtr still has no route for either site", ok, det, w)
+        # Segment routing in LDP's place: the label for a router is the same on the whole path.
+        configure(ex, f"{d}/network_conf_segment_routing.json", label="configure (LDP out, segment routing on the five)")
+        ok, det, w = retry(inspect_row(ex.ns, "pe1-0", "sr_nodes", node="pe2-0", prefix="10.255.0.4/32", index="4", label="16004", block="16000-23999"), 120); ex.check("pe1 reads pe2 with index 4, label 16004", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "pe1-0", "sr_nodes", node="p2-0", prefix="10.255.0.3/32", index="3"), 120); ex.check("and the freeRtr with index 3, in the block it keeps", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "p2-0", "sr_nodes", node="pe1-0", index="1", label="16001"), 120); ex.check("the freeRtr reads pe1 with the label it sends it with", ok, det, w)
+        ok, det, w = retry(inspect_no_row(ex.ns, "pe1-0", "ldp_neighbors", neighbor="10.255.0.2"), 30); ex.check("pe1 has no LDP neighbor left", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "pe1-0", f"ip route get {B}", "encap mpls  16004"), 90); ex.check("pe1 sends what goes to site B with pe2's label", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "pe2-0", f"ip route get {A}", "encap mpls  16001"), 90); ex.check("pe2 sends what goes to site A with pe1's", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "site-a-0", B), 90); ex.check("site-a ping site-b over segment routing", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "site-a-0", f"ping -c 3 -W 2 -s 1372 {B} 2>&1", " 0% packet loss"), 60); ex.check("with packets that fill the sites' 1400, the labels fitting in the core's MTU", ok, det, w)
+        ok, det, w = retry(through_p3(False), 60); ex.check("the shortest way does not go through p3", ok, det, w)
+        # A route with two labels: site B's network through p3, which is no neighbor of pe1.
+        configure(ex, f"{d}/network_conf_steer.json", label="configure (site B's network through p3, two labels)")
+        ok, det, w = retry(contains(ex.ns, "pe1-0", "ip route show 192.168.2.0/24", "encap mpls  16005/16004 via 10.0.0.2"), 30); ex.check("pe1 holds the route with p3's label, then pe2's", ok, det, w)
+        ok, det, w = retry(through_p3(True), 60); ex.check("site-a reaches site-b through p3", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "pe2-0", f"ip route get {A}", "encap mpls  16001"), 30); ex.check("the way back is the shortest still, a path is one way", ok, det, w)
+        st, r = api("GET", f"/trace/run/{ex.ns}/site-a-0?dest={B}&method=icmp", timeout=120)
+        hops = [h.get("node") for h in (r.get("hops") or [])] if isinstance(r, dict) else []
+        ex.check("site-a's trace is delivered, its edge the first hop and the FRR core routers silent", st == 200 and r.get("outcome") == "delivered" and hops[:1] == ["pe1-0"] and hops[-1:] == ["site-b-0"], hops if st == 200 else r)
+        if restart(ex, "pe1-0"):
+            ok, det, w = retry(contains(ex.ns, "pe1-0", "ip route show 192.168.2.0/24", "encap mpls  16005/16004 via 10.0.0.2"), 240); ex.check("pe1 holds the route with its two labels after its restart (replay)", ok, det, w)
+            ok, det, w = retry(inspect_row(ex.ns, "pe1-0", "bgp_summary", neighbor="10.255.0.4", state="Established"), 180); ex.check("pe1 BGP Established with pe2 again", ok, det, w)
+            ok, det, w = retry(through_p3(True), 180); ex.check("site-a reaches site-b through p3 after pe1's restart", ok, det, w)
+        if restart(ex, "p2-0"):
+            ok, det, w = retry(inspect_row(ex.ns, "pe1-0", "sr_nodes", node="p2-0", prefix="10.255.0.3/32", index="3"), 300); ex.check("the freeRtr is back in segment routing after its restart (replay)", ok, det, w)
+            ok, det, w = retry(through_p3(True), 180); ex.check("site-a reaches site-b through p3 and the freeRtr after its restart", ok, det, w)
+            ok, det, w = retry(ping(ex.ns, "site-b-0", A), 90); ex.check("site-b ping site-a", ok, det, w)
+    teardown(ex); return ex
+
 # ---------- accounts ----------
 def users():
     """Two accounts on one lab: the forced first change, the password policy, a
@@ -1594,7 +1675,7 @@ def users():
     ex.timing("total_s", round(time.time() - ex.t0, 1)); return ex
 
 
-ALL = {"1": ex1, "2": ex2, "3": ex3, "4": ex4, "5": ex5, "6": ex6, "7": ex7, "8": ex8, "9": ex9, "10": ex10, "11": ex11, "12": ex12, "users": users}
+ALL = {"1": ex1, "2": ex2, "3": ex3, "4": ex4, "5": ex5, "6": ex6, "7": ex7, "8": ex8, "9": ex9, "10": ex10, "11": ex11, "12": ex12, "13": ex13, "users": users}
 
 
 def main():
