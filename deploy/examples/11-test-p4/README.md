@@ -8,6 +8,17 @@ Three P4 switches in a triangle, the topology of the p4lang tutorials, with a ho
 - A switch restart, its ports, program and entries replayed, and the hosts' MACs and neighbors put back on their recreated ends
 - A program swapped live on one switch, its tables empty until the entries follow, and equal-cost multipath measured with iperf
 
+## Prerequisites
+
+| What it needs | |
+| --- | --- |
+| Pods | 6 |
+| Memory | Under 50 MiB |
+| CPU | Up to about 2 cores |
+| Images | All public, pulled when it deploys |
+| Licences | None |
+| Cluster | Nothing beyond [the cluster guide](../../../doc/How-to-deploy-a-K8s-cluster.md) |
+
 ## Topology Overview
 
 ![Topology](../../../doc/images/tests/11-test-p4.png)
@@ -176,4 +187,4 @@ podman run --rm -v "$PWD:/w" docker.io/p4lang/p4c:1.2.5.19 \
 - `ping 224.1.1.1` reports every packet lost: expected, the hosts do not answer echo requests to a multicast address; the counters of their `eth1` and the capture are the evidence. If they do not climb either, **P4 multicast groups** on the switches shows whether the groups are there with the ports of step 10.
 - A switch pod never becomes ready: the image could not be pulled (`ghcr.io/emigcm98/kubendt-p4`, public), or its CLI port is not answering; the pod's logs show `simple_switch` starting.
 
-> Last reviewed: 14 Dec 2026
+> Last reviewed: 23 Dec 2026

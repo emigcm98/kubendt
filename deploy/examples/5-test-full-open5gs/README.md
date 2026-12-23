@@ -12,12 +12,24 @@ Full Open5GS 5G Core deployment with a simulated RAN and three UEs using UERANSI
 
 ## Table of Contents
 
+- [Prerequisites](#prerequisites)
 - [Topology Overview](#topology-overview)
 - [IP Addressing Summary](#ip-addressing-summary)
 - [Files In This Folder](#files-in-this-folder)
 - [Notable Characteristics](#notable-characteristics)
 - [Step-By-Step (UI)](#step-by-step-ui)
 - [Troubleshooting](#troubleshooting)
+
+## Prerequisites
+
+| What it needs | |
+| --- | --- |
+| Pods | 22 |
+| Memory | Up to about 900 MiB |
+| CPU | Up to about 1.5 cores |
+| Images | All public, pulled when it deploys |
+| Licences | None |
+| Cluster | `/dev/net/tun` on the workers, a worker interface on an external network for the gNB and the edge router, KubeNDT Meshnet for its link kinds, and internet from the pods for step 10 |
 
 ## Topology Overview
 
@@ -403,4 +415,4 @@ ping -c 1 -I eth1 8.8.8.8        # direct path, will fail if default route is on
 - **`uesimtun0` never appears on `ue-0`**: the PDU session failed. Check `ue-0` logs for NAS errors. Common causes: SMF cannot reach UPF over N4 (`ping 10.5.1.10` from `smf-0`), or UPF TUN interfaces are not up (`ip link show ogstun` on `upf-0`).
 - **DNS resolution fails on `ue-0` after tunnel is up**: verify the default route is set to `uesimtun0` (`ip route` on `ue-0`). If the route is still via `eth1`, the init script may not have run yet, check the logs. You can also manually run `ip route replace default dev uesimtun0` from the pod shell.
 
-> Last reviewed: 16 Dec 2026
+> Last reviewed: 23 Dec 2026

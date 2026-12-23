@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - FRR routers start `ldpd`. A lab deployed before has to be deployed again to use LDP.
+- Every example's README says what it needs: pods, memory and CPU, images, licences and what it asks of the cluster.
 
 ## [1.20.0] - 2026-12-21
 

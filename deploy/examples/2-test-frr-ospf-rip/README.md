@@ -9,6 +9,17 @@ FRR routing end-to-end scenario with two interior gateway protocols side by side
 - L3 connectivity across three routers and four subnets
 - Multicast: PIM on the three routers, over both protocols, and hosts that join a group
 
+## Prerequisites
+
+| What it needs | |
+| --- | --- |
+| Pods | 13 |
+| Memory | Up to about 200 MiB |
+| CPU | Under half a core |
+| Images | All public, pulled when it deploys |
+| Licences | None |
+| Cluster | Nothing beyond [the cluster guide](../../../doc/How-to-deploy-a-K8s-cluster.md) |
+
 ## Topology Overview
 
 ![Topology](../../../doc/images/tests/2-test-frr-ospf-rip.png)
@@ -191,4 +202,4 @@ Notes on multicast:
 - If a host that joined gets nothing, check **Group members** on its router, then **Rendezvous points** on every router: an empty **Interface** is a router with no route to `10.0.0.2`. See the troubleshooting guide.
 - If outbound internet access is required from downstream networks, verify `router-1` has `SNAT` enabled on `eth0` and that the other two routers keep their default route towards it.
 
-> Last reviewed: 20 Dec 2026
+> Last reviewed: 23 Dec 2026

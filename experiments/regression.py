@@ -1481,6 +1481,15 @@ def ex13():
             held = [r.get("destination") for r in rows or [] if str(r.get("destination", "")).startswith("192.168.")]
             return rows is not None and not held, held
         return f
+    def by_p2(pod, ip, index):
+        """What pod sends to ip through p2 carries the label that index makes in p2's block. p2 is a freeRtr,
+        which does not always keep its block where it is asked: the block is the one pe1 reads it with."""
+        def f():
+            block = next((r.get("block", "") for r in inspect(ex.ns, "pe1-0", "sr_nodes") or [] if r.get("node") == "p2-0"), "")
+            rc, out = kexec(ex.ns, pod, f"ip route get {ip}")
+            first = block.split("-")[0]
+            return first.isdigit() and f"encap mpls  {int(first) + index} via 10.0.0.9" in out, f"p2's block {block or 'unknown'}, {out.strip()[:120]}"
+        return f
     def through_p3(want):
         """Twenty pings from site-a to site-b, and whether they came into p3 from p1, read from p3's interface counters."""
         def f():
@@ -1525,7 +1534,7 @@ def ex13():
         ok, det, w = retry(inspect_row(ex.ns, "p2-0", "sr_nodes", node="pe1-0", index="1", label="16001"), 120); ex.check("the freeRtr reads pe1 with the label it sends it with", ok, det, w)
         ok, det, w = retry(inspect_no_row(ex.ns, "pe1-0", "ldp_neighbors", neighbor="10.255.0.2"), 30); ex.check("pe1 has no LDP neighbor left", ok, det, w)
         ok, det, w = retry(contains(ex.ns, "pe1-0", f"ip route get {B}", "encap mpls  16004"), 90); ex.check("pe1 sends what goes to site B with pe2's label", ok, det, w)
-        ok, det, w = retry(contains(ex.ns, "pe2-0", f"ip route get {A}", "encap mpls  16001"), 90); ex.check("pe2 sends what goes to site A with pe1's", ok, det, w)
+        ok, det, w = retry(by_p2("pe2-0", A, 1), 90); ex.check("pe2 sends what goes to site A with pe1's index in the block of its neighbor, the freeRtr", ok, det, w)
         ok, det, w = retry(ping(ex.ns, "site-a-0", B), 90); ex.check("site-a ping site-b over segment routing", ok, det, w)
         ok, det, w = retry(contains(ex.ns, "site-a-0", f"ping -c 3 -W 2 -s 1372 {B} 2>&1", " 0% packet loss"), 60); ex.check("with packets that fill the sites' 1400, the labels fitting in the core's MTU", ok, det, w)
         ok, det, w = retry(through_p3(False), 60); ex.check("the shortest way does not go through p3", ok, det, w)
@@ -1533,7 +1542,7 @@ def ex13():
         configure(ex, f"{d}/network_conf_steer.json", label="configure (site B's network through p3, two labels)")
         ok, det, w = retry(contains(ex.ns, "pe1-0", "ip route show 192.168.2.0/24", "encap mpls  16005/16004 via 10.0.0.2"), 30); ex.check("pe1 holds the route with p3's label, then pe2's", ok, det, w)
         ok, det, w = retry(through_p3(True), 60); ex.check("site-a reaches site-b through p3", ok, det, w)
-        ok, det, w = retry(contains(ex.ns, "pe2-0", f"ip route get {A}", "encap mpls  16001"), 30); ex.check("the way back is the shortest still, a path is one way", ok, det, w)
+        ok, det, w = retry(by_p2("pe2-0", A, 1), 30); ex.check("the way back is the shortest still, a path is one way", ok, det, w)
         st, r = api("GET", f"/trace/run/{ex.ns}/site-a-0?dest={B}&method=icmp", timeout=120)
         hops = [h.get("node") for h in (r.get("hops") or [])] if isinstance(r, dict) else []
         ex.check("site-a's trace is delivered, its edge the first hop and the FRR core routers silent", st == 200 and r.get("outcome") == "delivered" and hops[:1] == ["pe1-0"] and hops[-1:] == ["site-b-0"], hops if st == 200 else r)

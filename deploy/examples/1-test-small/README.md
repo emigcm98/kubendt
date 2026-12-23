@@ -9,6 +9,17 @@ Small end-to-end scenario to validate basic KubeNDT workflows:
 - Environment variables configuration in nodes
 - L2/L3 connectivity across hosts, switches and routers
 
+## Prerequisites
+
+| What it needs | |
+| --- | --- |
+| Pods | 9 |
+| Memory | Up to about 100 MiB |
+| CPU | Under half a core |
+| Images | All public, pulled when it deploys |
+| Licences | None |
+| Cluster | Nothing beyond [the cluster guide](../../../doc/How-to-deploy-a-K8s-cluster.md) |
+
 ## Topology Overview
 
 ![Topology](../../../doc/images/tests/1-test-small.png)
@@ -214,4 +225,4 @@ Open the info panel of any `pc-*` and go to the last tab, `Files/Vars`. It summa
 - If a target name in `network_conf.json` is ambiguous (multi-replica), use the explicit `-N` pod name.
 - If `cat /etc/kubendt/secret.env` on `server-0` is missing, the topology was imported before the file existed. Create it, mark sensitive, then redeploy or restart `server-0`.
 
-> Last reviewed: 3 Dec 2026
+> Last reviewed: 23 Dec 2026
