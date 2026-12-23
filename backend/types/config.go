@@ -252,6 +252,13 @@ type ActionEntry struct {
 	Label    int `json:"label,omitempty" example:"2003"`
 	OutLabel int `json:"out_label,omitempty" example:"2004"`
 
+	// Segment routing: the block of labels a router keeps for it, 16000 to
+	// 23999 when none is given, and the number its own address has in it.
+	// CIDR is shared.
+	FirstLabel int `json:"first_label,omitempty" example:"16000"`
+	LastLabel  int `json:"last_label,omitempty" example:"23999"`
+	Index      int `json:"index,omitempty" example:"1"`
+
 	// Multicast: the rendezvous point of PIM and the groups it serves, all
 	// of them when none is given, and the group a host joins.
 	RP             string `json:"rp,omitempty" example:"10.0.0.2"`

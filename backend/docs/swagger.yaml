@@ -228,6 +228,13 @@ definitions:
           it into FileContent when the action runs, so history keeps the name.
         example: faucet.yaml
         type: string
+      first_label:
+        description: |-
+          Segment routing: the block of labels a router keeps for it, 16000 to
+          23999 when none is given, and the number its own address has in it.
+          CIDR is shared.
+        example: 16000
+        type: integer
       flow:
         example: priority=100,in_port=1,actions=drop
         type: string
@@ -270,6 +277,9 @@ definitions:
       in_iface:
         example: eth1
         type: string
+      index:
+        example: 1
+        type: integer
       internalIP:
         example: 10.0.0.5
         type: string
@@ -289,6 +299,9 @@ definitions:
           takes in, and the label that entry hands it on with, none to take it
           off. DstCIDR and Gateway are shared.
         example: 2003
+        type: integer
+      last_label:
+        example: 23999
         type: integer
       level:
         example: level-2

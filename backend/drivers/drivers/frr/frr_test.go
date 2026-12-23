@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -142,6 +143,53 @@ func TestFRRLDP(t *testing.T) {
 			!strings.Contains(cmd[2], "a node deployed before KubeNDT had LDP has to be deployed again") || !strings.HasSuffix(cmd[2], frrMPLSCheck) {
 			t.Errorf("%s: %v %q %v", typ, cmd, failure, ok)
 		}
+	}
+}
+
+func TestFRRSegmentRouting(t *testing.T) {
+	var d FRRRouterDriver
+	isis := []string{"vtysh", "-c", "configure terminal", "-c", "router isis kubendt"}
+	cases := []struct {
+		name      string
+		got, want [][]string
+	}{
+		{"the switch, with the kernel's MPLS ahead of it", d.ISISSetSegmentRouting(16000, 23999), [][]string{{"sh", "-c", frrMPLSOn},
+			append(slices.Clone(isis), "-c", "segment-routing global-block 16000 23999", "-c", "segment-routing on")}},
+		{"an index, by its prefix", d.ISISSetNodeIndex("10.0.255.1/32", 1), [][]string{append(slices.Clone(isis), "-c", "segment-routing prefix 10.0.255.1/32 index 1")}},
+	}
+	for _, c := range cases {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s:\n got  %q\n want %q", c.name, c.got, c.want)
+		}
+	}
+	// Entering the process makes one on a router that runs none, so a
+	// removal looks for its line first. The switch takes the indexes along.
+	got := d.ISISRemoveNodeIndex("10.0.255.1/32")
+	if len(got) != 1 || !strings.Contains(got[0][2], "-v s=' segment-routing prefix 10.0.255.1/32 '") || !strings.Contains(got[0][2], "|| exit 0; ") ||
+		!strings.HasSuffix(got[0][2], "-c 'router isis kubendt' -c 'no segment-routing prefix 10.0.255.1/32'") {
+		t.Errorf("an index out: %v", got)
+	}
+	got = d.ISISRemoveSegmentRouting()
+	if len(got) != 1 || !strings.Contains(got[0][2], "-v s=' segment-routing '") || !strings.Contains(got[0][2], "|| exit 0; ") ||
+		!strings.Contains(got[0][2], `-c "no segment-routing prefix $p"`) || !strings.HasSuffix(got[0][2], "-c 'no segment-routing on' -c 'no segment-routing global-block'") {
+		t.Errorf("the switch out: %v", got)
+	}
+	// IS-IS's daemon and the kernel's MPLS, each with its own reason.
+	for _, typ := range []string{"isis_set_segment_routing", "isis_remove_segment_routing", "isis_set_node_index", "isis_remove_node_index"} {
+		cmd, failure, ok := d.CapabilityPrecondition("SegmentRoutingCapable", types.ActionEntry{Type: typ})
+		if !ok || failure != "" || len(cmd) != 3 || !strings.HasPrefix(cmd[2], "test -S /var/run/frr/isisd.vty || { echo \"isisd is not running: ") || !strings.HasSuffix(cmd[2], frrMPLSCheck) {
+			t.Errorf("%s: %v %q %v", typ, cmd, failure, ok)
+		}
+	}
+	// A link that comes to a running node takes labels when MPLS is on there,
+	// and is left alone on a node with none.
+	got = d.AttachInterface("eth3")
+	if len(got) != 1 || !strings.Contains(got[0][2], "-ge 1048575 ] || exit 0; ") || !strings.HasSuffix(got[0][2], "echo 1 > /proc/sys/net/mpls/conf/eth3/input") {
+		t.Errorf("a link that comes: %v", got)
+	}
+	// IS-IS itself asks for its daemon alone.
+	if cmd, _, _ := d.CapabilityPrecondition("ISISCapable", types.ActionEntry{Type: "isis_set_router"}); !reflect.DeepEqual(cmd, []string{"test", "-S", "/var/run/frr/isisd.vty"}) {
+		t.Errorf("IS-IS: %v", cmd)
 	}
 }
 

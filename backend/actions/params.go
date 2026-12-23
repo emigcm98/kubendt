@@ -170,6 +170,9 @@ var (
 	MulticastGroup = Param{Name: "multicast_group", Kind: KindIP, Required: true}
 	Label          = Param{Name: "label", Kind: KindNumber, Required: true}
 	OutLabel       = Param{Name: "out_label", Kind: KindNumber, Required: false}
+	FirstLabel     = Param{Name: "first_label", Kind: KindNumber, Required: false}
+	LastLabel      = Param{Name: "last_label", Kind: KindNumber, Required: false}
+	Index          = Param{Name: "index", Kind: KindNumber, Required: true}
 )
 
 // ProtectedInterface is the pod's cluster interface. An action on it would

@@ -268,6 +268,12 @@ func init() {
 			actions.Column{Name: "local_label", Label: "Local", Description: "The label this router gave the prefix"}, actions.Column{Name: "remote_label", Label: "Remote", Description: "The label the neighbor gave it"},
 			actions.Column{Name: "in_use", Label: "In use", Description: "The neighbor is this router's way to the prefix"}),
 			Run: func(c LDPInspector, ns, pod string) (Rows, error) { return c.LDPBindings(ns, pod) }})
+	actions.RegisterInspections[SegmentRoutingInspector]("SegmentRoutingCapable",
+		actions.Inspection[SegmentRoutingInspector]{ID: "sr_nodes", Label: "Segment routing nodes", Columns: append(cols("node", "Node", "prefix", "Prefix"),
+			actions.Column{Name: "index", Label: "Index", Description: "The number the node gave the prefix in its block"},
+			actions.Column{Name: "label", Label: "Label", Description: "The block's first label plus the index, what a packet for the prefix carries"},
+			actions.Column{Name: "block", Label: "Block", Description: "The labels the node keeps for segment routing, the same on every router of a core"}),
+			Run: func(c SegmentRoutingInspector, ns, pod string) (Rows, error) { return c.SRNodes(ns, pod) }})
 	actions.RegisterInspections[GREInspector]("GRECapable",
 		actions.Inspection[GREInspector]{ID: "gre_tunnels", Label: "GRE tunnels", Columns: append(cols("interface", "Interface"),
 			actions.Column{Name: "local", Label: "Local", Description: "This router's end, the address its packets leave from"},

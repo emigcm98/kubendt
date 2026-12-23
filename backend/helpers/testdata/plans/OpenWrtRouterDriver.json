@@ -340,6 +340,7 @@
       ["vtysh","-c","configure terminal","-c","interface eth1","-c","no isis network point-to-point"]
     ]
   },
+  "isis_remove_node_index": { "unsupported": true },
   "isis_remove_originate_default": {
     "executor": "kubectl",
     "commands": [
@@ -370,6 +371,7 @@
       ["sh","-c","vtysh -c 'configure terminal' -c 'no router isis kubendt'; for p in '^ isis ' '^ (ip|ipv6) router isis '; do vtysh -c 'show running-config' | awk -v p=\"$p\" '/^interface /{i=$2} $0 ~ p {print i\" \"$0}' | while read -r i l; do vtysh -c 'configure terminal' -c \"interface $i\" -c \"no $l\"; done; done"]
     ]
   },
+  "isis_remove_segment_routing": { "unsupported": true },
   "isis_remove_timers": {
     "executor": "kubectl",
     "commands": [
@@ -406,6 +408,7 @@
       ["vtysh","-c","configure terminal","-c","interface eth1","-c","isis network point-to-point"]
     ]
   },
+  "isis_set_node_index": { "unsupported": true },
   "isis_set_overload_bit": {
     "executor": "kubectl",
     "commands": [
@@ -418,6 +421,7 @@
       ["vtysh","-c","configure terminal","-c","router isis kubendt","-c","net 49.0001.0000.0000.0001.00","-c","lsp-mtu 1277","-c","is-type level-2-only"]
     ]
   },
+  "isis_set_segment_routing": { "unsupported": true },
   "isis_set_timers": {
     "executor": "kubectl",
     "commands": [

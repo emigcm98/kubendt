@@ -60,6 +60,8 @@ var _ capabilities.ISISInspector = (*VyOSRouterDriver)(nil)
 var _ capabilities.MPLSCapable = (*VyOSRouterDriver)(nil)
 var _ capabilities.LDPCapable = (*VyOSRouterDriver)(nil)
 var _ capabilities.LDPInspector = (*VyOSRouterDriver)(nil)
+var _ capabilities.SegmentRoutingCapable = (*VyOSRouterDriver)(nil)
+var _ capabilities.SegmentRoutingInspector = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.EffectiveInterfaceInspector = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.EffectiveSingleInterfaceInspector = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.EffectiveInterfaceStateInspector = (*VyOSRouterDriver)(nil)
@@ -295,8 +297,15 @@ func (VyOSRouterDriver) TakesLinksLive() bool { return true }
 
 func (VyOSRouterDriver) LiveLinksProbe() []string { return []string{"test", "-x", vyosHotplug} }
 
+// AttachInterface gives the guest its NIC and, while segment routing runs,
+// MPLS on it as on the links that were there: no action by interface would
+// see to it later.
 func (VyOSRouterDriver) AttachInterface(iface string) [][]string {
-	return [][]string{{vyosHotplug, "add", iface}}
+	return [][]string{
+		{vyosHotplug, "add", iface},
+		{"sh", "-c", `vyos_api retrieve '{"op":"showConfig","path":["protocols","isis","segment-routing"]}' >/dev/null 2>&1 || exit 0; ` +
+			`vyos_api configure '[{"op":"set","path":["protocols","mpls","interface","` + iface + `"]}]' >/dev/null`},
+	}
 }
 
 func (VyOSRouterDriver) ReleaseInterface(iface string) [][]string {
@@ -327,7 +336,7 @@ func (VyOSRouterDriver) LeavesLeftovers(a types.ActionEntry) bool {
 	case "bgp_remove_router", "set_default_route", "remove_default_route", "dhcp_remove_pool", "pim_remove_rp":
 		return true
 	}
-	return false
+	return vyosTouchesMPLS(a)
 }
 
 func (d VyOSRouterDriver) LeftoverCommands(namespace, pod string, a types.ActionEntry) [][]string {
@@ -337,6 +346,9 @@ func (d VyOSRouterDriver) LeftoverCommands(namespace, pod string, a types.Action
 	cfg, err := vyosFetchConfig(namespace, pod)
 	if err != nil {
 		return nil
+	}
+	if vyosTouchesMPLS(a) {
+		return vyosMPLSLeftovers(cfg, a)
 	}
 	if a.Type == "bgp_remove_router" {
 		return vyosPolicyLeftovers(cfg)
@@ -1945,12 +1957,122 @@ func (VyOSRouterDriver) BGPRemoveRedistribute(source string, v6 bool) [][]string
 	return [][]string{{"delete " + vyosBGPFamily(v6) + "redistribute " + vyosBGPSource(source, v6)}}
 }
 
+// ─── MPLS on the links ───────────────────────────────────────────────────────
+// A link takes labelled packets only when `protocols mpls interface` names
+// it, a list of its own that LDP and segment routing both lean on: LDP's
+// interfaces, and every link while segment routing runs. What an action
+// leaves of that list is read from the guest, in the same commit.
+
+func vyosTouchesMPLS(a types.ActionEntry) bool {
+	switch a.Type {
+	case "ldp_remove_router", "ldp_remove_interface", "isis_remove_router",
+		"isis_set_segment_routing", "isis_remove_segment_routing", "isis_set_node_index", "isis_remove_node_index":
+		return true
+	}
+	return false
+}
+
+var vyosLinkRe = regexp.MustCompile(`^eth[1-9]\d*$`)
+
+// vyosLinks is the guest's links, eth0 being the cluster's.
+func vyosLinks(cfg map[string]interface{}) []string {
+	held, _ := cfgChild(cfg, "interfaces", "ethernet")
+	var links []string
+	for name := range held {
+		if vyosLinkRe.MatchString(name) {
+			links = append(links, name)
+		}
+	}
+	sort.Slice(links, func(i, j int) bool {
+		a, _ := strconv.Atoi(links[i][3:])
+		b, _ := strconv.Atoi(links[j][3:])
+		return a < b
+	})
+	return links
+}
+
+func vyosLDPInterfaces(cfg map[string]interface{}) []string {
+	held, _ := cfgChild(cfg, "protocols", "mpls", "ldp", "interface")
+	return slices.Sorted(maps.Keys(held))
+}
+
+// VyOS runs segment routing with the first thing set under its node, a
+// block or an index.
+func vyosSegmentRoutingOn(cfg map[string]interface{}) bool {
+	_, on := cfgChild(cfg, strings.Fields(vyosSR)...)
+	return on
+}
+
+// vyosMPLSLines brings the list to the interfaces LDP keeps and, with
+// segment routing staying, every link. With none left and no LDP the whole
+// node goes, which also empties the kernel's table. LDP that stays with no
+// interface is VyOS's own to refuse.
+func vyosMPLSLines(cfg map[string]interface{}, ldp []string, ldpStays, segmentRouting bool) [][]string {
+	want := slices.Clone(ldp)
+	if segmentRouting {
+		for _, link := range vyosLinks(cfg) {
+			if !slices.Contains(want, link) {
+				want = append(want, link)
+			}
+		}
+	}
+	if len(want) == 0 && !ldpStays {
+		if _, has := cfgChild(cfg, "protocols", "mpls"); has {
+			return [][]string{{"delete protocols mpls"}}
+		}
+		return nil
+	}
+	held := cfgLeaves(cfg, "protocols", "mpls", "interface")
+	var lines [][]string
+	for _, name := range held {
+		if !slices.Contains(want, name) {
+			lines = append(lines, []string{"delete protocols mpls interface " + name})
+		}
+	}
+	for _, name := range want {
+		if !slices.Contains(held, name) {
+			lines = append(lines, []string{"set protocols mpls interface " + name})
+		}
+	}
+	return lines
+}
+
+// vyosMPLSLeftovers is what each of those actions leaves to do, from the
+// guest's config before it.
+func vyosMPLSLeftovers(cfg map[string]interface{}, a types.ActionEntry) [][]string {
+	ldp, on := vyosLDPInterfaces(cfg), vyosSegmentRoutingOn(cfg)
+	_, ldpOn := cfgChild(cfg, "protocols", "mpls", "ldp")
+	switch a.Type {
+	case "ldp_remove_router":
+		return vyosMPLSLines(cfg, nil, false, on)
+	case "ldp_remove_interface":
+		return vyosMPLSLines(cfg, slices.DeleteFunc(ldp, func(name string) bool { return name == a.Iface }), ldpOn, on)
+	case "isis_set_segment_routing", "isis_set_node_index":
+		return vyosMPLSLines(cfg, ldp, ldpOn, true)
+	case "isis_remove_segment_routing", "isis_remove_router":
+		if !on {
+			return nil
+		}
+		return vyosMPLSLines(cfg, ldp, ldpOn, false)
+	case "isis_remove_node_index":
+		// The last index of a router with no block set is all its segment
+		// routing: the node goes with it, and MPLS off the links.
+		prefix, err := capabilities.SRPrefix(a)
+		node, _ := cfgChild(cfg, strings.Fields(vyosSR)...)
+		prefixes, _ := node["prefix"].(map[string]interface{})
+		if _, held := prefixes[prefix]; err != nil || !held || len(prefixes) > 1 || len(node) > 1 {
+			return nil
+		}
+		return append([][]string{{"delete " + vyosSR}}, vyosMPLSLines(cfg, ldp, ldpOn, false)...)
+	}
+	return nil
+}
+
 // ─── LDP ─────────────────────────────────────────────────────────────────────
 // VyOS commits LDP only with an id and an interface together, so
 // ldp_set_router and the first ldp_add_interface go in one configure, and
-// the last interface leaves by stopping LDP. An LDP interface takes
-// labelled packets only with MPLS on it, a node of its own, which nothing
-// else of this driver writes: stopping LDP takes all of `protocols mpls`.
+// the last interface leaves by stopping LDP. A removal leaves MPLS on the
+// links to vyosMPLSLeftovers.
 
 func (VyOSRouterDriver) LDPSetRouter(routerID string) [][]string {
 	return [][]string{
@@ -1960,7 +2082,7 @@ func (VyOSRouterDriver) LDPSetRouter(routerID string) [][]string {
 }
 
 func (VyOSRouterDriver) LDPRemoveRouter() [][]string {
-	return [][]string{{"delete protocols mpls"}}
+	return [][]string{{"delete protocols mpls ldp"}}
 }
 
 func (VyOSRouterDriver) LDPAddInterface(iface string) [][]string {
@@ -1971,10 +2093,37 @@ func (VyOSRouterDriver) LDPAddInterface(iface string) [][]string {
 }
 
 func (VyOSRouterDriver) LDPRemoveInterface(iface string) [][]string {
+	return [][]string{{"delete protocols mpls ldp interface " + iface}}
+}
+
+// ─── Segment routing ─────────────────────────────────────────────────────────
+// The guest's zebra gives the kernel a label once, so MPLS is on the links
+// by the commit that turns segment routing on, which vyosMPLSLeftovers sees
+// to: VyOS writes MPLS ahead of IS-IS in a commit.
+
+const vyosSR = "protocols isis segment-routing"
+
+func (VyOSRouterDriver) ISISSetSegmentRouting(first, last int) [][]string {
 	return [][]string{
-		{"delete protocols mpls ldp interface " + iface},
-		{"delete protocols mpls interface " + iface},
+		{fmt.Sprintf("set %s global-block low-label-value %d", vyosSR, first)},
+		{fmt.Sprintf("set %s global-block high-label-value %d", vyosSR, last)},
 	}
+}
+
+func (VyOSRouterDriver) ISISRemoveSegmentRouting() [][]string {
+	return [][]string{{"delete " + vyosSR}}
+}
+
+func (VyOSRouterDriver) ISISSetNodeIndex(prefix string, index int) [][]string {
+	return [][]string{{fmt.Sprintf("set %s prefix %s index value %d", vyosSR, prefix, index)}}
+}
+
+func (VyOSRouterDriver) ISISRemoveNodeIndex(prefix string) [][]string {
+	return [][]string{{"delete " + vyosSR + " prefix " + prefix}}
+}
+
+func (d VyOSRouterDriver) SRNodes(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRSRNodes(d, namespace, pod)
 }
 
 // ─── IS-IS ───────────────────────────────────────────────────────────────────
