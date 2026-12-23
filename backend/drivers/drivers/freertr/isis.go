@@ -229,7 +229,7 @@ func (FreeRtrRouterDriver) ISISRemoveBFD(iface string) [][]string {
 // config, or refused for what they ask, when their turn comes.
 func freertrISISReads(a types.ActionEntry) bool {
 	switch a.Type {
-	case "isis_add_interface", "isis_remove_interface", "isis_redistribute", "isis_set_bfd", "isis_remove_bfd":
+	case "isis_add_interface", "isis_remove_interface", "isis_redistribute", "isis_set_bfd", "isis_remove_bfd", "isis_remove_router":
 		return true
 	}
 	return freertrISISRefusal(a) != nil
@@ -265,6 +265,15 @@ func freertrISISFromConfig(cfg freertrConfig, a types.ActionEntry) ([][]string, 
 	}
 	if a.Type == "isis_set_bfd" || a.Type == "isis_remove_bfd" {
 		return freertrBFDFromConfig(cfg, a)
+	}
+	if a.Type == "isis_remove_router" {
+		// Segment routing goes with the process, which leaves MPLS on the
+		// links it had it on.
+		rows := [][]string{freertrRow("no " + freertrISIS)}
+		if _, _, on := cfg.srBlock(); on {
+			rows = append(rows, cfg.mplsOff()...)
+		}
+		return rows, nil
 	}
 	runs := cfg.isisLevel()
 	if runs == "" {

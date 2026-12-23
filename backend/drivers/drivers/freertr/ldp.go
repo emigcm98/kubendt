@@ -93,9 +93,12 @@ func (c freertrConfig) labelsByHand() bool {
 
 func freertrLDPFromConfig(cfg freertrConfig, a types.ActionEntry) ([][]string, error) {
 	running := cfg.ldpIfaces()
+	// A link goes on taking labelled packets for a label by hand, and for
+	// segment routing.
+	_, _, segmentRouting := cfg.srBlock()
 	leave := func(name string) []string {
 		lines := []string{"interface " + name, "no " + freertrLDP}
-		if !cfg.labelsByHand() {
+		if !cfg.labelsByHand() && !segmentRouting {
 			lines = append(lines, "no "+freertrMPLSEnable)
 		}
 		return freertrRow(lines...)

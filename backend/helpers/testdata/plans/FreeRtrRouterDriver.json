@@ -174,7 +174,12 @@
       ["interface ethernet1 / router isis4 1 network broadcast"]
     ]
   },
-  "isis_remove_node_index": { "unsupported": true },
+  "isis_remove_node_index": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface loopback1 / no router isis4 1 segrout index / no router isis4 1 segrout node"]
+    ]
+  },
   "isis_remove_originate_default": {
     "executor": "freertr_config",
     "commands": [
@@ -205,7 +210,13 @@
       ["no router isis4 1"]
     ]
   },
-  "isis_remove_segment_routing": { "unsupported": true },
+  "isis_remove_segment_routing": {
+    "executor": "freertr_config",
+    "commands": [
+      ["router isis4 1 / no both segrout / no segrout"],
+      ["interface ethernet1 / no mpls enable"]
+    ]
+  },
   "isis_remove_timers": {
     "executor": "freertr_config",
     "commands": [
@@ -242,7 +253,12 @@
       ["interface ethernet1 / router isis4 1 network point2point"]
     ]
   },
-  "isis_set_node_index": { "unsupported": true },
+  "isis_set_node_index": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface loopback1 / router isis4 1 segrout index 1 / router isis4 1 segrout node"]
+    ]
+  },
   "isis_set_overload_bit": {
     "executor": "freertr_config",
     "commands": [
@@ -255,7 +271,13 @@
       ["router isis4 1 / vrf v1 / net-id 49.0001.0000.0000.0001.00 / is-type level2 / afi-other enable / both lsp-mtu 1277"]
     ]
   },
-  "isis_set_segment_routing": { "unsupported": true },
+  "isis_set_segment_routing": {
+    "executor": "freertr_config",
+    "commands": [
+      ["interface ethernet1 / mpls enable"],
+      ["router isis4 1 / vrf v1 / segrout 8000 base 16000 / both segrout"]
+    ]
+  },
   "isis_set_timers": {
     "executor": "freertr_config",
     "commands": [

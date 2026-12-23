@@ -8,7 +8,7 @@
    <a href="https://doi.org/10.5281/zenodo.21276320"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.21276320.svg" alt="DOI" /></a>
 </p>
 
-> Last reviewed: 22 Dec 2026
+> Last reviewed: 23 Dec 2026
 
 **KubeNDT** is a platform for deploying and operating virtual network topologies on Kubernetes.
 
@@ -61,7 +61,7 @@ KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRI
 - **Multicast**: PIM in sparse mode with a rendezvous point, and IGMP, on FRR, VyOS and OpenWrt routers, over whatever routes the unicast protocols brought, and hosts that join a group with a receiver that counts what each stream brings
 - **Traffic control (QoS)**: Rate limiting, traffic shaping, netem (network emulation)
 - **OpenWrt routers**: OpenWrt in a container as a router node, with its own init and web interface, its interfaces, their addresses, its bridges and its VLAN subinterfaces kept in its own configuration (UCI), its firewall rules, source NAT and port forwards kept in its own firewall (nftables), its DHCP and DNS servers its own dnsmasq, WireGuard tunnels as interfaces of that configuration, and FRR from its packages behind the same routing actions as an FRR router. A VLAN on it is a subinterface: its bridges take no VLAN filtering or spanning tree
-- **freeRtr routers**: freeRtr in a container as a router node, a router process that forwards for itself and keeps its own configuration, told through its own API: its interfaces, their addresses, static routes, loopbacks, VLAN subinterfaces, OSPF, OSPFv3, IS-IS, RIP, BFD, VRRP, MPLS labels and LDP as actions, its CLI as a shell, and any other line of its configuration as a `custom` action with `"executor": "freertr_config"`
+- **freeRtr routers**: freeRtr in a container as a router node, a router process that forwards for itself and keeps its own configuration, told through its own API: its interfaces, their addresses, static routes, loopbacks, VLAN subinterfaces, OSPF, OSPFv3, IS-IS, RIP, BFD, VRRP, MPLS labels, LDP and segment routing as actions, its CLI as a shell, and any other line of its configuration as a `custom` action with `"executor": "freertr_config"`
 - **OpenFlow and SDN**: an Open vSwitch under a controller (`set_controller`, fail mode, datapath id, static flows) and a Faucet controller as a node, its configuration applied from the file manager and reloaded live
 - **P4 switches**: BMv2's `simple_switch` as a switch node, the compiled program loaded from the file manager and swapped live, its table entries, defaults and multicast groups as actions kept in the history and replayed after a restart
 - **Live reads per node**: routing table, ARP and NDP, NAT rules, MAC tables, VLAN ports, spanning tree, OpenFlow flows, OSPF, OSPFv3, RIP, BGP, IS-IS and BFD state, PIM neighbours, group members and multicast routes, the groups a host joined, what a router advertises, its VRRP groups, its DHCP leases, its WireGuard peers, its GRE and VXLAN tunnels, the lease a host's client holds, a controller's datapaths and learned hosts, and a P4 switch's ports, tables, entries, multicast groups, counters and registers, through one endpoint for every driver
@@ -71,7 +71,7 @@ KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRI
 - **WireGuard**: tunnels that end on an OpenWrt router, an interface with its key and its peers, with what is behind each routed through it and the peers' handshakes and traffic as a read; a host joins as a client with its own tools
 - **GRE tunnels**: an interface between two routers across the networks in between, on FRR, Linux and VyOS routers, which static routes and routing protocols use like any other, with both ends on the same MTU
 - **VXLAN tunnels**: a LAN stretched between two routers across the networks in between, on FRR, Linux and VyOS routers, the tunnel a port of a bridge at each end
-- **MPLS**: labels handed out by LDP on FRR, VyOS and freeRtr routers, over the routes an interior protocol brought, taken from each router's index with segment routing over IS-IS on FRR and VyOS routers, or written by hand on FRR and freeRtr routers, with the label table, the LDP sessions, the labels learned and the segment routing nodes as reads
+- **MPLS**: labels handed out by LDP on FRR, VyOS and freeRtr routers, over the routes an interior protocol brought, taken from each router's index with segment routing over IS-IS on FRR, VyOS and freeRtr routers, or written by hand on FRR and freeRtr routers, with the label table, the LDP sessions, the labels learned and the segment routing nodes as reads
 - **Network diagnostics**: Real-time interface status, IP address tracking, traffic analysis
 - **Live packet capture**: Wireshark-like per-interface capture streamed to the dashboard, with `.pcap` export, stopping by itself at a size cap so a capture left running cannot fill a worker
 - **Packet-path visualization**: run a traceroute from any node and watch the packet hop across the graph, with tunnel and drop/delivery detection and optional per-hop latency stats. Also available as a REST endpoint
