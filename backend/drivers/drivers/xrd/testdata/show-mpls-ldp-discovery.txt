@@ -1,0 +1,20 @@
+Local LDP Identifier: 10.95.0.11:0
+Discovery Sources:
+  Interfaces:
+    GigabitEthernet0/0/0/0 : xmit/recv
+      VRF: 'default' (0x60000000)
+      LDP Id: 10.95.0.1:0, Transport address: 10.95.0.1
+          Hold time: 15 sec (local:15 sec, peer:15 sec)
+          Established: Dec 25 22:15:46.427 (00:01:33 ago)
+
+    GigabitEthernet0/0/0/1 : xmit/recv
+      VRF: 'default' (0x60000000)
+      LDP Id: 10.95.0.12:0, Transport address: 10.99.0.12
+          Hold time: 15 sec (local:15 sec, peer:15 sec)
+          Established: Dec 25 22:16:49.630 (00:00:30 ago)
+
+    GigabitEthernet0/0/0/2 : xmit/recv
+      VRF: 'default' (0x60000000)
+      LDP Id: 10.95.0.3:0, Transport address: 10.95.0.3
+          Hold time: 15 sec (local:15 sec, peer:15 sec)
+          Established: Dec 25 22:15:47.812 (00:01:32 ago)

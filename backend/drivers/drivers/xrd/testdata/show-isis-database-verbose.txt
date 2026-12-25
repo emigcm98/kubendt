@@ -1,0 +1,110 @@
+IS-IS kubendt (Level-2) Link State Database
+LSPID                 LSP Seq Num  LSP Checksum  LSP Holdtime/Rcvd  ATT/P/OL
+f1-0.00-00            0x00000004   0xe4c2        753  /1156         0/0/0
+  NLPID:          0xcc
+  NLPID:          0x8e
+  Area Address:   49.0001
+  Hostname:       f1-0
+  Router Cap:     10.95.0.1 D:0 S:0
+    Segment Routing: I:1 V:1, SRGB Base: 16000 Range: 8000
+    SR Algorithm:
+      Algorithm: 0
+    SR Local Block: Base: 15000 Range: 1000
+  Router ID:      10.95.0.1
+  Metric: 10         IS-Extended x1-0.00
+    ADJ-SID: F:0 B:0 V:1 L:1 S:0 P:0 weight:0 Adjacency-sid:15000
+    ADJ-SID: F:1 B:0 V:1 L:1 S:0 P:0 weight:0 Adjacency-sid:15001
+  Metric: 10         IS-Extended x2-0.00
+    ADJ-SID: F:0 B:0 V:1 L:1 S:0 P:0 weight:0 Adjacency-sid:15002
+    ADJ-SID: F:1 B:0 V:1 L:1 S:0 P:0 weight:0 Adjacency-sid:15003
+  IP Address:     10.95.0.1
+  Metric: 10         IP-Extended 10.95.0.1/32
+    Prefix-SID Index: 1, Algorithm:0, R:0 N:1 P:0 E:0 V:0 L:0
+  Metric: 10         IP-Extended 10.95.11.0/30
+  Metric: 10         IP-Extended 10.95.21.0/30
+x1-0.00-00          * 0x0000000e   0xb094        1170 /*            0/0/0
+  Area Address:   49.0001
+  LSP MTU:        1277
+  NLPID:          0xcc
+  NLPID:          0x8e
+  IP Address:     10.95.0.11
+  Hostname:       x1-0
+  Router Cap:     10.95.0.11 D:0 S:0
+    Segment Routing: I:1 V:0, SRGB Base: 16000 Range: 8000
+    SR Local Block: Base: 15000 Range: 1000
+    Node Maximum SID Depth:
+      Label Imposition: 10
+    SR Algorithm:
+      Algorithm: 0
+      Algorithm: 1
+  Metric: 10         IS-Extended f1-0.00
+    Local Interface ID: 4, Remote Interface ID: 1
+    Interface IP Address: 10.95.11.2
+    Neighbor IP Address: 10.95.11.1
+    Physical BW: 1000000 kbits/sec, 125000000 bytes/sec
+    ADJ-SID: F:0 B:0 V:1 L:1 S:0 P:0 weight:0 Adjacency-sid:24007
+  Metric: 10         IS-Extended f3-0.00
+    Local Interface ID: 6, Remote Interface ID: 1
+    Interface IP Address: 10.96.13.1
+    Neighbor IP Address: 10.96.13.2
+    Physical BW: 1000000 kbits/sec, 125000000 bytes/sec
+    ADJ-SID: F:0 B:0 V:1 L:1 S:0 P:0 weight:0 Adjacency-sid:24009
+  Metric: 20         IS-Extended x2-0.00
+    Local Interface ID: 5, Remote Interface ID: 4
+    Interface IP Address: 10.95.12.1
+    Neighbor IP Address: 10.95.12.2
+    Physical BW: 1000000 kbits/sec, 125000000 bytes/sec
+    ADJ-SID: F:0 B:0 V:1 L:1 S:0 P:0 weight:0 Adjacency-sid:24011
+  Metric: 0          IP-Extended 10.95.0.11/32
+    Prefix-SID Index: 11, Algorithm:0, R:0 N:1 P:0 E:0 V:0 L:0
+    Prefix Attribute Flags: X:0 R:0 N:1 E:0 A:0
+  Metric: 10         IP-Extended 10.95.11.0/30
+    Prefix Attribute Flags: X:0 R:0 N:0 E:0 A:0
+  Metric: 20         IP-Extended 10.95.12.0/30
+    Prefix Attribute Flags: X:0 R:0 N:0 E:0 A:0
+  Metric: 10         IP-Extended 10.96.13.0/30
+    Prefix Attribute Flags: X:0 R:0 N:0 E:0 A:0
+x2-0.00-00            0x00000007   0x6abf        750  /1200         0/0/0
+  Area Address:   49.0001
+  LSP MTU:        1277
+  NLPID:          0xcc
+  NLPID:          0x8e
+  IP Address:     10.95.0.12
+  Hostname:       x2-0
+  Router Cap:     10.95.0.12 D:0 S:0
+    Segment Routing: I:1 V:0, SRGB Base: 16000 Range: 8000
+    SR Local Block: Base: 15000 Range: 1000
+    Node Maximum SID Depth:
+      Label Imposition: 10
+    SR Algorithm:
+      Algorithm: 0
+      Algorithm: 1
+  Metric: 10         IS-Extended f1-0.00
+    Local Interface ID: 6, Remote Interface ID: 2
+    Interface IP Address: 10.95.21.2
+    Neighbor IP Address: 10.95.21.1
+    Physical BW: 1000000 kbits/sec, 125000000 bytes/sec
+    ADJ-SID: F:0 B:0 V:1 L:1 S:0 P:0 weight:0 Adjacency-sid:24005
+  Metric: 10         IS-Extended f2-0.00
+    Local Interface ID: 5, Remote Interface ID: 1
+    Interface IP Address: 10.95.22.1
+    Neighbor IP Address: 10.95.22.2
+    Physical BW: 1000000 kbits/sec, 125000000 bytes/sec
+    ADJ-SID: F:0 B:0 V:1 L:1 S:0 P:0 weight:0 Adjacency-sid:24007
+  Metric: 10         IS-Extended x1-0.00
+    Local Interface ID: 4, Remote Interface ID: 5
+    Interface IP Address: 10.95.12.2
+    Neighbor IP Address: 10.95.12.1
+    Physical BW: 1000000 kbits/sec, 125000000 bytes/sec
+    ADJ-SID: F:0 B:0 V:1 L:1 S:0 P:0 weight:0 Adjacency-sid:24009
+  Metric: 0          IP-Extended 10.95.0.12/32
+    Prefix-SID Index: 12, Algorithm:0, R:0 N:1 P:0 E:0 V:0 L:0
+    Prefix Attribute Flags: X:0 R:0 N:1 E:0 A:0
+  Metric: 10         IP-Extended 10.95.12.0/30
+    Prefix Attribute Flags: X:0 R:0 N:0 E:0 A:0
+  Metric: 10         IP-Extended 10.95.21.0/30
+    Prefix Attribute Flags: X:0 R:0 N:0 E:0 A:0
+  Metric: 10         IP-Extended 10.95.22.0/30
+    Prefix Attribute Flags: X:0 R:0 N:0 E:0 A:0
+
+ Total Level-2 LSP count: 5     Local Level-2 LSP count: 1

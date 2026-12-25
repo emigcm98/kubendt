@@ -1,0 +1,15 @@
+Codes:
+  - = GR label recovering, (!) = LFA FRR pure backup path
+  {} = Label stack with multi-line output for a routing path
+  G = GR, S = Stale, R = Remote LFA FRR backup
+  E = Entropy label capability
+
+Prefix          Label   Label(s)       Outgoing     Next Hop            Flags
+                In      Out            Interface                        G S R E
+--------------- ------- -------------- ------------ ------------------- -------
+10.95.0.1/32    24002   ImpNull        Gi0/0/0/0    10.95.11.1
+10.95.0.2/32    24005   18             Gi0/0/0/0    10.95.11.1
+                        24002          Gi0/0/0/1    10.95.12.2
+10.95.0.3/32    24004   ImpNull        Gi0/0/0/2    10.96.13.2
+10.95.0.12/32   24000   19             Gi0/0/0/0    10.95.11.1
+                        ImpNull        Gi0/0/0/1    10.95.12.2

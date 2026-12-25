@@ -1,0 +1,46 @@
+Peer LDP Identifier: 10.95.0.12:0
+  TCP connection: 10.95.0.12:17049 - 10.95.0.11:646
+  Graceful Restart: No
+  Session Holdtime: 180 sec
+  State: Oper; Msgs sent/rcvd: 8/8; Downstream-Unsolicited
+  Up time: 00:00:31
+  LDP Discovery Sources:
+    IPv4: (1)
+      GigabitEthernet0/0/0/1
+    IPv6: (0)
+  Addresses bound to this peer:
+    IPv4: (5)
+      10.95.0.12     10.95.12.2     10.95.21.2     10.95.22.1
+      10.244.2.219
+    IPv6: (0)
+
+Peer LDP Identifier: 10.95.0.1:0
+  TCP connection: 10.95.0.1:646 - 10.95.0.11:47696
+  Graceful Restart: No
+  Session Holdtime: 180 sec
+  State: Oper; Msgs sent/rcvd: 8/9; Downstream-Unsolicited
+  Up time: 00:00:30
+  LDP Discovery Sources:
+    IPv4: (1)
+      GigabitEthernet0/0/0/0
+    IPv6: (0)
+  Addresses bound to this peer:
+    IPv4: (5)
+      10.95.0.1      10.95.1.1      10.95.11.1     10.95.21.1
+      10.244.1.170
+    IPv6: (0)
+
+Peer LDP Identifier: 10.95.0.3:0
+  TCP connection: 10.95.0.3:646 - 10.95.0.11:35957
+  Graceful Restart: No
+  Session Holdtime: 180 sec
+  State: Oper; Msgs sent/rcvd: 8/10; Downstream-Unsolicited
+  Up time: 00:00:29
+  LDP Discovery Sources:
+    IPv4: (1)
+      GigabitEthernet0/0/0/2
+    IPv6: (0)
+  Addresses bound to this peer:
+    IPv4: (4)
+      10.95.0.3      10.96.3.1      10.96.13.2     10.244.1.171
+    IPv6: (0)

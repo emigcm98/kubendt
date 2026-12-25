@@ -1,0 +1,110 @@
+!! Building configuration...
+!! IOS XR Configuration 24.4.2
+!
+hostname x1-0
+interface Loopback0
+ ipv4 address 10.95.0.11 255.255.255.255
+ ipv6 enable
+!
+interface MgmtEth0/RP0/CPU0/0
+ mtu 1464
+ ipv4 address 10.244.1.172 255.255.255.0
+!
+interface GigabitEthernet0/0/0/0
+ mtu 1464
+ ipv4 address 10.95.11.2 255.255.255.252
+ ipv6 enable
+!
+interface GigabitEthernet0/0/0/1
+ mtu 1464
+ ipv4 address 10.95.12.1 255.255.255.252
+ ipv6 enable
+!
+interface GigabitEthernet0/0/0/2
+ mtu 1464
+ ipv4 address 10.96.13.1 255.255.255.252
+ ipv6 enable
+!
+router static
+ address-family ipv4 unicast
+  0.0.0.0/0 MgmtEth0/RP0/CPU0/0 10.244.1.1
+ !
+!
+router isis kubendt
+ is-type level-2-only
+ net 49.0001.0000.0000.0011.00
+ lsp-mtu 1277
+ address-family ipv4 unicast
+  metric-style wide
+  segment-routing mpls
+ !
+ address-family ipv6 unicast
+  metric-style wide
+  single-topology
+ !
+ interface Loopback0
+  passive
+  address-family ipv4 unicast
+   prefix-sid index 11
+  !
+  address-family ipv6 unicast
+  !
+ !
+ interface GigabitEthernet0/0/0/0
+  point-to-point
+  hello-padding disable
+  address-family ipv4 unicast
+  !
+  address-family ipv6 unicast
+  !
+ !
+ interface GigabitEthernet0/0/0/1
+  point-to-point
+  hello-padding disable
+  address-family ipv4 unicast
+   metric 20
+  !
+  address-family ipv6 unicast
+   metric 20
+  !
+ !
+ interface GigabitEthernet0/0/0/2
+  point-to-point
+  hello-padding disable
+  address-family ipv4 unicast
+  !
+  address-family ipv6 unicast
+  !
+ !
+!
+mpls ldp
+ router-id 10.95.0.11
+ address-family ipv4
+  discovery transport-address 10.95.0.11
+  label
+   local
+    allocate for host-routes
+   !
+  !
+ !
+ interface GigabitEthernet0/0/0/0
+ !
+ interface GigabitEthernet0/0/0/1
+ !
+ interface GigabitEthernet0/0/0/2
+ !
+!
+mpls static
+ interface GigabitEthernet0/0/0/1
+ interface GigabitEthernet0/0/0/2
+ address-family ipv4 unicast
+  local-label 1000 allocate
+   forward
+    path 1 nexthop GigabitEthernet0/0/0/1 10.95.12.2 out-label 2000
+   !
+  !
+ !
+!
+segment-routing
+!
+end
