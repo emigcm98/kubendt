@@ -1,0 +1,40 @@
+10.95.0.1/32, rev 85
+	Local binding: label: 24002
+	Remote bindings: (3 peers)
+	    Peer                Label
+	    -----------------   ---------
+	    10.95.0.1:0         ImpNull
+	    10.95.0.3:0         16
+	    10.95.0.12:0        24001
+10.95.0.2/32, rev 84
+	Local binding: label: 24005
+	Remote bindings: (3 peers)
+	    Peer                Label
+	    -----------------   ---------
+	    10.95.0.1:0         18
+	    10.95.0.3:0         17
+	    10.95.0.12:0        24002
+10.95.0.3/32, rev 83
+	Local binding: label: 24004
+	Remote bindings: (3 peers)
+	    Peer                Label
+	    -----------------   ---------
+	    10.95.0.1:0         16
+	    10.95.0.3:0         ImpNull
+	    10.95.0.12:0        24003
+10.95.0.11/32, rev 77
+	Local binding: label: ImpNull
+	Remote bindings: (3 peers)
+	    Peer                Label
+	    -----------------   ---------
+	    10.95.0.1:0         17
+	    10.95.0.3:0         18
+	    10.95.0.12:0        24000
+10.95.0.12/32, rev 82
+	Local binding: label: 24000
+	Remote bindings: (3 peers)
+	    Peer                Label
+	    -----------------   ---------
+	    10.95.0.1:0         19
+	    10.95.0.3:0         19
+	    10.95.0.12:0        ImpNull

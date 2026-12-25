@@ -539,6 +539,12 @@ func (XRDRouterDriver) ReadsNode(a types.ActionEntry) bool {
 	case "isis_set_router", "isis_set_metric", "isis_remove_metric", "isis_redistribute", "isis_remove_redistribute",
 		"isis_originate_default", "isis_remove_originate_default":
 		return true
+	case "add_static_route":
+		// Only to be refused, see xrdRefusal.
+		return len(a.Labels) > 0
+	}
+	if xrdMPLSReads(a) || xrdSRReads(a) {
+		return true
 	}
 	// Every line of BGP starts with the AS the router runs in.
 	return strings.HasPrefix(a.Type, "bgp_")
@@ -561,6 +567,9 @@ func (XRDRouterDriver) DeclinesAction(actionType string) string {
 func xrdRefusal(a types.ActionEntry) error {
 	if (a.Type == "add_static_neighbor" || a.Type == "remove_static_neighbor") && capabilities.IsIPv6(a.Neighbor) {
 		return fmt.Errorf("%s: this XRd image has no static IPv6 neighbours", a.Type)
+	}
+	if a.Type == "add_static_route" && len(a.Labels) > 0 {
+		return fmt.Errorf("%s: XRd puts no label on a static route", a.Type)
 	}
 	if a.Type == "bgp_add_neighbor" && a.BFD {
 		return fmt.Errorf("%s: %s, leave bfd out", a.Type, xrdNoBFD)
@@ -603,6 +612,10 @@ func xrdFromConfig(cfg xrdConfig, a types.ActionEntry) ([][]string, error) {
 		return xrdRows(xrdDNSLines(cfg, nil, nil)...), nil
 	}
 	switch {
+	case xrdMPLSReads(a):
+		return xrdMPLSFromConfig(cfg, a)
+	case xrdSRReads(a):
+		return xrdSRFromConfig(cfg, a)
 	case strings.HasPrefix(a.Type, "isis_"):
 		return xrdISISFromConfig(cfg, a)
 	case strings.HasPrefix(a.Type, "bgp_"):

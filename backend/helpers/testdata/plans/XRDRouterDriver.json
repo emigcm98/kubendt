@@ -262,7 +262,12 @@
       ["no router isis kubendt interface GigabitEthernet0/0/0/0 point-to-point"]
     ]
   },
-  "isis_remove_node_index": { "unsupported": true },
+  "isis_remove_node_index": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router isis kubendt interface Loopback0 address-family ipv4 unicast prefix-sid"]
+    ]
+  },
   "isis_remove_originate_default": {
     "executor": "xr_apply",
     "commands": [
@@ -293,7 +298,13 @@
       ["no router isis kubendt"]
     ]
   },
-  "isis_remove_segment_routing": { "unsupported": true },
+  "isis_remove_segment_routing": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router isis kubendt address-family ipv4 unicast segment-routing mpls"],
+      ["no segment-routing global-block"]
+    ]
+  },
   "isis_remove_timers": {
     "executor": "xr_apply",
     "commands": [
@@ -327,7 +338,12 @@
       ["router isis kubendt interface GigabitEthernet0/0/0/0 point-to-point"]
     ]
   },
-  "isis_set_node_index": { "unsupported": true },
+  "isis_set_node_index": {
+    "executor": "xr_apply",
+    "commands": [
+      ["router isis kubendt interface Loopback0 address-family ipv4 unicast prefix-sid index 1"]
+    ]
+  },
   "isis_set_overload_bit": {
     "executor": "xr_apply",
     "commands": [
@@ -345,7 +361,13 @@
       ["router isis kubendt address-family ipv6 unicast single-topology"]
     ]
   },
-  "isis_set_segment_routing": { "unsupported": true },
+  "isis_set_segment_routing": {
+    "executor": "xr_apply",
+    "commands": [
+      ["segment-routing global-block 16000 23999"],
+      ["router isis kubendt address-family ipv4 unicast segment-routing mpls"]
+    ]
+  },
   "isis_set_timers": {
     "executor": "xr_apply",
     "commands": [
@@ -353,10 +375,32 @@
       ["router isis kubendt interface GigabitEthernet0/0/0/0 hello-multiplier 3"]
     ]
   },
-  "ldp_add_interface": { "unsupported": true },
-  "ldp_remove_interface": { "unsupported": true },
-  "ldp_remove_router": { "unsupported": true },
-  "ldp_set_router": { "unsupported": true },
+  "ldp_add_interface": {
+    "executor": "xr_apply",
+    "commands": [
+      ["mpls ldp interface GigabitEthernet0/0/0/0"]
+    ]
+  },
+  "ldp_remove_interface": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no mpls ldp interface GigabitEthernet0/0/0/0"]
+    ]
+  },
+  "ldp_remove_router": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no mpls ldp"]
+    ]
+  },
+  "ldp_set_router": {
+    "executor": "xr_apply",
+    "commands": [
+      ["mpls ldp router-id 10.0.255.1"],
+      ["mpls ldp address-family ipv4 discovery transport-address 10.0.255.1"],
+      ["mpls ldp address-family ipv4 label local allocate for host-routes"]
+    ]
+  },
   "link_down": {
     "executor": "xr_apply",
     "commands": [
@@ -370,8 +414,19 @@
     ]
   },
   "load_program": { "unsupported": true },
-  "mpls_add_label_swap": { "unsupported": true },
-  "mpls_remove_label_swap": { "unsupported": true },
+  "mpls_add_label_swap": {
+    "executor": "xr_apply",
+    "commands": [
+      ["mpls static interface GigabitEthernet0/0/0/0"],
+      ["mpls static address-family ipv4 unicast local-label 2003 allocate forward path 1 nexthop GigabitEthernet0/0/0/0 10.0.0.2 out-label 2004"]
+    ]
+  },
+  "mpls_remove_label_swap": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no mpls static address-family ipv4 unicast local-label 2003"]
+    ]
+  },
   "multicast_join": { "unsupported": true },
   "multicast_leave": { "unsupported": true },
   "nat64_disable": { "unsupported": true },
