@@ -15,6 +15,7 @@ import (
 	"kubendt/drivers/drivers/ovs"
 	"kubendt/drivers/drivers/p4bmv2"
 	"kubendt/drivers/drivers/vyos"
+	"kubendt/drivers/drivers/xrd"
 )
 
 // What each driver offers to read, by capability.
@@ -28,6 +29,7 @@ func TestInspectionsPerDriver(t *testing.T) {
 		"LinuxRouterDriver":      {"L2Capable": {"interfaces"}, "GRECapable": {"gre_tunnels"}, "VXLANCapable": {"vxlan_tunnels"}, "L3Capable": {"neighbors", "routes"}, "NATCapable": {"nat_rules"}, "FirewallCapable": {"firewall_rules"}, "SwitchCapable": {"bridge_fdb"}, "VLANCapable": {"vlan_ports"}, "STPCapable": {"stp_bridges", "stp_ports"}},
 		"FRRRouterDriver":        {"L2Capable": {"interfaces"}, "MPLSCapable": {"mpls_labels"}, "LDPCapable": {"ldp_bindings", "ldp_neighbors"}, "SegmentRoutingCapable": {"sr_nodes"}, "GRECapable": {"gre_tunnels"}, "VXLANCapable": {"vxlan_tunnels"}, "L3Capable": {"neighbors", "routes"}, "NATCapable": {"nat_rules"}, "FirewallCapable": {"firewall_rules"}, "SwitchCapable": {"bridge_fdb"}, "VLANCapable": {"vlan_ports"}, "STPCapable": {"stp_bridges", "stp_ports"}, "OSPFCapable": {"ospf_interfaces", "ospf_neighbors"}, "OSPF6Capable": {"ospf6_interfaces", "ospf6_neighbors"}, "RIPCapable": {"rip_routes"}, "BGPCapable": {"bgp_routes", "bgp_summary"}, "ISISCapable": {"isis_neighbors"}, "BFDCapable": {"bfd_peers"}, "RouterAdvertCapable": {"router_adverts"}, "VRRPCapable": {"vrrp_groups"}, "PIMCapable": {"igmp_groups", "multicast_routes", "pim_neighbors", "pim_rp"}},
 		"VyOSRouterDriver":       {"L2Capable": {"interfaces"}, "MPLSCapable": {"mpls_labels"}, "LDPCapable": {"ldp_bindings", "ldp_neighbors"}, "SegmentRoutingCapable": {"sr_nodes"}, "GRECapable": {"gre_tunnels"}, "VXLANCapable": {"vxlan_tunnels"}, "L3Capable": {"neighbors", "routes"}, "NATCapable": {"nat_rules"}, "FirewallCapable": {"firewall_rules"}, "SwitchCapable": {"bridge_fdb"}, "OSPFCapable": {"ospf_interfaces", "ospf_neighbors"}, "OSPF6Capable": {"ospf6_interfaces", "ospf6_neighbors"}, "RIPCapable": {"rip_routes"}, "BGPCapable": {"bgp_routes", "bgp_summary"}, "ISISCapable": {"isis_neighbors"}, "BFDCapable": {"bfd_peers"}, "RouterAdvertCapable": {"router_adverts"}, "VRRPCapable": {"vrrp_groups"}, "DHCPServerCapable": {"dhcp_leases"}, "PIMCapable": {"igmp_groups", "multicast_routes", "pim_neighbors", "pim_rp"}},
+		"XRDRouterDriver":        {"L2Capable": {"interfaces"}, "L3Capable": {"neighbors", "routes"}},
 		"EXOSSwitchDriver":       {"SwitchCapable": {"bridge_fdb"}, "VLANCapable": {"vlan_ports"}, "STPCapable": {"stp_bridges", "stp_ports"}},
 		"FreeRtrRouterDriver":    {"L2Capable": {"interfaces"}, "MPLSCapable": {"mpls_labels"}, "LDPCapable": {"ldp_bindings", "ldp_neighbors"}, "SegmentRoutingCapable": {"sr_nodes"}, "L3Capable": {"neighbors", "routes"}, "OSPFCapable": {"ospf_interfaces", "ospf_neighbors"}, "OSPF6Capable": {"ospf6_interfaces", "ospf6_neighbors"}, "RIPCapable": {"rip_routes"}, "ISISCapable": {"isis_neighbors"}, "BFDCapable": {"bfd_peers"}, "VRRPCapable": {"vrrp_groups"}},
 	}
@@ -42,7 +44,7 @@ func TestInspectionsPerDriver(t *testing.T) {
 		}
 	}
 	drivers := map[string]any{
-		"OpenWrtRouterDriver": openwrt.NewOpenWrtRouterDriver(), "FreeRtrRouterDriver": freertr.NewFreeRtrRouterDriver(),
+		"OpenWrtRouterDriver": openwrt.NewOpenWrtRouterDriver(), "FreeRtrRouterDriver": freertr.NewFreeRtrRouterDriver(), "XRDRouterDriver": xrd.NewXRDRouterDriver(),
 		"HostDriver": linuxhost.NewHostDriver(), "FaucetControllerDriver": faucet.NewFaucetControllerDriver(), "LinuxSwitchDriver": linuxswitch.NewLinuxSwitchDriver(), "OpenVSwitchDriver": ovs.NewOpenVSwitchDriver(), "P4SwitchDriver": p4bmv2.NewP4SwitchDriver(),
 		"LinuxRouterDriver": linuxrouter.NewLinuxRouterDriver(), "FRRRouterDriver": frr.NewFRRRouterDriver(), "VyOSRouterDriver": vyos.NewVyOSRouterDriver(), "EXOSSwitchDriver": exos.NewEXOSSwitchDriver(),
 	}

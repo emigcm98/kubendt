@@ -20,9 +20,13 @@ export const usedInterfaces = (pod, edges, interfacesData) => {
   return used;
 };
 
-// The first ethN from eth1 up that the pod does not use.
-export const nextInterface = (used) => {
-  for (let n = 1; ; n += 1) if (!used.has(`eth${n}`)) return `eth${n}`;
+// The first free interface of a pod: ethN from eth1 up, or the name its
+// driver gives its Nth one (a Cisco XRd router's Gi0-0-0-N, from 0).
+export const nextInterface = (used, naming) => {
+  const name = (n) => (naming?.template ? naming.template.replace('%d', n) : `eth${n}`);
+  for (let n = naming?.template ? naming.first || 0 : 1; ; n += 1) {
+    if (!used.has(name(n))) return name(n);
+  }
 };
 
 const V4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/;
@@ -66,13 +70,27 @@ export const sameSubnet = (a, b) => {
 };
 
 // The problem with an end's interface, '' when there is none.
-export const ifaceProblem = (iface, used) => {
+export const ifaceProblem = (iface, used, naming) => {
   if (!iface) return 'Name its interface.';
   if (RESERVED.has(iface)) return `${iface} is the pod's own, a link cannot take it.`;
   if (LOOPBACK_RE.test(iface)) return `${iface} is a loopback's name, a link cannot take it.`;
   if (!IFACE_RE.test(iface)) return 'Up to 15 letters, digits, dots, dashes or underscores.';
   if (used.has(iface)) return `${iface} is already in use on this node.`;
+  if (!namedAsTheDriverWants(iface, naming)) {
+    return `This node names its interfaces ${naming.patternHuman || naming.pattern}.`;
+  }
   return '';
+};
+
+// Whether a name is one the node's driver takes. A pattern that does not
+// compile here is left to the backend.
+const namedAsTheDriverWants = (iface, naming) => {
+  if (!naming?.pattern) return true;
+  try {
+    return new RegExp(naming.pattern).test(iface) && !(naming.reserved || []).includes(iface);
+  } catch {
+    return true;
+  }
 };
 
 // The problem with an end's addresses, '' when there is none.

@@ -105,6 +105,10 @@ func ListPods(c *gin.Context) {
 			"uptime": fmt.Sprintf("%d days, %d hours, %d minutes",
 				int(uptime.Hours())/24, int(uptime.Hours())%24, int(uptime.Minutes())%60),
 		}
+		// How its driver wants a link's interface named, when it says.
+		if naming := interfaceNaming(helpers.DriverInterfaceNaming(pod.Labels["kubendt/driver"])); naming != nil {
+			podInfo["ifaceNames"] = naming
+		}
 		// Whether its configuration is being put back, or could not be.
 		switch state, _ := helpers.StampOf(&pod); state {
 		case helpers.PodStampApplying:

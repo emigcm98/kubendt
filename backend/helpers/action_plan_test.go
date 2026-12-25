@@ -35,6 +35,7 @@ var plannedDrivers = []string{
 	"OpenWrtRouterDriver",
 	"FreeRtrRouterDriver",
 	"EXOSSwitchDriver",
+	"XRDRouterDriver",
 }
 
 // plan is what one action resolves to on one driver: the executor and the
@@ -151,7 +152,7 @@ func rows(p plan) string {
 // the exact command rows the pod receives. It is the safety net for the
 // action registry refactor: dispatch can move, the output cannot.
 func TestActionPlans(t *testing.T) {
-	fixtures := loadFixtures(t)
+	loadFixtures(t)
 	types := knownActionTypes()
 	// A file parameter resolves to this content, the plan test has no file
 	// manager behind it.
@@ -165,6 +166,7 @@ func TestActionPlans(t *testing.T) {
 
 	for _, driverName := range plannedDrivers {
 		driver := loadDriver(t, driverName)
+		fixtures := helpers.SamplesFor(driver)
 		got := map[string]plan{}
 		for _, actionType := range types {
 			got[actionType] = planFor(t, driverName, driver, fixtures[actionType])
@@ -219,16 +221,17 @@ func TestActionExamplesFollowThePlans(t *testing.T) {
 			t.Errorf("%s: plans offline %v, in plannedDrivers %v", d.Name, offline, planned[d.Name])
 		}
 	}
-	fixtures := loadFixtures(t)
+	loadFixtures(t)
 	for _, name := range plannedDrivers {
 		driver := loadDriver(t, name)
+		fixtures := helpers.SamplesFor(driver)
 		p := planFor(t, name, driver, fixtures["set_ip"])
 		if p.Unsupported {
 			continue
 		}
 		want := helpers.PlannedAction{Executor: p.Executor, Commands: p.Commands}.CommandStrings()
 		ex := helpers.ActionExamples(name, driver)["set_ip"]
-		if !reflect.DeepEqual(ex.Commands, want) || ex.Params["iface"] != "eth1" {
+		if !reflect.DeepEqual(ex.Commands, want) || ex.Params["iface"] != fixtures["set_ip"].Iface {
 			t.Errorf("%s set_ip example: got %v %v, want %v", name, ex.Params, ex.Commands, want)
 		}
 	}

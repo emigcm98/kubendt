@@ -21,7 +21,7 @@ import './AddLinkDialog.css';
 // is said to be recreated by it.
 const AddLinkDialog = ({ ends, kinds, onCancel, onSubmit }) => {
   const [form, setForm] = useState(() =>
-    ends.map((e) => ({ iface: nextInterface(e.used), address: '' }))
+    ends.map((e) => ({ iface: nextInterface(e.used, e.naming), address: '' }))
   );
   const [kind, setKind] = useState('');
   const [name, setName] = useState('');
@@ -35,7 +35,7 @@ const AddLinkDialog = ({ ends, kinds, onCancel, onSubmit }) => {
     return () => window.removeEventListener('keydown', onKey);
   }, [onCancel]);
 
-  const ifaceProblems = form.map((f, i) => ifaceProblem(f.iface, ends[i].used));
+  const ifaceProblems = form.map((f, i) => ifaceProblem(f.iface, ends[i].used, ends[i].naming));
   // Both ends on one pod cannot take the same interface.
   if (ends[0].pod === ends[1].pod && form[0].iface && form[0].iface === form[1].iface) {
     ifaceProblems[1] = 'Both ends are on this node: give them different interfaces.';

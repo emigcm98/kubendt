@@ -39,3 +39,23 @@ func TestImageKnown(t *testing.T) {
 		}
 	}
 }
+
+// An image each site builds is the same one wherever the site keeps it.
+func TestImageKnownSiteBuilt(t *testing.T) {
+	known := []string{"localhost/xrd-router:24.4.2-1", "quay.io/frrouting/frr:10.7.1"}
+	for image, want := range map[string]bool{
+		"localhost/xrd-router:24.4.2-1":                       true,
+		"registry.lab.example/xrd-router:24.4.2-1":            true,
+		"registry.lab.example/net/images/xrd-router:24.4.2-1": true,
+		"xrd-router:24.4.2-1":                                 true,
+		"registry.lab.example/xrd-router:24.4.2-2":            false,
+		"registry.lab.example/xrd-router":                     false,
+		"registry.lab.example/xrd-router@sha256:abc":          false,
+		"registry.lab.example/xrd-control-plane:24.4.2-1":     false,
+		"registry.lab.example/frr:10.7.1":                     false,
+	} {
+		if got := ImageKnown(known, image); got != want {
+			t.Errorf("%s: %v, want %v", image, got, want)
+		}
+	}
+}

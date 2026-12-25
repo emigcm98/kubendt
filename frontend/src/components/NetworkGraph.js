@@ -3142,6 +3142,7 @@ const NetworkGraph = ({
         label: data.label || id,
         icon: iconOf(data).src,
         liveLinks: data.fullInfo?.liveLinks,
+        naming: data.fullInfo?.ifaceNames,
         used: usedInterfaces(id, edgesRef.current, interfacesData),
       };
     };

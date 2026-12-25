@@ -11,7 +11,7 @@ import (
 // and none of what a kernel module puts in every pod of a worker, which
 // QEMU would be handed as NICs and refuse.
 func TestVyOSImageTakesLinkEndsAlone(t *testing.T) {
-	raw, err := os.ReadFile("../../../../deploy/custom_images/qemu/vyos-router/entrypoint.sh")
+	raw, err := os.ReadFile("../../../../deploy/custom_images/vyos/entrypoint.sh")
 	if err != nil {
 		t.Fatal(err)
 	}

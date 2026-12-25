@@ -1,6 +1,9 @@
 package helpers
 
-import "strings"
+import (
+	"path"
+	"strings"
+)
 
 // imageRef splits an image reference into its name and its version, a tag
 // or a digest, both normalized so `alpine:3.24.2` and
@@ -34,9 +37,20 @@ func imageRef(ref string) (name, version string) {
 func ImageKnown(known []string, image string) bool {
 	name, version := imageRef(image)
 	for _, k := range known {
-		if kn, kv := imageRef(k); kn == name && kv == version {
+		kn, kv := imageRef(k)
+		if kv != version {
+			continue
+		}
+		if kn == name || siteBuilt(kn) && path.Base(kn) == path.Base(name) {
 			return true
 		}
 	}
 	return false
+}
+
+// siteBuilt tells a known image no registry carries, which localhost/ says:
+// each site builds it and keeps it where it likes, so its last name and its
+// tag are all there is to compare.
+func siteBuilt(name string) bool {
+	return strings.HasPrefix(name, "localhost/")
 }

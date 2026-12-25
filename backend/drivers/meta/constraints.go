@@ -12,6 +12,11 @@ type InterfaceNameConstraints struct {
 	PatternHuman string
 	// Reserved lists names that cannot be used even if they match Pattern.
 	Reserved []string
+	// Template is how the driver names its Nth interface, with one %d, for
+	// whoever proposes the next free name. Empty means the platform's ethN.
+	Template string
+	// First is the lowest N the template takes.
+	First int
 }
 
 // InterfaceNameConstrainer is implemented by drivers that impose extra rules

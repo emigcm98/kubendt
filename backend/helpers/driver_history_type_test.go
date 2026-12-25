@@ -21,6 +21,7 @@ func TestHistoryDriverTypeKeepsTheStoredNames(t *testing.T) {
 		"OpenWrtRouterDriver":    "*drivers.OpenWrtRouterDriver",
 		"FreeRtrRouterDriver":    "*drivers.FreeRtrRouterDriver",
 		"EXOSSwitchDriver":       "*drivers.EXOSSwitchDriver",
+		"XRDRouterDriver":        "*drivers.XRDRouterDriver",
 	}
 	if len(want) != len(plannedDrivers) {
 		t.Fatalf("%d names pinned for %d drivers", len(want), len(plannedDrivers))

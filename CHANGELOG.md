@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Cisco XRd routers: the XRd control plane as a router node, with addresses, static routes, static neighbours and its resolver as actions. Each site builds the image on the one it has from Cisco, see `deploy/custom_images/xrd`.
+- A driver may name its interfaces its own way (`template` in a driver's naming rules): a link end on an XRd node is `Gi0-0-0-N`, and the add link dialog proposes it.
+
+### Changed
+
+- The VyOS and EXOS image folders are `deploy/custom_images/vyos` and `deploy/custom_images/exos`.
+- An image each site builds is known by its name and tag in any registry, so one kept in a private registry no longer warns `image_untested`.
+
 ## [1.21.0] - 2026-12-23
 
 ### Added

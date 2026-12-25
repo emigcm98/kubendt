@@ -1,0 +1,63 @@
+!! Building configuration...
+!! IOS XR Configuration 24.4.2
+!! Last configuration change at Fri Dec 25 00:41:37 2026 by ZTP
+!
+hostname e2
+domain name lab.example
+domain list lab.example
+domain name-server 10.92.102.53
+arp vrf default 10.92.102.77 0292.0102.0077 ARPA
+interface Loopback0
+ ipv4 address 10.92.0.4 255.255.255.255
+!
+interface GigabitEthernet0/0/0/0
+ mtu 1464
+ ipv4 address 10.92.1.10 255.255.255.252
+!
+interface GigabitEthernet0/0/0/3
+ mtu 1464
+ ipv4 address 10.92.102.1 255.255.255.0
+ ipv4 address 10.92.112.1 255.255.255.0 secondary
+ ipv6 address fd92:102::1/64
+ ipv6 address fd92:112::1/64
+ mac-address 0292.0102.0001
+!
+route-policy PASS
+  pass
+end-policy
+!
+router static
+ address-family ipv4 unicast
+  0.0.0.0/0 10.92.102.10 250
+  10.250.1.0/24 10.92.102.10 200
+  10.250.2.0/24 GigabitEthernet0/0/0/3 10.92.102.10
+  10.250.3.0/24 Null0
+ !
+ address-family ipv6 unicast
+  fd92:250::/64 fd92:102::10
+ !
+!
+router isis CORE
+ is-type level-2-only
+ net 49.0001.0000.0000.0004.00
+ lsp-mtu 1400
+ address-family ipv4 unicast
+  metric-style wide
+  mpls traffic-eng level-2-only
+  mpls traffic-eng router-id Loopback0
+  segment-routing mpls
+ !
+ interface Loopback0
+  passive
+  address-family ipv4 unicast
+   prefix-sid index 4
+  !
+ !
+ interface GigabitEthernet0/0/0/0
+  point-to-point
+  hello-padding disable
+  address-family ipv4 unicast
+  !
+ !
+!
+end

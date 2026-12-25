@@ -1,82 +1,156 @@
 package xrd
 
 import (
-	"encoding/json"
 	"fmt"
 	"net"
+	"net/netip"
 	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"kubendt/capabilities"
 	drivers_meta "kubendt/drivers/meta"
 	"kubendt/executor"
+	"kubendt/types"
 )
 
+// XRDRouterDriver is Cisco's XRd control plane as a router node. The router
+// forwards for itself: the image's entrypoint hands it the pod's interfaces
+// when it starts and it keeps a configuration of its own, so every action
+// is lines of that configuration, sent as one commit.
 type XRDRouterDriver struct {
 	drivers_meta.Meta
 	executor.ExecutorMeta
-	capabilities.L2Base
 }
-
-// XRd maps its interfaces when it starts.
-func (XRDRouterDriver) TakesLinksLive() bool { return false }
 
 func NewXRDRouterDriver() *XRDRouterDriver {
 	return &XRDRouterDriver{
-		Meta: drivers_meta.NewMeta("XRDRouterDriver", "router"),
-		// Actions are configure blocks applied through xr_apply, xr_cli only
-		// speaks op-mode and the reads pick it on their own.
+		Meta:         drivers_meta.NewMeta("XRDRouterDriver", "router"),
 		ExecutorMeta: executor.NewExecutorMeta(executor.XRApplyExecutorName),
 	}
 }
 
 var _ capabilities.L2Capable = (*XRDRouterDriver)(nil)
+var _ capabilities.MACSetter = (*XRDRouterDriver)(nil)
 var _ capabilities.L3Capable = (*XRDRouterDriver)(nil)
+var _ capabilities.DefaultRoute6Remover = (*XRDRouterDriver)(nil)
+var _ capabilities.InterfaceInspector = (*XRDRouterDriver)(nil)
+var _ capabilities.RouteInspector = (*XRDRouterDriver)(nil)
+var _ capabilities.NeighborInspector = (*XRDRouterDriver)(nil)
+var _ drivers_meta.GuestDataplaneProvider = (*XRDRouterDriver)(nil)
+var _ drivers_meta.GuestMTUSetter = (*XRDRouterDriver)(nil)
+var _ drivers_meta.NodeReader = (*XRDRouterDriver)(nil)
+var _ drivers_meta.ReadinessProbeProvider = (*XRDRouterDriver)(nil)
+var _ drivers_meta.InterfaceNameConstrainer = (*XRDRouterDriver)(nil)
+var _ drivers_meta.KnownImagesProvider = (*XRDRouterDriver)(nil)
 var _ drivers_meta.EffectiveInterfaceInspector = (*XRDRouterDriver)(nil)
-var _ drivers_meta.PodBoundPlanner = (*XRDRouterDriver)(nil)
 var _ drivers_meta.EffectiveSingleInterfaceInspector = (*XRDRouterDriver)(nil)
 var _ drivers_meta.EffectiveInterfaceStateInspector = (*XRDRouterDriver)(nil)
-var _ drivers_meta.GuestInterfaceMapper = (*XRDRouterDriver)(nil)
-var _ drivers_meta.ReadinessProbeProvider = (*XRDRouterDriver)(nil)
-var _ drivers_meta.DeviceProvider = (*XRDRouterDriver)(nil)
 
-// ReadinessProbeCommands gates pod readiness on Loopback0 being up, that
-// only happens once XR has applied the generated startup-config.
-//
-// Timings: tight Period=5s catches the ready flip quickly; Timeout=15s
-// because xr_cli can take >8s while startup-config is processing (8s was
-// counting busy-but-alive XR as failed, ~18s wasted per false negative);
-// envelope ≈ 170s, matching the VyOS probe.
+// GuestDataplane: the router reads the pod's interfaces for itself, and the
+// pod's kernel holds none of its addresses.
+func (XRDRouterDriver) GuestDataplane() bool { return true }
+
+// The image is built at each site on Cisco's own, which nobody else may
+// hand out, see deploy/custom_images/xrd. Its tag is the XRd release and
+// the revision of what that folder adds.
+func (XRDRouterDriver) KnownImages() []string {
+	return []string{"localhost/xrd-router:24.4.2-1"}
+}
+
+// ReadinessProbeCommands: the router is ready once its configuration
+// answers with its first one in it, which the image's own check tells.
 func (XRDRouterDriver) ReadinessProbeCommands() drivers_meta.ReadinessProbeSpec {
 	return drivers_meta.ReadinessProbeSpec{
-		Command: []string{"sh", "-c",
-			`/pkg/bin/xr_cli "show interfaces Loopback0" 2>&1 | grep -q "Loopback0 is up, line protocol is up"`,
-		},
-		InitialDelaySeconds: 20,
-		PeriodSeconds:       5,
+		Command:             []string{"/usr/local/bin/kubendt-ready"},
+		InitialDelaySeconds: 5,
+		PeriodSeconds:       3,
 		TimeoutSeconds:      15,
-		FailureThreshold:    30,
+		FailureThreshold:    80,
 	}
 }
 
-// ─── L2 ──────────────────────────────────────────────────────────────────────
+var xrdIfaceNameRe = regexp.MustCompile(`^Gi0-0-0-(0|[1-9]\d{0,2})$`)
 
-// LinkUp/LinkDown define the native IOS-XR payloads for interface state changes.
-func (XRDRouterDriver) LinkUp(iface string) [][]string {
-	return [][]string{{"interface " + iface, "no shutdown"}}
+// InterfaceNameConstraints: a link's interface is named the router's way,
+// Gi0-0-0-1 for its GigabitEthernet0/0/0/1, dashes where the router has
+// slashes since a Linux interface takes none. XRd has no other kind of
+// interface to give a link.
+func (XRDRouterDriver) InterfaceNameConstraints() drivers_meta.InterfaceNameConstraints {
+	return drivers_meta.InterfaceNameConstraints{
+		Pattern:      xrdIfaceNameRe,
+		PatternHuman: "Gi0-0-0-N, the router's GigabitEthernet0/0/0/N (e.g. Gi0-0-0-0, Gi0-0-0-12)",
+		Template:     "Gi0-0-0-%d",
+	}
 }
 
-func (XRDRouterDriver) LinkDown(iface string) [][]string {
-	return [][]string{{"interface " + iface, "shutdown"}}
+// ─── Names and addresses ─────────────────────────────────────────────────────
+
+const (
+	xrdLinkPrefix   = "Gi0-0-0-"
+	xrdRouterPrefix = "GigabitEthernet0/0/0/"
+)
+
+// xrdIface is the router's name for an interface: GigabitEthernet0/0/0/1
+// for Gi0-0-0-1 and Loopback0 for lo.
+func xrdIface(name string) string {
+	if name == "lo" {
+		return "Loopback0"
+	}
+	if xrdIfaceNameRe.MatchString(name) {
+		return xrdRouterPrefix + strings.TrimPrefix(name, xrdLinkPrefix)
+	}
+	return name
 }
 
-func (XRDRouterDriver) SetMAC(iface, mac string) [][]string {
-	return [][]string{{"interface " + iface, " mac-address " + xrMAC(mac)}}
+// xrdPodIface is the name the platform knows an interface of the router by.
+// Some of the router's tables shorten GigabitEthernet to Gi.
+func xrdPodIface(name string) string {
+	if name == "Loopback0" {
+		return "lo"
+	}
+	for _, prefix := range []string{xrdRouterPrefix, "Gi0/0/0/"} {
+		if rest, ok := strings.CutPrefix(name, prefix); ok && xrdIfaceNameRe.MatchString(xrdLinkPrefix+rest) {
+			return xrdLinkPrefix + rest
+		}
+	}
+	return name
 }
 
-// xrMAC writes a MAC the IOS XR way, three groups of four hex digits.
-func xrMAC(mac string) string {
+func xrdFamily(v6 bool) string {
+	if v6 {
+		return "ipv6"
+	}
+	return "ipv4"
+}
+
+// xrdParse reads an address with or without its prefix length, a bare one
+// as a host's.
+func xrdParse(cidr string) (netip.Prefix, bool) {
+	cidr = strings.TrimSpace(cidr)
+	if p, err := netip.ParsePrefix(cidr); err == nil {
+		return p, true
+	}
+	if a, err := netip.ParseAddr(cidr); err == nil {
+		return netip.PrefixFrom(a, a.BitLen()), true
+	}
+	return netip.Prefix{}, false
+}
+
+// xrdAddress is an interface address as the router writes it: IPv4 with
+// its mask, IPv6 with its length.
+func xrdAddress(p netip.Prefix) string {
+	if p.Addr().Is6() {
+		return "ipv6 address " + p.String()
+	}
+	return "ipv4 address " + p.Addr().String() + " " + net.IP(net.CIDRMask(p.Bits(), 32)).String()
+}
+
+// xrdMAC writes a MAC the router's way, 0292.0102.0001.
+func xrdMAC(mac string) string {
 	hex := strings.ToLower(strings.NewReplacer(":", "", "-", "", ".", "").Replace(mac))
 	if len(hex) != 12 {
 		return mac
@@ -84,397 +158,711 @@ func xrMAC(mac string) string {
 	return hex[0:4] + "." + hex[4:8] + "." + hex[8:12]
 }
 
-// ─── L3 ──────────────────────────────────────────────────────────────────────
-//
-// IOS-XR does not accept CIDR in "ipv4 address", it requires IP + dotted-decimal mask.
-// L3Capable methods delegate to internal helpers after the conversion.
-
-func (d XRDRouterDriver) SetIP(iface, cidr string) [][]string {
-	ip, mask, err := xrCIDRToIPMask(cidr)
-	if err != nil {
-		return nil
+// xrdPodMAC writes one of the router's MACs the platform's way.
+func xrdPodMAC(mac string) string {
+	hex := strings.ReplaceAll(mac, ".", "")
+	if len(hex) != 12 {
+		return mac
 	}
-	return [][]string{{"interface " + iface, " ipv4 address " + ip + " " + mask}}
+	parts := make([]string, 6)
+	for i := range parts {
+		parts[i] = hex[2*i : 2*i+2]
+	}
+	return strings.Join(parts, ":")
 }
 
-func (d XRDRouterDriver) ReplaceIP(iface, cidr string) [][]string {
-	// IOS-XR replaces the address when "ipv4 address" is applied again.
-	return d.SetIP(iface, cidr)
+// Every row is one line of the configuration written whole, from the top.
+// A line that could not be written leaves no row, and none at all is nil.
+func xrdRows(lines ...string) [][]string {
+	var rows [][]string
+	for _, line := range lines {
+		if line != "" {
+			rows = append(rows, []string{line})
+		}
+	}
+	return rows
 }
 
-func (d XRDRouterDriver) RemoveIP(iface, cidr string) [][]string {
-	return [][]string{{"interface " + iface, " no ipv4 address"}}
+func xrdIn(iface, line string) string {
+	return "interface " + xrdIface(iface) + " " + line
+}
+
+// ─── L2 ──────────────────────────────────────────────────────────────────────
+
+func (XRDRouterDriver) LinkDown(iface string) [][]string {
+	return xrdRows(xrdIn(iface, "shutdown"))
+}
+
+func (XRDRouterDriver) LinkUp(iface string) [][]string {
+	return xrdRows("no " + xrdIn(iface, "shutdown"))
+}
+
+func (XRDRouterDriver) SetMAC(iface, mac string) [][]string {
+	return xrdRows(xrdIn(iface, "mac-address "+xrdMAC(mac)))
+}
+
+// xrdFrame is what the router's MTU counts and a link's does not: the
+// Ethernet header.
+const xrdFrame = 14
+
+// GuestMTUCommands sets the MTU the router sends with on an interface. It
+// takes 1500 for every one whatever the pod's own says.
+func (XRDRouterDriver) GuestMTUCommands(iface string, mtu int) [][]string {
+	return xrdRows(xrdIn(iface, "mtu "+strconv.Itoa(mtu+xrdFrame)))
+}
+
+// ─── L3 ──────────────────────────────────────────────────────────────────────
+// What these return stands for a router that holds nothing of the kind. An
+// interface has one IPv4 address of its own and the rest are secondary to
+// it, the default route and the name servers are replaced whole, so the
+// actions on those are built from the router's configuration when their
+// turn comes, see CommandsFromNode.
+
+func xrdAddressLine(iface, cidr string) string {
+	p, ok := xrdParse(cidr)
+	if !ok {
+		return ""
+	}
+	return xrdIn(iface, xrdAddress(p))
+}
+
+func (XRDRouterDriver) SetIP(iface, cidr string) [][]string {
+	return xrdRows(xrdAddressLine(iface, cidr))
+}
+
+func (XRDRouterDriver) ReplaceIP(iface, cidr string) [][]string {
+	return xrdRows(xrdAddressLine(iface, cidr))
+}
+
+func (XRDRouterDriver) RemoveIP(iface, cidr string) [][]string {
+	if line := xrdAddressLine(iface, cidr); line != "" {
+		return xrdRows("no " + line)
+	}
+	return nil
+}
+
+func xrdStatic(v6 bool) string {
+	return "router static address-family " + xrdFamily(v6) + " unicast "
+}
+
+func xrdDefault(v6 bool) string {
+	if v6 {
+		return "::/0"
+	}
+	return "0.0.0.0/0"
+}
+
+// xrdRoute is a static route's line, "" for a prefix or a gateway that does
+// not parse. The router tells the routes to one prefix apart by interface
+// and next hop, and the distance is a value of the route.
+func xrdRoute(dstCIDR, via, dev string, distance int) string {
+	dst, ok := xrdParse(dstCIDR)
+	if !ok {
+		return ""
+	}
+	dst = dst.Masked()
+	line := xrdStatic(dst.Addr().Is6()) + dst.String()
+	if dev != "" {
+		line += " " + xrdIface(dev)
+	}
+	if via != "" {
+		gw, err := netip.ParseAddr(strings.TrimSpace(via))
+		if err != nil {
+			return ""
+		}
+		line += " " + gw.String()
+	}
+	if distance > 0 {
+		line += " " + strconv.Itoa(distance)
+	}
+	return line
 }
 
 func (XRDRouterDriver) SetDefaultRoute(gateway string) [][]string {
-	return [][]string{{"router static", "address-family ipv4 unicast", " 0.0.0.0/0 " + gateway, "!"}}
+	return xrdRows(xrdRoute(xrdDefault(capabilities.IsIPv6(gateway)), gateway, "", 0))
 }
 
 func (XRDRouterDriver) RemoveDefaultRoute() [][]string {
-	return [][]string{{"router static", "address-family ipv4 unicast", " no 0.0.0.0/0", "!"}}
+	return xrdRows("no " + xrdStatic(false) + xrdDefault(false))
 }
 
-func xrStaticRoute(dstCIDR, hop string, distance int) [][]string {
-	line := " " + dstCIDR + " " + hop
-	if distance > 0 {
-		line += fmt.Sprintf(" %d", distance)
-	}
-	return [][]string{{"router static", "address-family ipv4 unicast", line, "!"}}
+func (XRDRouterDriver) RemoveDefaultRoute6() [][]string {
+	return xrdRows("no " + xrdStatic(true) + xrdDefault(true))
 }
 
 func (XRDRouterDriver) AddStaticRoute(dstCIDR, via, dev string, distance int) [][]string {
-	return xrStaticRoute(dstCIDR, via, distance)
-}
-
-func (XRDRouterDriver) AddBlackholeRoute(dstCIDR string, distance int) [][]string {
-	return xrStaticRoute(dstCIDR, "Null0", distance)
-}
-
-func (XRDRouterDriver) RemoveBlackholeRoute(dstCIDR string) [][]string {
-	return [][]string{{"router static", "address-family ipv4 unicast", " no " + dstCIDR + " Null0", "!"}}
+	return xrdRows(xrdRoute(dstCIDR, via, dev, distance))
 }
 
 func (XRDRouterDriver) RemoveStaticRoute(dstCIDR, via, dev string) [][]string {
-	return [][]string{{"router static", "address-family ipv4 unicast", " no " + dstCIDR, "!"}}
+	if line := xrdRoute(dstCIDR, via, dev, 0); line != "" {
+		return xrdRows("no " + line)
+	}
+	return nil
 }
 
-// IOS XR keys a static ARP entry by address, not by interface.
+// The route to nowhere is one to the router's Null0.
+func (XRDRouterDriver) AddBlackholeRoute(dstCIDR string, distance int) [][]string {
+	return xrdRows(xrdRoute(dstCIDR, "", "Null0", distance))
+}
+
+func (XRDRouterDriver) RemoveBlackholeRoute(dstCIDR string) [][]string {
+	if line := xrdRoute(dstCIDR, "", "Null0", 0); line != "" {
+		return xrdRows("no " + line)
+	}
+	return nil
+}
+
+// A static neighbour is the router's, not an interface's: it finds the
+// interface by the address. IPv6 ones are refused in CommandsFromNode.
 func (XRDRouterDriver) AddStaticNeighbor(iface, address, mac string) [][]string {
-	return [][]string{{"arp " + address + " " + xrMAC(mac) + " arpa"}}
+	return xrdRows("arp " + address + " " + xrdMAC(mac) + " ARPA")
 }
 
+// The router asks for a MAC to remove the entry and compares none.
 func (XRDRouterDriver) RemoveStaticNeighbor(iface, address string) [][]string {
-	return [][]string{{"no arp " + address}}
+	return xrdRows("no arp " + address + " 0000.0000.0000 ARPA")
 }
 
 func (XRDRouterDriver) AddDNSNameserver(server string) [][]string {
-	return [][]string{{"domain name-server " + server}}
+	return xrdRows("domain name-server " + server)
 }
 
 func (XRDRouterDriver) RemoveDNSNameserver(server string) [][]string {
-	return [][]string{{"no domain name-server " + server}}
+	return xrdRows("no domain name-server " + server)
 }
 
 func (XRDRouterDriver) AddDNSSearch(domain string) [][]string {
-	return [][]string{{"domain list " + domain}}
+	return xrdRows("domain list " + domain)
 }
 
 func (XRDRouterDriver) RemoveDNSSearch(domain string) [][]string {
-	return [][]string{{"no domain list " + domain}}
+	return xrdRows("no domain list " + domain)
 }
 
 func (XRDRouterDriver) SetDNS(servers, search []string) [][]string {
-	var cmds [][]string
+	var lines []string
 	for _, s := range servers {
-		cmds = append(cmds, []string{"domain name-server " + s})
+		lines = append(lines, "domain name-server "+s)
 	}
 	for _, d := range search {
-		cmds = append(cmds, []string{"domain list " + d})
+		lines = append(lines, "domain list "+d)
 	}
-	return cmds
+	return xrdRows(lines...)
 }
 
-func (XRDRouterDriver) ClearDNS() [][]string {
-	return [][]string{{"no domain name-server"}, {"no domain list"}}
+// The router removes its servers and domains by name, one by one, so there
+// is nothing to send to one that holds none.
+func (XRDRouterDriver) ClearDNS() [][]string { return [][]string{} }
+
+// ─── What the router holds ───────────────────────────────────────────────────
+
+// xrdConfig is a router's running-config as the driver reads it: every line
+// written whole from the top, the way a line is sent.
+type xrdConfig struct {
+	lines []string
 }
 
-// GuestInterface maps a pod interface to the XR name the entrypoint recorded
-// at boot (eth1 to GigabitEthernet0/0/0/0), so actions address the guest.
-func (d *XRDRouterDriver) GuestInterface(namespace, podName, podInterface string) (string, error) {
-	ifaceMap, err := d.readIfaceMap(namespace, podName)
+func parseXRDConfig(text string) xrdConfig {
+	var cfg xrdConfig
+	var stack []string
+	for _, raw := range strings.Split(text, "\n") {
+		raw = strings.TrimRight(raw, "\r ")
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "!") || line == "end" || strings.HasPrefix(line, "---") {
+			continue
+		}
+		depth := min(len(raw)-len(strings.TrimLeft(raw, " ")), len(stack))
+		stack = append(stack[:depth], line)
+		cfg.lines = append(cfg.lines, strings.Join(stack, " "))
+	}
+	return cfg
+}
+
+// under is what the configuration holds below a line, each without it.
+func (c xrdConfig) under(parent string) []string {
+	var out []string
+	for _, line := range c.lines {
+		if rest, ok := strings.CutPrefix(line, parent+" "); ok {
+			out = append(out, rest)
+		}
+	}
+	return out
+}
+
+// xrdAddrs is what an interface holds: its IPv4 address, the ones secondary
+// to it and its IPv6 ones.
+type xrdAddrs struct {
+	primary   string
+	secondary []string
+	v6        []string
+}
+
+func (c xrdConfig) addrs(iface string) xrdAddrs {
+	var a xrdAddrs
+	for _, line := range c.under("interface " + xrdIface(iface)) {
+		f := strings.Fields(line)
+		switch {
+		case len(f) >= 4 && f[0] == "ipv4" && f[1] == "address":
+			mask := net.ParseIP(f[3]).To4()
+			addr, err := netip.ParseAddr(f[2])
+			if mask == nil || err != nil {
+				continue
+			}
+			ones, _ := net.IPMask(mask).Size()
+			held := netip.PrefixFrom(addr, ones).String()
+			if len(f) == 5 && f[4] == "secondary" {
+				a.secondary = append(a.secondary, held)
+			} else {
+				a.primary = held
+			}
+		case len(f) == 3 && f[0] == "ipv6" && f[1] == "address":
+			if p, err := netip.ParsePrefix(f[2]); err == nil {
+				a.v6 = append(a.v6, p.String())
+			}
+		}
+	}
+	return a
+}
+
+func (a xrdAddrs) all() []string {
+	var out []string
+	if a.primary != "" {
+		out = append(out, a.primary)
+	}
+	return append(append(out, a.secondary...), a.v6...)
+}
+
+// xrdHeldRoute is a static route as the configuration shows it under its
+// family: what tells it apart, and its distance when it has one.
+type xrdHeldRoute struct {
+	key      string
+	distance string
+}
+
+func (c xrdConfig) routes(v6 bool, prefix string) []xrdHeldRoute {
+	var out []xrdHeldRoute
+	for _, line := range c.under(strings.TrimSpace(xrdStatic(v6))) {
+		f := strings.Fields(line)
+		if len(f) < 2 || f[0] != prefix {
+			continue
+		}
+		r := xrdHeldRoute{key: line}
+		if last := f[len(f)-1]; len(f) > 2 && strings.Trim(last, "0123456789") == "" {
+			r.key, r.distance = strings.Join(f[:len(f)-1], " "), last
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+func xrdRead(namespace, pod, command string) (string, error) {
+	exec, err := executor.Get(executor.XRCLIExecutorName)
 	if err != nil {
 		return "", err
 	}
-	g, ok := ifaceMap[podInterface]
-	if !ok {
-		return "", fmt.Errorf("interface %q not found in iface-map for pod %s/%s", podInterface, namespace, podName)
-	}
-	return g, nil
+	return exec.ExecCommandAndGet(pod, namespace, executor.NewLineCommand(command))
 }
 
-// PlansFromPod: the XR interface names come from the pod's map, so no
-// action resolves without one.
-func (*XRDRouterDriver) PlansFromPod() bool { return true }
-
-// xrCIDRToIPMask convierte "10.0.0.1/24" a ("10.0.0.1", "255.255.255.0", nil).
-// IOS-XR does not accept CIDR notation in interface commands.
-func xrCIDRToIPMask(cidr string) (ip, mask string, err error) {
-	parts := strings.SplitN(cidr, "/", 2)
-	if len(parts) != 2 {
-		return "", "", fmt.Errorf("invalid CIDR %q: expected IP/prefix", cidr)
-	}
-	ip = parts[0]
-	_, ipNet, err := net.ParseCIDR(cidr)
+func xrdFetchConfig(namespace, pod string) (xrdConfig, error) {
+	out, err := xrdRead(namespace, pod, "show running-config")
 	if err != nil {
-		return "", "", fmt.Errorf("parsing CIDR %q: %w", cidr, err)
+		return xrdConfig{}, fmt.Errorf("could not read the router's configuration: %w", err)
 	}
-	m := ipNet.Mask
-	mask = fmt.Sprintf("%d.%d.%d.%d", m[0], m[1], m[2], m[3])
-	return
+	return parseXRDConfig(out), nil
 }
 
-// xrdIfaceMapPath is the file written by the entrypoint at boot,
-// mapping pod interface names to XR guest interface names.
-// when XRd init starts and manages its namespaces.
-const xrdIfaceMapPath = "/var/lib/xrd/iface-map.json"
+func (XRDRouterDriver) ReadsNode(a types.ActionEntry) bool {
+	switch a.Type {
+	case "set_ip", "replace_ip", "remove_ip", "set_default_route", "remove_default_route", "set_dns", "clear_dns":
+		return true
+	case "add_static_neighbor", "remove_static_neighbor":
+		return capabilities.IsIPv6(a.Neighbor)
+	}
+	return false
+}
 
-// GetEffectiveInterfaces implements drivers_meta.EffectiveInterfaceInspector.
-// It reads the interface map written by the XRD entrypoint at boot,
-// then queries XR once and parses all GigabitEthernet interfaces in bulk.
-// This method is read-only and never persists anything.
-func (d *XRDRouterDriver) GetEffectiveInterfaces(namespace, podName string) ([]map[string]string, error) {
-	ifaceMap, err := d.readIfaceMap(namespace, podName)
+// xrdRefusal is why XRd cannot do what an action asks whatever it holds,
+// nil when it can.
+func xrdRefusal(a types.ActionEntry) error {
+	if (a.Type == "add_static_neighbor" || a.Type == "remove_static_neighbor") && capabilities.IsIPv6(a.Neighbor) {
+		return fmt.Errorf("%s: this XRd image has no static IPv6 neighbours", a.Type)
+	}
+	return nil
+}
+
+// CommandsFromNode builds, from the router's configuration, the actions
+// whose lines depend on what it holds.
+func (XRDRouterDriver) CommandsFromNode(namespace, pod string, a types.ActionEntry) ([][]string, error) {
+	if err := xrdRefusal(a); err != nil {
+		return nil, err
+	}
+	cfg, err := xrdFetchConfig(namespace, pod)
 	if err != nil {
 		return nil, err
 	}
+	return xrdFromConfig(cfg, a)
+}
 
-	xrExec, err := executor.Get(executor.XRCLIExecutorName)
-	if err != nil {
-		return nil, fmt.Errorf("xr_cli executor not found: %w", err)
-	}
-
-	bulkOut, bulkErr := xrExec.ExecCommandAndGet(podName, namespace,
-		executor.NewLineCommand("show interfaces GigabitEthernet*"))
-	bulkByGuest := map[string]map[string]string{}
-	if bulkErr == nil {
-		bulkByGuest = parseXRBulkGigabitInterfaces(bulkOut)
-	}
-
-	var result []map[string]string
-	for podIntf, guestIntf := range ifaceMap {
-		entry := map[string]string{
-			"interface":      podIntf,
-			"guestInterface": guestIntf,
+func xrdFromConfig(cfg xrdConfig, a types.ActionEntry) ([][]string, error) {
+	switch a.Type {
+	case "set_ip", "replace_ip", "remove_ip":
+		p, ok := xrdParse(a.CIDR)
+		if !ok {
+			return nil, fmt.Errorf("%s: %q is no address", a.Type, a.CIDR)
 		}
+		return xrdRows(xrdAddressLines(cfg.addrs(a.Iface), a.Type, a.Iface, p)...), nil
+	case "set_default_route":
+		gw, err := netip.ParseAddr(strings.TrimSpace(a.Gateway))
+		if err != nil {
+			return nil, fmt.Errorf("%s: %q is no gateway", a.Type, a.Gateway)
+		}
+		return xrdRows(xrdDefaultLines(cfg, gw.Is6(), gw.String())...), nil
+	case "remove_default_route":
+		return xrdRows(xrdDefaultLines(cfg, a.Family == "6", "")...), nil
+	case "set_dns":
+		return xrdRows(xrdDNSLines(cfg, a.DNSServers, a.DNSSearch)...), nil
+	case "clear_dns":
+		return xrdRows(xrdDNSLines(cfg, nil, nil)...), nil
+	}
+	return nil, fmt.Errorf("%s does not read the router", a.Type)
+}
 
-		if details, ok := bulkByGuest[guestIntf]; ok {
-			if state := details["state"]; state != "" {
-				entry["state"] = state
-			}
-			if mac := details["mac"]; mac != "" {
-				entry["mac"] = mac
-			}
-			if ip := details["ipv4"]; ip != "" {
-				entry["ipv4"] = ip
-			}
-		} else {
-			// Fallback for parser misses or wildcard command behavior changes.
-			fallbackEntry, _ := d.inspectGuestInterface(namespace, podName, podIntf, guestIntf)
-			if fallbackEntry != nil {
-				if mac := fallbackEntry["mac"]; mac != "" {
-					entry["mac"] = mac
-				}
-				if ip := fallbackEntry["ipv4"]; ip != "" {
-					entry["ipv4"] = ip
-				}
+// xrdAddressLines is an address action against what the interface holds.
+// The first IPv4 address is the interface's own and the next are secondary
+// to it; the one that leaves hands its place to a secondary, since the
+// router keeps secondaries with no address of its own and routes none.
+func xrdAddressLines(held xrdAddrs, action, iface string, p netip.Prefix) []string {
+	in := func(line string) string { return xrdIn(iface, line) }
+	secondary := func(cidr string) string {
+		q, _ := netip.ParsePrefix(cidr)
+		return in(xrdAddress(q) + " secondary")
+	}
+	own := func(cidr string) string {
+		q, _ := netip.ParsePrefix(cidr)
+		return in(xrdAddress(q))
+	}
+	want := p.String()
+	var lines []string
+	switch action {
+	case "set_ip":
+		switch {
+		case p.Addr().Is6():
+			lines = append(lines, in(xrdAddress(p)))
+		case held.primary == "":
+			lines = append(lines, in(xrdAddress(p)))
+		case held.primary != want && !slices.Contains(held.secondary, want):
+			lines = append(lines, in(xrdAddress(p)+" secondary"))
+		}
+	case "replace_ip":
+		for _, s := range held.secondary {
+			if s != want || !p.Addr().Is6() {
+				lines = append(lines, "no "+secondary(s))
 			}
 		}
-
-		result = append(result, entry)
+		for _, s := range held.v6 {
+			if s != want {
+				lines = append(lines, "no "+own(s))
+			}
+		}
+		if p.Addr().Is6() && held.primary != "" {
+			lines = append(lines, "no "+own(held.primary))
+		}
+		if (p.Addr().Is6() && !slices.Contains(held.v6, want)) || (!p.Addr().Is6() && held.primary != want) {
+			lines = append(lines, in(xrdAddress(p)))
+		}
+	case "remove_ip":
+		switch {
+		case p.Addr().Is6():
+			if slices.Contains(held.v6, want) {
+				lines = append(lines, "no "+own(want))
+			}
+		case slices.Contains(held.secondary, want):
+			lines = append(lines, "no "+secondary(want))
+		case held.primary == want && len(held.secondary) > 0:
+			lines = append(lines, "no "+secondary(held.secondary[0]), own(held.secondary[0]))
+		case held.primary == want:
+			lines = append(lines, "no "+own(want))
+		}
 	}
+	return lines
+}
 
-	sort.Slice(result, func(i, j int) bool {
-		return result[i]["interface"] < result[j]["interface"]
+// xrdDefaultLines leaves the family's default route through one gateway,
+// or with none. A default with a distance is a backup a static route put
+// there and stays.
+func xrdDefaultLines(cfg xrdConfig, v6 bool, gateway string) []string {
+	var lines []string
+	wanted := xrdDefault(v6) + " " + gateway
+	held := false
+	for _, r := range cfg.routes(v6, xrdDefault(v6)) {
+		switch {
+		case r.distance != "":
+		case gateway != "" && r.key == wanted:
+			held = true
+		default:
+			lines = append(lines, "no "+xrdStatic(v6)+r.key)
+		}
+	}
+	if gateway != "" && !held {
+		lines = append(lines, xrdStatic(v6)+wanted)
+	}
+	return lines
+}
+
+// xrdDNSLines leaves the resolver with these servers and search domains.
+func xrdDNSLines(cfg xrdConfig, servers, search []string) []string {
+	var lines []string
+	for _, kind := range []struct {
+		line string
+		want []string
+	}{{"domain name-server", servers}, {"domain list", search}} {
+		held := cfg.under(kind.line)
+		for _, h := range held {
+			if !slices.Contains(kind.want, h) {
+				lines = append(lines, "no "+kind.line+" "+h)
+			}
+		}
+		for _, w := range kind.want {
+			if !slices.Contains(held, w) {
+				lines = append(lines, kind.line+" "+w)
+			}
+		}
+	}
+	return lines
+}
+
+// ─── Reads ───────────────────────────────────────────────────────────────────
+
+var (
+	xrdIfaceHeadRe = regexp.MustCompile(`^(\S+) is (administratively down|up|down), line protocol is (\S+)`)
+	xrdHardwareRe  = regexp.MustCompile(`address is ([0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4})`)
+	xrdMACRe       = regexp.MustCompile(`^[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}$`)
+	xrdMTURe       = regexp.MustCompile(`^\s*MTU (\d+) bytes`)
+)
+
+// xrdIfaceEntries reads the router's own interfaces out of "show
+// interfaces", with the addresses its configuration gives each.
+func xrdIfaceEntries(shown string, cfg xrdConfig) []map[string]string {
+	var out []map[string]string
+	var entry map[string]string
+	for _, line := range strings.Split(shown, "\n") {
+		if m := xrdIfaceHeadRe.FindStringSubmatch(line); m != nil {
+			entry = nil
+			pod := xrdPodIface(m[1])
+			if pod == m[1] {
+				continue
+			}
+			state := "down"
+			if m[3] == "up" {
+				state = "up"
+			}
+			entry = map[string]string{"interface": pod, "guestInterface": m[1], "state": state}
+			if addrs := cfg.addrs(pod).all(); len(addrs) > 0 {
+				entry["addresses"] = strings.Join(addrs, ",")
+			}
+			out = append(out, entry)
+			continue
+		}
+		if entry == nil {
+			continue
+		}
+		if m := xrdHardwareRe.FindStringSubmatch(line); m != nil {
+			entry["mac"] = xrdPodMAC(m[1])
+		}
+		if m := xrdMTURe.FindStringSubmatch(line); m != nil {
+			mtu, _ := strconv.Atoi(m[1])
+			if strings.HasPrefix(entry["guestInterface"], "GigabitEthernet") {
+				mtu -= xrdFrame
+			}
+			entry["mtu"] = strconv.Itoa(mtu)
+		}
+	}
+	// By name, the loopback first, as the Linux read lists them.
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i]["interface"], out[j]["interface"]
+		if (a == "lo") != (b == "lo") {
+			return a == "lo"
+		}
+		na, _ := strconv.Atoi(strings.TrimPrefix(a, xrdLinkPrefix))
+		nb, _ := strconv.Atoi(strings.TrimPrefix(b, xrdLinkPrefix))
+		return na < nb
 	})
-
-	return result, nil
+	return out
 }
 
-// GetEffectiveInterfaceStates returns pod-interface keyed up/down states based
-// on guest XR interface states.
-func (d *XRDRouterDriver) GetEffectiveInterfaceStates(namespace, podName string) (map[string]bool, error) {
-	ifaceMap, err := d.readIfaceMap(namespace, podName)
+func (XRDRouterDriver) GetEffectiveInterfaces(namespace, pod string) ([]map[string]string, error) {
+	cfg, err := xrdFetchConfig(namespace, pod)
 	if err != nil {
 		return nil, err
 	}
-
-	xrExec, err := executor.Get(executor.XRCLIExecutorName)
-	if err != nil {
-		return nil, fmt.Errorf("xr_cli executor not found: %w", err)
-	}
-
-	bulkOut, err := xrExec.ExecCommandAndGet(podName, namespace,
-		executor.NewLineCommand("show interfaces GigabitEthernet*"))
+	shown, err := xrdRead(namespace, pod, "show interfaces")
 	if err != nil {
 		return nil, err
 	}
+	return xrdIfaceEntries(shown, cfg), nil
+}
 
-	guestStates := parseXRBulkGigabitStates(bulkOut)
-	podStates := make(map[string]bool, len(ifaceMap))
-	for podIntf, guestIntf := range ifaceMap {
-		if up, ok := guestStates[guestIntf]; ok {
-			podStates[podIntf] = up
+func (d XRDRouterDriver) GetEffectiveInterface(namespace, pod, podInterface string) (map[string]string, error) {
+	entries, err := d.GetEffectiveInterfaces(namespace, pod)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		if e["interface"] == podInterface {
+			return e, nil
 		}
 	}
-
-	return podStates, nil
+	return map[string]string{"interface": podInterface, "guestInterface": xrdIface(podInterface)}, nil
 }
 
-// GetEffectiveInterface resolves only one pod interface and is intended for
-// low-overhead, tooltip-style lookups.
-func (d *XRDRouterDriver) GetEffectiveInterface(namespace, podName, podInterface string) (map[string]string, error) {
-	ifaceMap, err := d.readIfaceMap(namespace, podName)
+func (d XRDRouterDriver) GetEffectiveInterfaceStates(namespace, pod string) (map[string]bool, error) {
+	entries, err := d.GetEffectiveInterfaces(namespace, pod)
 	if err != nil {
 		return nil, err
 	}
-
-	guestIntf, ok := ifaceMap[podInterface]
-	if !ok {
-		return nil, fmt.Errorf("interface %q not found in iface-map for pod %s/%s", podInterface, namespace, podName)
+	states := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		states[e["interface"]] = e["state"] == "up"
 	}
+	return states, nil
+}
 
-	entry, err := d.inspectGuestInterface(namespace, podName, podInterface, guestIntf)
+// Interfaces is the same read as the node panel's, in the inspection's columns.
+func (d XRDRouterDriver) Interfaces(namespace, pod string) (capabilities.Rows, error) {
+	entries, err := d.GetEffectiveInterfaces(namespace, pod)
 	if err != nil {
 		return nil, err
 	}
-	return entry, nil
+	rows := make(capabilities.Rows, 0, len(entries))
+	for _, e := range entries {
+		rows = append(rows, map[string]string{
+			"interface": e["interface"], "state": strings.ToUpper(e["state"]), "mtu": e["mtu"], "mac": e["mac"],
+			"addresses": strings.ReplaceAll(e["addresses"], ",", ", "), "master": "", "parent": "",
+		})
+	}
+	return rows, nil
 }
 
-func (d *XRDRouterDriver) readIfaceMap(namespace, podName string) (map[string]string, error) {
-	// Read iface-map.json from the pod container filesystem via kubectl exec (not xr_cli).
-	kubectlExec, err := executor.Get(executor.DefaultExecutorName)
-	if err != nil {
-		return nil, fmt.Errorf("kubectl executor not found: %w", err)
+var xrdProtocols = map[string]string{"C": "connected", "L": "local", "S": "static", "R": "rip", "O": "ospf", "i": "isis", "B": "bgp"}
+
+var xrdViaRe = regexp.MustCompile(`\[(\d+)/(\d+)\] via (\S+?),`)
+
+// xrdRouteRows reads "show route". A prefix opens a row at the margin with
+// its code, and a line under it is the rest of the same path when the
+// router wraps it, or one more path to the prefix.
+func xrdRouteRows(text, family string) capabilities.Rows {
+	var rows capabilities.Rows
+	code, prefix := "", ""
+	var pending string
+	flush := func() {
+		path := strings.TrimSpace(pending)
+		pending = ""
+		if prefix == "" || path == "" {
+			return
+		}
+		protocol, known := xrdProtocols[strings.TrimRight(strings.Fields(code)[0], "*")]
+		if !known {
+			protocol = strings.ToLower(code)
+		}
+		row := map[string]string{"destination": prefix, "family": family, "protocol": protocol, "gateway": "", "interface": "", "distance": "", "metric": "", "status": ""}
+		if m := xrdViaRe.FindStringSubmatch(path); m != nil {
+			row["distance"], row["metric"], row["gateway"] = m[1], m[2], m[3]
+		}
+		// The interface closes the path when it has one, after the route's age.
+		if last := strings.TrimSpace(path[strings.LastIndex(path, ",")+1:]); last != "" && unicode.IsUpper(rune(last[0])) && !strings.Contains(last, " ") {
+			row["interface"] = xrdPodIface(last)
+		}
+		rows = append(rows, row)
 	}
-
-	ifaceMapRaw, err := kubectlExec.ExecCommandAndGet(podName, namespace,
-		executor.NewArgsCommand([]string{"cat", xrdIfaceMapPath}))
-	if err != nil {
-		return nil, fmt.Errorf("iface-map.json not yet available in pod %s/%s: %w", namespace, podName, err)
-	}
-
-	// podIntf -> guestIntf, e.g. "eth1" -> "GigabitEthernet0/0/0/0"
-	var ifaceMap map[string]string
-	if err := json.Unmarshal([]byte(strings.TrimSpace(ifaceMapRaw)), &ifaceMap); err != nil {
-		return nil, fmt.Errorf("parsing iface-map.json: %w", err)
-	}
-
-	return ifaceMap, nil
-}
-
-func (d *XRDRouterDriver) inspectGuestInterface(namespace, podName, podIntf, guestIntf string) (map[string]string, error) {
-	entry := map[string]string{
-		"interface":      podIntf,
-		"guestInterface": guestIntf,
-	}
-
-	xrExec, err := executor.Get(executor.XRCLIExecutorName)
-	if err != nil {
-		return nil, fmt.Errorf("xr_cli executor not found: %w", err)
-	}
-
-	// Query XR CLI for IP and MAC on this guest interface (read-only).
-	xrOut, err := xrExec.ExecCommandAndGet(podName, namespace,
-		executor.NewLineCommand(fmt.Sprintf("show interfaces %s", guestIntf)))
-	if err != nil {
-		return nil, err
-	}
-
-	if mac := parseXRMac(xrOut); mac != "" {
-		entry["mac"] = mac
-	}
-	if ip := parseXRIPv4(xrOut); ip != "" {
-		entry["ipv4"] = ip
-	}
-
-	return entry, nil
-}
-
-var xrIntfLineRe = regexp.MustCompile(`^(GigabitEthernet[^ ]+) is `)
-var xrIntfStateLineRe = regexp.MustCompile(`^(GigabitEthernet[^ ]+) is ([^,]+), line protocol is ([^ ]+)`)
-
-// parseXRBulkGigabitInterfaces parses output from "show interfaces GigabitEthernet*"
-// and returns guest interface details keyed by guest interface name.
-func parseXRBulkGigabitInterfaces(output string) map[string]map[string]string {
-	byGuest := map[string]map[string]string{}
-	currentIntf := ""
-
-	for _, rawLine := range strings.Split(output, "\n") {
-		line := strings.TrimSpace(rawLine)
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimRight(line, "\r ")
 		if line == "" {
 			continue
 		}
-
-		if m := xrIntfLineRe.FindStringSubmatch(line); len(m) > 1 {
-			currentIntf = m[1]
-			if _, ok := byGuest[currentIntf]; !ok {
-				byGuest[currentIntf] = map[string]string{}
-			}
-			if stateMatch := xrIntfStateLineRe.FindStringSubmatch(line); len(stateMatch) > 3 {
-				adminUp := strings.EqualFold(stateMatch[2], "up")
-				lineUp := strings.EqualFold(stateMatch[3], "up")
-				if adminUp && lineUp {
-					byGuest[currentIntf]["state"] = "up"
-				} else {
-					byGuest[currentIntf]["state"] = "down"
+		f := strings.Fields(line)
+		if !strings.HasPrefix(line, " ") {
+			flush()
+			code, prefix = "", ""
+			for i, field := range f {
+				if _, err := netip.ParsePrefix(field); err == nil {
+					code, prefix = strings.Join(f[:i], " "), field
+					pending = strings.Join(f[i+1:], " ")
+					break
 				}
 			}
 			continue
 		}
-
-		if currentIntf == "" {
+		if prefix == "" {
 			continue
 		}
-
-		if mac := parseXRMac(line); mac != "" {
-			byGuest[currentIntf]["mac"] = mac
+		// One more path starts with its distance when the row has one already.
+		if strings.HasPrefix(f[0], "[") && strings.Contains(pending, "] via ") {
+			flush()
 		}
-		if ip := parseXRIPv4(line); ip != "" {
-			byGuest[currentIntf]["ipv4"] = ip
-		}
+		pending += " " + strings.Join(f, " ")
 	}
-
-	return byGuest
+	flush()
+	return rows
 }
 
-func parseXRBulkGigabitStates(output string) map[string]bool {
-	states := map[string]bool{}
-	for _, rawLine := range strings.Split(output, "\n") {
-		line := strings.TrimSpace(rawLine)
-		if line == "" {
+func (XRDRouterDriver) Routes(namespace, pod string) (capabilities.Rows, error) {
+	var rows capabilities.Rows
+	for _, family := range []string{"4", "6"} {
+		out, err := xrdRead(namespace, pod, "show route ipv"+family)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, xrdRouteRows(out, family)...)
+	}
+	return rows, nil
+}
+
+// xrdNeighborRows reads "show arp" and "show ipv6 neighbors": the address
+// first, a MAC of three groups somewhere after it, the interface near the
+// end. The router's own addresses are in the ARP table too and are left out.
+func xrdNeighborRows(text string) capabilities.Rows {
+	var rows capabilities.Rows
+	for _, line := range strings.Split(text, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 5 {
 			continue
 		}
-		m := xrIntfStateLineRe.FindStringSubmatch(line)
-		if len(m) < 4 {
+		if _, err := netip.ParseAddr(f[0]); err != nil {
 			continue
 		}
-		adminUp := strings.EqualFold(m[2], "up")
-		lineUp := strings.EqualFold(m[3], "up")
-		states[m[1]] = adminUp && lineUp
+		mac, state, iface := "", "", ""
+		for i, field := range f[1:] {
+			switch {
+			case xrdMACRe.MatchString(field):
+				mac = field
+				if i+2 < len(f) {
+					state = f[i+2]
+				}
+			case xrdPodIface(field) != field:
+				iface = xrdPodIface(field)
+			}
+		}
+		if mac == "" || iface == "" || state == "Interface" {
+			continue
+		}
+		shown := "REACHABLE"
+		if state == "Static" {
+			shown = "PERMANENT"
+		}
+		rows = append(rows, map[string]string{"address": f[0], "interface": iface, "mac": xrdPodMAC(mac), "state": shown})
 	}
-	return states
+	return rows
 }
 
-// xrMacRe matches the hardware MAC address in XR "show interfaces" output.
-// XR format: "address is 0252.8a52.64f3 (bia ...)"
-var xrMacRe = regexp.MustCompile(`address is ([0-9a-fA-F]{4}\.[0-9a-fA-F]{4}\.[0-9a-fA-F]{4})`)
-
-// parseXRMac extracts and converts the XR MAC format "0252.8a52.64f3" to "02:52:8a:52:64:f3".
-func parseXRMac(output string) string {
-	m := xrMacRe.FindStringSubmatch(output)
-	if len(m) < 2 {
-		return ""
+func (XRDRouterDriver) Neighbors(namespace, pod string) (capabilities.Rows, error) {
+	var rows capabilities.Rows
+	for _, command := range []string{"show arp", "show ipv6 neighbors"} {
+		out, err := xrdRead(namespace, pod, command)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, xrdNeighborRows(out)...)
 	}
-	raw := strings.ReplaceAll(m[1], ".", "")
-	if len(raw) != 12 {
-		return ""
-	}
-	return fmt.Sprintf("%s:%s:%s:%s:%s:%s",
-		raw[0:2], raw[2:4], raw[4:6], raw[6:8], raw[8:10], raw[10:12])
+	return rows, nil
 }
-
-// xrIPv4Re matches the IPv4 address in XR "show interfaces" output.
-// XR format: "Internet address is 10.0.0.1/24"
-var xrIPv4Re = regexp.MustCompile(`Internet address is (\d+\.\d+\.\d+\.\d+/\d+)`)
-
-// parseXRIPv4 extracts the IPv4 address with prefix from XR "show interfaces" output.
-func parseXRIPv4(output string) string {
-	m := xrIPv4Re.FindStringSubmatch(output)
-	if len(m) < 2 {
-		return ""
-	}
-	return m[1]
-}
-
-// Devices: the dataplane opens taps and mounts a fuse filesystem.
-func (XRDRouterDriver) Devices() []string { return []string{"/dev/net/tun", "/dev/fuse"} }

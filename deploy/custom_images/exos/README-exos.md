@@ -1,8 +1,8 @@
 # EXOS switch node
 
-Extreme Networks' Switch Engine (EXOS) VM running as a QEMU/KVM guest inside a pod: a vendor switch with its own CLI and API next to VyOS, the vendor router. A simple lab switch, VLANs and spanning tree with a real CLI: the VM has no OpenFlow and its link aggregation does not come up, so the SDN and LACP labs stay on Open vSwitch. Same mechanics as the VyOS node (taps, tc redirects, a loopback hostfwd for the control channel), see [README-vyos.md](../vyos-router/README-vyos.md) for the deep dive on the QEMU wiring; this file covers what differs.
+Extreme Networks' Switch Engine (EXOS) VM running as a QEMU/KVM guest inside a pod: a vendor switch with its own CLI and API next to VyOS, the vendor router. A simple lab switch, VLANs and spanning tree with a real CLI: the VM has no OpenFlow and its link aggregation does not come up, so the SDN and LACP labs stay on Open vSwitch. Same mechanics as the VyOS node (taps, tc redirects, a loopback hostfwd for the control channel), see [README-vyos.md](../vyos/README-vyos.md) for the deep dive on the QEMU wiring; this file covers what differs.
 
-> Last reviewed: 21 Dec 2026
+> Last reviewed: 25 Dec 2026
 
 ## What the image is
 

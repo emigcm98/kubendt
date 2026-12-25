@@ -127,6 +127,9 @@ type PodInfo struct {
 	// it runs, on KubeNDT Meshnet. A node that binds its interfaces at start
 	// (a guest VM) is recreated instead.
 	LiveLinks bool `json:"liveLinks" example:"true"`
+	// IfaceNames is how the node's driver wants a link's interface named,
+	// absent for a node that takes any Linux name.
+	IfaceNames *InterfaceNameConstraintsDoc `json:"ifaceNames,omitempty"`
 	// Recovery is set while the pod's configuration is not all there:
 	// "recovering" while it is being put back (a Restart, or the recovery of
 	// a pod Kubernetes recreated) and "failed" when that did not end well,
@@ -522,6 +525,10 @@ type InterfaceNameConstraintsDoc struct {
 	Pattern      string   `json:"pattern" example:"^eth\\d+$"`
 	PatternHuman string   `json:"patternHuman" example:"^eth\\d+$ (e.g. eth1, eth10, eth42)"`
 	Reserved     []string `json:"reserved" example:"eth0"`
+	// Template is how the driver names its Nth interface when that is not
+	// ethN, with First the lowest N.
+	Template string `json:"template,omitempty" example:"Gi0-0-0-%d"`
+	First    int    `json:"first,omitempty" example:"0"`
 }
 
 // DriverInfo is a single driver entry returned by GET /drivers/ and
