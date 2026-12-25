@@ -2,14 +2,16 @@ package executor
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
 // Cisco XRd executors.
 const (
 	XRCLIExecutorName   = "xr_cli"   // a command of the router's CLI, a read
-	XRApplyExecutorName = "xr_apply" // configuration lines, one commit
+	XRApplyExecutorName = "xr_apply" // configuration lines, one commit over gNMI
 )
 
 // XRCLIExecutor runs one command of the router's own CLI, which takes it as
@@ -38,12 +40,12 @@ func (e XRCLIExecutor) ExecCommand(podName, namespace string, command Command) e
 	return err
 }
 
-// XRApplyExecutor commits configuration through the image's own helper. The
-// CLI takes no configuration mode on its standard input, the helper does:
-// a file of lines, one commit.
+// XRApplyExecutor commits configuration through the router's gNMI service,
+// which the node image's kubendt-apply reaches from inside the pod: the rows
+// as lines of the router's CLI, one commit that takes all of them or none.
 type XRApplyExecutor struct{ KubectlBase }
 
-// xrConfigFile is what the helper is given: each row from the top of the
+// xrConfigFile is what the commit is given: each row from the top of the
 // configuration, a row being one line written whole ("interface X shutdown")
 // or a block as the router shows it.
 func xrConfigFile(rows []string) string {
@@ -55,60 +57,78 @@ func xrConfigFile(rows []string) string {
 	return b.String()
 }
 
-// The file travels encoded, so no line has to survive a shell's quoting.
+// The lines travel encoded, so none has to survive a shell's quoting.
 var dispatchAsXRApply DispatchFunc = func(name string, command Command) ([]string, error) {
 	if command.Kind != CommandKindArgs {
 		return nil, fmt.Errorf("executor %q expects args commands, but got %q", name, command.Kind)
 	}
 	encoded := base64.StdEncoding.EncodeToString([]byte(xrConfigFile(command.Args)))
-	script := "f=$(mktemp) && echo " + encoded + " | base64 -d > $f && source /pkg/bin/ztp_helper.sh >/dev/null 2>&1 && xrapply $f; rc=$?; rm -f $f; exit $rc"
-	return []string{script}, nil
+	return []string{"echo " + encoded + " | base64 -d | /usr/local/bin/kubendt-apply"}, nil
 }
 
-// xrRefusal reads what the helper printed when a commit failed. The router
-// shows the lines it did not take, nested as it keeps them, under a banner
-// of "!!" lines, and after a line that parsed its reason on a "!!%" one.
-// The lines it did take are committed all the same. Nil when the output is
-// no refusal of the router's.
-func xrRefusal(output string) error {
-	var shown, failed, why []string
-	var path []string
-	banner := false
-	for _, raw := range strings.Split(output, "\n") {
-		line := strings.TrimSpace(raw)
-		switch {
-		case strings.Contains(line, "errors cannot be displayed"):
-			return fmt.Errorf("XRd refused part of the commit and could not show which lines")
-		case line == "" || line == "!" || line == "end" || strings.HasPrefix(line, "command terminated"):
-		case strings.HasPrefix(line, "!!%"):
-			if len(path) > 0 {
-				failed = appendNew(failed, strings.Join(path, " "))
-			}
-			why = appendNew(why, strings.TrimSpace(line[3:]))
-		case strings.HasPrefix(line, "!!"):
-			banner = true
-		default:
-			depth := len(raw) - len(strings.TrimLeft(raw, " "))
-			if depth > len(path) {
-				depth = len(path)
-			}
-			path = append(path[:depth:depth], line)
-			shown = append(shown, strings.Join(path, " "))
-		}
-	}
-	// With reasons, the lines they follow; without, every line shown.
-	refused := failed
-	if len(refused) == 0 {
-		refused = shown
-	}
-	if !banner || len(refused) == 0 {
+var xrGNMIErrorRe = regexp.MustCompile(`(?s)desc = (\{.*\})`)
+
+// xrGNMIErrors is what the router said in a failed gNMI call, a message per
+// error; nil when the output carries none.
+func xrGNMIErrors(output string) []string {
+	m := xrGNMIErrorRe.FindStringSubmatch(output)
+	if m == nil {
 		return nil
 	}
-	msg := fmt.Sprintf("XRd did not take %q", strings.Join(refused, "; "))
-	if len(why) > 0 {
-		msg += ": " + strings.Join(why, "; ")
+	var reply struct {
+		Errors struct {
+			Error []struct {
+				Message string `json:"error-message"`
+			} `json:"error"`
+		} `json:"cisco-grpc:errors"`
 	}
-	return fmt.Errorf("%s", msg)
+	if err := json.Unmarshal([]byte(m[1]), &reply); err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range reply.Errors.Error {
+		if msg := strings.TrimSpace(e.Message); msg != "" {
+			out = append(out, msg)
+		}
+	}
+	return out
+}
+
+// xrRefusal reads why a commit failed. A line the router cannot read comes
+// back under a banner of "!!" lines, with the line itself. One it reads and
+// then rejects comes as its reason alone. Either way nothing of the commit
+// is kept. Nil when the output is no refusal of the router's.
+func xrRefusal(output string) error {
+	messages := xrGNMIErrors(output)
+	if len(messages) == 0 {
+		return nil
+	}
+	var refused, why []string
+	for _, msg := range messages {
+		banner := false
+		for _, raw := range strings.Split(msg, "\n") {
+			line := strings.TrimSpace(raw)
+			switch {
+			case line == "" || line == "!" || line == "end":
+			case strings.HasPrefix(line, "!!%"):
+				why = appendNew(why, strings.TrimSpace(line[3:]))
+			case strings.HasPrefix(line, "!!"):
+				banner = true
+			case banner:
+				refused = appendNew(refused, line)
+			default:
+				why = appendNew(why, line)
+			}
+		}
+	}
+	switch {
+	case len(refused) > 0 && len(why) > 0:
+		return fmt.Errorf("XRd did not take %q: %s", strings.Join(refused, "; "), strings.Join(why, "; "))
+	case len(refused) > 0:
+		return fmt.Errorf("XRd did not take %q", strings.Join(refused, "; "))
+	default:
+		return fmt.Errorf("XRd refused the commit: %s", strings.Join(why, "; "))
+	}
 }
 
 func appendNew(list []string, s string) []string {

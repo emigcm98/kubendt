@@ -21,6 +21,19 @@ type ShellProvider interface {
 	Shells() []ShellSpec
 }
 
+// ConsoleProvider is implemented by a container whose terminal is its node's
+// own console, as a VM's serial port is: the menu offers the serial console
+// on it, and attaching lands on the node's login.
+type ConsoleProvider interface {
+	Console() bool
+}
+
+// HasConsole reports whether the driver's nodes have such a console.
+func HasConsole(driver any) bool {
+	c, ok := driver.(ConsoleProvider)
+	return ok && c.Console()
+}
+
 // DeviceProvider is implemented by drivers whose pods need host devices,
 // /dev/kvm for a VM, /dev/net/tun for a dataplane that opens taps. They are
 // added to every node of the driver unless the topology lists them already.

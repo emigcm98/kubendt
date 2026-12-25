@@ -323,16 +323,21 @@ func nodePodLabels(node types.NodeSpec, shellMode string) map[string]string {
 	return labels
 }
 
+// nodeShellMode is "serial" for a node whose terminal is a console to
+// attach to: a VM, a container whose driver says so, or one whose topology
+// asks for it.
+func nodeShellMode(node types.NodeSpec) string {
+	if node.Qemu || drivers_meta.HasConsole(resolveDriverForProbe(node.Driver)) ||
+		strings.EqualFold(strings.TrimSpace(node.ShellMode), "serial") {
+		return "serial"
+	}
+	return "sh"
+}
+
 func CreateNetworkStatefulSet(namespace string, node types.NodeSpec, validMounts []types.MountSpec, links []types.LinkSpec) error {
 	var commands []string
 	useCustomCommand := false
-	shellMode := strings.ToLower(strings.TrimSpace(node.ShellMode))
-	if shellMode != "serial" {
-		shellMode = "sh"
-	}
-	if node.Qemu {
-		shellMode = "serial"
-	}
+	shellMode := nodeShellMode(node)
 	useSerialShell := shellMode == "serial"
 	if len(node.Commands) > 0 {
 		commands = node.Commands

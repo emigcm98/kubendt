@@ -46,6 +46,8 @@ var _ drivers_meta.NodeReader = (*XRDRouterDriver)(nil)
 var _ drivers_meta.ReadinessProbeProvider = (*XRDRouterDriver)(nil)
 var _ drivers_meta.InterfaceNameConstrainer = (*XRDRouterDriver)(nil)
 var _ drivers_meta.KnownImagesProvider = (*XRDRouterDriver)(nil)
+var _ drivers_meta.ConsoleProvider = (*XRDRouterDriver)(nil)
+var _ drivers_meta.ShellProvider = (*XRDRouterDriver)(nil)
 var _ drivers_meta.EffectiveInterfaceInspector = (*XRDRouterDriver)(nil)
 var _ drivers_meta.EffectiveSingleInterfaceInspector = (*XRDRouterDriver)(nil)
 var _ drivers_meta.EffectiveInterfaceStateInspector = (*XRDRouterDriver)(nil)
@@ -58,7 +60,19 @@ func (XRDRouterDriver) GuestDataplane() bool { return true }
 // hand out, see deploy/custom_images/xrd. Its tag is the XRd release and
 // the revision of what that folder adds.
 func (XRDRouterDriver) KnownImages() []string {
-	return []string{"localhost/xrd-router:24.4.2-1"}
+	return []string{"localhost/xrd-router:24.4.2-2"}
+}
+
+// Console: the pod's terminal is the router's own console line, with its
+// login, as a serial port would be.
+func (XRDRouterDriver) Console() bool { return true }
+
+// Shells: the router's CLI as a session of its own, an ssh from the pod with
+// the key the image gave its user. Leaving configuration mode with a change
+// not committed, the router asks whether to commit it: no answers that, and
+// abort leaves the mode when nothing asked.
+func (XRDRouterDriver) Shells() []drivers_meta.ShellSpec {
+	return []drivers_meta.ShellSpec{{Mode: "xr", Label: "XR CLI (ssh)", Command: []string{"/usr/local/bin/kubendt-cli"}, Leave: "no\nabort\n"}}
 }
 
 // ReadinessProbeCommands: the router is ready once its configuration
@@ -92,13 +106,19 @@ func (XRDRouterDriver) InterfaceNameConstraints() drivers_meta.InterfaceNameCons
 const (
 	xrdLinkPrefix   = "Gi0-0-0-"
 	xrdRouterPrefix = "GigabitEthernet0/0/0/"
+	// The pod's eth0 in the router: the image hands it over as its
+	// management interface, with the pod's address and gateway.
+	xrdMgmt = "MgmtEth0/RP0/CPU0/0"
 )
 
 // xrdIface is the router's name for an interface: GigabitEthernet0/0/0/1
 // for Gi0-0-0-1 and Loopback0 for lo.
 func xrdIface(name string) string {
-	if name == "lo" {
+	switch name {
+	case "lo":
 		return "Loopback0"
+	case "eth0":
+		return xrdMgmt
 	}
 	if xrdIfaceNameRe.MatchString(name) {
 		return xrdRouterPrefix + strings.TrimPrefix(name, xrdLinkPrefix)
@@ -109,8 +129,11 @@ func xrdIface(name string) string {
 // xrdPodIface is the name the platform knows an interface of the router by.
 // Some of the router's tables shorten GigabitEthernet to Gi.
 func xrdPodIface(name string) string {
-	if name == "Loopback0" {
+	switch name {
+	case "Loopback0":
 		return "lo"
+	case xrdMgmt, "Mg0/RP0/CPU0/0":
+		return "eth0"
 	}
 	for _, prefix := range []string{xrdRouterPrefix, "Gi0/0/0/"} {
 		if rest, ok := strings.CutPrefix(name, prefix); ok && xrdIfaceNameRe.MatchString(xrdLinkPrefix+rest) {
@@ -672,22 +695,25 @@ func xrdIfaceEntries(shown string, cfg xrdConfig) []map[string]string {
 		}
 		if m := xrdMTURe.FindStringSubmatch(line); m != nil {
 			mtu, _ := strconv.Atoi(m[1])
-			if strings.HasPrefix(entry["guestInterface"], "GigabitEthernet") {
+			if entry["interface"] != "lo" {
 				mtu -= xrdFrame
 			}
 			entry["mtu"] = strconv.Itoa(mtu)
 		}
 	}
-	// By name, the loopback first, as the Linux read lists them.
-	sort.SliceStable(out, func(i, j int) bool {
-		a, b := out[i]["interface"], out[j]["interface"]
-		if (a == "lo") != (b == "lo") {
-			return a == "lo"
+	// The loopback, the pod's own and the links by number, as the Linux read
+	// lists them.
+	rank := func(name string) int {
+		switch name {
+		case "lo":
+			return -2
+		case "eth0":
+			return -1
 		}
-		na, _ := strconv.Atoi(strings.TrimPrefix(a, xrdLinkPrefix))
-		nb, _ := strconv.Atoi(strings.TrimPrefix(b, xrdLinkPrefix))
-		return na < nb
-	})
+		n, _ := strconv.Atoi(strings.TrimPrefix(name, xrdLinkPrefix))
+		return n
+	}
+	sort.SliceStable(out, func(i, j int) bool { return rank(out[i]["interface"]) < rank(out[j]["interface"]) })
 	return out
 }
 

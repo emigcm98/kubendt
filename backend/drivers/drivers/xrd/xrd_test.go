@@ -87,8 +87,21 @@ func TestXRdLeavesTheStartToItsImage(t *testing.T) {
 	}
 }
 
+// Two ways into the router: its console, which the pod's terminal is, and a
+// session of its own over ssh, which a change left open must not hold.
+func TestXRdOffersItsConsoleAndItsCLI(t *testing.T) {
+	d := NewXRDRouterDriver()
+	if !drivers_meta.HasConsole(d) {
+		t.Error("the pod's terminal is the router's console")
+	}
+	shells := d.Shells()
+	if len(shells) != 1 || shells[0].Mode != "xr" || len(shells[0].Command) != 1 || shells[0].Leave != "no\nabort\n" {
+		t.Errorf("shells: %+v", shells)
+	}
+}
+
 func TestXRdInterfaceNames(t *testing.T) {
-	for pod, router := range map[string]string{"Gi0-0-0-0": "GigabitEthernet0/0/0/0", "Gi0-0-0-12": "GigabitEthernet0/0/0/12", "lo": "Loopback0", "Null0": "Null0"} {
+	for pod, router := range map[string]string{"Gi0-0-0-0": "GigabitEthernet0/0/0/0", "Gi0-0-0-12": "GigabitEthernet0/0/0/12", "lo": "Loopback0", "eth0": "MgmtEth0/RP0/CPU0/0", "Null0": "Null0"} {
 		if got := xrdIface(pod); got != router {
 			t.Errorf("%s: the router calls it %s, want %s", pod, got, router)
 		}
@@ -99,6 +112,9 @@ func TestXRdInterfaceNames(t *testing.T) {
 	// Some tables shorten the name.
 	if got := xrdPodIface("Gi0/0/0/3"); got != "Gi0-0-0-3" {
 		t.Errorf("Gi0/0/0/3 is %s", got)
+	}
+	if got := xrdPodIface("Mg0/RP0/CPU0/0"); got != "eth0" {
+		t.Errorf("Mg0/RP0/CPU0/0 is %s", got)
 	}
 	if got := xrdMAC("02:92:01:02:00:01"); got != "0292.0102.0001" || xrdPodMAC(got) != "02:92:01:02:00:01" {
 		t.Errorf("MAC: %s, back %s", got, xrdPodMAC(got))
@@ -379,5 +395,46 @@ func TestXRdNeighboursAsItShowsThem(t *testing.T) {
 		"[Mcast adjacency]                           - 0000.0000.0000 REACH Gi0/0/0/3            0/RP0/CPU0\n")
 	if len(v6) != 1 || v6[0]["address"] != "fd92:102::10" || v6[0]["interface"] != "Gi0-0-0-3" || v6[0]["mac"] != "aa:9c:5b:fb:e7:b8" {
 		t.Errorf("IPv6 neighbours: %v", v6)
+	}
+}
+
+// The pod's eth0 is the router's management interface, with the pod's
+// address and the cluster's default route in the router's own table. A
+// default route of the lab's takes its place, as on any node.
+func TestXRdManagementIsThePodsEth0(t *testing.T) {
+	cfg := parseXRDConfig("interface MgmtEth0/RP0/CPU0/0\n mtu 1464\n ipv4 address 10.244.1.116 255.255.255.0\n!\n" +
+		"router static\n address-family ipv4 unicast\n  0.0.0.0/0 MgmtEth0/RP0/CPU0/0 10.244.1.1\n !\n!\nend\n")
+	entries := xrdIfaceEntries(sample(t, "show-interfaces-mgmt.txt"), cfg)
+	if len(entries) != 1 {
+		t.Fatalf("interfaces: %v", entries)
+	}
+	want := map[string]string{"interface": "eth0", "guestInterface": "MgmtEth0/RP0/CPU0/0", "state": "up", "mtu": "1450", "mac": "8a:35:0b:09:61:b5", "addresses": "10.244.1.116/24"}
+	for k, v := range want {
+		if entries[0][k] != v {
+			t.Errorf("eth0, %s: got %q, want %q", k, entries[0][k], v)
+		}
+	}
+	rows := xrdRouteRows("S*   0.0.0.0/0 [1/0] via 10.244.1.1, 00:00:48, MgmtEth0/RP0/CPU0/0\n"+
+		"C    10.244.1.0/24 is directly connected, 00:00:48, MgmtEth0/RP0/CPU0/0\n", "4")
+	if r := row(rows, "destination", "0.0.0.0/0"); r == nil || r["gateway"] != "10.244.1.1" || r["interface"] != "eth0" {
+		t.Errorf("the cluster's default route: %v", r)
+	}
+	if r := row(rows, "destination", "10.244.1.0/24"); r == nil || r["protocol"] != "connected" || r["interface"] != "eth0" {
+		t.Errorf("the pod's network: %v", r)
+	}
+	neighbours := xrdNeighborRows("Address         Age        Hardware Addr   State      Type  Interface\n" +
+		"10.244.1.1      00:00:29   a649.596b.4e52  Dynamic    ARPA  MgmtEth0/RP0/CPU0/0\n" +
+		"10.244.1.116    -          8a35.0b09.61b5  Interface  ARPA  MgmtEth0/RP0/CPU0/0\n")
+	if len(neighbours) != 1 || neighbours[0]["address"] != "10.244.1.1" || neighbours[0]["interface"] != "eth0" {
+		t.Errorf("the pod's gateway as a neighbour: %v", neighbours)
+	}
+
+	const static = "router static address-family ipv4 unicast "
+	const held = "0.0.0.0/0 MgmtEth0/RP0/CPU0/0 10.244.1.1"
+	if got := fromNode(t, cfg, types.ActionEntry{Type: "set_default_route", Gateway: "10.94.12.2"}); got != "no "+static+held+" ; "+static+"0.0.0.0/0 10.94.12.2" {
+		t.Errorf("the lab's default route: %q", got)
+	}
+	if got := fromNode(t, cfg, types.ActionEntry{Type: "remove_default_route"}); got != "no "+static+held {
+		t.Errorf("the default route removed: %q", got)
 	}
 }

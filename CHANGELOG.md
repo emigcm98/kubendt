@@ -8,8 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Cisco XRd routers: the XRd control plane as a router node, with addresses, static routes, static neighbours and its resolver as actions. Each site builds the image on the one it has from Cisco, see `deploy/custom_images/xrd`.
+- Cisco XRd routers: the XRd control plane as a router node, with addresses, static routes, static neighbours and its resolver as actions committed over gNMI. Each site builds the image on the one it has from Cisco, see `deploy/custom_images/xrd`.
 - A driver may name its interfaces its own way (`template` in a driver's naming rules): a link end on an XRd node is `Gi0-0-0-N`, and the add link dialog proposes it.
+- An XRd router's console and its CLI over ssh are shells of the node, and the pod's network is its management interface, with SSH and gNMI on it. Its login is `USERNAME` and `PASSWORD` in the node's `env`.
 
 ### Changed
 

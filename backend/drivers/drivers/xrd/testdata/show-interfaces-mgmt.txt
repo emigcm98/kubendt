@@ -1,0 +1,29 @@
+MgmtEth0/RP0/CPU0/0 is up, line protocol is up 
+  Interface state transitions: 1
+  Hardware is Management Ethernet, address is 8a35.0b09.61b5 (bia 8a35.0b09.61b5)
+  Internet address is 10.244.1.116/24
+  MTU 1464 bytes, BW 1000000 Kbit (Max: 1000000 Kbit)
+     reliability 255/255, txload 0/255, rxload 0/255
+  Encapsulation ARPA,
+  Duplex unknown, 1000Mb/s, unknown, link type is autonegotiation
+  output flow control is off, input flow control is off
+  Carrier delay (up) is 10 msec
+  loopback not set,
+  Last link flapped 00:00:47
+  ARP type ARPA, ARP timeout 04:00:00
+  Last input 00:00:07, output 00:00:17
+  Last clearing of "show interface" counters never
+  5 minute input rate 0 bits/sec, 0 packets/sec
+  5 minute output rate 0 bits/sec, 0 packets/sec
+     20 packets input, 1370 bytes, 0 total input drops
+     0 drops for unrecognized upper-level protocol
+     Received 3 broadcast packets, 2 multicast packets
+              0 runts, 0 giants, 0 throttles, 0 parity
+     0 input errors, 0 CRC, 0 frame, 0 overrun, 0 ignored, 0 abort
+     15 packets output, 1190 bytes, 0 total output drops
+     Output 1 broadcast packets, 0 multicast packets
+     0 output errors, 0 underruns, 0 applique, 0 resets
+     0 output buffer failures, 0 output buffers swapped out
+     1 carrier transitions
+
+
