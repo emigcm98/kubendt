@@ -11,7 +11,7 @@ Cisco's XRd control plane, IOS XR in a container, as a KubeNDT router node: a ve
 - **The licence is yours to settle with Cisco.** KubeNDT configures none, the router runs as it comes.
 - **The driver was written against XRd control plane 24.4.2**, and the image's tag says so: `xrd-router:24.4.2-2` is that XRd release and the second revision of what this folder adds. The driver knows exactly that image, and a change to the entrypoint raises the revision in the Dockerfile and in the driver together.
 - **What a router needs**: about 2 GiB of memory, up to three and a half cores while it boots and a fraction of one after, a privileged pod (every KubeNDT router is one) and a terminal, which KubeNDT gives a node that has no `commands` of its own. It is ready about half a minute after its pod starts.
-- **What it does not have**: IP tunnels (GRE, IP in IP, VXLAN and IPsec are in none of this image's packages), static IPv6 neighbours, and any interface type but GigabitEthernet for a pod's link.
+- **What it does not have**: IP tunnels (GRE, IP in IP, VXLAN and IPsec are in none of this image's packages), static IPv6 neighbours, any interface type but GigabitEthernet for a pod's link, and BFD: it takes the lines and its sessions never come up.
 
 ## What the workers need
 
@@ -123,10 +123,13 @@ From the pod's shell, `/pkg/bin/xr_cli "show ipv4 interface brief"` runs one com
 | --- | --- |
 | `L2Capable` | `shutdown` and `no shutdown` on the interface, `mac-address` for its MAC |
 | `L3Capable` | `ipv4 address` (the first one primary, the next ones `secondary`) and `ipv6 address`, static routes under `router static` with their distance, `Null0` for a route to nowhere, static ARP entries, `domain name-server` and `domain list` |
+| `LoopbackCapable` | `dum0` is the router's `Loopback1`, `dum1` its `Loopback2`, `lo` being `Loopback0` |
+| `ISISCapable` | One process, `router isis kubendt`, with wide metrics, one topology for both families and the platform's LSP size, which is what FRR and VyOS speak. An interface joins with its hellos unpadded and, for IPv6, with `ipv6 enable`. A redistribution of connected or static routes goes through `route-policy kubendt-lab`, which leaves the pod's own network out. A default route goes into level 2, or into level 1 through a policy that sets the level. Passwords are `hello-password` on a link and `lsp-password` for a level, the LSP lists taken unsigned as FRR sends them |
+| `BGPCapable` | One process. A neighbour's options are written whole, the ones not given cleared. An eBGP neighbour with no policy of the lab's is bound to `route-policy kubendt-pass` both ways, since the router drops every eBGP route no policy allows. A policy of the lab's is one `route-policy` block: what it denies is dropped, what it permits takes the local preference, the MED and the prepends and passes |
 
-An address, a default route and the resolver depend on what the router already holds, so the driver reads its running configuration before it writes them. A static IPv6 neighbour is declined, this image has none.
+An address, a default route and the resolver depend on what the router already holds, so the driver reads its running configuration before it writes them. So does every BGP action, since each line of the router's BGP starts with its AS, and the IS-IS ones the router keeps as one line where the catalogue has two: a metric, which it holds per family, and a redistribution or a default route, which name their levels on one line. A static IPv6 neighbour is declined, this image has none, and so is watching a neighbour with BFD.
 
-The inspections read `show interfaces`, `show route ipv4` and `ipv6`, `show arp` and `show ipv6 neighbors`, and give the rows with the node's interface names.
+The inspections read `show interfaces`, `show route ipv4` and `ipv6`, `show arp` and `show ipv6 neighbors`, `show isis neighbors` and `show bgp ipv4` and `ipv6 unicast` with their `summary`, and give the rows with the node's interface names.
 
 ## Troubleshooting
 

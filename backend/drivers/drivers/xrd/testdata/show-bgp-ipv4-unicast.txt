@@ -1,0 +1,19 @@
+BGP router identifier 10.95.0.11, local AS number 65001
+BGP generic scan interval 60 secs
+Non-stop routing is enabled
+BGP table state: Active
+Table ID: 0xe0000000   RD version: 5
+BGP main routing table version 5
+BGP NSR Initial initsync version 5 (Not Reached)
+BGP NSR/ISSU Sync-Group versions 0/0
+BGP scan interval 60 secs
+
+Status codes: s suppressed, d damped, h history, * valid, > best
+              i - internal, r RIB-failure, S stale, N Nexthop-discard
+Origin codes: i - IGP, e - EGP, ? - incomplete
+   Network            Next Hop            Metric LocPrf Weight Path
+*>i10.95.1.0/24       10.95.0.1                0    100      0 i
+*>i10.95.2.0/24       10.95.0.2                0    100      0 i
+*> 10.96.3.0/24       10.96.13.2               0             0 65002 i
+
+Processed 3 prefixes, 3 paths

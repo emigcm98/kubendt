@@ -19,7 +19,13 @@
   },
   "add_flow": { "unsupported": true },
   "add_interface_to_bridge": { "unsupported": true },
-  "add_loopback": { "unsupported": true },
+  "add_loopback": {
+    "executor": "xr_apply",
+    "commands": [
+      ["interface Loopback1"],
+      ["interface Loopback1 ipv4 address 10.255.0.1 255.255.255.255"]
+    ]
+  },
   "add_multicast_group": { "unsupported": true },
   "add_qdisc": {
     "executor": "tc_universal",
@@ -44,22 +50,115 @@
   "bfd_remove_profile": { "unsupported": true },
   "bfd_set_interface": { "unsupported": true },
   "bfd_set_profile": { "unsupported": true },
-  "bgp_add_aggregate": { "unsupported": true },
-  "bgp_add_neighbor": { "unsupported": true },
-  "bgp_add_network": { "unsupported": true },
-  "bgp_redistribute": { "unsupported": true },
-  "bgp_remove_aggregate": { "unsupported": true },
-  "bgp_remove_export_policy": { "unsupported": true },
-  "bgp_remove_import_policy": { "unsupported": true },
-  "bgp_remove_neighbor": { "unsupported": true },
-  "bgp_remove_network": { "unsupported": true },
-  "bgp_remove_redistribute": { "unsupported": true },
-  "bgp_remove_router": { "unsupported": true },
-  "bgp_remove_timers": { "unsupported": true },
-  "bgp_set_export_policy": { "unsupported": true },
-  "bgp_set_import_policy": { "unsupported": true },
-  "bgp_set_router": { "unsupported": true },
-  "bgp_set_timers": { "unsupported": true },
+  "bgp_add_aggregate": {
+    "executor": "xr_apply",
+    "commands": [
+      ["router bgp \u003cas\u003e address-family ipv4 unicast aggregate-address 10.1.0.0/16 summary-only"]
+    ]
+  },
+  "bgp_add_neighbor": {
+    "executor": "xr_apply",
+    "commands": [
+      ["router bgp \u003cas\u003e neighbor 10.0.0.2 remote-as 65001"],
+      ["router bgp \u003cas\u003e neighbor 10.0.0.2 address-family ipv4 unicast"],
+      ["router bgp \u003cas\u003e neighbor 10.0.0.2 address-family ipv4 unicast route-reflector-client"],
+      ["router bgp \u003cas\u003e neighbor 10.0.0.2 address-family ipv4 unicast next-hop-self"],
+      ["no router bgp \u003cas\u003e neighbor 10.0.0.2 address-family ipv4 unicast default-originate"],
+      ["router bgp \u003cas\u003e neighbor 10.0.0.2 update-source Loopback1"],
+      ["no router bgp \u003cas\u003e neighbor 10.0.0.2 ebgp-multihop"],
+      ["router bgp \u003cas\u003e neighbor 10.0.0.2 password clear s3cret"]
+    ]
+  },
+  "bgp_add_network": {
+    "executor": "xr_apply",
+    "commands": [
+      ["router bgp \u003cas\u003e address-family ipv4 unicast network 10.1.0.0/24"]
+    ]
+  },
+  "bgp_redistribute": {
+    "executor": "xr_apply",
+    "commands": [
+      ["router bgp \u003cas\u003e address-family ipv6 unicast redistribute ospf"]
+    ]
+  },
+  "bgp_remove_aggregate": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router bgp \u003cas\u003e address-family ipv4 unicast aggregate-address 10.1.0.0/16"]
+    ]
+  },
+  "bgp_remove_export_policy": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router bgp \u003cas\u003e neighbor fd00::2 address-family ipv6 unicast route-policy kubendt-fd00--2-out out"],
+      ["no route-policy kubendt-fd00--2-out"]
+    ]
+  },
+  "bgp_remove_import_policy": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router bgp \u003cas\u003e neighbor 10.0.0.2 address-family ipv4 unicast route-policy kubendt-10-0-0-2-in in"],
+      ["no route-policy kubendt-10-0-0-2-in"]
+    ]
+  },
+  "bgp_remove_neighbor": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router bgp \u003cas\u003e neighbor fd00::2"]
+    ]
+  },
+  "bgp_remove_network": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router bgp \u003cas\u003e address-family ipv6 unicast network fd00:1::/64"]
+    ]
+  },
+  "bgp_remove_redistribute": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router bgp \u003cas\u003e address-family ipv6 unicast redistribute rip"]
+    ]
+  },
+  "bgp_remove_router": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router bgp \u003cas\u003e"]
+    ]
+  },
+  "bgp_remove_timers": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router bgp \u003cas\u003e timers bgp"]
+    ]
+  },
+  "bgp_set_export_policy": {
+    "executor": "xr_apply",
+    "commands": [
+      ["route-policy kubendt-fd00--2-out\n  set med 50\n  prepend as-path 65001 2\n  pass\nend-policy"],
+      ["router bgp \u003cas\u003e neighbor fd00::2 address-family ipv6 unicast route-policy kubendt-fd00--2-out out"]
+    ]
+  },
+  "bgp_set_import_policy": {
+    "executor": "xr_apply",
+    "commands": [
+      ["route-policy kubendt-10-0-0-2-in\n  if destination in (10.9.0.0/16 le 32) then\n    drop\n  endif\n  set local-preference 200\n  pass\nend-policy"],
+      ["router bgp \u003cas\u003e neighbor 10.0.0.2 address-family ipv4 unicast route-policy kubendt-10-0-0-2-in in"]
+    ]
+  },
+  "bgp_set_router": {
+    "executor": "xr_apply",
+    "commands": [
+      ["router bgp 65001 bgp router-id 10.255.0.1"],
+      ["router bgp 65001 address-family ipv4 unicast"],
+      ["router bgp 65001 address-family ipv6 unicast"]
+    ]
+  },
+  "bgp_set_timers": {
+    "executor": "xr_apply",
+    "commands": [
+      ["router bgp \u003cas\u003e timers bgp 3 9"]
+    ]
+  },
   "clear_dns": {
     "executor": "xr_apply",
     "commands": [
@@ -97,34 +196,163 @@
   "firewall_set_policy": { "unsupported": true },
   "gre_add_tunnel": { "unsupported": true },
   "gre_remove_tunnel": { "unsupported": true },
-  "isis_add_interface": { "unsupported": true },
-  "isis_originate_default": { "unsupported": true },
-  "isis_passive_interface": { "unsupported": true },
-  "isis_redistribute": { "unsupported": true },
-  "isis_remove_area_authentication": { "unsupported": true },
-  "isis_remove_authentication": { "unsupported": true },
-  "isis_remove_bfd": { "unsupported": true },
-  "isis_remove_interface": { "unsupported": true },
-  "isis_remove_metric": { "unsupported": true },
-  "isis_remove_network_type": { "unsupported": true },
+  "isis_add_interface": {
+    "executor": "xr_apply",
+    "commands": [
+      ["interface GigabitEthernet0/0/0/0 ipv6 enable"],
+      ["router isis kubendt interface GigabitEthernet0/0/0/0 address-family ipv4 unicast"],
+      ["router isis kubendt interface GigabitEthernet0/0/0/0 address-family ipv6 unicast"],
+      ["router isis kubendt interface GigabitEthernet0/0/0/0 circuit-type level-2-only"],
+      ["router isis kubendt interface GigabitEthernet0/0/0/0 hello-padding disable"]
+    ]
+  },
+  "isis_originate_default": {
+    "executor": "xr_apply",
+    "commands": [
+      ["router isis kubendt address-family ipv6 unicast default-information originate"]
+    ]
+  },
+  "isis_passive_interface": {
+    "executor": "xr_apply",
+    "commands": [
+      ["router isis kubendt interface GigabitEthernet0/0/0/0 passive"]
+    ]
+  },
+  "isis_redistribute": {
+    "executor": "xr_apply",
+    "commands": [
+      ["router isis kubendt address-family ipv6 unicast redistribute ospf"]
+    ]
+  },
+  "isis_remove_area_authentication": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router isis kubendt lsp-password level 1"]
+    ]
+  },
+  "isis_remove_authentication": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router isis kubendt interface GigabitEthernet0/0/0/0 hello-password"]
+    ]
+  },
+  "isis_remove_bfd": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router isis kubendt interface GigabitEthernet0/0/0/0 bfd fast-detect ipv4"],
+      ["no router isis kubendt interface GigabitEthernet0/0/0/0 bfd fast-detect ipv6"]
+    ]
+  },
+  "isis_remove_interface": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router isis kubendt interface GigabitEthernet0/0/0/0"]
+    ]
+  },
+  "isis_remove_metric": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router isis kubendt interface GigabitEthernet0/0/0/0 address-family ipv4 unicast metric"],
+      ["no router isis kubendt interface GigabitEthernet0/0/0/0 address-family ipv6 unicast metric"]
+    ]
+  },
+  "isis_remove_network_type": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router isis kubendt interface GigabitEthernet0/0/0/0 point-to-point"]
+    ]
+  },
   "isis_remove_node_index": { "unsupported": true },
-  "isis_remove_originate_default": { "unsupported": true },
-  "isis_remove_overload_bit": { "unsupported": true },
-  "isis_remove_passive_interface": { "unsupported": true },
-  "isis_remove_redistribute": { "unsupported": true },
-  "isis_remove_router": { "unsupported": true },
+  "isis_remove_originate_default": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router isis kubendt address-family ipv4 unicast default-information originate"]
+    ]
+  },
+  "isis_remove_overload_bit": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router isis kubendt set-overload-bit"]
+    ]
+  },
+  "isis_remove_passive_interface": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router isis kubendt interface GigabitEthernet0/0/0/0 passive"]
+    ]
+  },
+  "isis_remove_redistribute": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router isis kubendt address-family ipv4 unicast redistribute connected"]
+    ]
+  },
+  "isis_remove_router": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router isis kubendt"]
+    ]
+  },
   "isis_remove_segment_routing": { "unsupported": true },
-  "isis_remove_timers": { "unsupported": true },
-  "isis_set_area_authentication": { "unsupported": true },
-  "isis_set_authentication": { "unsupported": true },
+  "isis_remove_timers": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router isis kubendt interface GigabitEthernet0/0/0/0 hello-interval"],
+      ["no router isis kubendt interface GigabitEthernet0/0/0/0 hello-multiplier"]
+    ]
+  },
+  "isis_set_area_authentication": {
+    "executor": "xr_apply",
+    "commands": [
+      ["router isis kubendt lsp-password hmac-md5 clear s3cret level 2 snp send-only"]
+    ]
+  },
+  "isis_set_authentication": {
+    "executor": "xr_apply",
+    "commands": [
+      ["router isis kubendt interface GigabitEthernet0/0/0/0 hello-password text clear s3cret"]
+    ]
+  },
   "isis_set_bfd": { "unsupported": true },
-  "isis_set_metric": { "unsupported": true },
-  "isis_set_network_type": { "unsupported": true },
+  "isis_set_metric": {
+    "executor": "xr_apply",
+    "commands": [
+      ["router isis kubendt interface GigabitEthernet0/0/0/0 address-family ipv4 unicast metric 50"],
+      ["router isis kubendt interface GigabitEthernet0/0/0/0 address-family ipv6 unicast metric 50"]
+    ]
+  },
+  "isis_set_network_type": {
+    "executor": "xr_apply",
+    "commands": [
+      ["router isis kubendt interface GigabitEthernet0/0/0/0 point-to-point"]
+    ]
+  },
   "isis_set_node_index": { "unsupported": true },
-  "isis_set_overload_bit": { "unsupported": true },
-  "isis_set_router": { "unsupported": true },
+  "isis_set_overload_bit": {
+    "executor": "xr_apply",
+    "commands": [
+      ["router isis kubendt set-overload-bit"]
+    ]
+  },
+  "isis_set_router": {
+    "executor": "xr_apply",
+    "commands": [
+      ["router isis kubendt net 49.0001.0000.0000.0001.00"],
+      ["router isis kubendt lsp-mtu 1277"],
+      ["router isis kubendt is-type level-2-only"],
+      ["router isis kubendt address-family ipv4 unicast metric-style wide"],
+      ["router isis kubendt address-family ipv6 unicast metric-style wide"],
+      ["router isis kubendt address-family ipv6 unicast single-topology"]
+    ]
+  },
   "isis_set_segment_routing": { "unsupported": true },
-  "isis_set_timers": { "unsupported": true },
+  "isis_set_timers": {
+    "executor": "xr_apply",
+    "commands": [
+      ["router isis kubendt interface GigabitEthernet0/0/0/0 hello-interval 1"],
+      ["router isis kubendt interface GigabitEthernet0/0/0/0 hello-multiplier 3"]
+    ]
+  },
   "ldp_add_interface": { "unsupported": true },
   "ldp_remove_interface": { "unsupported": true },
   "ldp_remove_router": { "unsupported": true },
@@ -246,7 +474,12 @@
       ["no interface GigabitEthernet0/0/0/0 ipv4 address 10.0.0.1 255.255.255.0"]
     ]
   },
-  "remove_loopback": { "unsupported": true },
+  "remove_loopback": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no interface Loopback1"]
+    ]
+  },
   "remove_multicast_group": { "unsupported": true },
   "remove_static_neighbor": {
     "executor": "xr_apply",
