@@ -1,0 +1,7 @@
+
+IS-IS kubendt neighbors:
+System Id      Interface        SNPA           State Holdtime Type IETF-NSF
+f1-0           Gi0/0/0/0        *PtoP*         Up    29       L2   Unable  
+x2-0           Gi0/0/0/1        *PtoP*         Up    27       L2   Capable 
+
+Total neighbor count: 2

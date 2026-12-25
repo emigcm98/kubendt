@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode"
 
+	"kubendt/actions"
 	"kubendt/capabilities"
 	drivers_meta "kubendt/drivers/meta"
 	"kubendt/executor"
@@ -48,6 +49,8 @@ var _ drivers_meta.InterfaceNameConstrainer = (*XRDRouterDriver)(nil)
 var _ drivers_meta.KnownImagesProvider = (*XRDRouterDriver)(nil)
 var _ drivers_meta.ConsoleProvider = (*XRDRouterDriver)(nil)
 var _ drivers_meta.ShellProvider = (*XRDRouterDriver)(nil)
+var _ capabilities.LoopbackCapable = (*XRDRouterDriver)(nil)
+var _ actions.ActionDecliner = (*XRDRouterDriver)(nil)
 var _ drivers_meta.EffectiveInterfaceInspector = (*XRDRouterDriver)(nil)
 var _ drivers_meta.EffectiveSingleInterfaceInspector = (*XRDRouterDriver)(nil)
 var _ drivers_meta.EffectiveInterfaceStateInspector = (*XRDRouterDriver)(nil)
@@ -120,6 +123,11 @@ func xrdIface(name string) string {
 	case "eth0":
 		return xrdMgmt
 	}
+	// A loopback an action adds: dum0 is the first after the router's own.
+	if capabilities.IsLoopbackName(name) {
+		n, _ := strconv.Atoi(strings.TrimPrefix(name, "dum"))
+		return "Loopback" + strconv.Itoa(n+1)
+	}
 	if xrdIfaceNameRe.MatchString(name) {
 		return xrdRouterPrefix + strings.TrimPrefix(name, xrdLinkPrefix)
 	}
@@ -130,10 +138,17 @@ func xrdIface(name string) string {
 // Some of the router's tables shorten GigabitEthernet to Gi.
 func xrdPodIface(name string) string {
 	switch name {
-	case "Loopback0":
+	case "Loopback0", "Lo0":
 		return "lo"
 	case xrdMgmt, "Mg0/RP0/CPU0/0":
 		return "eth0"
+	}
+	for _, prefix := range []string{"Loopback", "Lo"} {
+		if rest, ok := strings.CutPrefix(name, prefix); ok {
+			if n, err := strconv.Atoi(rest); err == nil && n > 0 {
+				return "dum" + strconv.Itoa(n-1)
+			}
+		}
 	}
 	for _, prefix := range []string{xrdRouterPrefix, "Gi0/0/0/"} {
 		if rest, ok := strings.CutPrefix(name, prefix); ok && xrdIfaceNameRe.MatchString(xrdLinkPrefix+rest) {
@@ -208,6 +223,21 @@ func xrdRows(lines ...string) [][]string {
 
 func xrdIn(iface, line string) string {
 	return "interface " + xrdIface(iface) + " " + line
+}
+
+// ─── Loopbacks ───────────────────────────────────────────────────────────────
+
+// A loopback an action adds is LoopbackN in the router, Loopback0 being lo.
+func (XRDRouterDriver) AddLoopback(iface, cidr string) [][]string {
+	lines := []string{"interface " + xrdIface(iface)}
+	if p, ok := xrdParse(cidr); ok {
+		lines = append(lines, xrdAddressLines(xrdAddrs{}, "set_ip", iface, p)...)
+	}
+	return xrdRows(lines...)
+}
+
+func (XRDRouterDriver) RemoveLoopback(iface string) [][]string {
+	return xrdRows("no interface " + xrdIface(iface))
 }
 
 // ─── L2 ──────────────────────────────────────────────────────────────────────
@@ -403,6 +433,11 @@ func parseXRDConfig(text string) xrdConfig {
 }
 
 // under is what the configuration holds below a line, each without it.
+// has says whether the configuration holds this very line.
+func (c xrdConfig) has(line string) bool {
+	return slices.Contains(c.lines, line)
+}
+
 func (c xrdConfig) under(parent string) []string {
 	var out []string
 	for _, line := range c.lines {
@@ -501,8 +536,24 @@ func (XRDRouterDriver) ReadsNode(a types.ActionEntry) bool {
 		return true
 	case "add_static_neighbor", "remove_static_neighbor":
 		return capabilities.IsIPv6(a.Neighbor)
+	case "isis_set_router", "isis_set_metric", "isis_remove_metric", "isis_redistribute", "isis_remove_redistribute",
+		"isis_originate_default", "isis_remove_originate_default":
+		return true
 	}
-	return false
+	// Every line of BGP starts with the AS the router runs in.
+	return strings.HasPrefix(a.Type, "bgp_")
+}
+
+// xrdNoBFD is why nothing on XRd is watched with BFD: the control plane
+// image takes the lines and brings no session up, between two of its own
+// routers either.
+const xrdNoBFD = "this XRd image brings no BFD session up"
+
+var xrdDeclined = map[string]string{"isis_set_bfd": xrdNoBFD}
+
+// DeclinesAction: what the catalogue has and this router cannot do.
+func (XRDRouterDriver) DeclinesAction(actionType string) string {
+	return xrdDeclined[actionType]
 }
 
 // xrdRefusal is why XRd cannot do what an action asks whatever it holds,
@@ -510,6 +561,9 @@ func (XRDRouterDriver) ReadsNode(a types.ActionEntry) bool {
 func xrdRefusal(a types.ActionEntry) error {
 	if (a.Type == "add_static_neighbor" || a.Type == "remove_static_neighbor") && capabilities.IsIPv6(a.Neighbor) {
 		return fmt.Errorf("%s: this XRd image has no static IPv6 neighbours", a.Type)
+	}
+	if a.Type == "bgp_add_neighbor" && a.BFD {
+		return fmt.Errorf("%s: %s, leave bfd out", a.Type, xrdNoBFD)
 	}
 	return nil
 }
@@ -547,6 +601,12 @@ func xrdFromConfig(cfg xrdConfig, a types.ActionEntry) ([][]string, error) {
 		return xrdRows(xrdDNSLines(cfg, a.DNSServers, a.DNSSearch)...), nil
 	case "clear_dns":
 		return xrdRows(xrdDNSLines(cfg, nil, nil)...), nil
+	}
+	switch {
+	case strings.HasPrefix(a.Type, "isis_"):
+		return xrdISISFromConfig(cfg, a)
+	case strings.HasPrefix(a.Type, "bgp_"):
+		return xrdBGPFromConfig(XRDRouterDriver{}, cfg, a)
 	}
 	return nil, fmt.Errorf("%s does not read the router", a.Type)
 }
@@ -704,10 +764,13 @@ func xrdIfaceEntries(shown string, cfg xrdConfig) []map[string]string {
 	// The loopback, the pod's own and the links by number, as the Linux read
 	// lists them.
 	rank := func(name string) int {
-		switch name {
-		case "lo":
-			return -2
-		case "eth0":
+		switch {
+		case name == "lo":
+			return -3000
+		case capabilities.IsLoopbackName(name):
+			n, _ := strconv.Atoi(strings.TrimPrefix(name, "dum"))
+			return -2000 + n
+		case name == "eth0":
 			return -1
 		}
 		n, _ := strconv.Atoi(strings.TrimPrefix(name, xrdLinkPrefix))
