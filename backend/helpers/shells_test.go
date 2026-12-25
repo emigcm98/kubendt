@@ -4,7 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	drivers_base "kubendt/drivers"
 	drivers_meta "kubendt/drivers/meta"
+	drivers_registry "kubendt/drivers/registry"
+	"kubendt/types"
 )
 
 type consoleDriver struct{}
@@ -57,5 +60,32 @@ func TestShellsFor(t *testing.T) {
 	// own container is never applied to it.
 	if s, ok := FindShell(shellsFor(struct{}{}, false, false), "toolbox"); !ok || !s.Toolbox || len(s.Command) == 0 {
 		t.Errorf("the toolbox shell runs its own command in the toolbox, got %+v %v", s, ok)
+	}
+}
+
+// A container whose driver says its terminal is its node's console is
+// attached to as a VM is, without the topology asking.
+func TestNodeShellMode(t *testing.T) {
+	drivers_base.RegisterAllDrivers()
+	for name, c := range map[string]struct {
+		node types.NodeSpec
+		want string
+	}{
+		"a plain container":                {types.NodeSpec{Driver: "FRRRouterDriver"}, "sh"},
+		"a VM":                             {types.NodeSpec{Driver: "VyOSRouterDriver", Qemu: true}, "serial"},
+		"a container that is its console":  {types.NodeSpec{Driver: "XRDRouterDriver"}, "serial"},
+		"a container whose topology asks":  {types.NodeSpec{Driver: "HostDriver", ShellMode: " Serial "}, "serial"},
+		"a node with no driver of its own": {types.NodeSpec{}, "sh"},
+	} {
+		if got := nodeShellMode(c.node); got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+	}
+	xrd, err := drivers_registry.NewByName("XRDRouterDriver")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := modes(shellsFor(xrd, true, true)); got != "sh,serial,xr" {
+		t.Errorf("an XRd node offers its console and its CLI, and no toolbox shell, got %s", got)
 	}
 }

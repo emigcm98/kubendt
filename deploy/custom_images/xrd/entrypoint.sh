@@ -6,8 +6,28 @@
 #   /etc/kubendt/iface-counts/<pod>  how many link interfaces the pod will have
 #   KUBENDT_LINK_MTU                 the platform's link MTU
 #   KUBENDT_LINK_ADDRESSES           "Gi0-0-0-1=a,b;Gi0-0-0-2=c", addresses beyond the ones the interfaces carry
+#   USERNAME, PASSWORD               the router's login, kubendt and kubendt when not given
 
 links() { ls -d /sys/class/net/Gi0-0-0-* 2>/dev/null; }
+
+kernel_addrs() { ip -o addr show dev "$1" scope global | awk '{print $4}'; }
+
+# The lines that give a router interface these addresses, the first IPv4 one
+# its own and the next ones secondary to it.
+address_lines() {
+  own=
+  for a in "$@"; do
+    case "$a" in
+      *:*) echo " ipv6 address $a" ;;
+      *)
+        echo " ipv4 address $a${own:+ secondary}"
+        own=y
+        ;;
+    esac
+  done
+}
+
+gateway() { ip "$1" route show default dev eth0 | awk '{for (i = 1; i < NF; i++) if ($i == "via") {print $(i + 1); exit}}'; }
 
 # XRd takes its interfaces when it starts and never again, so every one the
 # platform will give the pod is waited for first.
@@ -31,13 +51,66 @@ while [ "$(links | wc -l)" -lt "$want" ] && [ $i -lt 120 ]; do
   i=$((i + 1))
 done
 
-# The router's first configuration: its name, and for each interface the
-# addresses the pod's carries, the link's MTU and its line up. XRd reads no
-# address from the pod and starts every interface shut down.
+# The router's first configuration. It holds passwords.
+umask 077
 cfg=/etc/kubendt-first-boot.cfg
 echo "hostname $(hostname)" >$cfg
-xr=
+
+# Two logins: the one a person uses, and one of the platform's own with a
+# password made here, so that changing the first never locks KubeNDT out.
+# SSH and gNMI are on, and gNMI is what the platform configures through.
+user=${USERNAME:-kubendt}
+platform_pass=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
+printf '%s\n%s\n' kubendt-platform "$platform_pass" >/etc/kubendt-login
+# The person's user also gets a key made here, which kubendt-cli enters
+# with. The router takes RSA keys alone.
+echo "$user" >/etc/kubendt-user
+[ -f /etc/kubendt-ssh-key ] || ssh-keygen -q -t rsa -N "" -C kubendt -f /etc/kubendt-ssh-key
+{
+  for login in "$user ${PASSWORD:-kubendt}" "kubendt-platform $platform_pass"; do
+    echo "username ${login%% *}"
+    echo " group root-lr"
+    echo " group cisco-support"
+    echo " secret 0 ${login#* }"
+    echo "!"
+  done
+  echo "ssh server v2"
+  # A lab opens several sessions at once, and the router's default lets one
+  # in a second.
+  echo "ssh server rate-limit 600"
+  echo "grpc"
+  echo " port 57400"
+  echo " no-tls"
+  echo "!"
+} >>$cfg
+
+# The pod's own interface becomes the router's management one, with the
+# pod's address and its way to the cluster, as any pod has them.
 kept=
+mgmt=
+if [ -e /sys/class/net/eth0 ]; then
+  gw4=$(gateway -4)
+  gw6=$(gateway -6)
+  m=$(cat /sys/class/net/eth0/mtu)
+  kept="eth0:$m"
+  mgmt="linux:eth0,xr_name=Mg0/RP0/CPU0/0,chksum"
+  {
+    echo "interface MgmtEth0/RP0/CPU0/0"
+    echo " mtu $((m + 14))"
+    # shellcheck disable=SC2046
+    address_lines $(kernel_addrs eth0)
+    echo " no shutdown"
+    echo "!"
+    [ -n "$gw4" ] && echo "router static address-family ipv4 unicast 0.0.0.0/0 MgmtEth0/RP0/CPU0/0 $gw4"
+    [ -n "$gw6" ] && echo "router static address-family ipv6 unicast ::/0 MgmtEth0/RP0/CPU0/0 $gw6"
+  } >>$cfg
+  ip addr flush dev eth0 scope global
+fi
+
+# For each link: the addresses the pod's interface carries, the link's MTU
+# and its line up. XRd reads no address from the pod and starts every
+# interface shut down.
+xr=
 for d in $(links); do
   e=${d##*/}
   n=${e##*-}
@@ -52,17 +125,9 @@ for d in $(links); do
     if [ -n "$KUBENDT_LINK_MTU" ] && ! ip -d link show "$e" | grep -q ' macvlan '; then
       echo " mtu $((KUBENDT_LINK_MTU + 14))"
     fi
-    own=
-    for a in $(ip -o addr show dev "$e" scope global | awk '{print $4}') \
-      $(echo "$KUBENDT_LINK_ADDRESSES" | tr ';' '\n' | sed -n "s/^$e=//p" | tr ',' ' '); do
-      case "$a" in
-        *:*) echo " ipv6 address $a" ;;
-        *)
-          echo " ipv4 address $a${own:+ secondary}"
-          own=y
-          ;;
-      esac
-    done
+    # shellcheck disable=SC2046
+    address_lines $(kernel_addrs "$e") \
+      $(echo "$KUBENDT_LINK_ADDRESSES" | tr ';' '\n' | sed -n "s/^$e=//p" | tr ',' ' ')
     echo " no shutdown"
     echo "!"
   } >>$cfg
@@ -92,5 +157,19 @@ done
   done
 ) &
 
+# The user's key goes in once the router answers: given in the first
+# configuration, the router keeps the line and does not use the key.
+(
+  trap '' HUP
+  i=0
+  until /usr/local/bin/kubendt-apply check; do
+    i=$((i + 1))
+    [ $i -gt 300 ] && exit
+    sleep 1
+  done
+  echo "ssh server username $user keystring $(cut -d' ' -f1,2 /etc/kubendt-ssh-key.pub)" | /usr/local/bin/kubendt-apply
+) >/dev/null 2>&1 &
+
 export XR_INTERFACES="$xr" XR_FIRST_BOOT_CONFIG=$cfg
+[ -n "$mgmt" ] && export XR_MGMT_INTERFACES="$mgmt"
 exec /usr/sbin/init

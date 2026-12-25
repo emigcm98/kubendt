@@ -38,6 +38,10 @@ func TestXRdKnowsTheImageItsFolderBuilds(t *testing.T) {
 	if !strings.Contains(dockerfile, "ready.sh "+ready+"\n") {
 		t.Errorf("the Dockerfile puts no readiness check at %s", ready)
 	}
+	cli := NewXRDRouterDriver().Shells()[0].Command[0]
+	if !strings.Contains(dockerfile, "cli.sh "+cli+"\n") {
+		t.Errorf("the Dockerfile puts no CLI session at %s", cli)
+	}
 }
 
 // The entrypoint gives the router the interfaces the driver lets a link end
@@ -49,6 +53,8 @@ func TestXRdImageNamesInterfacesAsTheDriver(t *testing.T) {
 		"linux:$e,xr_name=Gi0/0/0/$n,chksum",
 		"interface " + xrdRouterPrefix + "$n",
 		`export XR_INTERFACES="$xr"`,
+		"linux:eth0,xr_name=Mg0/RP0/CPU0/0,chksum",
+		"interface " + xrdMgmt,
 	} {
 		if !strings.Contains(entrypoint, want) {
 			t.Errorf("the entrypoint lacks %q", want)
