@@ -287,7 +287,7 @@ The cluster runs a Meshnet this KubeNDT was not made for: KubeNDT Meshnet older 
 
 ## A deploy warns `image_untested`
 
-The node's image is not one its driver was tried with (`GET /drivers` lists them as `knownImages`). The deploy goes on: the warning says the platform checked nothing on that image, not that it fails. Use the image the driver names, or try the node and, if it works, add the reference to the driver's list in `backend/drivers/drivers/`.
+The node's image is not one its driver was tried with (`GET /drivers` lists them as `knownImages`). The deploy goes on: the warning says the platform checked nothing on that image, not that it fails. Use the image the driver names, or try the node and, if it works, add the reference to the driver's list in `backend/drivers/drivers/`. An image each site builds (VyOS, EXOS, XRd, listed under `localhost/`) is known by its last name and its tag, so it may sit in a registry of your own.
 
 ## Reading the backend's log
 

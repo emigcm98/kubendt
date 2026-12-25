@@ -5978,6 +5978,10 @@ const docTemplate = `{
         "types.InterfaceNameConstraintsDoc": {
             "type": "object",
             "properties": {
+                "first": {
+                    "type": "integer",
+                    "example": 0
+                },
                 "pattern": {
                     "type": "string",
                     "example": "^eth\\d+$"
@@ -5994,6 +5998,11 @@ const docTemplate = `{
                     "example": [
                         "eth0"
                     ]
+                },
+                "template": {
+                    "description": "Template is how the driver names its Nth interface when that is not\nethN, with First the lowest N.",
+                    "type": "string",
+                    "example": "Gi0-0-0-%d"
                 }
             }
         },
@@ -7989,6 +7998,14 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/types.ExposedPort"
                     }
+                },
+                "ifaceNames": {
+                    "description": "IfaceNames is how the node's driver wants a link's interface named,\nabsent for a node that takes any Linux name.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.InterfaceNameConstraintsDoc"
+                        }
+                    ]
                 },
                 "image": {
                     "type": "string",

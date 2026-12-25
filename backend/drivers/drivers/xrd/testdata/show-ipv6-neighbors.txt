@@ -1,0 +1,2 @@
+IPv6 Address                             Age  Link-layer Add State Interface            Location
+[Mcast adjacency]                           - 0000.0000.0000 REACH Gi0/0/0/3            0/RP0/CPU0

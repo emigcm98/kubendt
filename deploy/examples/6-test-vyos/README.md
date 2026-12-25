@@ -22,11 +22,11 @@ VyOS + OSPF end-to-end scenario to validate QEMU-based router workflows in KubeN
 | Pods | 9 |
 | Memory | Up to about 2.1 GiB |
 | CPU | Up to about 2.5 cores |
-| Images | Public ones, and the VyOS image `localhost/vyos-router:dev`, built once and imported on the workers ([how](../../custom_images/qemu/vyos-router/README-vyos.md)) |
+| Images | Public ones, and the VyOS image `localhost/vyos-router:dev`, built once and imported on the workers ([how](../../custom_images/vyos/README-vyos.md)) |
 | Licences | None |
 | Cluster | `/dev/kvm` on the workers, internet from the pods for step 9, and a worker interface on an external network for step 10 |
 
-Both routers are VM-based nodes and therefore require a locally built QEMU image. Unlike the container nodes (which pull public images), you must build `localhost/vyos-router:dev` yourself before deploying this scenario. Build instructions are in [`deploy/custom_images/qemu/vyos-router/`](../../custom_images/qemu/vyos-router/README-vyos.md). The worker nodes must expose `/dev/kvm` for hardware-assisted virtualization (see the `nodeSelector` note under Notable Characteristics when only some of them do).
+Both routers are VM-based nodes and therefore require a locally built QEMU image. Unlike the container nodes (which pull public images), you must build `localhost/vyos-router:dev` yourself before deploying this scenario. Build instructions are in [`deploy/custom_images/vyos/`](../../custom_images/vyos/README-vyos.md). The worker nodes must expose `/dev/kvm` for hardware-assisted virtualization (see the `nodeSelector` note under Notable Characteristics when only some of them do).
 
 The external uplink of `router-0` needs a worker interface on the host's external network. Only step 10 depends on it; everything else works without it.
 
@@ -372,4 +372,4 @@ Notes on the tunnel:
 - If `host-4` does not reach `host-5` after step 15, check that step 12 was applied: the tunnel runs between the routers' loopbacks, and **VXLAN tunnels** shows it `UP` even when its far end does not answer.
 - If a path stops after step 11, **Firewall rules** on `router-0` shows each rule with its counter; a rule that should match and stays at zero has its interfaces swapped (`in_iface` is where the packet came in) or names the address the packet had before the DNAT. Setting the policies back to `accept` opens the router while looking.
 
-> Last reviewed: 23 Dec 2026
+> Last reviewed: 25 Dec 2026

@@ -37,6 +37,7 @@ func RegisterAllDrivers() {
 	drivers_registry.Register(vyos.NewVyOSRouterDriver)
 	drivers_registry.Register(openwrt.NewOpenWrtRouterDriver)
 	drivers_registry.Register(freertr.NewFreeRtrRouterDriver)
+	drivers_registry.Register(xrd.NewXRDRouterDriver)
 
 	if os.Getenv(ExperimentalDriversEnv) == "true" {
 		registerExperimental()
@@ -44,7 +45,5 @@ func RegisterAllDrivers() {
 }
 
 // registerExperimental registers the drivers not ready for a lab: part of
-// their capabilities, no golden plan of their actions yet.
-func registerExperimental() {
-	drivers_registry.Register(xrd.NewXRDRouterDriver)
-}
+// their capabilities, no golden plan of their actions yet. None right now.
+func registerExperimental() {}

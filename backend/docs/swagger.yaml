@@ -1469,6 +1469,9 @@ definitions:
     type: object
   types.InterfaceNameConstraintsDoc:
     properties:
+      first:
+        example: 0
+        type: integer
       pattern:
         example: ^eth\d+$
         type: string
@@ -1481,6 +1484,12 @@ definitions:
         items:
           type: string
         type: array
+      template:
+        description: |-
+          Template is how the driver names its Nth interface when that is not
+          ethN, with First the lowest N.
+        example: Gi0-0-0-%d
+        type: string
     type: object
   types.IperfInterval:
     properties:
@@ -2997,6 +3006,12 @@ definitions:
         items:
           $ref: '#/definitions/types.ExposedPort'
         type: array
+      ifaceNames:
+        allOf:
+        - $ref: '#/definitions/types.InterfaceNameConstraintsDoc'
+        description: |-
+          IfaceNames is how the node's driver wants a link's interface named,
+          absent for a node that takes any Linux name.
       image:
         example: quay.io/frrouting/frr:10.7.1
         type: string

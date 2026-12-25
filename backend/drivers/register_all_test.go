@@ -15,13 +15,14 @@ func TestExperimentalDriversStayOutUnlessAsked(t *testing.T) {
 	t.Setenv(ExperimentalDriversEnv, "")
 	RegisterAllDrivers()
 	stable := len(drivers_registry.ListAll())
-	if stable != 11 {
-		t.Fatalf("expected the eleven finished drivers, got %d", stable)
+	if stable != 12 {
+		t.Fatalf("expected the twelve finished drivers, got %d", stable)
 	}
+	// No driver is being written right now, so asking for them adds none.
 	t.Setenv(ExperimentalDriversEnv, "true")
 	RegisterAllDrivers()
-	if got := len(drivers_registry.ListAll()); got <= stable {
-		t.Errorf("with %s=true the unfinished ones should be registered too, got %d", ExperimentalDriversEnv, got)
+	if got := len(drivers_registry.ListAll()); got != stable {
+		t.Errorf("with %s=true there are %d drivers, and none is unfinished", ExperimentalDriversEnv, got)
 	}
 }
 

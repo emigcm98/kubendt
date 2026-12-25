@@ -1,0 +1,28 @@
+Codes: C - connected, S - static, R - RIP, B - BGP, (>) - Diversion path
+       D - EIGRP, EX - EIGRP external, O - OSPF, IA - OSPF inter area
+       N1 - OSPF NSSA external type 1, N2 - OSPF NSSA external type 2
+       E1 - OSPF external type 1, E2 - OSPF external type 2, E - EGP
+       i - ISIS, L1 - IS-IS level-1, L2 - IS-IS level-2
+       ia - IS-IS inter area, su - IS-IS summary null, * - candidate default
+       U - per-user static route, o - ODR, L - local, G  - DAGR, l - LISP
+       A - access/subscriber, a - Application route
+       M - mobile route, r - RPL, t - Traffic Engineering, (!) - FRR Backup path
+       s - local SRv6 route, z - local IID route
+
+Gateway of last resort is 10.92.102.10 to network 0.0.0.0
+
+S*   0.0.0.0/0 [250/0] via 10.92.102.10, 00:00:08
+C    10.90.0.0/30 is directly connected, 05:59:36, GigabitEthernet0/0/0/2
+L    10.90.0.1/32 is directly connected, 05:59:36, GigabitEthernet0/0/0/2
+i L2 10.92.0.1/32 [115/20] via 10.92.1.21, 05:59:15, GigabitEthernet0/0/0/1
+i L2 10.92.0.2/32 [115/30] via 10.92.1.9, 05:59:15, GigabitEthernet0/0/0/0
+                  [115/30] via 10.92.1.21, 05:59:15, GigabitEthernet0/0/0/1
+L    10.92.0.4/32 is directly connected, 05:59:36, Loopback0
+C    10.92.1.8/30 is directly connected, 05:59:36, GigabitEthernet0/0/0/0
+L    10.92.1.10/32 is directly connected, 05:59:36, GigabitEthernet0/0/0/0
+C    10.92.102.0/24 is directly connected, 00:00:08, GigabitEthernet0/0/0/3
+L    10.92.102.1/32 is directly connected, 00:00:08, GigabitEthernet0/0/0/3
+B    10.93.101.0/24 [20/0] via 10.90.0.2, 05:54:59
+S    10.250.1.0/24 [200/0] via 10.92.102.10, 00:00:08
+S    10.250.2.0/24 [1/0] via 10.92.102.10, 00:00:08, GigabitEthernet0/0/0/3
+S    10.250.3.0/24 is directly connected, 00:00:39, Null0

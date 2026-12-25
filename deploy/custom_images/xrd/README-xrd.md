@@ -1,0 +1,107 @@
+# Cisco XRd router node
+
+Cisco's XRd control plane, IOS XR in a container, as a KubeNDT router node: a vendor router with IOS XR's own configuration next to the open ones. XRd forwards for itself and reads nothing from the pod, so the image this folder builds adds what a pod needs and nothing else: an entrypoint that hands the pod's interfaces to the router, and a readiness check.
+
+> Last reviewed: 25 Dec 2026
+
+## What the image is
+
+- **Cisco's own image with two files on top**, `kubendt-entrypoint` and `kubendt-ready`. Nothing of Cisco's is changed or removed.
+- **Cisco's image is not included, and this one is not published.** XRd is Cisco's software under Cisco's terms. This repository holds the Dockerfile and the two scripts alone, no registry of KubeNDT's carries either image and none will. Each site gets XRd from Cisco under its own agreement, builds the node image on it and keeps it where only that site reaches it: its workers or a private registry.
+- **The licence is yours to settle with Cisco.** KubeNDT configures none, the router runs as it comes.
+- **The driver was written against XRd control plane 24.4.2**, and the image's tag says so: `xrd-router:24.4.2-1` is that XRd release and the first revision of what this folder adds. The driver knows exactly that image, and a change to the entrypoint raises the revision in the Dockerfile and in the driver together.
+- **What a router needs**: about 2 GiB of memory, up to three and a half cores while it boots and a fraction of one after, a privileged pod (every KubeNDT router is one) and a terminal, which KubeNDT gives a node that has no `commands` of its own. It is ready about half a minute after its pod starts.
+- **What it does not have**: IP tunnels (GRE, IP in IP, VXLAN and IPsec are in none of this image's packages), static IPv6 neighbours, and any interface type but GigabitEthernet for a pod's link.
+
+## What the workers need
+
+Cisco lists what an XRd host needs in its [`host-check`](https://github.com/ios-xr/xrd-tools) script, which runs on a worker as on any host (`host-check -p xrd-control-plane`). A default Ubuntu worker fails one of its checks, the inotify instances a user may hold: 128, where each router wants 4000. It also warns of the socket buffer sizes Cisco asks of a production host and names them.
+
+```bash
+echo 'fs.inotify.max_user_instances = 64000' | sudo tee /etc/sysctl.d/99-xrd.conf
+sudo sysctl --system
+```
+
+## Build
+
+On any host with podman or docker. The build copies two files, it runs nothing inside the image.
+
+### 1. Cisco's image
+
+Load the archive Cisco gave you and name it as the Dockerfile expects. An archive may carry no name, and then the load prints an id to tag:
+
+```bash
+podman load -i xrd-control-plane.tar       # prints the image's name or its id
+podman tag <name or id> localhost/xrd-control-plane:24.4.2
+```
+
+### 2. The node image
+
+```bash
+./build.sh                                                        # builds localhost/xrd-router:24.4.2-1
+BASE=registry.lab.example/xrd-control-plane:24.4.2 ./build.sh     # Cisco's image under another name
+```
+
+`build.sh` takes the XRd version and the revision from the Dockerfile, so the tag is the one the driver names.
+
+### 3. To the workers
+
+Import it on every worker:
+
+```bash
+podman save -o xrd-router.tar localhost/xrd-router:24.4.2-1
+scp xrd-router.tar user@worker:~
+sudo ctr -n k8s.io images import xrd-router.tar     # lands as localhost/xrd-router:24.4.2-1
+```
+
+or push it to a registry of your own that only your cluster reaches, never a public one:
+
+```bash
+podman tag localhost/xrd-router:24.4.2-1 registry.lab.example/net/xrd-router:24.4.2-1
+podman push registry.lab.example/net/xrd-router:24.4.2-1
+```
+
+The driver knows the image by its name and its tag wherever it is kept, so both references deploy with no warning. Another tag works and deploys with an `image_untested` warning.
+
+## Interface names
+
+A link's end on an XRd node is named as the router's interface, with dashes where IOS XR writes slashes, which a Linux name cannot hold: `Gi0-0-0-0` is `GigabitEthernet0/0/0/0` and `Gi0-0-0-12` is `GigabitEthernet0/0/0/12`. Any number from 0 to 999 and gaps between them are fine. A deploy or a modify that names one otherwise is refused, and the graph's add link dialog proposes the next free one. Actions and reads use the same names, and `lo` is the router's `Loopback0`.
+
+```json
+{ "node": "x1", "localIntf": "Gi0-0-0-1", "peerNode": "x2", "peerIntf": "Gi0-0-0-0", "localIp": "10.0.12.1/30", "peerIp": "10.0.12.2/30" }
+```
+
+## How a pod runs it
+
+`entrypoint.sh` does, in order:
+
+1. Waits for the pod's link interfaces, as many as the backend wrote in the `kubendt-internal-iface-counts` ConfigMap, since XRd takes its interfaces when it starts and never again.
+2. Writes the router's first configuration (`XR_FIRST_BOOT_CONFIG`): its hostname after the pod, and for each interface the addresses the topology gives the link, the link's MTU and `no shutdown`. XRd reads no address from the pod and starts every interface shut down. The router's MTU counts the 14 bytes of the Ethernet header and a link's does not, so a 1450 link is `mtu 1464`.
+3. Takes those addresses off the pod's interfaces, so the router alone answers for them.
+4. Names the interfaces to the router in `XR_INTERFACES`, Cisco's own mechanism, each with `chksum`: the router then finishes the checksums a pod's veth leaves undone, without which TCP does not cross it.
+5. Leaves a helper behind that returns each interface to its MTU, which XRd raises to 9000 as it takes it, and becomes Cisco's own init.
+
+The pod keeps its `eth0`, the cluster's network never enters the router, so `kubectl exec` and the toolbox work as on any pod. A modify that adds or removes a link of the node makes its pod again, a router cannot take an interface afterwards, and KubeNDT puts its configuration back.
+
+`ready.sh` is the pod's readiness check: the router's running configuration answers, with the pod's name as its hostname and every interface the pod gave it.
+
+From the pod's shell, `/pkg/bin/xr_cli "show ipv4 interface brief"` runs one command of the router's CLI.
+
+## Driver integration
+
+`XRDRouterDriver` (type `router`) declares the readiness check above, the interface names, the image, and the `xr_apply` executor: every action is lines of IOS XR configuration written whole from the top, and consecutive actions go in one commit, which takes about five seconds whatever it holds. A line the router refuses fails the action with that line and the router's reason.
+
+| Capability | How XRd does it |
+| --- | --- |
+| `L2Capable` | `shutdown` and `no shutdown` on the interface, `mac-address` for its MAC |
+| `L3Capable` | `ipv4 address` (the first one primary, the next ones `secondary`) and `ipv6 address`, static routes under `router static` with their distance, `Null0` for a route to nowhere, static ARP entries, `domain name-server` and `domain list` |
+
+An address, a default route and the resolver depend on what the router already holds, so the driver reads its running configuration before it writes them. A static IPv6 neighbour is declined, this image has none.
+
+The inspections read `show interfaces`, `show route ipv4` and `ipv6`, `show arp` and `show ipv6 neighbors`, and give the rows with the node's interface names.
+
+## Troubleshooting
+
+- **The pod never gets Ready.** `kubectl logs` shows the router's boot. Run Cisco's `host-check` on the worker, a default one fails its inotify check.
+- **A node with `commands` in the topology has no interfaces.** They replace the entrypoint, and with it everything above. An XRd node takes none.
+- **A deploy warns `meshnet_links_unsettled` with an interface at MTU 9000.** The image was built from an older copy of this folder, build it again.

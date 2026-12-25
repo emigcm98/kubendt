@@ -8,7 +8,7 @@
    <a href="https://doi.org/10.5281/zenodo.21276320"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.21276320.svg" alt="DOI" /></a>
 </p>
 
-> Last reviewed: 23 Dec 2026
+> Last reviewed: 25 Dec 2026
 
 **KubeNDT** is a platform for deploying and operating virtual network topologies on Kubernetes.
 
@@ -62,6 +62,7 @@ KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRI
 - **Traffic control (QoS)**: Rate limiting, traffic shaping, netem (network emulation)
 - **OpenWrt routers**: OpenWrt in a container as a router node, with its own init and web interface, its interfaces, their addresses, its bridges and its VLAN subinterfaces kept in its own configuration (UCI), its firewall rules, source NAT and port forwards kept in its own firewall (nftables), its DHCP and DNS servers its own dnsmasq, WireGuard tunnels as interfaces of that configuration, and FRR from its packages behind the same routing actions as an FRR router. A VLAN on it is a subinterface: its bridges take no VLAN filtering or spanning tree
 - **freeRtr routers**: freeRtr in a container as a router node, a router process that forwards for itself and keeps its own configuration, told through its own API: its interfaces, their addresses, static routes, loopbacks, VLAN subinterfaces, OSPF, OSPFv3, IS-IS, RIP, BFD, VRRP, MPLS labels, LDP and segment routing as actions, its CLI as a shell, and any other line of its configuration as a `custom` action with `"executor": "freertr_config"`
+- **Cisco XRd routers**: Cisco's XRd control plane, IOS XR in a container, as a router node on an image each site builds on the one it has from Cisco. Its link ends carry the router's own interface names (`Gi0-0-0-N`), and its addresses, static routes, static neighbours and resolver are actions committed to its configuration
 - **OpenFlow and SDN**: an Open vSwitch under a controller (`set_controller`, fail mode, datapath id, static flows) and a Faucet controller as a node, its configuration applied from the file manager and reloaded live
 - **P4 switches**: BMv2's `simple_switch` as a switch node, the compiled program loaded from the file manager and swapped live, its table entries, defaults and multicast groups as actions kept in the history and replayed after a restart
 - **Live reads per node**: routing table, ARP and NDP, NAT rules, MAC tables, VLAN ports, spanning tree, OpenFlow flows, OSPF, OSPFv3, RIP, BGP, IS-IS and BFD state, PIM neighbours, group members and multicast routes, the groups a host joined, what a router advertises, its VRRP groups, its DHCP leases, its WireGuard peers, its GRE and VXLAN tunnels, the lease a host's client holds, a controller's datapaths and learned hosts, and a P4 switch's ports, tables, entries, multicast groups, counters and registers, through one endpoint for every driver
@@ -217,7 +218,7 @@ KubeNDT ships **13 reference deployments** in `deploy/examples/`, numbered in th
 | [12-test-openwrt-home-office](deploy/examples/12-test-openwrt-home-office/) | [12-README](deploy/examples/12-test-openwrt-home-office/README.md) | Working from home: two homes behind OpenWrt routers whose PCs join the office's WireGuard VPN, an office router with three VLANs, a public web in a DMZ and an internal one, DHCP and DNS on every site, and a firewall that lets the user into the staff network and the administrator into management too | Internet access from the pods, the `wireguard` kernel module | ⭐⭐⭐ |
 | [13-test-mpls-core](deploy/examples/13-test-mpls-core/) | [13-README](deploy/examples/13-test-mpls-core/README.md) | A provider's core that knows no customer network: two sites told over BGP between the edges cross four FRR routers and a freeRtr by label, first with a path written by hand, then with LDP, then with segment routing over IS-IS, and last through a router of choice with a route of two labels | The `mpls_router` and `mpls_iptunnel` kernel modules | ⭐⭐⭐ |
 
-The VyOS image is built once with `build-vyos-qcow2.sh` and imported on the workers, see [deploy/custom_images/qemu/vyos-router/](deploy/custom_images/qemu/vyos-router/); the EXOS switch image the same way with `build-exos-qcow2.sh`, see [deploy/custom_images/qemu/exos-switch/](deploy/custom_images/qemu/exos-switch/). The external uplink is a second interface of a pod on the host network the workers hang from. The examples label it "External Network" and their READMEs say which steps need it.
+The VyOS image is built once with `build-vyos-qcow2.sh` and imported on the workers, see [deploy/custom_images/vyos/](deploy/custom_images/vyos/); the EXOS switch image the same way with `build-exos-qcow2.sh`, see [deploy/custom_images/exos/](deploy/custom_images/exos/). A Cisco XRd router runs on an image each site builds on the one it has from Cisco, see [deploy/custom_images/xrd/](deploy/custom_images/xrd/). The external uplink is a second interface of a pod on the host network the workers hang from. The examples label it "External Network" and their READMEs say which steps need it.
 
 **Each example includes:**
 
@@ -252,7 +253,7 @@ KubeNDT is actively developed. The following limitations are known:
 ### Virtual Machine Drivers
 
 - **Status**: Two QEMU guests have drivers, **VyOS** as a router (L2, L3, bridges, NAT and the routing protocols) and **Extreme EXOS** as a simple lab switch (L2, bridging, VLANs and spanning tree). Other virtual platforms (Cisco CSR1000v, Juniper vMX, etc.) are not supported.
-- **Path Forward**: If you want to try a QEMU-based image, follow the [VyOS QEMU image guide](deploy/custom_images/qemu/vyos-router/README-vyos.md) to create images and drivers for other platforms; the [EXOS guide](deploy/custom_images/qemu/exos-switch/README-exos.md) is the shorter second example.
+- **Path Forward**: If you want to try a QEMU-based image, follow the [VyOS QEMU image guide](deploy/custom_images/vyos/README-vyos.md) to create images and drivers for other platforms; the [EXOS guide](deploy/custom_images/qemu/exos-switch/README-exos.md) is the shorter second example.
 
 ### Stateful Pod Configuration
 
@@ -330,4 +331,4 @@ View live at: http://localhost:8080/swagger/index.html
 
 ### QEMU Image Documentation
 
-For complete QEMU/VyOS image creation and integration steps, go directly to: **[deploy/custom_images/qemu/vyos-router/README-vyos.md](deploy/custom_images/qemu/vyos-router/README-vyos.md)**
+For complete QEMU/VyOS image creation and integration steps, go directly to: **[deploy/custom_images/vyos/README-vyos.md](deploy/custom_images/vyos/README-vyos.md)**

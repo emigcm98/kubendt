@@ -1,0 +1,13 @@
+-------------------------------------------------------------------------------
+0/RP0/CPU0
+-------------------------------------------------------------------------------
+Address         Age        Hardware Addr   State      Type  Interface
+10.90.0.1       -          564b.9ed7.5486  Interface  ARPA  GigabitEthernet0/0/0/2
+10.90.0.2       00:00:26   868b.6bc2.d523  Dynamic    ARPA  GigabitEthernet0/0/0/2
+10.92.1.9       01:51:39   d2a4.2d9e.1781  Dynamic    ARPA  GigabitEthernet0/0/0/0
+10.92.1.10      -          da9c.5bfb.e7b8  Interface  ARPA  GigabitEthernet0/0/0/0
+10.92.1.21      00:00:10   92a1.e470.ce73  Dynamic    ARPA  GigabitEthernet0/0/0/1
+10.92.1.22      -          cae2.4578.95d2  Interface  ARPA  GigabitEthernet0/0/0/1
+10.92.102.1     -          0292.0102.0001  Interface  ARPA  GigabitEthernet0/0/0/3
+10.92.102.77    -          0292.0102.0077  Static     ARPA  GigabitEthernet0/0/0/3
+10.92.112.1     -          0292.0102.0001  Interface  ARPA  GigabitEthernet0/0/0/3

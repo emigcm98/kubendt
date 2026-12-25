@@ -3,6 +3,9 @@ package helpers
 import (
 	_ "embed"
 	"encoding/json"
+	"fmt"
+	"regexp"
+	"strconv"
 	"sync"
 
 	drivers_meta "kubendt/drivers/meta"
@@ -34,6 +37,36 @@ func ActionSamples() map[string]types.ActionEntry {
 		}
 	})
 	return samples
+}
+
+var sampleIfaceRe = regexp.MustCompile(`"eth([1-9]\d*)"`)
+
+// SamplesFor is the samples as a node of one driver would be sent them: a
+// driver that names its interfaces its own way has its names where the
+// samples say ethN.
+func SamplesFor(driver any) map[string]types.ActionEntry {
+	all := ActionSamples()
+	nc, ok := driver.(drivers_meta.InterfaceNameConstrainer)
+	if !ok {
+		return all
+	}
+	naming := nc.InterfaceNameConstraints()
+	if naming.Template == "" {
+		return all
+	}
+	raw, err := json.Marshal(all)
+	if err != nil {
+		return all
+	}
+	raw = sampleIfaceRe.ReplaceAllFunc(raw, func(m []byte) []byte {
+		n, _ := strconv.Atoi(string(sampleIfaceRe.FindSubmatch(m)[1]))
+		return []byte(strconv.Quote(fmt.Sprintf(naming.Template, naming.First+n-1)))
+	})
+	out := map[string]types.ActionEntry{}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return all
+	}
+	return out
 }
 
 // ActionExample is what an action resolves to for its sample parameters on
@@ -68,7 +101,7 @@ func ActionExamples(name string, driver any) map[string]ActionExample {
 		return ex
 	}
 	ex := map[string]ActionExample{}
-	for actionType, sample := range ActionSamples() {
+	for actionType, sample := range SamplesFor(driver) {
 		execName, commands, err := ResolveDriverExecutionPlanForPod("", "", driver, sample)
 		if err != nil || commands == nil {
 			continue

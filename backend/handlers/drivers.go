@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"kubendt/actions"
+	drivers_meta "kubendt/drivers/meta"
 	helpers "kubendt/helpers"
 	"kubendt/types"
 
@@ -59,6 +60,25 @@ type InterfaceNameConstraintsInfo struct {
 	Pattern      string   `json:"pattern"`
 	PatternHuman string   `json:"patternHuman"`
 	Reserved     []string `json:"reserved"`
+	// How the driver names its Nth interface, when not ethN: "Gi0-0-0-%d".
+	Template string `json:"template,omitempty"`
+	First    int    `json:"first,omitempty"`
+}
+
+// interfaceNaming is a driver's naming rules as the API gives them, nil for
+// a driver that has none.
+func interfaceNaming(c *drivers_meta.InterfaceNameConstraints) *InterfaceNameConstraintsInfo {
+	if c == nil {
+		return nil
+	}
+	pattern := ""
+	if c.Pattern != nil {
+		pattern = c.Pattern.String()
+	}
+	return &InterfaceNameConstraintsInfo{
+		Pattern: pattern, PatternHuman: c.PatternHuman, Reserved: append([]string(nil), c.Reserved...),
+		Template: c.Template, First: c.First,
+	}
 }
 
 type DriverWithCapabilities struct {
@@ -172,20 +192,7 @@ func driverCapsToResponse(d helpers.DriverCaps) DriverWithCapabilities {
 		})
 	}
 
-	var constraints *InterfaceNameConstraintsInfo
-	if d.InterfaceNameConstraints != nil {
-		c := d.InterfaceNameConstraints
-		pattern := ""
-		if c.Pattern != nil {
-			pattern = c.Pattern.String()
-		}
-		reserved := append([]string(nil), c.Reserved...)
-		constraints = &InterfaceNameConstraintsInfo{
-			Pattern:      pattern,
-			PatternHuman: c.PatternHuman,
-			Reserved:     reserved,
-		}
-	}
+	constraints := interfaceNaming(d.InterfaceNameConstraints)
 
 	shells := make([]ShellInfo, 0, len(d.Shells))
 	for _, s := range d.Shells {

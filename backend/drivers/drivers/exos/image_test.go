@@ -10,7 +10,7 @@ import (
 // nothing else: its list takes the names the driver lets a link end carry,
 // and none of what a kernel module puts in every pod of a worker.
 func TestEXOSImageTakesLinkEndsAlone(t *testing.T) {
-	raw, err := os.ReadFile("../../../../deploy/custom_images/qemu/exos-switch/entrypoint.sh")
+	raw, err := os.ReadFile("../../../../deploy/custom_images/exos/entrypoint.sh")
 	if err != nil {
 		t.Fatal(err)
 	}

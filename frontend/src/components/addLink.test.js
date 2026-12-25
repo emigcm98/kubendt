@@ -23,6 +23,27 @@ test("a pod's interfaces in use come from its links and its own report", () => {
   expect(nextInterface(new Set())).toBe('eth1');
 });
 
+test('a node whose driver names its interfaces its own way is proposed and checked that way', () => {
+  const xrd = {
+    pattern: '^Gi0-0-0-(0|[1-9]\\d{0,2})$',
+    patternHuman: 'Gi0-0-0-N',
+    template: 'Gi0-0-0-%d',
+  };
+  expect(nextInterface(new Set(['eth0']), xrd)).toBe('Gi0-0-0-0');
+  expect(nextInterface(new Set(['eth0', 'Gi0-0-0-0', 'Gi0-0-0-1']), xrd)).toBe('Gi0-0-0-2');
+  expect(ifaceProblem('Gi0-0-0-7', new Set(), xrd)).toBe('');
+  expect(ifaceProblem('eth1', new Set(), xrd)).toMatch(/Gi0-0-0-N/);
+  // A driver that only narrows ethN keeps the platform's proposal.
+  const exos = {
+    pattern: '^eth([1-9]|1[0-2])$',
+    patternHuman: 'eth1 to eth12',
+    reserved: ['eth0'],
+  };
+  expect(nextInterface(new Set(['eth1']), exos)).toBe('eth2');
+  expect(ifaceProblem('eth13', new Set(), exos)).toMatch(/eth1 to eth12/);
+  expect(ifaceProblem('eth3', new Set(), exos)).toBe('');
+});
+
 test('each end is checked as the backend would', () => {
   const used = new Set(['eth1']);
   expect(ifaceProblem('eth2', used)).toBe('');

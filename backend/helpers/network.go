@@ -279,6 +279,14 @@ func fatalPodImageError(pod *v1.Pod) (reason, detail string, bad bool) {
 	return "", "", false
 }
 
+// DriverInterfaceNaming is the naming rules of a driver, nil when it has none.
+func DriverInterfaceNaming(driverName string) *drivers_meta.InterfaceNameConstraints {
+	if c, ok := driverInterfaceConstraintsFor(driverName); ok {
+		return &c
+	}
+	return nil
+}
+
 // driverInterfaceConstraintsFor looks up a driver by name and returns its
 // declared InterfaceNameConstraints (if any). Drivers that don't implement
 // InterfaceNameConstrainer impose no extra constraint beyond Linux rules.

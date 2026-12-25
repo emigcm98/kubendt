@@ -32,8 +32,6 @@ backend/kubendt.db
 *.tar
 *.tgz
 *.qcow2
-deploy/examples/7-test-xrd/
-deploy/custom_images/ios/
 
 # experiments
 experiments/results/
