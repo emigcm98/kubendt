@@ -1,0 +1,24 @@
+{
+  "targets": [
+    {
+      "pod": "e1-0",
+      "actions": [
+        {
+          "type": "bgp_set_import_policy",
+          "neighbor": "10.1.255.4",
+          "color": 10
+        }
+      ]
+    },
+    {
+      "pod": "e3-0",
+      "actions": [
+        {
+          "type": "bgp_set_import_policy",
+          "neighbor": "10.2.255.4",
+          "color": 10
+        }
+      ]
+    }
+  ]
+}

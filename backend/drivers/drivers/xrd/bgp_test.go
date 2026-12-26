@@ -252,3 +252,29 @@ func TestXRdColourOnWhatBGPLearns(t *testing.T) {
 }
 
 func ptrInt(n int) *int { return &n }
+
+// What an edge of example 14 printed with colour 10 on what its neighbour
+// tells: the colour sits between the next hop and the metric.
+func TestXRdBGPRoutesWithAColour(t *testing.T) {
+	shown := "   Network            Next Hop            Metric LocPrf Weight Path\n" +
+		"*> 192.168.11.0/24    0.0.0.0                  0         32768 i\n" +
+		"*>i192.168.12.0/24    10.1.255.4 C:10          0    100      0 i\n" +
+		"*>i192.168.21.0/24    10.1.255.4 C:10          0    100      0 65002 i\n" +
+		"*>i192.168.22.0/24    10.1.255.4 C:10               100      0 65002 i\n\nProcessed 4 prefixes, 4 paths\n"
+	rows := xrdBGPRouteRows(shown, "4")
+	if len(rows) != 4 {
+		t.Fatalf("routes: %v", rows)
+	}
+	for i, want := range []map[string]string{
+		{"prefix": "192.168.11.0/24", "next_hop": "0.0.0.0", "med": "0", "local_pref": "", "as_path": ""},
+		{"prefix": "192.168.12.0/24", "next_hop": "10.1.255.4", "med": "0", "local_pref": "100", "as_path": ""},
+		{"prefix": "192.168.21.0/24", "next_hop": "10.1.255.4", "med": "0", "local_pref": "100", "as_path": "65002"},
+		{"prefix": "192.168.22.0/24", "next_hop": "10.1.255.4", "med": "", "local_pref": "100", "as_path": "65002"},
+	} {
+		for k, v := range want {
+			if rows[i][k] != v {
+				t.Errorf("row %d, %s: got %q, want %q", i, k, rows[i][k], v)
+			}
+		}
+	}
+}

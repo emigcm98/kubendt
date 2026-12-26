@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - LDP, segment routing over IS-IS and label entries on XRd routers, with the label table and the reads FRR has. A label on a static route is declined.
 - Paths from a PCE: an XRd router computes them and XRd and FRR edges ask it for a policy's path. A path can keep least a second metric the routers tell per link in IS-IS.
 - `color` in `bgp_set_import_policy`, on XRd and FRR routers: what the policy permits goes into the path of that colour to the route's next hop.
+- Example 14, `14-test-two-domains-pce`: two domains on eBGP, each with its PCE, on four XRd and eight FRR routers.
 
 ### Changed
 
