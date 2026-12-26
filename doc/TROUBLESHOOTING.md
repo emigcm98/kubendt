@@ -199,7 +199,9 @@ Read **PCE session** on the edge and **PCE clients** on the PCE: the session run
 
 Traffic goes into a policy by its colour: `color` in `bgp_set_import_policy` gives it to what a neighbor tells, and a route goes into the policy of that colour whose far edge is the route's next hop. So the far edge tells its networks with itself as the next hop, its loopback, the same address the policy names. With no policy of that colour to that next hop the route goes the shortest way.
 
-A second metric counts only for a policy whose `minimize` is `te`, and it has to be set at both ends of a link. On an FRR edge a policy's labels are in the label table under its binding label, a number the router keeps for the policy.
+A second metric counts only for a policy whose `minimize` is `te`, and it has to be set at both ends of a link.
+
+A policy that is up with labels nobody set, from 15000 or from 24000 up, has a path of the links' own labels: the PCE names a router by its label only when the router marks the index as its own, and an FRR router does that for an address on `lo`, not for one on a `dumN` loopback. Everything else works with either, so in a domain with a PCE give the routers their address on `lo`. On an FRR edge a policy's labels are in the label table under its binding label, a number the router keeps for the policy.
 
 ## A path of labels written by hand carries nothing
 

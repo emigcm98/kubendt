@@ -1556,6 +1556,82 @@ def ex13():
             ok, det, w = retry(ping(ex.ns, "site-b-0", A), 90); ex.check("site-b ping site-a", ok, det, w)
     teardown(ex); return ex
 
+def ex14():
+    d = f"{EX}/14-test-two-domains-pce"; ex = Example("14-test-two-domains-pce", "two-domains"); setup(ex)
+    A, C, D = "192.168.11.10", "192.168.21.10", "192.168.22.10"
+    spots = (("c2-0", "eth1"), ("b1-0", "eth1"), ("c4-0", "eth1"), ("b2-0", "eth1"))
+    def way(row):
+        """Thirty pings from pa to pd, and where they crossed each domain: what c2 took from c1 or b1 from
+        e1 in the first, c4 from c3 or b2 from e3 in the second. The row is the PCEs' path, below the shortest."""
+        def f():
+            before = [(counters_of(ex.ns, p).get(i) or {}).get("rx_packets", 0) for p, i in spots]
+            rc, out = kexec(ex.ns, "pa-0", f"ping -c 30 -i 0.2 -W 1 {D} 2>&1 | tail -2", timeout=60)
+            c2, b1, c4, b2 = [(counters_of(ex.ns, p).get(i) or {}).get("rx_packets", 0) - n for (p, i), n in zip(spots, before)]
+            fits = (c2 >= 27 and b1 <= 8 and c4 >= 27 and b2 <= 8) if row else (b1 >= 27 and c2 <= 8 and b2 >= 27 and c4 <= 8)
+            return " 0% packet loss" in out and fits, f"c2 {c2}, b1 {b1}, c4 {c4}, b2 {b2}; {out.strip()[-70:]}"
+        return f
+    def line(src, dst, ip, port):
+        """dst serves one line over TCP and src fetches it."""
+        def f():
+            kexec(ex.ns, dst, f"(echo line-of-{dst} | nc -l -p {port} >/dev/null 2>&1 &) ; sleep 1")
+            rc, out = kexec(ex.ns, src, f"nc -w 4 {ip} {port} </dev/null")
+            return f"line-of-{dst}" in out, out[-120:]
+        return f
+    def cut(pod, ip):
+        def f():
+            ok, det = ping(ex.ns, pod, ip, count=2)()
+            return not ok, det
+        return f
+    if deploy(ex, f"{d}/topology-network-test-two-domains-pce.json"):
+        # Two cores in IS-IS, BGP between the edges of each and between the two borders: only the borders' hosts meet.
+        configure(ex, f"{d}/network_conf_core.json", label="configure (loopbacks, IS-IS and BGP in both domains)")
+        ok, det, w = retry(inspect_row(ex.ns, "e1-0", "bgp_summary", neighbor="10.1.255.4", state="Established"), 240); ex.check("e1 BGP Established with e2, two XRd, loopback to loopback", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "e2-0", "bgp_summary", neighbor="10.0.0.2", state="Established"), 180); ex.check("e2 (XRd) BGP Established with e3 (FRR) across the border", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "e3-0", "bgp_summary", neighbor="10.2.255.4", state="Established"), 180); ex.check("e3 BGP Established with e4", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "e1-0", "bgp_routes", prefix="192.168.22.0/24", next_hop="10.1.255.4", as_path="65002", best="yes"), 180); ex.check("e1 holds pd's network from e2, through the other AS", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "e4-0", "bgp_routes", prefix="192.168.11.0/24", next_hop="10.2.255.1", best="yes"), 180); ex.check("e4 holds pa's network from e3", ok, det, w)
+        rows = inspect(ex.ns, "c1-0", "routes"); ex.check("c1 has no route for any host's network", rows is not None and not [r for r in rows if str(r.get("destination", "")).startswith("192.168.")], rows)
+        ok, det, w = retry(ping(ex.ns, "pb-0", C), 90); ex.check("pb ping pc, the hosts behind the two borders", ok, det, w)
+        ok, det, w = retry(cut("pa-0", D), 30); ex.check("pa cannot reach pd: the cores drop what they have no route for", ok, det, w)
+        # Segment routing in both: everything crosses, the shortest way.
+        configure(ex, f"{d}/network_conf_segment_routing.json", label="configure (segment routing on the twelve)")
+        ok, det, w = retry(inspect_row(ex.ns, "e1-0", "sr_nodes", node="c2-0", index="3", label="16003", block="16000-23999"), 180); ex.check("e1 (XRd) reads c2 (FRR) with index 3, label 16003", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "e3-0", "sr_nodes", node="e4-0", index="4", label="16004"), 180); ex.check("e3 reads e4 with the same label in its own domain", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "pa-0", D), 180); ex.check("pa ping pd across both domains", ok, det, w)
+        ok, det, w = retry(ping(ex.ns, "pd-0", A), 90); ex.check("pd ping pa", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "e3-0", f"ip route get {D}", "encap mpls  16004 via 10.2.0.14"), 60); ex.check("e3 sends to pd with e4's label, below", ok, det, w)
+        ok, det, w = retry(way(False), 90); ex.check("pa reaches pd the shortest way, below in both domains", ok, det, w)
+        ok, det, w = retry(line("pa-0", "pd-0", D, 8081), 30); ex.check("a line over TCP from pa to pd", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "pa-0", f"ping -c 3 -W 2 -s 1372 {D} 2>&1", " 0% packet loss"), 60); ex.check("with packets that fill the hosts' 1400", ok, det, w)
+        # The links told, a PCE in each domain, the way below made expensive, a policy on the first edge of each.
+        configure(ex, f"{d}/network_conf_pce.json", label="configure (the links told, the PCEs, a policy on e1 and on e3)")
+        ok, det, w = retry(inspect_row(ex.ns, "pce1-0", "pce_clients", client="10.1.255.1", state="up"), 240); ex.check("pce1 holds its session with e1, two XRd", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "pce2-0", "pce_clients", client="10.2.255.1", state="up"), 240); ex.check("pce2 (XRd) holds its session with e3 (FRR)", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "e1-0", "srte_policies", color="10", endpoint="10.1.255.4", state="up", minimize="te", labels="16003/16004"), 240); ex.check("e1's policy is up by the row: c2's label, then e2's", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "e3-0", "srte_policies", color="10", endpoint="10.2.255.4", state="up", minimize="te", labels="16003/16004", binding_label="1000000"), 240); ex.check("e3's too, under its binding label", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "pce2-0", "pce_paths", client="10.2.255.1", endpoint="10.2.255.4", state="active", minimize="te", labels="16003/16004"), 60); ex.check("pce2 lists the path it gave e3", ok, det, w)
+        ok, det, w = retry(way(False), 90); ex.check("the policies carry nothing yet: pa reaches pd below still", ok, det, w)
+        # The colour on what the far edge tells: the traffic goes into the policies.
+        configure(ex, f"{d}/network_conf_colour.json", label="configure (colour 10 on what e2 tells e1 and e4 tells e3)")
+        ok, det, w = retry(contains(ex.ns, "e3-0", f"ip route get {D}", "encap mpls  16003/16004 via 10.2.0.2"), 90); ex.check("e3 sends to pd with the PCE's two labels, toward the row", ok, det, w)
+        ok, det, w = retry(way(True), 120); ex.check("pa reaches pd by the row in both domains", ok, det, w)
+        ok, det, w = retry(line("pa-0", "pd-0", D, 8082), 30); ex.check("a line over TCP from pa to pd", ok, det, w)
+        ok, det, w = retry(line("pd-0", "pa-0", A, 8083), 30); ex.check("and from pd to pa", ok, det, w)
+        ok, det, w = retry(contains(ex.ns, "pa-0", f"ping -c 3 -W 2 -s 1372 {D} 2>&1", " 0% packet loss"), 60); ex.check("with packets that fill the hosts' 1400, two labels on them", ok, det, w)
+        bps = iperf_check(ex, "pa-0 iperf3 to pd across both domains (managed server)", f"/iperf/run/{ex.ns}/pa-0?dest={D}&duration=5", server_pod="pd-0")
+        ex.check("the transfer is a real one, over 20 Mbit/s through four XRd and FRR routers each way", bps >= 20e6, f"{bps / 1e6:.1f} Mbit/s")
+        st, r = api("GET", f"/trace/run/{ex.ns}/pa-0?dest={D}&method=icmp", timeout=120)
+        hops = [h.get("node") for h in (r.get("hops") or [])] if isinstance(r, dict) else []
+        ex.check("pa's trace is delivered through e1, e2, e3 and e4", st == 200 and r.get("outcome") == "delivered" and [h for h in hops if h] == ["e1-0", "e2-0", "e3-0", "e4-0", "pd-0"], hops if st == 200 else r)
+        if restart(ex, "e1-0"):
+            ok, det, w = retry(inspect_row(ex.ns, "e1-0", "srte_policies", color="10", state="up", labels="16003/16004"), 420); ex.check("e1, an XRd, has its policy and its path after its restart (replay)", ok, det, w)
+            ok, det, w = retry(way(True), 300); ex.check("pa reaches pd by the row after e1's restart", ok, det, w)
+        if restart(ex, "e3-0"):
+            ok, det, w = retry(inspect_row(ex.ns, "e3-0", "srte_policies", color="10", state="up", labels="16003/16004"), 420); ex.check("e3, the FRR edge, has its policy and its path after its restart (replay)", ok, det, w)
+            ok, det, w = retry(way(True), 300); ex.check("pa reaches pd by the row after e3's restart", ok, det, w)
+            ok, det, w = retry(line("pa-0", "pd-0", D, 8084), 60); ex.check("and a line over TCP still", ok, det, w)
+    teardown(ex); return ex
+
 # ---------- accounts ----------
 def users():
     """Two accounts on one lab: the forced first change, the password policy, a
@@ -1684,7 +1760,7 @@ def users():
     ex.timing("total_s", round(time.time() - ex.t0, 1)); return ex
 
 
-ALL = {"1": ex1, "2": ex2, "3": ex3, "4": ex4, "5": ex5, "6": ex6, "7": ex7, "8": ex8, "9": ex9, "10": ex10, "11": ex11, "12": ex12, "13": ex13, "users": users}
+ALL = {"1": ex1, "2": ex2, "3": ex3, "4": ex4, "5": ex5, "6": ex6, "7": ex7, "8": ex8, "9": ex9, "10": ex10, "11": ex11, "12": ex12, "13": ex13, "14": ex14, "users": users}
 
 
 def main():

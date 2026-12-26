@@ -1,0 +1,160 @@
+{
+  "targets": [
+    {
+      "pod": "e1-0",
+      "actions": [
+        {
+          "type": "isis_set_segment_routing"
+        },
+        {
+          "type": "isis_set_node_index",
+          "cidr": "10.1.255.1/32",
+          "index": 1
+        }
+      ]
+    },
+    {
+      "pod": "c1-0",
+      "actions": [
+        {
+          "type": "isis_set_segment_routing"
+        },
+        {
+          "type": "isis_set_node_index",
+          "cidr": "10.1.255.2/32",
+          "index": 2
+        }
+      ]
+    },
+    {
+      "pod": "c2-0",
+      "actions": [
+        {
+          "type": "isis_set_segment_routing"
+        },
+        {
+          "type": "isis_set_node_index",
+          "cidr": "10.1.255.3/32",
+          "index": 3
+        }
+      ]
+    },
+    {
+      "pod": "e2-0",
+      "actions": [
+        {
+          "type": "isis_set_segment_routing"
+        },
+        {
+          "type": "isis_set_node_index",
+          "cidr": "10.1.255.4/32",
+          "index": 4
+        }
+      ]
+    },
+    {
+      "pod": "b1-0",
+      "actions": [
+        {
+          "type": "isis_set_segment_routing"
+        },
+        {
+          "type": "isis_set_node_index",
+          "cidr": "10.1.255.5/32",
+          "index": 5
+        }
+      ]
+    },
+    {
+      "pod": "pce1-0",
+      "actions": [
+        {
+          "type": "isis_set_segment_routing"
+        },
+        {
+          "type": "isis_set_node_index",
+          "cidr": "10.1.255.6/32",
+          "index": 6
+        }
+      ]
+    },
+    {
+      "pod": "e3-0",
+      "actions": [
+        {
+          "type": "isis_set_segment_routing"
+        },
+        {
+          "type": "isis_set_node_index",
+          "cidr": "10.2.255.1/32",
+          "index": 1
+        }
+      ]
+    },
+    {
+      "pod": "c3-0",
+      "actions": [
+        {
+          "type": "isis_set_segment_routing"
+        },
+        {
+          "type": "isis_set_node_index",
+          "cidr": "10.2.255.2/32",
+          "index": 2
+        }
+      ]
+    },
+    {
+      "pod": "c4-0",
+      "actions": [
+        {
+          "type": "isis_set_segment_routing"
+        },
+        {
+          "type": "isis_set_node_index",
+          "cidr": "10.2.255.3/32",
+          "index": 3
+        }
+      ]
+    },
+    {
+      "pod": "e4-0",
+      "actions": [
+        {
+          "type": "isis_set_segment_routing"
+        },
+        {
+          "type": "isis_set_node_index",
+          "cidr": "10.2.255.4/32",
+          "index": 4
+        }
+      ]
+    },
+    {
+      "pod": "b2-0",
+      "actions": [
+        {
+          "type": "isis_set_segment_routing"
+        },
+        {
+          "type": "isis_set_node_index",
+          "cidr": "10.2.255.5/32",
+          "index": 5
+        }
+      ]
+    },
+    {
+      "pod": "pce2-0",
+      "actions": [
+        {
+          "type": "isis_set_segment_routing"
+        },
+        {
+          "type": "isis_set_node_index",
+          "cidr": "10.2.255.6/32",
+          "index": 6
+        }
+      ]
+    }
+  ]
+}

@@ -104,6 +104,12 @@ const TABLE = [
     topology: "topology-network-test-mpls-core.json",
     pictures: [["13-test-mpls-core", []]],
   },
+  {
+    name: "14-test-two-domains-pce",
+    ns: "two-domains",
+    topology: "topology-network-test-two-domains-pce.json",
+    pictures: [["14-test-two-domains-pce", []]],
+  },
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
