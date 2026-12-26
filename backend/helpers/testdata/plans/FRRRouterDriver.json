@@ -164,7 +164,7 @@
   "bgp_set_import_policy": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","router bgp","-c","address-family ipv4 unicast","-c","neighbor 10.0.0.2 activate","-c","no ip prefix-list kubendt-10-0-0-2-in","-c","ip prefix-list kubendt-10-0-0-2-in seq 5 deny 10.9.0.0/16 le 32","-c","ip prefix-list kubendt-10-0-0-2-in seq 10 permit 0.0.0.0/0 le 32","-c","route-map kubendt-10-0-0-2-in permit 10","-c","match ip address prefix-list kubendt-10-0-0-2-in","-c","no set as-path prepend","-c","set local-preference 200","-c","no set metric","-c","router bgp","-c","address-family ipv4 unicast","-c","neighbor 10.0.0.2 route-map kubendt-10-0-0-2-in in"]
+      ["vtysh","-c","configure terminal","-c","router bgp","-c","address-family ipv4 unicast","-c","neighbor 10.0.0.2 activate","-c","no ip prefix-list kubendt-10-0-0-2-in","-c","ip prefix-list kubendt-10-0-0-2-in seq 5 deny 10.9.0.0/16 le 32","-c","ip prefix-list kubendt-10-0-0-2-in seq 10 permit 0.0.0.0/0 le 32","-c","route-map kubendt-10-0-0-2-in permit 10","-c","match ip address prefix-list kubendt-10-0-0-2-in","-c","no set as-path prepend","-c","set local-preference 200","-c","no set metric","-c","no set sr-te color","-c","router bgp","-c","address-family ipv4 unicast","-c","neighbor 10.0.0.2 route-map kubendt-10-0-0-2-in in"]
     ]
   },
   "bgp_set_router": {

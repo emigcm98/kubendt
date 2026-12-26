@@ -71,3 +71,25 @@ func TestFRRPoliciesAsItShowsThem(t *testing.T) {
 		t.Errorf("no PCE: %v %v", none, err)
 	}
 }
+
+// The colour of an import policy: on what the router learns, over IPv4, and
+// only on a node that has paths from a PCE.
+func TestBGPPolicyColour(t *testing.T) {
+	if p, err := bgpPolicy(types.ActionEntry{Type: "bgp_set_import_policy", Neighbor: "10.0.0.4", Color: 10}, false); err != nil || p.Color != 10 {
+		t.Errorf("a colour alone is a policy: %v %v", p, err)
+	}
+	for name, c := range map[string]struct {
+		a      types.ActionEntry
+		export bool
+		word   string
+	}{
+		"on what the router tells": {types.ActionEntry{Neighbor: "10.0.0.4", Color: 10}, true, "with bgp_set_import_policy"},
+		"with an IPv6 neighbour":   {types.ActionEntry{Neighbor: "fd00::4", Color: 10}, false, "an IPv4 neighbor"},
+		"past the last colour":     {types.ActionEntry{Neighbor: "10.0.0.4", Color: MaxColor + 1}, false, "color is between 1 and"},
+	} {
+		c.a.Type = "bgp_set_policy"
+		if _, err := bgpPolicy(c.a, c.export); err == nil || !strings.Contains(err.Error(), c.word) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

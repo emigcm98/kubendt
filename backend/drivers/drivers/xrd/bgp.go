@@ -3,6 +3,7 @@ package xrd
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -138,11 +139,47 @@ func xrdPolicyBlock(p capabilities.BGPPolicy) string {
 		b = append(b, fmt.Sprintf("%sprepend as-path %d %d", indent, p.Prepend[i], n))
 		i -= n
 	}
+	if p.Color != 0 {
+		b = append(b, indent+"set extcommunity color "+xrdColorSet(p.Color))
+	}
 	b = append(b, indent+"pass")
 	if filtered {
 		b = append(b, "  endif")
 	}
 	return strings.Join(append(b, "end-policy"), "\n")
+}
+
+// A colour is a set of its own that a policy names: one per colour, shared
+// by the policies that give it.
+const xrdColorSets = "extcommunity-set opaque kubendt-color-"
+
+func xrdColorSet(color int) string { return "kubendt-color-" + strconv.Itoa(color) }
+
+func xrdColorSetBlock(color int) string {
+	return xrdColorSets + strconv.Itoa(color) + "\n  " + strconv.Itoa(color) + "\nend-set"
+}
+
+// xrdColorSetsLeft is the sets no policy names once the ones in gone are
+// rewritten or removed, keep being the colour the action gives, 0 for none.
+func xrdColorSetsLeft(cfg xrdConfig, gone []string, keep int) []string {
+	used := map[string]bool{}
+	if keep != 0 {
+		used[xrdColorSet(keep)] = true
+	}
+	const set = " set extcommunity color "
+	for _, line := range cfg.lines {
+		policy, rest, ok := strings.Cut(strings.TrimPrefix(line, "route-policy "), set)
+		if ok && strings.HasPrefix(line, "route-policy ") && !slices.Contains(gone, policy) {
+			used[strings.TrimSpace(rest)] = true
+		}
+	}
+	var lines []string
+	for _, line := range cfg.lines {
+		if name, ok := strings.CutPrefix(line, "extcommunity-set opaque "); ok && strings.HasPrefix(line, xrdColorSets) && !strings.Contains(name, " ") && !used[name] {
+			lines = append(lines, "no "+line)
+		}
+	}
+	return lines
 }
 
 func xrdPolicyBinding(neighbor, name string, export bool) string {
@@ -152,7 +189,11 @@ func xrdPolicyBinding(neighbor, name string, export bool) string {
 // The policy is one block, written whole each time, then bound in the
 // neighbour's family.
 func (XRDRouterDriver) BGPSetPolicy(p capabilities.BGPPolicy) [][]string {
-	return xrdRows(xrdPolicyBlock(p), xrdPolicyBinding(p.Neighbor, p.RouteMap(), p.Export))
+	rows := xrdRows(xrdPolicyBlock(p), xrdPolicyBinding(p.Neighbor, p.RouteMap(), p.Export))
+	if p.Color != 0 {
+		rows = append(xrdRows(xrdColorSetBlock(p.Color)), rows...)
+	}
+	return rows
 }
 
 func (XRDRouterDriver) BGPRemovePolicy(neighbor string, export, v6 bool) [][]string {
@@ -325,9 +366,14 @@ func xrdBGPFromConfig(d XRDRouterDriver, cfg xrdConfig, a types.ActionEntry) ([]
 				lines = append(lines, "no route-policy "+name)
 			}
 		}
+		lines = append(lines, xrdColorSetsLeft(cfg, []string{capabilities.BGPRouteMap(a.Neighbor, false)}, 0)...)
 	case "bgp_set_import_policy", "bgp_set_export_policy":
 		if !isNeighbor {
 			return nil, fmt.Errorf("%s: %s is no neighbor of the router", a.Type, a.Neighbor)
+		}
+		// A colour the policy gave before and no other does goes with it.
+		if a.Type == "bgp_set_import_policy" {
+			lines = append(lines, xrdColorSetsLeft(cfg, []string{capabilities.BGPRouteMap(a.Neighbor, false)}, a.Color)...)
 		}
 	case "bgp_remove_import_policy", "bgp_remove_export_policy":
 		export := a.Type == "bgp_remove_export_policy"
@@ -341,13 +387,19 @@ func xrdBGPFromConfig(d XRDRouterDriver, cfg xrdConfig, a types.ActionEntry) ([]
 		case ebgp():
 			lines = []string{xrdPassPolicyBlock, xrdPolicyBinding(a.Neighbor, xrdPassPolicy, export), "no route-policy " + name}
 		}
+		if !export {
+			lines = append(lines, xrdColorSetsLeft(cfg, []string{name}, 0)...)
+		}
 	case "bgp_remove_router":
+		var gone []string
 		for _, line := range cfg.lines {
 			if name, ok := strings.CutPrefix(line, "route-policy "); ok && !strings.Contains(name, " ") &&
 				(name == xrdPassPolicy || xrdNeighborPolicyRe.MatchString(name)) {
 				lines = append(lines, "no route-policy "+name)
+				gone = append(gone, name)
 			}
 		}
+		lines = append(lines, xrdColorSetsLeft(cfg, gone, 0)...)
 	}
 	for i, line := range lines {
 		lines[i] = strings.Replace(line, xrdBGPAnyAS, bgp, 1)

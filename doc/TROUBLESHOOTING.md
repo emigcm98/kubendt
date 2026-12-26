@@ -197,6 +197,8 @@ After segment routing stops on a freeRtr router, its **Label table** may keep on
 
 Read **PCE session** on the edge and **PCE clients** on the PCE: the session runs between the two loopbacks, so IS-IS has to carry both, and an XRd PCE takes its first clients some forty seconds after it starts. With the session up and the policy down, the PCE has no way to the far edge in its map. Its map is what the routers told in IS-IS: every router of the core needs `isis_set_traffic_engineering`, the far edge and the ones in between too, and one that lacks it is there with no link. The far edge's loopback needs its segment routing index like any other.
 
+Traffic goes into a policy by its colour: `color` in `bgp_set_import_policy` gives it to what a neighbor tells, and a route goes into the policy of that colour whose far edge is the route's next hop. So the far edge tells its networks with itself as the next hop, its loopback, the same address the policy names. With no policy of that colour to that next hop the route goes the shortest way.
+
 A second metric counts only for a policy whose `minimize` is `te`, and it has to be set at both ends of a link. On an FRR edge a policy's labels are in the label table under its binding label, a number the router keeps for the policy.
 
 ## A path of labels written by hand carries nothing

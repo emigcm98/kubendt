@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - IS-IS, BGP and loopbacks on XRd routers, with the same actions and reads as on FRR. BFD is declined, the image brings no session up.
 - LDP, segment routing over IS-IS and label entries on XRd routers, with the label table and the reads FRR has. A label on a static route is declined.
 - Paths from a PCE: an XRd router computes them and XRd and FRR edges ask it for a policy's path. A path can keep least a second metric the routers tell per link in IS-IS.
+- `color` in `bgp_set_import_policy`, on XRd and FRR routers: what the policy permits goes into the path of that colour to the route's next hop.
 
 ### Changed
 

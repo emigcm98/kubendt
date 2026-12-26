@@ -199,3 +199,56 @@ func TestXRdBGPAgainstTheNode(t *testing.T) {
 		t.Errorf("a network with no BGP: %v", err)
 	}
 }
+
+// A colour is a set of its own that the policy's block names, written with
+// it, and one no policy names any more goes.
+func TestXRdColourOnWhatBGPLearns(t *testing.T) {
+	d := NewXRDRouterDriver()
+	const set = "extcommunity-set opaque kubendt-color-10\n  10\nend-set"
+	got := joined(d.BGPSetPolicy(capabilities.BGPPolicy{Neighbor: "10.95.0.2", Color: 10}))
+	want := set + " ; route-policy kubendt-10-95-0-2-in\n  set extcommunity color kubendt-color-10\n  pass\nend-policy ; router bgp <as> neighbor 10.95.0.2 address-family ipv4 unicast route-policy kubendt-10-95-0-2-in in"
+	if got != want {
+		t.Errorf("a colour planned:\n got %q\nwant %q", got, want)
+	}
+	if block := xrdPolicyBlock(capabilities.BGPPolicy{Neighbor: "10.95.0.2", Permit: []string{"10.95.2.0/24"}, Color: 10}); !strings.Contains(block, "  if destination in (10.95.2.0/24 le 32) then\n    set extcommunity color kubendt-color-10\n    pass\n  endif") {
+		t.Errorf("a colour for what the policy permits alone: %q", block)
+	}
+	// A router with two neighbours whose import policies give colour 10,
+	// and a set for colour 20 nobody names.
+	cfg := parseXRDConfig("router bgp 65001\n neighbor 10.95.0.2\n  remote-as 65001\n  address-family ipv4 unicast\n   route-policy kubendt-10-95-0-2-in in\n  !\n !\n neighbor 10.95.0.3\n  remote-as 65001\n" +
+		"  address-family ipv4 unicast\n   route-policy kubendt-10-95-0-3-in in\n  !\n !\n!\nextcommunity-set opaque kubendt-color-10\n  10\nend-set\n!\nextcommunity-set opaque kubendt-color-20\n  20\nend-set\n!\n" +
+		"route-policy kubendt-10-95-0-2-in\n  set extcommunity color kubendt-color-10\n  pass\nend-policy\n!\nroute-policy kubendt-10-95-0-3-in\n  set extcommunity color kubendt-color-10\n  pass\nend-policy\n!\n")
+	for name, c := range map[string]struct {
+		a    types.ActionEntry
+		with []string
+		none []string
+	}{
+		"another colour for one neighbour: the old set stays for the other, the unused one goes": {types.ActionEntry{Type: "bgp_set_import_policy", Neighbor: "10.95.0.2", Color: 30},
+			[]string{"extcommunity-set opaque kubendt-color-30\n  30\nend-set", "set extcommunity color kubendt-color-30", "no extcommunity-set opaque kubendt-color-20"}, []string{"no extcommunity-set opaque kubendt-color-10"}},
+		"the policy with no colour any more": {types.ActionEntry{Type: "bgp_set_import_policy", Neighbor: "10.95.0.2", LocalPreference: ptrInt(200)},
+			[]string{"set local-preference 200"}, []string{"set extcommunity", "no extcommunity-set opaque kubendt-color-10"}},
+		"an import policy out":           {types.ActionEntry{Type: "bgp_remove_import_policy", Neighbor: "10.95.0.2"}, []string{"no route-policy kubendt-10-95-0-2-in"}, []string{"no extcommunity-set opaque kubendt-color-10"}},
+		"a neighbour out":                {types.ActionEntry{Type: "bgp_remove_neighbor", Neighbor: "10.95.0.3"}, []string{"no route-policy kubendt-10-95-0-3-in"}, []string{"no extcommunity-set opaque kubendt-color-10"}},
+		"BGP stopped, every set with it": {types.ActionEntry{Type: "bgp_remove_router"}, []string{"no extcommunity-set opaque kubendt-color-10", "no extcommunity-set opaque kubendt-color-20", "no route-policy kubendt-10-95-0-2-in"}, nil},
+	} {
+		got := fromNode(t, cfg, c.a)
+		for _, w := range c.with {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: no %q in %q", name, w, got)
+			}
+		}
+		for _, w := range c.none {
+			if strings.Contains(got, w) {
+				t.Errorf("%s: %q in %q", name, w, got)
+			}
+		}
+	}
+	// The last policy that names a set takes it along.
+	one := parseXRDConfig("router bgp 65001\n neighbor 10.95.0.2\n  remote-as 65001\n  address-family ipv4 unicast\n   route-policy kubendt-10-95-0-2-in in\n  !\n !\n!\nextcommunity-set opaque kubendt-color-10\n  10\nend-set\n!\n" +
+		"route-policy kubendt-10-95-0-2-in\n  set extcommunity color kubendt-color-10\n  pass\nend-policy\n!\n")
+	if got := fromNode(t, one, types.ActionEntry{Type: "bgp_remove_import_policy", Neighbor: "10.95.0.2"}); !strings.Contains(got, "no extcommunity-set opaque kubendt-color-10") {
+		t.Errorf("the last policy of a colour out: %q", got)
+	}
+}
+
+func ptrInt(n int) *int { return &n }
