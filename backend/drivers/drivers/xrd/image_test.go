@@ -45,12 +45,16 @@ func TestXRdKnowsTheImageItsFolderBuilds(t *testing.T) {
 }
 
 // The entrypoint gives the router the interfaces the driver lets a link end
-// be named, each under the name the driver then configures.
+// be named, each under the name the driver then configures, and each read
+// through a pair of its own so the kernel sends its frames on whole.
 func TestXRdImageNamesInterfacesAsTheDriver(t *testing.T) {
 	entrypoint := imageFile(t, "entrypoint.sh")
 	for _, want := range []string{
 		"/sys/class/net/" + xrdLinkPrefix + "*",
-		"linux:$e,xr_name=Gi0/0/0/$n,chksum",
+		"linux:xr-$n,xr_name=Gi0/0/0/$n,chksum",
+		`ip link add "xk-$n" type veth peer name "xr-$n"`,
+		`ip link set dev "$d" master "xb-$n"`,
+		`OFFLOADS="tso off gso off gro off tx off rx off sg off"`,
 		"interface " + xrdRouterPrefix + "$n",
 		`export XR_INTERFACES="$xr"`,
 		"linux:eth0,xr_name=Mg0/RP0/CPU0/0,chksum",

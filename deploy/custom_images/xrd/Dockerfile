@@ -22,8 +22,8 @@ RUN echo "${GNMIC_SHA256}  /tmp/gnmic.tar.gz" | sha256sum -c - && tar -xzf /tmp/
 FROM ${BASE}
 
 # The revision of what this folder adds. The image's tag is the XRd version
-# and this one, 24.4.2-2, and the driver knows exactly that image.
-LABEL org.kubendt.revision="2"
+# and this one, 24.4.2-3, and the driver knows exactly that image.
+LABEL org.kubendt.revision="3"
 
 COPY --from=gnmic /usr/local/bin/gnmic /usr/local/bin/gnmic
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/kubendt-entrypoint

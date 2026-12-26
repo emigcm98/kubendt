@@ -63,7 +63,7 @@ func (XRDRouterDriver) GuestDataplane() bool { return true }
 // hand out, see deploy/custom_images/xrd. Its tag is the XRd release and
 // the revision of what that folder adds.
 func (XRDRouterDriver) KnownImages() []string {
-	return []string{"localhost/xrd-router:24.4.2-2"}
+	return []string{"localhost/xrd-router:24.4.2-3"}
 }
 
 // Console: the pod's terminal is the router's own console line, with its
