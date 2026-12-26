@@ -2,7 +2,7 @@
 
 Cisco's XRd control plane, IOS XR in a container, as a KubeNDT router node: a vendor router with IOS XR's own configuration next to the open ones. XRd forwards for itself and reads nothing from the pod, so the image this folder builds adds what a pod needs and nothing else: an entrypoint that hands the pod's interfaces to the router and gives it a login, a gNMI client the platform configures it through, a way into its CLI and a readiness check.
 
-> Last reviewed: 25 Dec 2026
+> Last reviewed: 26 Dec 2026
 
 ## What the image is
 
@@ -97,6 +97,7 @@ The pod's `eth0` goes to the router as `MgmtEth0/RP0/CPU0/0`, with the pod's add
 - **gNMI** is on at port 57400, without TLS: `gnmic -a <pod address>:57400 --insecure -u kubendt -p kubendt capabilities`.
 - A default route the lab sets takes the place of the cluster's, as on any node, and the router is then reached from its own worker's pods alone.
 - It is no way out for the lab: XRd has no NAT and forwards nothing through its management interface.
+- A program run on the router's Linux side (`ip netns exec global-vrf ...` in the pod) speaks from the address of `Loopback0` once it has one, as IOS XR sets it up: it reaches the lab, and of the cluster only the pods of its own worker. The router's own traffic, a `ping` from its CLI for one, leaves from the interface it goes out by.
 - The pod's kernel keeps no address, so the pod's shell reaches nothing. `kubectl exec` is not affected.
 
 ## Logins and consoles
@@ -129,10 +130,13 @@ From the pod's shell, `/pkg/bin/xr_cli "show ipv4 interface brief"` runs one com
 | `StaticLabelCapable` | An entry is a cross-connect of `mpls static`, by the link its gateway is on, and every link is named there with the first one. A label inside the block segment routing keeps, or inside the router's own (15000 to 15999), is refused: the router takes it and installs nothing. A static route takes no label |
 | `LDPCapable` | `mpls ldp` with its `router-id`, the same address as its transport address, labels for host routes alone as on FRR and VyOS, and an `interface` line per link |
 | `SegmentRoutingCapable` | `segment-routing global-block`, `segment-routing mpls` under the process's IPv4 family and `prefix-sid index` on the interface that holds the address. An index with no switch, one past the block, and one for an interface outside IS-IS are refused |
+| `TrafficEngineeringCapable` | `mpls traffic-eng` under the process's IPv4 family, at the level the process runs, with the router's id. A link's second metric is `segment-routing traffic-eng interface X metric N` |
+| `PCECapable` | `pce address ipv4` and `distribute link-state` under the process, so the router computes from its own IS-IS |
+| `SRPolicyCapable` | `segment-routing traffic-eng pcc` with its source address and its PCE, one at a time, and a policy `kubendt-<colour>-<far edge>` whose path is `dynamic pcep` with `metric type igp` or `te` |
 
-An address, a default route and the resolver depend on what the router already holds, so the driver reads its running configuration before it writes them. So does every BGP action, since each line of the router's BGP starts with its AS, and the IS-IS ones the router keeps as one line where the catalogue has two: a metric, which it holds per family, and a redistribution or a default route, which name their levels on one line. So do a label entry, which names the link its gateway is on, and segment routing's actions, whose index goes on the interface that holds the address. A static IPv6 neighbour is declined, this image has none, and so are watching a neighbour with BFD and a label on a static route.
+An address, a default route and the resolver depend on what the router already holds, so the driver reads its running configuration before it writes them. So does every BGP action, since each line of the router's BGP starts with its AS, and the IS-IS ones the router keeps as one line where the catalogue has two: a metric, which it holds per family, and a redistribution or a default route, which name their levels on one line. So do a label entry, which names the link its gateway is on, and segment routing's actions, whose index goes on the interface that holds the address. Telling the links, the PCE and an edge's PCE read it too, for the level the process runs and the PCE already held. A static IPv6 neighbour is declined, this image has none, and so are watching a neighbour with BFD and a label on a static route.
 
-The inspections read `show interfaces`, `show route ipv4` and `ipv6`, `show arp` and `show ipv6 neighbors`, `show isis neighbors`, `show bgp ipv4` and `ipv6 unicast` with their `summary`, `show mpls forwarding` with `show mpls label table` for who gave each label, `show mpls ldp neighbor`, `discovery`, `bindings` and `forwarding`, and `show isis database verbose` for the routers that run segment routing, and give the rows with the node's interface names.
+The inspections read `show interfaces`, `show route ipv4` and `ipv6`, `show arp` and `show ipv6 neighbors`, `show isis neighbors`, `show bgp ipv4` and `ipv6 unicast` with their `summary`, `show mpls forwarding` with `show mpls label table` for who gave each label, `show mpls ldp neighbor`, `discovery`, `bindings` and `forwarding`, `show isis database verbose` for the routers that run segment routing, `show pce ipv4 peer` and `show pce lsp detail` on a PCE, and `show segment-routing traffic-eng pcc ipv4 peer` and `policy` on an edge, and give the rows with the node's interface names.
 
 ## Troubleshooting
 

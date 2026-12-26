@@ -543,7 +543,7 @@ func (XRDRouterDriver) ReadsNode(a types.ActionEntry) bool {
 		// Only to be refused, see xrdRefusal.
 		return len(a.Labels) > 0
 	}
-	if xrdMPLSReads(a) || xrdSRReads(a) {
+	if xrdMPLSReads(a) || xrdSRReads(a) || xrdTEReads(a) || xrdPCEReads(a) || xrdSRTEReads(a) {
 		return true
 	}
 	// Every line of BGP starts with the AS the router runs in.
@@ -616,6 +616,12 @@ func xrdFromConfig(cfg xrdConfig, a types.ActionEntry) ([][]string, error) {
 		return xrdMPLSFromConfig(cfg, a)
 	case xrdSRReads(a):
 		return xrdSRFromConfig(cfg, a)
+	case xrdTEReads(a):
+		return xrdTEFromConfig(cfg, a)
+	case xrdPCEReads(a):
+		return xrdPCEFromConfig(cfg, a)
+	case xrdSRTEReads(a):
+		return xrdSRTEFromConfig(cfg, a)
 	case strings.HasPrefix(a.Type, "isis_"):
 		return xrdISISFromConfig(cfg, a)
 	case strings.HasPrefix(a.Type, "bgp_"):

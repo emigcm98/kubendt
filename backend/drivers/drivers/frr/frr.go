@@ -50,6 +50,9 @@ var _ capabilities.LDPCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.LDPInspector = (*FRRRouterDriver)(nil)
 var _ capabilities.SegmentRoutingCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.SegmentRoutingInspector = (*FRRRouterDriver)(nil)
+var _ capabilities.TrafficEngineeringCapable = (*FRRRouterDriver)(nil)
+var _ capabilities.SRPolicyCapable = (*FRRRouterDriver)(nil)
+var _ capabilities.SRPolicyInspector = (*FRRRouterDriver)(nil)
 var _ capabilities.GREInspector = (*FRRRouterDriver)(nil)
 var _ capabilities.VXLANCapable = (*FRRRouterDriver)(nil)
 var _ capabilities.VXLANInspector = (*FRRRouterDriver)(nil)
@@ -103,7 +106,11 @@ func (FRRRouterDriver) ReadinessProbeCommands() drivers_meta.ReadinessProbeSpec 
 
 // Daemons are the daemons behind the driver's capabilities, enabled by the
 // default startup command; an FRR image enables none out of the box.
-var Daemons = []string{"ospfd", "ospf6d", "ripd", "ripngd", "bgpd", "isisd", "bfdd", "vrrpd", "pimd", "ldpd"}
+var Daemons = []string{"ospfd", "ospf6d", "ripd", "ripngd", "bgpd", "isisd", "bfdd", "vrrpd", "pimd", "ldpd", "pathd"}
+
+// pathd speaks to a PCE through a module it loads only when told as it
+// starts.
+const frrPathdModule = `s/^pathd_options="\(.*\)"/pathd_options="\1 -M pathd_pcep"/`
 
 // StartupCommands prepares a stock FRR image: the daemons the capabilities
 // need, the two config files the image ships without, then the image's own
@@ -113,6 +120,7 @@ func (FRRRouterDriver) StartupCommands() []string {
 	for _, d := range Daemons {
 		sed = append(sed, "s/^"+d+"=no/"+d+"=yes/")
 	}
+	sed = append(sed, frrPathdModule)
 	return []string{"sh", "-c",
 		"sed -i '" + strings.Join(sed, "; ") + "' /etc/frr/daemons && " +
 			"touch /etc/frr/frr.conf /etc/frr/vtysh.conf && chown frr:frr /etc/frr/frr.conf /etc/frr/vtysh.conf && " +
@@ -134,8 +142,10 @@ func frrDaemonFor(capability string, a types.ActionEntry) string {
 		return "ospf6d"
 	case "BGPCapable":
 		return "bgpd"
-	case "ISISCapable", "SegmentRoutingCapable":
+	case "ISISCapable", "SegmentRoutingCapable", "TrafficEngineeringCapable":
 		return "isisd"
+	case "SRPolicyCapable":
+		return "pathd"
 	case "VRRPCapable":
 		return "vrrpd"
 	case "PIMCapable":
@@ -172,11 +182,13 @@ func (FRRRouterDriver) CapabilityPrecondition(capability string, a types.ActionE
 		hint = "; a node deployed before KubeNDT had PIM has to be deployed again"
 	case "ldpd":
 		hint = "; a node deployed before KubeNDT had LDP has to be deployed again"
+	case "pathd":
+		hint = "; a node deployed before KubeNDT had paths from a PCE has to be deployed again"
 	}
 	failure := daemon + " is not running: enable it in /etc/frr/daemons before FRR starts (" + daemon + "=yes)" + hint
-	// LDP and segment routing need their daemon and MPLS in the kernel: the
-	// command says which.
-	if daemon == "ldpd" || capability == "SegmentRoutingCapable" {
+	// LDP, segment routing and a PCE's paths need their daemon and MPLS in
+	// the kernel: the command says which.
+	if daemon == "ldpd" || daemon == "pathd" || capability == "SegmentRoutingCapable" {
 		return []string{"sh", "-c", "test -S /var/run/frr/" + daemon + `.vty || { echo "` + failure + `"; exit 1; }; ` + frrMPLSCheck}, "", true
 	}
 	return []string{"test", "-S", "/var/run/frr/" + daemon + ".vty"}, failure, true
@@ -509,6 +521,96 @@ func (FRRRouterDriver) ISISRemoveNodeIndex(prefix string) [][]string {
 
 func (d FRRRouterDriver) SRNodes(namespace, pod string) (capabilities.Rows, error) {
 	return capabilities.FRRSRNodes(d, namespace, pod)
+}
+
+// ─── TrafficEngineeringCapable ───────────────────────────────────────────────
+// isisd tells a link only when the interface has link parameters, an empty
+// block being enough, so every interface in IS-IS gets one with the switch,
+// and one that joins later with it, see ISISAddInterface. The second metric
+// is a line of that block.
+
+func frrLinkParams(iface string, lines ...string) string {
+	cmd := "vtysh -c 'configure terminal' -c 'interface " + iface + "' -c 'link-params'"
+	for _, l := range lines {
+		cmd += " -c '" + l + "'"
+	}
+	return cmd + " -c 'exit-link-params'"
+}
+
+// frrISISIfaces lists, on the node, the interfaces that are in IS-IS.
+const frrISISIfaces = `vtysh -c 'show running-config' | awk '$1 == "interface" { i = $2 } / router isis / && i != "lo" { print i }' | sort -u`
+
+func (FRRRouterDriver) ISISSetTrafficEngineering(routerID string) [][]string {
+	return append(frrISIS("mpls-te on", "mpls-te router-address "+routerID, "mpls-te export"),
+		[]string{"sh", "-c", "for i in $(" + frrISISIfaces + `); do vtysh -c 'configure terminal' -c "interface $i" -c 'link-params' -c 'exit-link-params'; done`})
+}
+
+// The links' blocks go with the switch, and their second metrics in them.
+func (FRRRouterDriver) ISISRemoveTrafficEngineering() [][]string {
+	return [][]string{{"sh", "-c",
+		frrHasISISLine(" mpls-te on") + " || exit 0; " +
+			"for i in $(" + frrISISIfaces + `); do vtysh -c 'configure terminal' -c "interface $i" -c 'no link-params'; done; ` +
+			"vtysh -c 'configure terminal' -c 'router isis " + frrISISTag + "' -c 'no mpls-te on'"}}
+}
+
+func (FRRRouterDriver) TESetLinkMetric(iface string, metric int) [][]string {
+	return [][]string{{"sh", "-c", frrLinkParams(iface, "metric "+strconv.Itoa(metric))}}
+}
+
+func (FRRRouterDriver) TERemoveLinkMetric(iface string) [][]string {
+	return [][]string{{"sh", "-c", frrLinkParams(iface, "no metric")}}
+}
+
+// ─── SRPolicyCapable ─────────────────────────────────────────────────────────
+// pathd is the PCE's client. It installs a policy's path only under a label
+// that stands for it, which the catalogue has no word for: the driver gives
+// each policy the first free one from a million up, far from the blocks
+// IS-IS keeps, and a policy keeps the one it has.
+
+const (
+	frrSRTE      = "vtysh -c 'configure terminal' -c 'segment-routing' -c 'traffic-eng'"
+	frrPCEName   = "kubendt"
+	frrBindFirst = 1000000
+)
+
+func (FRRRouterDriver) SRTESetPCE(pce, local string) [][]string {
+	return [][]string{
+		{"sh", "-c", frrMPLSOn},
+		{"sh", "-c", frrSRTE + " -c 'mpls-te on' -c 'mpls-te import isis' -c 'pcep' -c 'pce " + frrPCEName + "' -c 'address ip " + pce + "' -c 'source-address ip " + local + "' -c 'exit' -c 'pcc' -c 'peer " + frrPCEName + " precedence 10'"},
+	}
+}
+
+func (FRRRouterDriver) SRTERemovePCE() [][]string {
+	return [][]string{{"sh", "-c", frrSRTE + " -c 'no pcep'"}}
+}
+
+func frrPolicy(color int, endpoint string) string {
+	return "policy color " + strconv.Itoa(color) + " endpoint " + endpoint
+}
+
+func (FRRRouterDriver) SRTEAddPolicy(p capabilities.SRPolicy) [][]string {
+	policy := frrPolicy(p.Color, p.Endpoint)
+	return [][]string{
+		{"sh", "-c", frrMPLSOn},
+		{"sh", "-c",
+			"cfg=$(vtysh -c 'show running-config'); " +
+				`b=$(printf '%s\n' "$cfg" | awk -v p='  ` + policy + `' '$0 == p { on = 1; next } on && $0 == "  exit" { on = 0 } on && $1 == "binding-sid" { print $2 }'); ` +
+				`if [ -z "$b" ]; then b=` + strconv.Itoa(frrBindFirst) + `; while printf '%s\n' "$cfg" | grep -q "^ *binding-sid $b\$"; do b=$((b + 1)); done; fi; ` +
+				frrSRTE + " -c '" + policy + "' -c 'name " + p.Name() + `' -c "binding-sid $b" -c 'candidate-path preference 100 name dynamic dynamic' ` +
+				"-c 'no metric igp' -c 'no metric te' -c 'metric " + p.Minimize + " 1'"},
+	}
+}
+
+func (FRRRouterDriver) SRTERemovePolicy(color int, endpoint string) [][]string {
+	return [][]string{{"sh", "-c", frrSRTE + " -c 'no " + frrPolicy(color, endpoint) + "'"}}
+}
+
+func (d FRRRouterDriver) SRTEPCE(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRSRTEPCE(d, namespace, pod)
+}
+
+func (d FRRRouterDriver) SRTEPolicies(namespace, pod string) (capabilities.Rows, error) {
+	return capabilities.FRRSRTEPolicies(d, namespace, pod)
 }
 
 // staticd moves a blackhole sent again with another distance, and refuses
@@ -1281,7 +1383,7 @@ func (FRRRouterDriver) ISISAddInterface(iface, level string, v4, v6 bool) [][]st
 	} else {
 		lines = append(lines, "isis circuit-type "+frrISISLevel(level))
 	}
-	return frrISISIface(iface, lines...)
+	return append(frrISISIface(iface, lines...), []string{"sh", "-c", frrHasISISLine(" mpls-te on") + " || exit 0; " + frrLinkParams(iface)})
 }
 
 // Only when the interface is in IS-IS, since the parameter lines fail on

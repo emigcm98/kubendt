@@ -174,6 +174,10 @@ var (
 	FirstLabel     = Param{Name: "first_label", Kind: KindNumber, Required: false}
 	LastLabel      = Param{Name: "last_label", Kind: KindNumber, Required: false}
 	Index          = Param{Name: "index", Kind: KindNumber, Required: true}
+	PCE            = Param{Name: "pce", Kind: KindIP, Required: true}
+	Color          = Param{Name: "color", Kind: KindNumber, Required: true}
+	Minimize       = Param{Name: "minimize", Kind: KindText, Required: false}
+	FarEdge        = Param{Name: "endpoint", Kind: KindIP, Required: true}
 )
 
 // ProtectedInterface is the pod's cluster interface. An action on it would
