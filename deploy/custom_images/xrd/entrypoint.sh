@@ -10,6 +10,48 @@
 
 links() { ls -d /sys/class/net/Gi0-0-0-* 2>/dev/null; }
 
+# A host uplink is a macvlan on the worker's NIC.
+is_uplink() { ip -d link show "$1" 2>/dev/null | grep -q ' macvlan '; }
+
+# The router reads raw frames, and a pod's kernel leaves on its veth what a
+# NIC would do: the TCP and UDP checksums, and segments merged into one
+# frame. Cisco's chksum flag finishes a checksum of plain IP alone, not one
+# under a label, and splits nothing. So the router reads each link through
+# a veth pair behind a bridge, with the offloads off: the kernel sends a
+# frame on whole, which is how it leaves a pod for another worker.
+#   Gi0-0-0-N (the pod's) and xk-N in the bridge xb-N, xr-N the router's.
+OFFLOADS="tso off gso off gro off tx off rx off sg off"
+wrap() {
+  e=$1
+  n=$2
+  mac=$(cat "/sys/class/net/$e/address")
+  ip link add "xk-$n" type veth peer name "xr-$n"
+  ip link add "xb-$n" type bridge
+  # A bridge keeps a frame for the MAC of one of its ports, and the router
+  # answers on the link's: the pod's interface takes another.
+  ip link set dev "$e" address "02:$(od -An -tx1 -N5 /dev/urandom | tr -s ' ' ':' | sed 's/^://;s/:$//')"
+  ip link set dev "xr-$n" address "$mac"
+  for d in "$e" "xk-$n" "xr-$n" "xb-$n"; do
+    ethtool -K "$d" $OFFLOADS >/dev/null 2>&1
+    sysctl -q -w "net.ipv6.conf.$d.disable_ipv6=1" 2>/dev/null
+  done
+  ip link set dev "xk-$n" mtu 65535
+  ip link set dev "xr-$n" mtu 65535
+  # A wire and no more: nothing learned or snooped, the frames of the
+  # link's own protocols let through, no packet filter of the worker's.
+  b=/sys/class/net/xb-$n/bridge
+  echo 0 >"$b/multicast_snooping"
+  echo 65528 >"$b/group_fwd_mask"
+  for f in nf_call_iptables nf_call_ip6tables nf_call_arptables; do
+    [ -e "$b/$f" ] && echo 0 >"$b/$f"
+  done
+  for d in "$e" "xk-$n"; do
+    ip link set dev "$d" master "xb-$n"
+    echo 0 >"/sys/class/net/$d/brport/learning"
+  done
+  for d in "xb-$n" "xk-$n" "xr-$n" "$e"; do ip link set dev "$d" up; done
+}
+
 kernel_addrs() { ip -o addr show dev "$1" scope global | awk '{print $4}'; }
 
 # The lines that give a router interface these addresses, the first IPv4 one
@@ -114,15 +156,11 @@ xr=
 for d in $(links); do
   e=${d##*/}
   n=${e##*-}
-  kept="$kept $e:$(cat "$d/mtu")"
-  # chksum: the router finishes the checksums a pod's veth leaves undone,
-  # without which TCP does not cross it.
-  xr="$xr${xr:+;}linux:$e,xr_name=Gi0/0/0/$n,chksum"
   {
     echo "interface GigabitEthernet0/0/0/$n"
     # The router's MTU counts the Ethernet header, 14 bytes, and a link's does
     # not. A host uplink keeps the host network's, the router's own default.
-    if [ -n "$KUBENDT_LINK_MTU" ] && ! ip -d link show "$e" | grep -q ' macvlan '; then
+    if [ -n "$KUBENDT_LINK_MTU" ] && ! is_uplink "$e"; then
       echo " mtu $((KUBENDT_LINK_MTU + 14))"
     fi
     # shellcheck disable=SC2046
@@ -132,10 +170,20 @@ for d in $(links); do
     echo "!"
   } >>$cfg
   ip addr flush dev "$e" scope global
+  # A host uplink goes to the router as it is: a macvlan takes only the
+  # frames for its own MAC, and the router raises its MTU as it takes it.
+  if is_uplink "$e"; then
+    kept="$kept $e:$(cat "$d/mtu")"
+    xr="$xr${xr:+;}linux:$e,xr_name=Gi0/0/0/$n,chksum"
+  else
+    wrap "$e" "$n"
+    xr="$xr${xr:+;}linux:xr-$n,xr_name=Gi0/0/0/$n,chksum"
+  fi
 done
 
-# The router raises the pod's interfaces to 9000 as it takes each. The
-# platform set their MTU and reads it back, so each returns to its own.
+# The router raises to 9000 the interfaces it takes itself, the pod's own
+# and a host uplink. The platform set their MTU and reads it back, so each
+# returns to its own.
 (
   # init hangs up the pod's terminal as it takes it, which would end this.
   trap '' HUP

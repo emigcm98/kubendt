@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the XRd node image under the tag the driver names: the XRd version
-# the Dockerfile takes and the revision it carries, localhost/xrd-router:24.4.2-1.
+# the Dockerfile takes and the revision it carries, localhost/xrd-router:24.4.2-3.
 #
 #   ./build.sh                       # on Cisco's image loaded as localhost/xrd-control-plane:<version>
 #   BASE=some/name:tag ./build.sh    # on Cisco's image under another name
