@@ -60,7 +60,10 @@ type BGPPolicy struct {
 	Prepend         []int
 	Permit          []string
 	Deny            []string
-	V6              bool
+	// Color sends what an import policy permits into the path of that
+	// colour to the route's next hop, see SRPolicyCapable. 0 for none.
+	Color int
+	V6    bool
 }
 
 // RouteMap is the route-map that holds the policy on the node. Its prefix
@@ -181,10 +184,21 @@ func bgpTimers(a types.ActionEntry) error {
 }
 
 func bgpPolicy(a types.ActionEntry, export bool) (BGPPolicy, error) {
-	if a.LocalPreference == nil && a.MED == nil && len(a.Prepend) == 0 && len(a.Permit)+len(a.Deny) == 0 {
-		return BGPPolicy{}, fmt.Errorf("%s: needs one of local_preference, med, prepend, permit, deny", a.Type)
+	if a.LocalPreference == nil && a.MED == nil && len(a.Prepend) == 0 && len(a.Permit)+len(a.Deny) == 0 && a.Color == 0 {
+		return BGPPolicy{}, fmt.Errorf("%s: needs one of local_preference, med, prepend, permit, deny, color", a.Type)
 	}
 	v6 := IsIPv6(a.Neighbor)
+	// A colour goes on what the router learns, and a path ends at an IPv4
+	// address.
+	switch {
+	case a.Color == 0:
+	case export:
+		return BGPPolicy{}, fmt.Errorf("%s: color goes on what the router learns, with bgp_set_import_policy", a.Type)
+	case v6:
+		return BGPPolicy{}, fmt.Errorf("%s: color goes with an IPv4 neighbor, a path ends at an IPv4 address", a.Type)
+	case a.Color < 1 || a.Color > MaxColor:
+		return BGPPolicy{}, fmt.Errorf("%s: color is between 1 and %d, got %d", a.Type, MaxColor, a.Color)
+	}
 	if n := len(a.Permit) + len(a.Deny); n > maxBGPPrefixes {
 		return BGPPolicy{}, fmt.Errorf("%s: permit and deny take up to %d prefixes together, got %d", a.Type, maxBGPPrefixes, n)
 	}
@@ -206,7 +220,7 @@ func bgpPolicy(a types.ActionEntry, export bool) (BGPPolicy, error) {
 			return BGPPolicy{}, err
 		}
 	}
-	return BGPPolicy{Neighbor: a.Neighbor, Export: export, LocalPreference: a.LocalPreference, MED: a.MED, Prepend: a.Prepend, Permit: a.Permit, Deny: a.Deny, V6: v6}, nil
+	return BGPPolicy{Neighbor: a.Neighbor, Export: export, LocalPreference: a.LocalPreference, MED: a.MED, Prepend: a.Prepend, Permit: a.Permit, Deny: a.Deny, Color: a.Color, V6: v6}, nil
 }
 
 // An aggregate is a network, not an address inside one.
@@ -235,6 +249,11 @@ func init() {
 			p, err := bgpPolicy(a, export)
 			if err != nil {
 				return nil, err
+			}
+			if p.Color != 0 {
+				if _, ok := actions.As[SRPolicyCapable](c, "SRPolicyCapable"); !ok {
+					return nil, fmt.Errorf("%s: color sends routes into a path from a PCE, which this node has none of", a.Type)
+				}
 			}
 			return c.BGPSetPolicy(p), nil
 		}
@@ -277,7 +296,7 @@ func init() {
 			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) {
 				return c.BGPRemoveNeighbor(a.Neighbor), nil
 			}},
-		actions.Action[BGPCapable]{Type: "bgp_set_import_policy", Label: "Set import policy", Params: policyParams, State: "bgp_import_policy", Key: keyNeighbor, Run: setPolicy(false)},
+		actions.Action[BGPCapable]{Type: "bgp_set_import_policy", Label: "Set import policy", Params: append(append([]actions.Param{}, policyParams...), actions.Color.Optional()), State: "bgp_import_policy", Key: keyNeighbor, Run: setPolicy(false)},
 		actions.Action[BGPCapable]{Type: "bgp_remove_import_policy", Label: "Remove import policy", Params: actions.P(actions.Neighbor), State: "bgp_import_policy", Key: keyNeighbor, Clears: true, Run: removePolicy(false)},
 		actions.Action[BGPCapable]{Type: "bgp_set_export_policy", Label: "Set export policy", Params: policyParams, State: "bgp_export_policy", Key: keyNeighbor, Run: setPolicy(true)},
 		actions.Action[BGPCapable]{Type: "bgp_remove_export_policy", Label: "Remove export policy", Params: actions.P(actions.Neighbor), State: "bgp_export_policy", Key: keyNeighbor, Clears: true, Run: removePolicy(true)},

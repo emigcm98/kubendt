@@ -484,7 +484,7 @@ func TestFRRBGP(t *testing.T) {
 		{"no timers", d.BGPRemoveTimers(), bgp("no timers bgp")},
 		{"import policy, preference alone", d.BGPSetPolicy(capabilities.BGPPolicy{Neighbor: "10.0.0.2", LocalPreference: ptr.To(200)}), [][]string{append(append([]string{}, conf...),
 			"-c", "router bgp", "-c", "address-family ipv4 unicast", "-c", "neighbor 10.0.0.2 activate",
-			"-c", "route-map kubendt-10-0-0-2-in permit 10", "-c", "no match ip address prefix-list", "-c", "no set as-path prepend", "-c", "set local-preference 200", "-c", "no set metric",
+			"-c", "route-map kubendt-10-0-0-2-in permit 10", "-c", "no match ip address prefix-list", "-c", "no set as-path prepend", "-c", "set local-preference 200", "-c", "no set metric", "-c", "no set sr-te color",
 			"-c", "router bgp", "-c", "address-family ipv4 unicast", "-c", "neighbor 10.0.0.2 route-map kubendt-10-0-0-2-in in", "-c", "no ip prefix-list kubendt-10-0-0-2-in")}},
 		{"export policy v6, prepend and a med of 0", d.BGPSetPolicy(capabilities.BGPPolicy{Neighbor: "fd00::2", Export: true, MED: ptr.To(0), Prepend: []int{65001, 65001}, V6: true}), [][]string{append(append([]string{}, conf...),
 			"-c", "router bgp", "-c", "address-family ipv6 unicast", "-c", "neighbor fd00::2 activate",
@@ -507,7 +507,7 @@ func TestFRRBGP(t *testing.T) {
 			"-c", "router bgp", "-c", "address-family ipv4 unicast", "-c", "neighbor 10.0.0.2 activate",
 			"-c", "no ip prefix-list kubendt-10-0-0-2-in", "-c", "ip prefix-list kubendt-10-0-0-2-in seq 5 deny 10.9.0.0/16 le 32", "-c", "ip prefix-list kubendt-10-0-0-2-in seq 10 deny 0.0.0.0/0",
 			"-c", "ip prefix-list kubendt-10-0-0-2-in seq 15 permit 0.0.0.0/0 le 32",
-			"-c", "route-map kubendt-10-0-0-2-in permit 10", "-c", "match ip address prefix-list kubendt-10-0-0-2-in", "-c", "no set as-path prepend", "-c", "no set local-preference", "-c", "no set metric",
+			"-c", "route-map kubendt-10-0-0-2-in permit 10", "-c", "match ip address prefix-list kubendt-10-0-0-2-in", "-c", "no set as-path prepend", "-c", "no set local-preference", "-c", "no set metric", "-c", "no set sr-te color",
 			"-c", "router bgp", "-c", "address-family ipv4 unicast", "-c", "neighbor 10.0.0.2 route-map kubendt-10-0-0-2-in in")}},
 		{"export filter v6: only what is permitted, less what is denied", d.BGPSetPolicy(capabilities.BGPPolicy{Neighbor: "fd00::2", Export: true, Permit: []string{"fd00:1::/32"}, Deny: []string{"fd00:1:9::/48"}, MED: ptr.To(5), V6: true}), [][]string{append(append([]string{}, conf...),
 			"-c", "router bgp", "-c", "address-family ipv6 unicast", "-c", "neighbor fd00::2 activate",
@@ -1013,5 +1013,21 @@ func TestFRRPathsFromAPCE(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(d.StartupCommands(), " "), "pathd=yes") || !strings.Contains(strings.Join(d.StartupCommands(), " "), `-M pathd_pcep`) {
 		t.Errorf("pathd starts with its PCEP module: %v", d.StartupCommands())
+	}
+}
+
+// A colour is one more thing an import policy sets: FRR resolves what it
+// permits through the policy of that colour to the route's next hop.
+func TestFRRColourOnWhatBGPLearns(t *testing.T) {
+	var d FRRRouterDriver
+	with := strings.Join(d.BGPSetPolicy(capabilities.BGPPolicy{Neighbor: "10.0.0.4", Color: 10})[0], " ")
+	if !strings.Contains(with, "route-map kubendt-10-0-0-4-in permit 10") || !strings.Contains(with, "-c set sr-te color 10 -c router bgp") {
+		t.Errorf("a colour: %s", with)
+	}
+	if out := strings.Join(d.BGPSetPolicy(capabilities.BGPPolicy{Neighbor: "10.0.0.4", Export: true, MED: ptr.To(5)})[0], " "); strings.Contains(out, "sr-te") {
+		t.Errorf("an export policy has no colour to clear: %s", out)
+	}
+	if v6 := strings.Join(d.BGPSetPolicy(capabilities.BGPPolicy{Neighbor: "fd00::2", MED: ptr.To(5), V6: true})[0], " "); strings.Contains(v6, "sr-te") {
+		t.Errorf("nor an IPv6 one: %s", v6)
 	}
 }

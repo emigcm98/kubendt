@@ -1262,6 +1262,12 @@ func (FRRRouterDriver) BGPSetPolicy(p capabilities.BGPPolicy) [][]string {
 	} else {
 		argv = append(argv, "-c", "no set metric")
 	}
+	// What it permits goes into the path of this colour to its next hop.
+	if p.Color != 0 {
+		argv = append(argv, "-c", fmt.Sprintf("set sr-te color %d", p.Color))
+	} else if !p.Export && !p.V6 {
+		argv = append(argv, "-c", "no set sr-te color")
+	}
 	argv = append(argv, "-c", "router bgp", "-c", frrFamily(p.V6), "-c", fmt.Sprintf("neighbor %s route-map %s %s", p.Neighbor, name, frrDirection(p.Export)))
 	if len(rules) == 0 {
 		argv = append(argv, "-c", "no "+list)
