@@ -1,0 +1,30 @@
+SR-TE policy database
+---------------------
+
+Color: 10, End-point: 10.95.0.2
+  Name: srte_c_10_ep_10.95.0.2
+  Status:
+    Admin: up  Operational: up for 00:00:22 (since Dec 25 23:42:56.489)
+  Candidate-paths:
+    Preference: 100 (configuration) (active)
+      Name: kubendt-10-10.95.0.2
+      Requested BSID: dynamic
+      PCC info:
+        Symbolic name: cfg_kubendt-10-10.95.0.2_discr_100
+        PLSP-ID: 1
+      Constraints:
+        Protection Type: protected-preferred
+        Maximum SID Depth: 10
+      Dynamic (pce 10.95.0.12) (valid)
+        Metric Type: TE,   Path Accumulated Metric: 30
+          SID[0]: 16001 [Prefix-SID, 10.95.0.1]
+          SID[1]: 16002 [Prefix-SID, 10.95.0.2]
+  Attributes:
+    Binding SID: 24007
+    Forward Class: Not Configured
+    Steering labeled-services disabled: no
+    Steering BGP disabled: no
+    IPv6 caps enable: yes
+    Invalidation drop enabled: no
+    Max Install Standby Candidate Paths: 0
+    Path Type: SRMPLSv4

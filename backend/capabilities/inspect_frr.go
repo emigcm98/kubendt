@@ -890,6 +890,108 @@ func parseFRRSRNodes(data []byte) (Rows, error) {
 	return rows, nil
 }
 
+// FRRSRTEPCE is pathd's session with each PCE it was given.
+func FRRSRTEPCE(r VtyshRunner, namespace, pod string) (Rows, error) {
+	out, err := r.Vtysh(namespace, pod, "show sr-te pcep session json")
+	if err != nil {
+		return nil, err
+	}
+	return parseFRRSRTEPCE(out)
+}
+
+func parseFRRSRTEPCE(data []byte) (Rows, error) {
+	var reply struct {
+		Sessions []struct {
+			Address string `json:"pceAddress"`
+			Status  string `json:"sessionStatus"`
+		} `json:"pcepSessions"`
+	}
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return nil, nil
+	}
+	if err := json.Unmarshal(data, &reply); err != nil {
+		return nil, err
+	}
+	rows := Rows{}
+	for _, s := range reply.Sessions {
+		rows = append(rows, map[string]string{"pce": s.Address, "state": strings.ToLower(s.Status)})
+	}
+	return rows, nil
+}
+
+// FRRSRTEPolicies is pathd's policies. It shows no label of a path: they
+// are in zebra's table under the policy's binding label, and what the path
+// keeps least is in the configuration alone.
+func FRRSRTEPolicies(r VtyshRunner, namespace, pod string) (Rows, error) {
+	shown, err := r.Vtysh(namespace, pod, "show sr-te policy detail")
+	if err != nil {
+		return nil, err
+	}
+	table, err := r.Vtysh(namespace, pod, "show mpls table json")
+	if err != nil {
+		return nil, err
+	}
+	config, err := r.Vtysh(namespace, pod, "show running-config")
+	if err != nil {
+		return nil, err
+	}
+	return parseFRRSRTEPolicies(string(shown), table, string(config))
+}
+
+var (
+	srtePolicyRe = regexp.MustCompile(`^Endpoint: (\S+)\s+Color: (\d+)\s+Name: \S+\s+BSID: (\S+)\s+Status: (\S+)`)
+	srteBlockRe  = regexp.MustCompile(`^\s*policy color (\d+) endpoint (\S+)$`)
+)
+
+func parseFRRSRTEPolicies(shown string, table []byte, config string) (Rows, error) {
+	labels, err := parseFRRMPLSLabels(table)
+	if err != nil {
+		return nil, err
+	}
+	paths := map[string]string{}
+	for _, l := range labels {
+		paths[l["label"]] = l["out_label"]
+	}
+	// What each policy keeps least, by its colour and far edge.
+	minimize := map[string]string{}
+	policy := ""
+	for _, line := range strings.Split(config, "\n") {
+		line = strings.TrimRight(line, "\r ")
+		if m := srteBlockRe.FindStringSubmatch(line); m != nil {
+			policy = m[1] + "/" + m[2]
+			continue
+		}
+		if f := strings.Fields(line); policy != "" && len(f) >= 2 && f[0] == "metric" {
+			minimize[policy] = f[1]
+		}
+		if line == "  exit" {
+			policy = ""
+		}
+	}
+	rows := Rows{}
+	for _, line := range strings.Split(shown, "\n") {
+		m := srtePolicyRe.FindStringSubmatch(strings.TrimSpace(line))
+		if m == nil {
+			continue
+		}
+		state := "down"
+		if m[4] == "Active" {
+			state = "up"
+		}
+		bind := m[3]
+		if bind == "-" {
+			bind = ""
+		}
+		rows = append(rows, map[string]string{"color": m[2], "endpoint": m[1], "state": state, "minimize": minimize[m[2]+"/"+m[1]], "labels": paths[bind], "binding_label": bind})
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		a, _ := strconv.Atoi(rows[i]["color"])
+		b, _ := strconv.Atoi(rows[j]["color"])
+		return a < b || a == b && ipLess(rows[i]["endpoint"], rows[j]["endpoint"])
+	})
+	return rows, nil
+}
+
 // FRRPIMNeighbors is the routers PIM hears on each interface.
 func FRRPIMNeighbors(r VtyshRunner, namespace, pod string) (Rows, error) {
 	out, err := r.Vtysh(namespace, pod, "show ip pim neighbor json")

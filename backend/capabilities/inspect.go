@@ -274,6 +274,23 @@ func init() {
 			actions.Column{Name: "label", Label: "Label", Description: "The block's first label plus the index, what a packet for the prefix carries"},
 			actions.Column{Name: "block", Label: "Block", Description: "The labels the node keeps for segment routing, the same on every router of a core"}),
 			Run: func(c SegmentRoutingInspector, ns, pod string) (Rows, error) { return c.SRNodes(ns, pod) }})
+	actions.RegisterInspections[PCEInspector]("PCECapable",
+		actions.Inspection[PCEInspector]{ID: "pce_clients", Label: "PCE clients", Columns: append(cols("client", "Client"),
+			actions.Column{Name: "state", Label: "State", Description: "up once the edge holds its session with this router"}),
+			Run: func(c PCEInspector, ns, pod string) (Rows, error) { return c.PCEClients(ns, pod) }},
+		actions.Inspection[PCEInspector]{ID: "pce_paths", Label: "PCE paths", Columns: append(cols("client", "Client", "name", "Name", "endpoint", "To", "state", "State"),
+			actions.Column{Name: "minimize", Label: "Keeps least", Description: "igp, the metric IS-IS routes by, or te, the links' second one"},
+			actions.Column{Name: "metric", Label: "Metric", Description: "What the path adds up to in it"},
+			actions.Column{Name: "labels", Label: "Labels", Description: "The labels this router answered with, the first one outermost"}),
+			Run: func(c PCEInspector, ns, pod string) (Rows, error) { return c.PCEPaths(ns, pod) }})
+	actions.RegisterInspections[SRPolicyInspector]("SRPolicyCapable",
+		actions.Inspection[SRPolicyInspector]{ID: "srte_pce", Label: "PCE session", Columns: cols("pce", "PCE", "state", "State"),
+			Run: func(c SRPolicyInspector, ns, pod string) (Rows, error) { return c.SRTEPCE(ns, pod) }},
+		actions.Inspection[SRPolicyInspector]{ID: "srte_policies", Label: "Policies", Columns: append(cols("color", "Color", "endpoint", "To", "state", "State"),
+			actions.Column{Name: "minimize", Label: "Keeps least", Description: "igp, the metric IS-IS routes by, or te, the links' second one"},
+			actions.Column{Name: "labels", Label: "Labels", Description: "The labels of the path the PCE gave, the first one outermost"},
+			actions.Column{Name: "binding_label", Label: "Binding", Description: "The label that stands for the whole path on this router"}),
+			Run: func(c SRPolicyInspector, ns, pod string) (Rows, error) { return c.SRTEPolicies(ns, pod) }})
 	actions.RegisterInspections[GREInspector]("GRECapable",
 		actions.Inspection[GREInspector]{ID: "gre_tunnels", Label: "GRE tunnels", Columns: append(cols("interface", "Interface"),
 			actions.Column{Name: "local", Label: "Local", Description: "This router's end, the address its packets leave from"},

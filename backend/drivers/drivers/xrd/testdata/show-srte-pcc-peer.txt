@@ -1,0 +1,7 @@
+PCC's peer database:
+--------------------
+
+Peer address: 10.95.0.12,
+  Precedence: 255, (best PCE)
+  State up
+  Capabilities: Stateful, Update, Segment-Routing, Instantiation, SRv6, SR P2MP

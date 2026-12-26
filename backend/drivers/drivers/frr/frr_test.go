@@ -547,8 +547,9 @@ func TestFRRISIS(t *testing.T) {
 	}{
 		{"router level-2", d.ISISSetRouter("49.0001.0000.0000.0001.00", "level-2"), isis("net 49.0001.0000.0000.0001.00", "lsp-mtu 1277", "is-type level-2-only")},
 		{"router default level", d.ISISSetRouter("49.0001.0000.0000.0001.00", ""), isis("net 49.0001.0000.0000.0001.00", "lsp-mtu 1277", "no is-type")},
-		{"interface both families", d.ISISAddInterface("eth1", "", true, true), iface("eth1", "ip router isis kubendt", "ipv6 router isis kubendt", "no isis circuit-type")},
-		{"interface v6 only level-1", d.ISISAddInterface("eth1", "level-1", false, true), iface("eth1", "ipv6 router isis kubendt", "no ip router isis kubendt", "isis circuit-type level-1")},
+		// The second row tells the link when the router tells its links, see TestFRRPathsFromAPCE.
+		{"interface both families", d.ISISAddInterface("eth1", "", true, true)[:1], iface("eth1", "ip router isis kubendt", "ipv6 router isis kubendt", "no isis circuit-type")},
+		{"interface v6 only level-1", d.ISISAddInterface("eth1", "level-1", false, true)[:1], iface("eth1", "ipv6 router isis kubendt", "no ip router isis kubendt", "isis circuit-type level-1")},
 		{"passive", d.ISISPassiveInterface("eth1"), iface("eth1", "isis passive")},
 		{"metric", d.ISISSetMetric("eth1", 50), iface("eth1", "isis metric 50")},
 		{"no metric", d.ISISRemoveMetric("eth1"), iface("eth1", "no isis metric")},
@@ -977,5 +978,40 @@ ipv6 route ::/0 blackhole
 	want := "no ip route 0.0.0.0/0 10.71.1.2\nno ip route 0.0.0.0/0 10.71.1.3 bfd\nno ip route 0.0.0.0/0 10.71.1.4 bfd profile 100\nno ip route 0.0.0.0/0 10.71.1.5 eth1\nno ipv6 route ::/0 fd00:71:1::2\n"
 	if string(undone) != want {
 		t.Errorf("undone:\n%s\nwant:\n%s", undone, want)
+	}
+}
+
+// Paths from a PCE: an interface in IS-IS tells its link once the router
+// does, pathd is the client, and a policy takes the first free binding
+// label when it has none.
+func TestFRRPathsFromAPCE(t *testing.T) {
+	var d FRRRouterDriver
+	te := d.ISISSetTrafficEngineering("10.0.0.1")
+	if len(te) != 2 || !strings.HasSuffix(strings.Join(te[0], " "), "mpls-te on -c mpls-te router-address 10.0.0.1 -c mpls-te export") || !strings.Contains(te[1][2], `-c "interface $i" -c 'link-params' -c 'exit-link-params'`) {
+		t.Errorf("the links told: %v", te)
+	}
+	if join := d.ISISAddInterface("eth1", "", true, true); len(join) != 2 || !strings.Contains(join[1][2], "mpls-te on") || !strings.HasSuffix(join[1][2], "|| exit 0; vtysh -c 'configure terminal' -c 'interface eth1' -c 'link-params' -c 'exit-link-params'") {
+		t.Errorf("an interface that joins later: %v", join)
+	}
+	if got := d.TESetLinkMetric("eth1", 1000); got[0][2] != "vtysh -c 'configure terminal' -c 'interface eth1' -c 'link-params' -c 'metric 1000' -c 'exit-link-params'" {
+		t.Errorf("a second metric: %v", got)
+	}
+	if got := d.ISISRemoveTrafficEngineering(); !strings.Contains(got[0][2], "-c 'no link-params'") || !strings.HasSuffix(got[0][2], "-c 'no mpls-te on'") {
+		t.Errorf("no longer told: %v", got)
+	}
+	pce := d.SRTESetPCE("10.0.0.6", "10.0.0.1")
+	if len(pce) != 2 || pce[0][2] != frrMPLSOn || !strings.HasSuffix(pce[1][2], "-c 'pcep' -c 'pce kubendt' -c 'address ip 10.0.0.6' -c 'source-address ip 10.0.0.1' -c 'exit' -c 'pcc' -c 'peer kubendt precedence 10'") {
+		t.Errorf("the PCE: %v", pce)
+	}
+	policy := d.SRTEAddPolicy(capabilities.SRPolicy{Color: 10, Endpoint: "10.0.0.4", Minimize: "te"})
+	if len(policy) != 2 || !strings.Contains(policy[1][2], "b=1000000; while") || !strings.Contains(policy[1][2], `-c 'policy color 10 endpoint 10.0.0.4' -c 'name kubendt-10-10.0.0.4' -c "binding-sid $b"`) ||
+		!strings.HasSuffix(policy[1][2], "-c 'no metric igp' -c 'no metric te' -c 'metric te 1'") {
+		t.Errorf("a policy: %v", policy)
+	}
+	if got := d.SRTERemovePolicy(10, "10.0.0.4"); !strings.HasSuffix(got[0][2], "-c 'no policy color 10 endpoint 10.0.0.4'") {
+		t.Errorf("a policy out: %v", got)
+	}
+	if !strings.Contains(strings.Join(d.StartupCommands(), " "), "pathd=yes") || !strings.Contains(strings.Join(d.StartupCommands(), " "), `-M pathd_pcep`) {
+		t.Errorf("pathd starts with its PCEP module: %v", d.StartupCommands())
 	}
 }

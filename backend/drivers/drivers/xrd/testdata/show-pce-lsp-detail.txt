@@ -1,0 +1,116 @@
+PCE's tunnel database:
+----------------------
+PCC 10.95.0.3:
+
+Tunnel Name: kubendt-10-10.95.0.2-dynamic
+ LSPs:
+  LSP[0]:
+   source 10.95.0.3, destination 10.95.0.2, tunnel ID 0, LSP ID 0
+   State: Admin up, Operation active
+   Setup type: Segment Routing
+   Binding SID: 1000010
+   Maximum SID Depth: 4
+   Preference: 100
+   Protection type: protected-preferred
+   Prefix-SID algorithm: 0 (set: 0)
+   PCEP information:
+     PLSP-ID 0x1, flags: D:1 S:0 R:0 A:1 O:2 C:1
+   LSP Role: Single LSP
+   State-sync PCE: None
+   PCC: 10.95.0.3
+   LSP is subdelegated to: None
+   LSP is subdelegated over GRPC: None
+   Reported path:
+     Metric type: TE (2), Accumulated Metric 1
+      SID[0]: Node, Label 16001, Address 10.95.0.1
+      SID[1]: Node, Label 16002, Address 10.95.0.2
+   Computed path: (Local PCE)
+     Computed Time: Fri Dec 25 23:43:59 UTC 2026 (00:01:06 ago)
+     Metric type: TE (2), Accumulated Metric 40
+      SID[0]: Node, Label 16001, Address 10.95.0.1
+      SID[1]: Node, Label 16002, Address 10.95.0.2
+   Reverse path: (Local PCE)
+     None
+     Computed Time: Fri Dec 25 23:43:59 UTC 2026 (00:01:06 ago)
+   Recorded path:
+     None
+   Disjoint Group Information:
+     None
+
+Tunnel Name: kubendt-20-10.95.0.1-dynamic
+ LSPs:
+  LSP[0]:
+   source 10.95.0.3, destination 10.95.0.1, tunnel ID 0, LSP ID 0
+   State: Admin up, Operation active
+   Setup type: Segment Routing
+   Binding SID: None
+   Maximum SID Depth: 4
+   Preference: 100
+   Protection type: protected-preferred
+   Prefix-SID algorithm: 0 (set: 0)
+   PCEP information:
+     PLSP-ID 0x2, flags: D:1 S:0 R:0 A:1 O:2 C:1
+   LSP Role: Single LSP
+   State-sync PCE: None
+   PCC: 10.95.0.3
+   LSP is subdelegated to: None
+   LSP is subdelegated over GRPC: None
+   Reported path:
+     Metric type: IGP (1), Accumulated Metric 20
+      SID[0]: Node, Label 16001, Address 10.95.0.1
+   Computed path: (Local PCE)
+     Computed Time: Fri Dec 25 23:44:39 UTC 2026 (00:00:26 ago)
+     Metric type: IGP (1), Accumulated Metric 20
+      SID[0]: Node, Label 16001, Address 10.95.0.1
+   Reverse path: (Local PCE)
+     None
+     Computed Time: Fri Dec 25 23:44:39 UTC 2026 (00:00:26 ago)
+   Recorded path:
+     None
+   Disjoint Group Information:
+     None
+
+PCC 10.95.0.11:
+
+Tunnel Name: cfg_kubendt-10-10.95.0.2_discr_100
+Color: 10
+Interface Name: srte_c_10_ep_10.95.0.2
+ LSPs:
+  LSP[0]:
+   source 10.95.0.11, destination 10.95.0.2, tunnel ID 1, LSP ID 2
+   State: Admin up, Operation active
+   Setup type: Segment Routing
+   Binding SID: 24007
+   Maximum SID Depth: 10
+   Preference: 100
+   Bandwidth: requested 0 kbps, applied 0 kbps
+   Protection type: protected-preferred
+   Prefix-SID algorithm: 0 (set: 0)
+   PCEP information:
+     PLSP-ID 0x1, flags: D:1 S:0 R:0 A:1 O:2 C:0
+   LSP Role: Single LSP
+   State-sync PCE: None
+   PCC: 10.95.0.11
+   LSP is subdelegated to: None
+   LSP is subdelegated over GRPC: None
+   Reported path:
+     Metric type: TE (2), Accumulated Metric 30
+      SID[0]: Node, Label 16001, Address 10.95.0.1
+      SID[1]: Node, Label 16002, Address 10.95.0.2
+   Computed path: (Local PCE)
+     Computed Time: Fri Dec 25 23:42:57 UTC 2026 (00:02:08 ago)
+     Metric type: TE (2), Accumulated Metric 30
+      SID[0]: Node, Label 16001, Address 10.95.0.1
+      SID[1]: Node, Label 16002, Address 10.95.0.2
+   Reverse path: (Local PCE)
+     None
+     Computed Time: Fri Dec 25 23:42:57 UTC 2026 (00:02:08 ago)
+   Recorded path:
+     None
+   Disjoint Group Information:
+     None
+   SR Policy Association Group:
+     Color: 10, Endpoint: 10.95.0.2
+     Policy Name: srte_c_10_ep_10.95.0.2
+     Preference: 100
+     CP Name: kubendt-10-10.95.0.2

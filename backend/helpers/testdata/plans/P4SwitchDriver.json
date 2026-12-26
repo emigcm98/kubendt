@@ -98,6 +98,7 @@
   "isis_remove_router": { "unsupported": true },
   "isis_remove_segment_routing": { "unsupported": true },
   "isis_remove_timers": { "unsupported": true },
+  "isis_remove_traffic_engineering": { "unsupported": true },
   "isis_set_area_authentication": { "unsupported": true },
   "isis_set_authentication": { "unsupported": true },
   "isis_set_bfd": { "unsupported": true },
@@ -108,6 +109,7 @@
   "isis_set_router": { "unsupported": true },
   "isis_set_segment_routing": { "unsupported": true },
   "isis_set_timers": { "unsupported": true },
+  "isis_set_traffic_engineering": { "unsupported": true },
   "ldp_add_interface": { "unsupported": true },
   "ldp_remove_interface": { "unsupported": true },
   "ldp_remove_router": { "unsupported": true },
@@ -197,6 +199,8 @@
   "ospf_set_priority": { "unsupported": true },
   "ospf_set_router_id": { "unsupported": true },
   "ospf_set_timers": { "unsupported": true },
+  "pce_remove_server": { "unsupported": true },
+  "pce_set_server": { "unsupported": true },
   "pim_add_interface": { "unsupported": true },
   "pim_remove_interface": { "unsupported": true },
   "pim_remove_rp": { "unsupported": true },
@@ -262,6 +266,10 @@
       ["sh","-c","p=eth2; [ -e /sys/class/net/eth2-p4 ] \u0026\u0026 p=eth2-p4; out=$(printf 'port_add %s 2\\n' \"$p\" | simple_switch_CLI --thrift-port 9090 2\u003e\u00261); printf '%s\\n' \"$out\" | grep -v 'Obtaining JSON\\|^Done$\\|Control utility'; ! printf '%s\\n' \"$out\" | grep -q 'Invalid \\|Error\\|Could not connect'"]
     ]
   },
+  "srte_add_policy": { "unsupported": true },
+  "srte_remove_pce": { "unsupported": true },
+  "srte_remove_policy": { "unsupported": true },
+  "srte_set_pce": { "unsupported": true },
   "stp_disable": { "unsupported": true },
   "stp_enable": { "unsupported": true },
   "stp_set_bridge_priority": { "unsupported": true },
@@ -284,6 +292,8 @@
       ["sh","-c","out=$(printf '%s\\n' 'table_set_default MyIngress.ipv4_lpm MyIngress.drop' | simple_switch_CLI --thrift-port 9090 2\u003e\u00261); printf '%s\\n' \"$out\" | grep -v 'Obtaining JSON\\|^Done$\\|Control utility'; ! printf '%s\\n' \"$out\" | grep -q 'Invalid \\|Error\\|Could not connect'"]
     ]
   },
+  "te_remove_link_metric": { "unsupported": true },
+  "te_set_link_metric": { "unsupported": true },
   "teardown_bridge": {
     "executor": "kubectl",
     "commands": [

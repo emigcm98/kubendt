@@ -260,6 +260,14 @@ type ActionEntry struct {
 	LastLabel  int `json:"last_label,omitempty" example:"23999"`
 	Index      int `json:"index,omitempty" example:"1"`
 
+	// Paths from a PCE: the address of the router that computes, a policy's
+	// colour, and what its path keeps least, the links' own metric ("igp")
+	// or their second one ("te"). Local, Endpoint, RouterID, Iface and Cost
+	// are shared.
+	PCE      string `json:"pce,omitempty" example:"10.0.255.6"`
+	Color    int    `json:"color,omitempty" example:"10"`
+	Minimize string `json:"minimize,omitempty" example:"te"`
+
 	// Multicast: the rendezvous point of PIM and the groups it serves, all
 	// of them when none is given, and the group a host joins.
 	RP             string `json:"rp,omitempty" example:"10.0.0.2"`

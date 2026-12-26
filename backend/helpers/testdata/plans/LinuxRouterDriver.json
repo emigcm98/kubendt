@@ -182,6 +182,7 @@
   "isis_remove_router": { "unsupported": true },
   "isis_remove_segment_routing": { "unsupported": true },
   "isis_remove_timers": { "unsupported": true },
+  "isis_remove_traffic_engineering": { "unsupported": true },
   "isis_set_area_authentication": { "unsupported": true },
   "isis_set_authentication": { "unsupported": true },
   "isis_set_bfd": { "unsupported": true },
@@ -192,6 +193,7 @@
   "isis_set_router": { "unsupported": true },
   "isis_set_segment_routing": { "unsupported": true },
   "isis_set_timers": { "unsupported": true },
+  "isis_set_traffic_engineering": { "unsupported": true },
   "ldp_add_interface": { "unsupported": true },
   "ldp_remove_interface": { "unsupported": true },
   "ldp_remove_router": { "unsupported": true },
@@ -285,6 +287,8 @@
   "ospf_set_priority": { "unsupported": true },
   "ospf_set_router_id": { "unsupported": true },
   "ospf_set_timers": { "unsupported": true },
+  "pce_remove_server": { "unsupported": true },
+  "pce_set_server": { "unsupported": true },
   "pim_add_interface": { "unsupported": true },
   "pim_remove_interface": { "unsupported": true },
   "pim_remove_rp": { "unsupported": true },
@@ -407,6 +411,10 @@
       ["ip","link","set","eth2","master","br0"]
     ]
   },
+  "srte_add_policy": { "unsupported": true },
+  "srte_remove_pce": { "unsupported": true },
+  "srte_remove_policy": { "unsupported": true },
+  "srte_set_pce": { "unsupported": true },
   "stp_disable": {
     "executor": "kubectl",
     "commands": [
@@ -434,6 +442,8 @@
   "table_add": { "unsupported": true },
   "table_delete": { "unsupported": true },
   "table_set_default": { "unsupported": true },
+  "te_remove_link_metric": { "unsupported": true },
+  "te_set_link_metric": { "unsupported": true },
   "teardown_bridge": {
     "executor": "kubectl",
     "commands": [

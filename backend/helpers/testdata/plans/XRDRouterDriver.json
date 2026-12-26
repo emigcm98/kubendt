@@ -312,6 +312,13 @@
       ["no router isis kubendt interface GigabitEthernet0/0/0/0 hello-multiplier"]
     ]
   },
+  "isis_remove_traffic_engineering": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no router isis kubendt address-family ipv4 unicast mpls traffic-eng router-id"],
+      ["no router isis kubendt address-family ipv4 unicast mpls traffic-eng level-1-2"]
+    ]
+  },
   "isis_set_area_authentication": {
     "executor": "xr_apply",
     "commands": [
@@ -373,6 +380,13 @@
     "commands": [
       ["router isis kubendt interface GigabitEthernet0/0/0/0 hello-interval 1"],
       ["router isis kubendt interface GigabitEthernet0/0/0/0 hello-multiplier 3"]
+    ]
+  },
+  "isis_set_traffic_engineering": {
+    "executor": "xr_apply",
+    "commands": [
+      ["router isis kubendt address-family ipv4 unicast mpls traffic-eng level-1-2"],
+      ["router isis kubendt address-family ipv4 unicast mpls traffic-eng router-id 10.0.255.1"]
     ]
   },
   "ldp_add_interface": {
@@ -491,6 +505,20 @@
   "ospf_set_priority": { "unsupported": true },
   "ospf_set_router_id": { "unsupported": true },
   "ospf_set_timers": { "unsupported": true },
+  "pce_remove_server": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no pce"],
+      ["no router isis kubendt distribute link-state"]
+    ]
+  },
+  "pce_set_server": {
+    "executor": "xr_apply",
+    "commands": [
+      ["pce address ipv4 10.0.255.6"],
+      ["router isis kubendt distribute link-state"]
+    ]
+  },
   "pim_add_interface": { "unsupported": true },
   "pim_remove_interface": { "unsupported": true },
   "pim_remove_rp": { "unsupported": true },
@@ -597,6 +625,33 @@
     ]
   },
   "setup_bridge": { "unsupported": true },
+  "srte_add_policy": {
+    "executor": "xr_apply",
+    "commands": [
+      ["segment-routing traffic-eng policy kubendt-10-10.0.255.4 color 10 end-point ipv4 10.0.255.4"],
+      ["segment-routing traffic-eng policy kubendt-10-10.0.255.4 candidate-paths preference 100 dynamic pcep"],
+      ["segment-routing traffic-eng policy kubendt-10-10.0.255.4 candidate-paths preference 100 dynamic metric type te"]
+    ]
+  },
+  "srte_remove_pce": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no segment-routing traffic-eng pcc"]
+    ]
+  },
+  "srte_remove_policy": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no segment-routing traffic-eng policy kubendt-10-10.0.255.4"]
+    ]
+  },
+  "srte_set_pce": {
+    "executor": "xr_apply",
+    "commands": [
+      ["segment-routing traffic-eng pcc source-address ipv4 10.0.255.1"],
+      ["segment-routing traffic-eng pcc pce address ipv4 10.0.255.6"]
+    ]
+  },
   "stp_disable": { "unsupported": true },
   "stp_enable": { "unsupported": true },
   "stp_set_bridge_priority": { "unsupported": true },
@@ -604,6 +659,18 @@
   "table_add": { "unsupported": true },
   "table_delete": { "unsupported": true },
   "table_set_default": { "unsupported": true },
+  "te_remove_link_metric": {
+    "executor": "xr_apply",
+    "commands": [
+      ["no segment-routing traffic-eng interface GigabitEthernet0/0/0/0"]
+    ]
+  },
+  "te_set_link_metric": {
+    "executor": "xr_apply",
+    "commands": [
+      ["segment-routing traffic-eng interface GigabitEthernet0/0/0/0 metric 1000"]
+    ]
+  },
   "teardown_bridge": { "unsupported": true },
   "vlan_clear_port": { "unsupported": true },
   "vlan_set_access": { "unsupported": true },

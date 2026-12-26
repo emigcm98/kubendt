@@ -193,6 +193,12 @@ A freeRtr router does not always keep its block where it is asked. It picks the 
 
 After segment routing stops on a freeRtr router, its **Label table** may keep one entry toward each neighbor, which freeRtr made for the adjacency, until the router restarts. No link takes labelled packets by then.
 
+## A policy gets no path from its PCE
+
+Read **PCE session** on the edge and **PCE clients** on the PCE: the session runs between the two loopbacks, so IS-IS has to carry both, and an XRd PCE takes its first clients some forty seconds after it starts. With the session up and the policy down, the PCE has no way to the far edge in its map. Its map is what the routers told in IS-IS: every router of the core needs `isis_set_traffic_engineering`, the far edge and the ones in between too, and one that lacks it is there with no link. The far edge's loopback needs its segment routing index like any other.
+
+A second metric counts only for a policy whose `minimize` is `te`, and it has to be set at both ends of a link. On an FRR edge a policy's labels are in the label table under its binding label, a number the router keeps for the policy.
+
 ## A path of labels written by hand carries nothing
 
 A path is one action on each router it crosses, and a missing one drops the packets with nothing said: the first router's `add_static_route` with its `labels`, then on each router after it a `mpls_add_label_swap` whose `label` is the one the router before hands on. The last entry of a path leaves `out_label` out, so the packet reaches the router of the destination as plain IP. The Label table of each node says what it does with each label, and the gateway of every step is the next router's address on the link between the two. The way back is a path of its own. On a VyOS, an OpenWrt or a Linux router there are no labels by hand, so a path cannot cross one: it can end at one, with the label taken off before it. An XRd router hands a label on and takes it off, and puts none on a route, so a path crosses it or ends at it and starts at another router.

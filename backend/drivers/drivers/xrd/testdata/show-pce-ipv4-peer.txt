@@ -1,0 +1,9 @@
+PCE's peer database:
+--------------------
+Peer address: 10.95.0.3
+  State: Up
+  Capabilities: Stateful, Segment-Routing, Update
+
+Peer address: 10.95.0.11
+  State: Up
+  Capabilities: Stateful, Segment-Routing, Update, Instantiation, SRv6, SR-P2MP

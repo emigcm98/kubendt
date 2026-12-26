@@ -4263,6 +4263,10 @@ const docTemplate = `{
                     "type": "string",
                     "example": "192.168.1.1/24"
                 },
+                "color": {
+                    "type": "integer",
+                    "example": 10
+                },
                 "command": {
                     "description": "Custom, accepts a string (\"sh -c\" wrapper) or an array of args.\nOnly used when type == \"custom\". No driver label required on the pod.",
                     "type": "string",
@@ -4498,6 +4502,10 @@ const docTemplate = `{
                     "type": "integer",
                     "example": 1
                 },
+                "minimize": {
+                    "type": "string",
+                    "example": "te"
+                },
                 "mode": {
                     "type": "string",
                     "example": "rstp"
@@ -4568,6 +4576,11 @@ const docTemplate = `{
                 "password": {
                     "type": "string",
                     "example": "s3cret"
+                },
+                "pce": {
+                    "description": "Paths from a PCE: the address of the router that computes, a policy's\ncolour, and what its path keeps least, the links' own metric (\"igp\")\nor their second one (\"te\"). Local, Endpoint, RouterID, Iface and Cost\nare shared.",
+                    "type": "string",
+                    "example": "10.0.255.6"
                 },
                 "permit": {
                     "description": "The prefixes a policy lets through or stops, each with the more\nspecific ones inside it, and an aggregate announced alone.",

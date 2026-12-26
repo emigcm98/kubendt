@@ -268,7 +268,8 @@
   "isis_add_interface": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ip router isis kubendt","-c","ipv6 router isis kubendt","-c","isis circuit-type level-2-only"]
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ip router isis kubendt","-c","ipv6 router isis kubendt","-c","isis circuit-type level-2-only"],
+      ["sh","-c","vtysh -c 'show running-config' | awk -v s=' mpls-te on' '$0 == \"router isis kubendt\" { on = 1 } $0 == \"exit\" { on = 0 } on \u0026\u0026 index($0, s) == 1 { found = 1 } END { exit !found }' || exit 0; vtysh -c 'configure terminal' -c 'interface eth1' -c 'link-params' -c 'exit-link-params'"]
     ]
   },
   "isis_originate_default": {
@@ -373,6 +374,12 @@
       ["vtysh","-c","configure terminal","-c","interface eth1","-c","no isis hello-interval","-c","no isis hello-multiplier"]
     ]
   },
+  "isis_remove_traffic_engineering": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","vtysh -c 'show running-config' | awk -v s=' mpls-te on' '$0 == \"router isis kubendt\" { on = 1 } $0 == \"exit\" { on = 0 } on \u0026\u0026 index($0, s) == 1 { found = 1 } END { exit !found }' || exit 0; for i in $(vtysh -c 'show running-config' | awk '$1 == \"interface\" { i = $2 } / router isis / \u0026\u0026 i != \"lo\" { print i }' | sort -u); do vtysh -c 'configure terminal' -c \"interface $i\" -c 'no link-params'; done; vtysh -c 'configure terminal' -c 'router isis kubendt' -c 'no mpls-te on'"]
+    ]
+  },
   "isis_set_area_authentication": {
     "executor": "kubectl",
     "commands": [
@@ -432,6 +439,13 @@
     "executor": "kubectl",
     "commands": [
       ["vtysh","-c","configure terminal","-c","interface eth1","-c","isis hello-interval 1","-c","isis hello-multiplier 3"]
+    ]
+  },
+  "isis_set_traffic_engineering": {
+    "executor": "kubectl",
+    "commands": [
+      ["vtysh","-c","configure terminal","-c","router isis kubendt","-c","mpls-te on","-c","mpls-te router-address 10.0.255.1","-c","mpls-te export"],
+      ["sh","-c","for i in $(vtysh -c 'show running-config' | awk '$1 == \"interface\" { i = $2 } / router isis / \u0026\u0026 i != \"lo\" { print i }' | sort -u); do vtysh -c 'configure terminal' -c \"interface $i\" -c 'link-params' -c 'exit-link-params'; done"]
     ]
   },
   "ldp_add_interface": {
@@ -862,6 +876,8 @@
       ["vtysh","-c","configure terminal","-c","interface eth2","-c","ip ospf hello-interval 5","-c","ip ospf dead-interval 20"]
     ]
   },
+  "pce_remove_server": { "unsupported": true },
+  "pce_set_server": { "unsupported": true },
   "pim_add_interface": {
     "executor": "kubectl",
     "commands": [
@@ -1077,6 +1093,32 @@
       ["ip","link","set","eth2","master","br0"]
     ]
   },
+  "srte_add_policy": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","[ \"$(cat /proc/sys/net/mpls/platform_labels)\" -ge 1048575 ] || echo 1048575 \u003e /proc/sys/net/mpls/platform_labels; for f in /proc/sys/net/mpls/conf/eth[1-9]*/input; do [ ! -e \"$f\" ] || echo 1 \u003e \"$f\"; done"],
+      ["sh","-c","cfg=$(vtysh -c 'show running-config'); b=$(printf '%s\\n' \"$cfg\" | awk -v p='  policy color 10 endpoint 10.0.255.4' '$0 == p { on = 1; next } on \u0026\u0026 $0 == \"  exit\" { on = 0 } on \u0026\u0026 $1 == \"binding-sid\" { print $2 }'); if [ -z \"$b\" ]; then b=1000000; while printf '%s\\n' \"$cfg\" | grep -q \"^ *binding-sid $b\\$\"; do b=$((b + 1)); done; fi; vtysh -c 'configure terminal' -c 'segment-routing' -c 'traffic-eng' -c 'policy color 10 endpoint 10.0.255.4' -c 'name kubendt-10-10.0.255.4' -c \"binding-sid $b\" -c 'candidate-path preference 100 name dynamic dynamic' -c 'no metric igp' -c 'no metric te' -c 'metric te 1'"]
+    ]
+  },
+  "srte_remove_pce": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","vtysh -c 'configure terminal' -c 'segment-routing' -c 'traffic-eng' -c 'no pcep'"]
+    ]
+  },
+  "srte_remove_policy": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","vtysh -c 'configure terminal' -c 'segment-routing' -c 'traffic-eng' -c 'no policy color 10 endpoint 10.0.255.4'"]
+    ]
+  },
+  "srte_set_pce": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","[ \"$(cat /proc/sys/net/mpls/platform_labels)\" -ge 1048575 ] || echo 1048575 \u003e /proc/sys/net/mpls/platform_labels; for f in /proc/sys/net/mpls/conf/eth[1-9]*/input; do [ ! -e \"$f\" ] || echo 1 \u003e \"$f\"; done"],
+      ["sh","-c","vtysh -c 'configure terminal' -c 'segment-routing' -c 'traffic-eng' -c 'mpls-te on' -c 'mpls-te import isis' -c 'pcep' -c 'pce kubendt' -c 'address ip 10.0.255.6' -c 'source-address ip 10.0.255.1' -c 'exit' -c 'pcc' -c 'peer kubendt precedence 10'"]
+    ]
+  },
   "stp_disable": {
     "executor": "kubectl",
     "commands": [
@@ -1104,6 +1146,18 @@
   "table_add": { "unsupported": true },
   "table_delete": { "unsupported": true },
   "table_set_default": { "unsupported": true },
+  "te_remove_link_metric": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","vtysh -c 'configure terminal' -c 'interface eth1' -c 'link-params' -c 'no metric' -c 'exit-link-params'"]
+    ]
+  },
+  "te_set_link_metric": {
+    "executor": "kubectl",
+    "commands": [
+      ["sh","-c","vtysh -c 'configure terminal' -c 'interface eth1' -c 'link-params' -c 'metric 1000' -c 'exit-link-params'"]
+    ]
+  },
   "teardown_bridge": {
     "executor": "kubectl",
     "commands": [

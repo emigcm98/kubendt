@@ -283,7 +283,8 @@
   "isis_add_interface": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ip router isis kubendt","-c","ipv6 router isis kubendt","-c","isis circuit-type level-2-only"]
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","ip router isis kubendt","-c","ipv6 router isis kubendt","-c","isis circuit-type level-2-only"],
+      ["sh","-c","vtysh -c 'show running-config' | awk -v s=' mpls-te on' '$0 == \"router isis kubendt\" { on = 1 } $0 == \"exit\" { on = 0 } on \u0026\u0026 index($0, s) == 1 { found = 1 } END { exit !found }' || exit 0; vtysh -c 'configure terminal' -c 'interface eth1' -c 'link-params' -c 'exit-link-params'"]
     ]
   },
   "isis_originate_default": {
@@ -378,6 +379,7 @@
       ["vtysh","-c","configure terminal","-c","interface eth1","-c","no isis hello-interval","-c","no isis hello-multiplier"]
     ]
   },
+  "isis_remove_traffic_engineering": { "unsupported": true },
   "isis_set_area_authentication": {
     "executor": "kubectl",
     "commands": [
@@ -428,6 +430,7 @@
       ["vtysh","-c","configure terminal","-c","interface eth1","-c","isis hello-interval 1","-c","isis hello-multiplier 3"]
     ]
   },
+  "isis_set_traffic_engineering": { "unsupported": true },
   "ldp_add_interface": { "unsupported": true },
   "ldp_remove_interface": { "unsupported": true },
   "ldp_remove_router": { "unsupported": true },
@@ -823,6 +826,8 @@
       ["vtysh","-c","configure terminal","-c","interface eth2","-c","ip ospf hello-interval 5","-c","ip ospf dead-interval 20"]
     ]
   },
+  "pce_remove_server": { "unsupported": true },
+  "pce_set_server": { "unsupported": true },
   "pim_add_interface": {
     "executor": "kubectl",
     "commands": [
@@ -1036,6 +1041,10 @@
       ["sh","-c","nap() { ucode -l uloop -e 'uloop.init(); uloop.timer(100, () =\u003e uloop.end()); uloop.run();' 2\u003e/dev/null || sleep 1; }\nsec() { uci -q show network | sed -n \"s/^network\\.\\([^.=]*\\)\\.device='$1'$/\\1/p\" | head -1; }\nbsec() { for ds in $(uci -q show network | sed -n \"s/^network\\.\\([^.=]*\\)\\.name='$1'$/\\1/p\"); do [ \"$(uci -q get network.$ds.type)\" = bridge ] \u0026\u0026 { echo $ds; return; }; done; }\nbof() { for ds in $(uci -q show network | sed -n \"s/^network\\.\\([^.=]*\\)=device$/\\1/p\"); do lists $ds ports \"$1\" \u0026\u0026 { echo $ds; return; }; done; }\nnamed() { sn=$(echo \"$1\" | tr -c 'a-zA-Z0-9\\n' _); while [ -n \"$(uci -q get network.$sn)\" ]; do sn=${sn}_; done; echo \"$sn\"; }\nheld() { ip -$2 -o addr show dev \"$1\" scope global 2\u003e/dev/null | awk '!/ dynamic / {print $4}'; }\nofkernel() {\n\t[ -d \"/sys/class/net/$1/brport\" ] \u0026\u0026 return 0\n\t[ -d \"/sys/class/net/$1/bridge\" ] \u0026\u0026 [ -z \"$(bsec \"$1\")\" ] \u0026\u0026 return 0\n\tip -d link show dev \"$1\" 2\u003e/dev/null | grep -q -E ' (dummy|macvlan) '\n}\niswg() { [ \"$(uci -q get network.$1.proto)\" = wireguard ]; }\nwgup() { n=0; until wg show \"$1\" \u003e/dev/null 2\u003e\u00261 \u0026\u0026 [ $(( $(cat \"/sys/class/net/$1/flags\") \u0026 1 )) = 1 ]; do n=$((n+1)); [ $n -gt 50 ] \u0026\u0026 return 1; nap; done; }\nwgaddr() {\n\twn=; for wa in $(uci -q get network.$1.addresses); do [ \"$wa\" = \"$3\" ] || wn=\"$wn $wa\"; done\n\t[ \"$2\" = del ] || wn=\"$wn $3\"; uci -q delete network.$1.addresses; [ -z \"$wn\" ] || uci set network.$1.addresses=\"${wn# }\"\n}\nlists() { case \" $(uci -q get network.$1.$2) \" in *\" $3 \"*) return 0 ;; esac; return 1; }\nadopt() {\n\ts=$(sec \"$1\")\n\t[ -n \"$s\" ] || { s=$(named \"$1\"); uci set network.$s=interface; uci set network.$s.device=\"$1\"; uci set network.$s.proto=static; changed=1; }\n\tfor kf in 4 6; do\n\t\t[ $kf = 4 ] \u0026\u0026 kl=ipaddr || kl=ip6addr\n\t\tfor ka in $(held \"$1\" $kf); do lists $s $kl \"$ka\" || { uci add_list network.$s.$kl=\"$ka\"; changed=1; }; done\n\tdone\n}\nkeep() { [ -n \"$(sec \"$1\")\" ] || [ -n \"$(held \"$1\" 4)$(held \"$1\" 6)\" ] || return 0; adopt \"$1\"; }\njoin() {\n\tlists $1 ports \"$2\" \u0026\u0026 return 0\n\tjo=$(bof \"$2\"); [ -z \"$jo\" ] || uci del_list network.$jo.ports=\"$2\"\n\tjs=$(sec \"$2\"); [ -z \"$js\" ] || uci delete network.$js\n\tuci add_list network.$1.ports=\"$2\"; changed=1\n}\napply() { [ -z \"$changed\" ] || { uci commit network \u0026\u0026 /etc/init.d/network reload; }; }\nshows() { n=0; until ip -o addr show dev \"$1\" 2\u003e/dev/null | grep -q \" $2 \"; do n=$((n+1)); [ $n -gt 50 ] \u0026\u0026 return 1; nap; done; }\nb=br0; ports=\"eth1 eth2\"; d=$(bsec \"$b\")\n[ -n \"$d\" ] || [ ! -e \"/sys/class/net/$b\" ] || { echo \"$b is there already and is not a bridge of the node's configuration\"; exit 1; }\nfor p in $ports; do [ -d \"/sys/class/net/$p\" ] || { echo \"$p is not an interface of the node\"; exit 1; }\n\t[ -e \"/sys/class/net/$b/brif/$p\" ] || [ -z \"$(held \"$p\" 4)$(held \"$p\" 6)\" ] || { echo \"$p carries $(echo $(held \"$p\" 4) $(held \"$p\" 6)): remove them before it joins $b\"; exit 1; }; done\n[ -n \"$d\" ] || { d=$(named \"dev_$b\"); uci set network.$d=device; uci set network.$d.name=\"$b\"; uci set network.$d.type=bridge; uci set network.$d.bridge_empty=1\n\ts=$(named \"$b\"); uci set network.$s=interface; uci set network.$s.device=\"$b\"; uci set network.$s.proto=static; changed=1; }\nfor p in $ports; do join $d \"$p\"; done; apply\njoined() { [ -d \"/sys/class/net/$b\" ] || return 1; for jp in $ports; do [ -e \"/sys/class/net/$b/brif/$jp\" ] || return 1; done; }\nn=0; until joined; do n=$((n+1)); [ $n -gt 50 ] \u0026\u0026 { echo \"$b did not come up with its ports\"; exit 1; }; nap; done"]
     ]
   },
+  "srte_add_policy": { "unsupported": true },
+  "srte_remove_pce": { "unsupported": true },
+  "srte_remove_policy": { "unsupported": true },
+  "srte_set_pce": { "unsupported": true },
   "stp_disable": { "unsupported": true },
   "stp_enable": { "unsupported": true },
   "stp_set_bridge_priority": { "unsupported": true },
@@ -1043,6 +1052,8 @@
   "table_add": { "unsupported": true },
   "table_delete": { "unsupported": true },
   "table_set_default": { "unsupported": true },
+  "te_remove_link_metric": { "unsupported": true },
+  "te_set_link_metric": { "unsupported": true },
   "teardown_bridge": {
     "executor": "kubectl",
     "commands": [

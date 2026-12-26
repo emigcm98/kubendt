@@ -142,6 +142,9 @@ definitions:
       cidr:
         example: 192.168.1.1/24
         type: string
+      color:
+        example: 10
+        type: integer
       command:
         description: |-
           Custom, accepts a string ("sh -c" wrapper) or an array of args.
@@ -355,6 +358,9 @@ definitions:
       metric_type:
         example: 1
         type: integer
+      minimize:
+        example: te
+        type: string
       mode:
         example: rstp
         type: string
@@ -410,6 +416,14 @@ definitions:
         type: string
       password:
         example: s3cret
+        type: string
+      pce:
+        description: |-
+          Paths from a PCE: the address of the router that computes, a policy's
+          colour, and what its path keeps least, the links' own metric ("igp")
+          or their second one ("te"). Local, Endpoint, RouterID, Iface and Cost
+          are shared.
+        example: 10.0.255.6
         type: string
       permit:
         description: |-

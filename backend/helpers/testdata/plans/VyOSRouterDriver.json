@@ -484,6 +484,7 @@
       ["delete protocols isis interface eth1 hello-multiplier"]
     ]
   },
+  "isis_remove_traffic_engineering": { "unsupported": true },
   "isis_set_area_authentication": {
     "executor": "vyos_api_apply",
     "commands": [
@@ -552,6 +553,7 @@
       ["set protocols isis interface eth1 hello-multiplier 3"]
     ]
   },
+  "isis_set_traffic_engineering": { "unsupported": true },
   "ldp_add_interface": {
     "executor": "vyos_api_apply",
     "commands": [
@@ -986,6 +988,8 @@
       ["set protocols ospf interface eth2 dead-interval 20"]
     ]
   },
+  "pce_remove_server": { "unsupported": true },
+  "pce_set_server": { "unsupported": true },
   "pim_add_interface": {
     "executor": "vyos_api_apply",
     "commands": [
@@ -1214,6 +1218,10 @@
       ["set interfaces bridge br0 member interface eth2"]
     ]
   },
+  "srte_add_policy": { "unsupported": true },
+  "srte_remove_pce": { "unsupported": true },
+  "srte_remove_policy": { "unsupported": true },
+  "srte_set_pce": { "unsupported": true },
   "stp_disable": { "unsupported": true },
   "stp_enable": { "unsupported": true },
   "stp_set_bridge_priority": { "unsupported": true },
@@ -1221,6 +1229,8 @@
   "table_add": { "unsupported": true },
   "table_delete": { "unsupported": true },
   "table_set_default": { "unsupported": true },
+  "te_remove_link_metric": { "unsupported": true },
+  "te_set_link_metric": { "unsupported": true },
   "teardown_bridge": {
     "executor": "vyos_api_apply",
     "commands": [

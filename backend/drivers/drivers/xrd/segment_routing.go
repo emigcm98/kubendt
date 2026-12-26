@@ -130,8 +130,8 @@ func xrdSRFromConfig(cfg xrdConfig, a types.ActionEntry) ([][]string, error) {
 		}
 		return xrdRows("no " + xrdISISIface(name) + " " + xrdSRIndex), nil
 	}
-	if len(cfg.under(xrdISIS+" net")) == 0 {
-		return nil, fmt.Errorf("%s: IS-IS is not running on the router, isis_set_router starts it", a.Type)
+	if !cfg.isisRuns() {
+		return nil, xrdNoISIS(a)
 	}
 	if a.Type == "isis_set_segment_routing" {
 		wantFirst, wantLast := a.FirstLabel, a.LastLabel

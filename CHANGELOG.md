@@ -13,11 +13,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An XRd router's console and its CLI over ssh are shells of the node, and the pod's network is its management interface, with SSH and gNMI on it. Its login is `USERNAME` and `PASSWORD` in the node's `env`.
 - IS-IS, BGP and loopbacks on XRd routers, with the same actions and reads as on FRR. BFD is declined, the image brings no session up.
 - LDP, segment routing over IS-IS and label entries on XRd routers, with the label table and the reads FRR has. A label on a static route is declined.
+- Paths from a PCE: an XRd router computes them and XRd and FRR edges ask it for a policy's path. A path can keep least a second metric the routers tell per link in IS-IS.
 
 ### Changed
 
 - The VyOS and EXOS image folders are `deploy/custom_images/vyos` and `deploy/custom_images/exos`.
 - An image each site builds is known by its name and tag in any registry, so one kept in a private registry no longer warns `image_untested`.
+- An FRR router starts `pathd`, with its PCEP module.
 
 ## [1.21.0] - 2026-12-23
 
