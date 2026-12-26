@@ -503,9 +503,14 @@ func xrdBGPRouteRows(shown, family string) capabilities.Rows {
 			best = "yes"
 		}
 		status = ""
+		// A route with a colour shows it after its next hop, as C:10.
+		med := strings.Fields(cut(line, at.nextHop+len(hop[0]), at.metric))
+		if len(med) > 0 && strings.HasPrefix(med[0], "C:") {
+			med = med[1:]
+		}
 		rows = append(rows, map[string]string{
 			"family": family, "prefix": prefix, "next_hop": hop[0],
-			"med": cut(line, at.nextHop+len(hop[0]), at.metric), "local_pref": cut(line, at.metric, at.locPrf),
+			"med": strings.Join(med, " "), "local_pref": cut(line, at.metric, at.locPrf),
 			"as_path": strings.Join(path, " "), "best": best,
 		})
 	}

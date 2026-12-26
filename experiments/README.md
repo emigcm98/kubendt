@@ -5,7 +5,7 @@ Scripts that measure KubeNDT through its public API and `kubectl`. They produced
 ## Prerequisites
 
 - Python 3.10 or newer, standard library only.
-- `kubectl` pointing at the cluster the backend manages (`KUBECTL_CONTEXT` selects a context). metrics-server for the footprint and telemetry scripts, two workers for the placement ones, KVM on a worker for the VM ones.
+- `kubectl` pointing at the cluster the backend manages (`KUBECTL_CONTEXT` selects a context). metrics-server for the footprint and telemetry scripts, two workers for the placement ones, KVM on a worker for the VM ones, and for the regression's example 14 the XRd node image on the workers.
 - A backend. `KUBENDT_URL` (default `http://localhost:8080`) plus `KUBENDT_PASSWORD` or `KUBENDT_TOKEN`, or a backend started with `KUBENDT_AUTH_DISABLED=true`.
 - Images pulled on every worker before timing anything. `deploy_scaling.py` does one unrecorded warmup deploy for that.
 

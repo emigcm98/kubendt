@@ -1,0 +1,364 @@
+{
+  "nodes": [
+    {
+      "name": "pa",
+      "image": "alpine:3.24.2",
+      "driver": "HostDriver",
+      "icon": "desktop"
+    },
+    {
+      "name": "pb",
+      "image": "alpine:3.24.2",
+      "driver": "HostDriver",
+      "icon": "desktop"
+    },
+    {
+      "name": "pc",
+      "image": "alpine:3.24.2",
+      "driver": "HostDriver",
+      "icon": "desktop"
+    },
+    {
+      "name": "pd",
+      "image": "alpine:3.24.2",
+      "driver": "HostDriver",
+      "icon": "desktop"
+    },
+    {
+      "name": "e1",
+      "image": "localhost/xrd-router:24.4.2-3",
+      "driver": "XRDRouterDriver"
+    },
+    {
+      "name": "c1",
+      "image": "quay.io/frrouting/frr:10.7.1",
+      "driver": "FRRRouterDriver"
+    },
+    {
+      "name": "c2",
+      "image": "quay.io/frrouting/frr:10.7.1",
+      "driver": "FRRRouterDriver"
+    },
+    {
+      "name": "e2",
+      "image": "localhost/xrd-router:24.4.2-3",
+      "driver": "XRDRouterDriver"
+    },
+    {
+      "name": "b1",
+      "image": "quay.io/frrouting/frr:10.7.1",
+      "driver": "FRRRouterDriver"
+    },
+    {
+      "name": "pce1",
+      "image": "localhost/xrd-router:24.4.2-3",
+      "driver": "XRDRouterDriver"
+    },
+    {
+      "name": "e3",
+      "image": "quay.io/frrouting/frr:10.7.1",
+      "driver": "FRRRouterDriver"
+    },
+    {
+      "name": "c3",
+      "image": "quay.io/frrouting/frr:10.7.1",
+      "driver": "FRRRouterDriver"
+    },
+    {
+      "name": "c4",
+      "image": "quay.io/frrouting/frr:10.7.1",
+      "driver": "FRRRouterDriver"
+    },
+    {
+      "name": "e4",
+      "image": "quay.io/frrouting/frr:10.7.1",
+      "driver": "FRRRouterDriver"
+    },
+    {
+      "name": "b2",
+      "image": "quay.io/frrouting/frr:10.7.1",
+      "driver": "FRRRouterDriver"
+    },
+    {
+      "name": "pce2",
+      "image": "localhost/xrd-router:24.4.2-3",
+      "driver": "XRDRouterDriver"
+    }
+  ],
+  "links": [
+    {
+      "node": "e1",
+      "localIntf": "Gi0-0-0-0",
+      "localIp": "10.1.0.1/30",
+      "peerNode": "c1",
+      "peerIntf": "eth1",
+      "peerIp": "10.1.0.2/30"
+    },
+    {
+      "node": "c1",
+      "localIntf": "eth2",
+      "localIp": "10.1.0.5/30",
+      "peerNode": "c2",
+      "peerIntf": "eth1",
+      "peerIp": "10.1.0.6/30"
+    },
+    {
+      "node": "c2",
+      "localIntf": "eth2",
+      "localIp": "10.1.0.9/30",
+      "peerNode": "e2",
+      "peerIntf": "Gi0-0-0-0",
+      "peerIp": "10.1.0.10/30"
+    },
+    {
+      "node": "e1",
+      "localIntf": "Gi0-0-0-1",
+      "localIp": "10.1.0.13/30",
+      "peerNode": "b1",
+      "peerIntf": "eth1",
+      "peerIp": "10.1.0.14/30"
+    },
+    {
+      "node": "c1",
+      "localIntf": "eth3",
+      "localIp": "10.1.0.17/30",
+      "peerNode": "b1",
+      "peerIntf": "eth2",
+      "peerIp": "10.1.0.18/30"
+    },
+    {
+      "node": "b1",
+      "localIntf": "eth3",
+      "localIp": "10.1.0.21/30",
+      "peerNode": "e2",
+      "peerIntf": "Gi0-0-0-1",
+      "peerIp": "10.1.0.22/30"
+    },
+    {
+      "node": "pce1",
+      "localIntf": "Gi0-0-0-0",
+      "localIp": "10.1.0.25/30",
+      "peerNode": "c1",
+      "peerIntf": "eth4",
+      "peerIp": "10.1.0.26/30"
+    },
+    {
+      "node": "pce1",
+      "localIntf": "Gi0-0-0-1",
+      "localIp": "10.1.0.29/30",
+      "peerNode": "c2",
+      "peerIntf": "eth3",
+      "peerIp": "10.1.0.30/30"
+    },
+    {
+      "node": "pa",
+      "localIntf": "eth1",
+      "localIp": "192.168.11.10/24",
+      "peerNode": "e1",
+      "peerIntf": "Gi0-0-0-2",
+      "peerIp": "192.168.11.1/24",
+      "mtu": 1400
+    },
+    {
+      "node": "pb",
+      "localIntf": "eth1",
+      "localIp": "192.168.12.10/24",
+      "peerNode": "e2",
+      "peerIntf": "Gi0-0-0-3",
+      "peerIp": "192.168.12.1/24",
+      "mtu": 1400
+    },
+    {
+      "node": "e3",
+      "localIntf": "eth1",
+      "localIp": "10.2.0.1/30",
+      "peerNode": "c3",
+      "peerIntf": "eth1",
+      "peerIp": "10.2.0.2/30"
+    },
+    {
+      "node": "c3",
+      "localIntf": "eth2",
+      "localIp": "10.2.0.5/30",
+      "peerNode": "c4",
+      "peerIntf": "eth1",
+      "peerIp": "10.2.0.6/30"
+    },
+    {
+      "node": "c4",
+      "localIntf": "eth2",
+      "localIp": "10.2.0.9/30",
+      "peerNode": "e4",
+      "peerIntf": "eth1",
+      "peerIp": "10.2.0.10/30"
+    },
+    {
+      "node": "e3",
+      "localIntf": "eth2",
+      "localIp": "10.2.0.13/30",
+      "peerNode": "b2",
+      "peerIntf": "eth1",
+      "peerIp": "10.2.0.14/30"
+    },
+    {
+      "node": "c3",
+      "localIntf": "eth3",
+      "localIp": "10.2.0.17/30",
+      "peerNode": "b2",
+      "peerIntf": "eth2",
+      "peerIp": "10.2.0.18/30"
+    },
+    {
+      "node": "b2",
+      "localIntf": "eth3",
+      "localIp": "10.2.0.21/30",
+      "peerNode": "e4",
+      "peerIntf": "eth2",
+      "peerIp": "10.2.0.22/30"
+    },
+    {
+      "node": "pce2",
+      "localIntf": "Gi0-0-0-0",
+      "localIp": "10.2.0.25/30",
+      "peerNode": "c3",
+      "peerIntf": "eth4",
+      "peerIp": "10.2.0.26/30"
+    },
+    {
+      "node": "pce2",
+      "localIntf": "Gi0-0-0-1",
+      "localIp": "10.2.0.29/30",
+      "peerNode": "c4",
+      "peerIntf": "eth3",
+      "peerIp": "10.2.0.30/30"
+    },
+    {
+      "node": "pc",
+      "localIntf": "eth1",
+      "localIp": "192.168.21.10/24",
+      "peerNode": "e3",
+      "peerIntf": "eth4",
+      "peerIp": "192.168.21.1/24",
+      "mtu": 1400
+    },
+    {
+      "node": "pd",
+      "localIntf": "eth1",
+      "localIp": "192.168.22.10/24",
+      "peerNode": "e4",
+      "peerIntf": "eth3",
+      "peerIp": "192.168.22.1/24",
+      "mtu": 1400
+    },
+    {
+      "node": "e2",
+      "localIntf": "Gi0-0-0-2",
+      "localIp": "10.0.0.1/30",
+      "peerNode": "e3",
+      "peerIntf": "eth3",
+      "peerIp": "10.0.0.2/30"
+    }
+  ],
+  "layout": {
+    "positions": {
+      "b1-0": {
+        "x": 445,
+        "y": 358
+      },
+      "b2-0": {
+        "x": 1268,
+        "y": 349
+      },
+      "c1-0": {
+        "x": 445,
+        "y": 227
+      },
+      "c2-0": {
+        "x": 623,
+        "y": 227
+      },
+      "c3-0": {
+        "x": 1266,
+        "y": 229
+      },
+      "c4-0": {
+        "x": 1462,
+        "y": 231
+      },
+      "e1-0": {
+        "x": 302,
+        "y": 228
+      },
+      "e2-0": {
+        "x": 761,
+        "y": 230
+      },
+      "e3-0": {
+        "x": 1134,
+        "y": 230
+      },
+      "e4-0": {
+        "x": 1594,
+        "y": 231
+      },
+      "pa-0": {
+        "x": 155,
+        "y": 228
+      },
+      "pb-0": {
+        "x": 881,
+        "y": 129
+      },
+      "pc-0": {
+        "x": 1012,
+        "y": 126
+      },
+      "pce1-0": {
+        "x": 537,
+        "y": 68
+      },
+      "pce2-0": {
+        "x": 1363,
+        "y": 77
+      },
+      "pd-0": {
+        "x": 1735,
+        "y": 233
+      }
+    },
+    "annotations": [
+      {
+        "id": "domain-1",
+        "type": "rect",
+        "x": 260,
+        "y": 40,
+        "width": 603,
+        "height": 400,
+        "text": "Domain 1, AS 65001: IS-IS and segment routing, pce1 computes",
+        "border": "dashed",
+        "text_anchor": "top-left"
+      },
+      {
+        "id": "domain-2",
+        "type": "rect",
+        "x": 1092,
+        "y": 39,
+        "width": 600,
+        "height": 392,
+        "text": "Domain 2, AS 65002: IS-IS and segment routing, pce2 computes",
+        "border": "dashed",
+        "text_anchor": "top-left"
+      },
+      {
+        "id": "border",
+        "type": "note",
+        "x": 921,
+        "y": 225,
+        "width": 130,
+        "height": 26,
+        "text": "eBGP, 10.0.0.0/30",
+        "text_size": "sm"
+      }
+    ]
+  }
+}
