@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The capabilities page showed one driver's sample parameters above every driver's commands.
 - A port named `port<N>` on a Linux switch was left out of its VLAN read.
 - An FRR router took labelled packets only on links named `ethN`.
+- TCP through an EXOS switch ran at a few Mbit/s for about half the address pairs.
 
 ## [1.21.0] - 2026-12-23
 
