@@ -108,7 +108,7 @@ Create a namespace (e.g. `two-domains` or any name you prefer).
 - Click **Load network conf** and select `network_conf_core.json`.
 - Panel of `e2`, tab **State**, **BGP neighbors**: `10.1.255.1`, the other edge of its domain, and `10.0.0.2`, the border of the other, both `Established`.
 - Panel of `e1`, **State**, **BGP routes**: the three other hosts' networks, all with next hop `10.1.255.4`, and the two of the other domain with `65002` as their path.
-- Panel of `c1`, **State**, **Routes**: its domain's links and six loopbacks by IS-IS, and no `192.168` network.
+- Panel of `c1`, **State**, **Routing table**: its domain's links and six loopbacks by IS-IS, and no `192.168` network.
 - From `pb`, the host behind one border, to `pc`, behind the other:
 
   ```bash
@@ -200,4 +200,4 @@ Create a namespace (e.g. `two-domains` or any name you prefer).
 
 More in [Troubleshooting](../../../doc/TROUBLESHOOTING.md), under MPLS.
 
-> Last reviewed: 26 Dec 2026
+> Last reviewed: 27 Dec 2026

@@ -37,7 +37,7 @@ type SNATInterfaceInspector interface {
 }
 
 // ReadinessProbeProvider is an optional interface for drivers that require a
-// custom Kubernetes readiness probe instead of the default ("command -v ip").
+// readiness probe: without one, or one of the node's own, a node has none.
 // The returned probe is used when creating the pod's StatefulSet spec.
 // Typical use: QEMU-based drivers that need to verify the guest VM is reachable
 // (e.g. SSH probe) before the pod is declared Ready and driver replay starts.

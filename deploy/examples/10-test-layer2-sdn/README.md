@@ -114,12 +114,12 @@ Create a namespace (e.g. `layer2-sdn` or any name you prefer).
   ```
 
 - Capture on `sw1 eth3` (the trunk) from the link's menu while `h1` pings `h3`: the frames carry an 802.1Q tag with VLAN 10. On `sw1 eth1`, the access port, they carry none.
-- **Bridge FDB** on `sw1` lists each host's MAC with its VLAN, `h3`'s and `h4`'s on the trunk `eth3`.
+- **MAC table** on `sw1` lists each host's MAC with its VLAN, `h3`'s and `h4`'s on the trunk `eth3`.
 
 ### 5. Router on a stick
 
 - Load `network_conf_router.json`.
-- Panel of `r1`, tab **State**, **Routes**: `10.0.10.0/24` connected on `eth1.10` and `10.0.20.0/24` on `eth1.20`, the two subinterfaces. They are not links, so the Links tab does not list them; `ip addr` in the terminal shows them with their addresses.
+- Panel of `r1`, tab **State**, **Routing table**: `10.0.10.0/24` connected on `eth1.10` and `10.0.20.0/24` on `eth1.20`, the two subinterfaces. They are not links, so the Links tab does not list them; `ip addr` in the terminal shows them with their addresses.
 - From `h1`, reach `h2` in the other VLAN, and see the router on the way:
 
   ```bash
@@ -132,7 +132,7 @@ Create a namespace (e.g. `layer2-sdn` or any name you prefer).
 ### 6. An SVI instead
 
 - Load `network_conf_svi.json`.
-- Panel of `sw3`, **State**: **Routes** shows `10.0.10.0/24` on `br0.10` and `10.0.20.0/24` on `br0.20`, the bridge's own VLAN interfaces, and **VLAN ports** now lists `br0` itself as a trunk.
+- Panel of `sw3`, **State**: **Routing table** shows `10.0.10.0/24` on `br0.10` and `10.0.20.0/24` on `br0.20`, the bridge's own VLAN interfaces, and **VLAN ports** now lists `br0` itself as a trunk.
 - The same trace from `h1` now shows `10.0.10.254`: `sw3` routes, `r1` is idle though still there.
 
 ### 7. Hand the OVS pair to Faucet
@@ -167,10 +167,10 @@ Create a namespace (e.g. `layer2-sdn` or any name you prefer).
 
 - The hosts of a VLAN do not see each other right after the VLAN step: spanning tree is still in listening or learning on a port of the path, thirty seconds in classic STP. The State tab of the switch shows the port's state.
 - Both VLANs see each other after the VLAN step: a trunk is missing a VLAN or an access port got the wrong tag; **VLAN ports** on each switch shows what each port carries.
-- `traceroute` from a host stops at the first hop: the default route points at a gateway of the other step, or `r1` has no subinterface for that VLAN; `ip route` on the host and **Routes** on the router tell which.
+- `traceroute` from a host stops at the first hop: the default route points at a gateway of the other step, or `r1` has no subinterface for that VLAN; `ip route` on the host and **Routing table** on the router tell which.
 - `br0.10` on `sw3` gets no traffic: `br0` itself is not a trunk of VLAN 10, the `vlan_set_trunk` on the bridge device in `network_conf_svi.json` is what lets the tagged frames reach it.
 - **Datapaths** on `ctrl` shows a switch down or missing: its datapath id is not the one in the YAML (`set_datapath_id` wrote `0x1` and `0x2`), or the switch cannot reach `10.0.100.1` over the management link. Faucet says why in the pod's logs.
 - `controller_apply_config` fails with "not valid YAML": the file in the file manager has a tab or an indentation slip. Faucet keeps the previous one.
 - The hosts lose each other for a few seconds right after `network_conf_sdn.json`: Faucet installs its tables when the switches connect, and the hosts are learned again as they talk.
 
-> Last reviewed: 23 Dec 2026
+> Last reviewed: 27 Dec 2026

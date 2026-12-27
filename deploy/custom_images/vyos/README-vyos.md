@@ -79,7 +79,7 @@ This guide explains how to create custom QEMU-based network nodes from scratch. 
 3. **TC Redirect**: Traffic Control rule that redirects L2 frames from pod eth → tap → QEMU.
 4. **MAC identity mapping**: `entrypoint.sh` reads each pod-side veth MAC and passes it verbatim to QEMU via `-device virtio-net-pci,mac=...`, so guest `ethN` and pod `ethN` carry the **same MAC**. That MAC is how VyOS tells at boot which NIC gets which name.
 5. **Seed unit**: `kubendt-seed`, a systemd unit of the image that runs before VyOS starts, copies the per-pod `config.boot` and the management key from the seed CD-ROM onto the disk, so VyOS names the NICs from the config. Injected into the qcow2 at image build time, see [Phase 3](#phase-3-create-dockerfile).
-6. **config.boot**: VyOS configuration file generated per-pod by `entrypoint.sh` and delivered to the guest as a seed CD-ROM (carries IPs, hostname, SSH keys, i.e. anything that depends on the specific pod).
+6. **config.boot**: VyOS configuration file generated per-pod by `entrypoint.sh` and delivered to the guest as a seed CD-ROM (carries IPs, hostname, the API key, i.e. anything that depends on the specific pod).
 7. **Management port**: a virtio-serial port between the pod and the guest, with an sshd of the guest's own behind it. The pod's `ssh_qemu` and `vyos_api` go through it, so nothing the guest's network does (a firewall, a route, VyOS's ssh service) cuts KubeNDT off. See [The Management Port](#the-management-port).
 8. **Disk overlay**: QEMU does not open the image's `/vyos.qcow2` for writing, which would make the container runtime copy the whole file into every pod. `entrypoint.sh` creates a thin qcow2 next to the seed with the image's disk as its backing file, and the guest writes there. It goes with the pod, as the guest's state always did.
 9. **NIC hotplug**: QEMU's control socket (QMP) is open on a unix socket in the pod, and every NIC and its backend carry an id by the interface's name (`nic-eth2`, `net-eth2`). `kubendt-hotplug add|del ethN`, run by the backend, gives the running guest a NIC for a pod interface that appeared after boot, or takes one away, so a link added or removed does not restart the guest. See [NIC Hotplug](#nic-hotplug).
@@ -196,28 +196,7 @@ The `entrypoint.sh` script is the heart of the operation. It:
 6. Writes the `ssh_qemu` and `vyos_api` wrappers, which reach the guest through its management port.
 7. Launches QEMU with the customised qcow2, the seed CD-ROM, the management port and one `virtio-net-pci` device per passthrough interface using the pod-side MAC verbatim.
 
-The full file (`entrypoint.sh`) sits next to this README, it's the canonical reference for environment variables and the exact flow. The header block:
-
-```bash
-# =============================================================================
-# KubeNDT QEMU Launcher for VyOS
-# =============================================================================
-# This script orchestrates:
-# 1. Detection of pod data interfaces (eth1, eth2, ...)
-# 2. Creation of TAP devices + TC ingress redirects for L2 passthrough
-# 3. Dynamic config.boot generation from startup.cfg.tpl
-# 4. Seed CD-ROM build (cidata-labelled ISO carrying config.boot)
-# 5. The ssh_qemu and vyos_api wrappers over the guest's management port
-# 6. QEMU VM launch with KVM acceleration
-#
-# Variables (settable via environment):
-#   IMAGE             Path to QCOW2 disk image (default: /vyos.qcow2)
-#   RAM_MB            Guest RAM in MB (default: 1024)
-#   QEMU_BIN          QEMU binary path (default: qemu-system-x86_64)
-#   NIC_MODEL         virtio-net-pci or e1000 (default: virtio-net-pci)
-#   BOOTCFG_TEMPLATE  Path to config.boot template (default: /startup.cfg.tpl)
-# =============================================================================
-```
+The full file (`entrypoint.sh`) sits next to this README, it's the canonical reference for the exact flow. Its variables and their defaults are in [Entrypoint Environment Variables](#entrypoint-environment-variables).
 
 ---
 
@@ -227,8 +206,9 @@ The script builds `2026.12.10-0019-rolling` unless told otherwise, because that 
 
 ### Phase 3: Create Dockerfile
 
-The build is split into **two stages** so libguestfs only lives in the build environment, not in the final runtime image:
+The build is split into **three stages**, so the compiler and libguestfs only live in the build environment, not in the final runtime image:
 
+- **Stage 0 (`tools`)** builds the static `iperf3` the guest gets, from a pinned tarball checked by hash (see [Guest tools](#guest-tools)).
 - **Stage 1 (`customizer`)** runs [`customize-qcow2.sh`](customize-qcow2.sh) inside a Debian builder. The script uses `guestfish` (from `libguestfs-tools`) to inject into the qcow2:
   - `kubendt-seed` → `/usr/local/bin/` and its unit, enabled (the per-pod config before the NICs are named, see [Interface Naming Inside The Guest](#interface-naming-inside-the-guest))
   - `kubendt-sshd-port` → `/usr/local/bin/`, its unit, enabled, and `kubendt-sshd_config` → `/etc/kubendt/sshd_config` (see [The Management Port](#the-management-port))
@@ -243,65 +223,7 @@ The build is split into **two stages** so libguestfs only lives in the build env
 
 > **Why guestfish and not `virt-customize`:** the higher-level `virt-customize` always invokes `inspect-os` first, and libguestfs' inspector does not recognise VyOS' SquashFS+overlayfs layout (the real rootfs lives inside `/boot/<version>/<version>.squashfs`, and nothing identifies the OS at the top of any partition). It aborts with `no operating systems were found in the guest image` before it can run any `--upload`. `guestfish` is the lower-level tool, no inspection, you tell it which partition to mount and where to write. `customize-qcow2.sh` is a thin wrapper that auto-detects the per-release version directory and runs the uploads.
 
-```dockerfile
-# syntax=docker/dockerfile:1.6
-
-# ---------- Stage 1: customise a virgin VyOS qcow2 -------------------------
-FROM debian:bookworm-slim AS customizer
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        libguestfs-tools \
-        linux-image-amd64 \
-        ca-certificates \
-    && rm -rf /var/lib/apt/lists/* \
-    && chmod 0644 /boot/vmlinuz-* || true
-
-ENV LIBGUESTFS_BACKEND=direct
-
-WORKDIR /work
-COPY vyos.qcow2                      /work/vyos.qcow2
-COPY kubendt-seed                    /work/kubendt-seed
-COPY kubendt-seed.service            /work/kubendt-seed.service
-COPY kubendt-sshd-port               /work/kubendt-sshd-port
-COPY kubendt-sshd-port.service       /work/kubendt-sshd-port.service
-COPY kubendt-sshd_config             /work/kubendt-sshd_config
-COPY kubendt-nat-in.nft              /work/kubendt-nat-in.nft
-COPY kubendt-nat-in.service          /work/kubendt-nat-in.service
-COPY customize-qcow2.sh              /work/customize-qcow2.sh
-
-RUN chmod +x /work/customize-qcow2.sh \
-    && /work/customize-qcow2.sh /work/vyos.qcow2 \
-    && qemu-img info /work/vyos.qcow2
-
-# ---------- Stage 2: runtime image ----------------------------------------
-FROM ubuntu:22.04
-
-RUN apt update && apt install -y \
-    qemu-system-x86 \
-    qemu-utils \
-    iproute2 \
-    iputils-ping \
-    iptables \
-    sed \
-    gawk \
-    coreutils \
-    genisoimage \
-    openssh-client \
-    curl \
-    whois \
-    python3-minimal \
-    && rm -rf /var/lib/apt/lists/*
-
-COPY --from=customizer /work/vyos.qcow2 /vyos.qcow2
-COPY entrypoint.sh                     /entrypoint.sh
-COPY startup.cfg.tpl                   /startup.cfg.tpl
-COPY kubendt-hotplug                   /usr/local/bin/kubendt-hotplug
-COPY kubendt-port-connect              /usr/local/bin/kubendt-port-connect
-
-RUN chmod +x /entrypoint.sh /usr/local/bin/kubendt-hotplug /usr/local/bin/kubendt-port-connect
-
-CMD ["/entrypoint.sh"]
-```
+The stages are in [`Dockerfile.kubendt`](Dockerfile.kubendt), next to this README.
 
 **Build prerequisites:**
 
@@ -442,8 +364,8 @@ Pod-side and guest-side share the **same MAC** for every data NIC, because `entr
 guest_mac=$(get_iface_mac "${eth_if}")     # MAC from the pod-side veth
 ...
 QEMU_ARGS+=(
-  -netdev "tap,id=p${tap_idx},ifname=${tap_if},script=no,downscript=no"
-  -device "${NIC_MODEL},netdev=p${tap_idx},mac=${guest_mac},..."
+  -netdev "tap,id=net-${eth_if},ifname=${tap_if},script=no,downscript=no"
+  -device "${NIC_MODEL},netdev=net-${eth_if},id=nic-${eth_if},mac=${guest_mac},..."
 )
 ```
 
@@ -537,7 +459,7 @@ get_data_ifaces() {
 # For each interface, generates:
 # interfaces {
 #     ethernet eth1 {
-#         address "10.0.0.1/24"  # (if WITH_IPS=true)
+#         address "10.0.0.1/24"  # every address the pod's interface carries
 #     }
 # }
 
@@ -599,10 +521,10 @@ These constraints are enforced **at the API boundary** by both `DeployNetwork` a
 
 ```
 link[3].localIntf on node "router-0": name "miau" is not how the node names its interfaces, ethN (e.g. eth1, eth10, eth42)
-link[5].peerIntf on node "router-1": name "eth0" is reserved by driver VyOSRouterDriver
+link[5].peerIntf on node "router-1": name "eth0" is reserved (primary CNI/management or loopback interface)
 ```
 
-This sits on top of the cross-driver Linux kernel rules (IFNAMSIZ ≤ 15, no `/`, `:` or whitespace) that apply to every driver. Drivers without an explicit `InterfaceNameConstrainer` implementation (e.g. host/switch/FRR/Linux router) only enforce the kernel rules.
+This sits on top of the cross-driver Linux kernel rules (IFNAMSIZ ≤ 15, no `/`, `:` or whitespace) that apply to every driver. Drivers without an explicit `InterfaceNameConstrainer` implementation (e.g. host/switch/FRR/Linux router) only enforce the kernel rules and the names the platform keeps for itself (`eth0`, `lo`, `dum<N>`, `tun<N>`, `vxlan<N>`).
 
 ### Executors
 
@@ -619,7 +541,7 @@ The API executors route through `vyos_api`, a wrapper inside the pod that runs `
 
 The SSH executors route through `ssh_qemu`, ssh over the guest's management port. Two details are worth knowing.
 
-- **Per-pod keypair**. The management SSH key is generated by `entrypoint.sh` on every pod start (`ssh-keygen -t ed25519`). The public half rides the seed CD-ROM, as a key file for the sshd of the management port and in `config.boot` for VyOS's own.
+- **Per-pod keypair**. The management SSH key is generated by `entrypoint.sh` on every pod start (`ssh-keygen -t ed25519`). The public half rides the seed CD-ROM as a key file for the sshd of the management port. `config.boot` carries no key.
 - **Connection multiplexing**. One master connection (`ControlPersist=300`) carries every call, so only the first one after a quiet period pays the SSH handshake.
 
 ### Action batching
@@ -682,9 +604,13 @@ The firewall actions write VyOS's own firewall: `firewall ipv4|ipv6 forward|inpu
 
 ### Interface state in the UI
 
-The backend's `GetEffectiveInterfaceStates` parses the `show interfaces` output (specifically the `U/D` state column) and returns a per-interface `up/down` state. This is used by the frontend to display a green/red dot next to each interface label in the topology graph.
+The backend's `GetEffectiveInterfaceStates` reads the `interfaces ethernet` nodes of the cached `/retrieve` config and gives each interface as up unless it carries `disable`. This is used by the frontend to display a green/red dot next to each interface label in the topology graph.
 
 ---
+
+## Deployment
+
+There is no registry for this image. Copy `vyos-router.tar` to every worker and import it with `sudo ctr -n k8s.io images import vyos-router.tar`. The driver lists `localhost/vyos-router:dev` as its known image.
 
 ## Troubleshooting
 

@@ -90,7 +90,7 @@ Apply them in that order. After the first two each organization routes within it
 - LAN B3 is the only LAN with two routers. RB4 is made DR and RB3 BDR: `ospf_set_priority` 255 on `rb-3 eth1`, `rb-2` keeps the default 1.
 - Area 3 is stub and area 2 totally stubby (`ospf_set_area_type`): the ABR `rb-2` injects a default into both, keeps external routes out of both and inter-area routes out of area 2. `rb-3` and the area 3 routers set the area type too, as OSPF requires on every router of the area, and drop the pod's own default route first (`remove_default_route`): a KubeNDT pod starts with a default through its cluster interface `eth0`, which the kernel prefers to the one OSPF learns, so without that step the stub routers would send everything they do not know to the cluster instead of to their ABR.
 - The path from RB4 to LAN B5 is moved onto RB6 with cost alone: `ospf_set_cost` 100 on both ends of the RB3-RB6 and RB6-RB5 links, 200 together against the 50000 of the serial RB3-RB5.
-- Each ABR summarizes its areas with `ospf_add_area_range`, which is what the addressing was designed for; `rb-1` (RB2) sees two inter-area prefixes for areas 2 and 3 instead of six. The ranges sit in the base OSPF file, before the network statements, on purpose: FRR's ospfd crashes when a range summary arrives at an ABR that already announced the subnets it covers (see Troubleshooting), so on FRR the ranges go in with the networks, never on a converged network.
+- Each ABR summarizes its areas with `ospf_add_area_range`, which is what the addressing was designed for; `rb-1` (RB2) sees two inter-area prefixes for areas 2 and 3 instead of seven. The ranges sit in the base OSPF file, before the network statements, on purpose: FRR's ospfd crashes when a range summary arrives at an ABR that already announced the subnets it covers (see Troubleshooting), so on FRR the ranges go in with the networks, never on a converged network.
 - The backbone links carry MD5 authentication (`ospf_set_authentication`, key `area0key`).
 - `rb-0` (RB1) is the ASBR: it speaks RIP on the A-B link and redistributes each protocol into the other. A's prefixes reach B as `E2` routes, B's aggregates reach A as RIP routes, until step 8 gives each side a metric and A one route for all of B.
 - The RIP side has no router IDs and no areas: its identity is the set of networks each router announces.
@@ -118,7 +118,7 @@ Create a namespace (e.g. `two-orgs` or any name you prefer).
   vtysh -c "show ip route"
   ```
 
-  Expected: the three LANs and the nine /30s, learned within a RIP update (30 s). RA4 reaches RA2's A-B interface (`172.22.50.196/30`) at metric 3 through any of RA1, RA3 or RA6, three equal candidates; FRR installs one of them, the first it learned, since RIP multipath (`allow-ecmp`) is off by default.
+  Expected: the three LANs and the nine /30s, learned within a RIP update (30 s). The A-B link (`172.22.50.196/30`) is not there yet, step 6 puts it into RIP. From then on RA4 reaches it at metric 3 through any of RA1, RA3 or RA6, three equal candidates, and FRR installs one of them, the first it learned, since RIP multipath (`allow-ecmp`) is off by default.
 
 - From `ha-0` (LAN A1), reach the other two LANs:
 
@@ -127,7 +127,7 @@ Create a namespace (e.g. `two-orgs` or any name you prefer).
   ping -c 3 172.22.50.138
   ```
 
-- Split horizon: capture on the `ra-3 eth1` end of the RA4-RA5 link from the link's menu and look at the RIP responses `ra-3` sends to `ra-4`: they carry every route except the ones learned from `ra-4` itself (LAN A5). FRR runs split horizon by default; `rip_set_timers` shortens the update interval if waiting 30 s per message is too slow.
+- Split horizon: capture on the `ra-3 eth3` end of the RA4-RA5 link from the link's menu and look at the RIP responses `ra-3` sends to `ra-4`: they carry every route except the ones learned from `ra-4` itself (LAN A5). FRR runs split horizon by default; `rip_set_timers` shortens the update interval if waiting 30 s per message is too slow.
 
 ### 4. Organization B: OSPFv2 in four areas
 
@@ -147,7 +147,7 @@ Create a namespace (e.g. `two-orgs` or any name you prefer).
   vtysh -c "show ip ospf route"
   ```
 
-  Expected: `172.22.16.64/26` and `172.22.16.128/25` as the only inter-area routes for areas 2 and 3; the five subnets behind them show only on `rb-2`, which owns them. On `rb-2`, `ip route` has a blackhole route per range, the discard route OSPF installs for an aggregate, and `show ip ospf database summary` lists each range with the last address of its block as Link State ID.
+  Expected: `172.22.16.64/26` and `172.22.16.128/25` as the only inter-area routes for areas 2 and 3; the seven subnets behind them show only on `rb-2`, which owns them. On `rb-2`, `ip route` has a blackhole route per range, the discard route OSPF installs for an aggregate, and `show ip ospf database summary` lists each range with the last address of its block as Link State ID.
 
 - From `hb-0` (LAN B2), reach the other three LANs:
 
@@ -169,7 +169,7 @@ Create a namespace (e.g. `two-orgs` or any name you prefer).
   vtysh -c "show ip ospf interface eth3"   # on rb-2: State Backup
   ```
 
-- Totally stubby area 2, on `rb-3` (RB4), where `ip route` now shows the OSPF default (`O>* 0.0.0.0/0 ... via 172.22.16.65`) in place of the pod's:
+- Totally stubby area 2, on `rb-3` (RB4), where `show ip route` in vtysh now shows the OSPF default (`O>* 0.0.0.0/0 ... via 172.22.16.65`) in place of the pod's:
 
   ```bash
   vtysh -c "show ip ospf route"
@@ -254,4 +254,4 @@ OSPF finds out that a neighbour is gone when its hellos stop coming, 40 s after 
 - The range summaries carry the last address of their block as Link State ID in `show ip ospf database summary` (`172.22.16.127` for `172.22.16.64/26`): the driver sets them that way on purpose, see the troubleshooting guide. Do not add a range to this network once it has converged: the other ABR already announced the covered subnets and FRR's ospfd crashes when it re-summarizes them (FRR 9.1 to 10.7.1). Ranges go with the network statements, as here.
 - If RIP on `ra-3` never shows B's prefixes, check `rb-0` has `rip_add_network 172.22.50.196/30` and `rip_redistribute ospf` applied (`show running-config` under `router rip`) and wait one update.
 
-> Last reviewed: 23 Dec 2026
+> Last reviewed: 27 Dec 2026

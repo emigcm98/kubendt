@@ -9,13 +9,13 @@ Scripts that measure KubeNDT through its public API and `kubectl`. They produced
 - A backend. `KUBENDT_URL` (default `http://localhost:8080`) plus `KUBENDT_PASSWORD` or `KUBENDT_TOKEN`, or a backend started with `KUBENDT_AUTH_DISABLED=true`.
 - Images pulled on every worker before timing anything. `deploy_scaling.py` does one unrecorded warmup deploy for that.
 
-Every script takes `--runs`, `--out`, `--keep` and `--help`. Namespaces are named `exp-*` and removed at the end unless `--keep`.
+The measuring scripts take `--runs`, `--out`, `--keep` and `--help`. `gen_topology.py` and `inventory.py` have flags of their own, and the regression keeps an example with `KEEP`. Namespaces are named `exp-*`, `matrix` for the matrix and each README's own for the regression, and removed at the end unless kept.
 
 ## Scripts
 
 | Script | What it measures | Main knobs |
 | --- | --- | --- |
-| `matrix.py` | The test matrix: one lab with a node of every kind, each with a neighbour on its own worker and one on another, and each event taken through each kind (a link given and taken live, shaping, an MTU and an address changed on a running link, a restart, a pod deleted or evicted behind KubeNDT, and on request a container stopped, a move to the other worker, the Meshnet daemon restarted, a worker restarted, an interface deleted in the node). After every event, on every kind: the wiring and the daemon's status against the pod, what the node was configured with, the traffic, nothing left behind, the same interfaces. Run before a release, next to the regression. | `--kinds`, `--events`, `--nodes`, `--move`, `--daemon`, `--reboot`, `--keep` |
+| `matrix.py` | The test matrix: one lab with a node of each kind it knows (host, Linux router, FRR, Linux bridge, Open vSwitch, P4 switch, VyOS, and EXOS with `--exos`), each with a neighbour on its own worker and one on another, and each event taken through each kind (a link given and taken live, shaping, an MTU and an address changed on a running link, a restart, a pod deleted or evicted behind KubeNDT, and on request a container stopped, a move to the other worker, the Meshnet daemon restarted, a worker restarted, an interface deleted in the node). After every event, on every kind: the wiring and the daemon's status against the pod, what the node was configured with, the traffic, nothing left behind, the same interfaces. Run before a release, next to the regression. | `--kinds`, `--events`, `--nodes`, `--move`, `--daemon`, `--reboot`, `--keep` |
 | `regression.py` | The `deploy/examples/` end to end, as their READMEs describe, with a restart per example to exercise replay, then two accounts on one lab (password policy, quota, sharing by level). An example with a failed check keeps its pods' placement and logs, its events and its Topologies' status in its result file. Release gate. | example numbers or `users`, `KEEP`, `SKIP_RAW`, `EXTERNAL_FROM` (the published services of examples 4 and 6 from outside: `local` or ssh hosts that reach their uplinks) |
 | `deploy_scaling.py` | Deploy time by topology size, with the per-pod timeline: creation and readiness spread, critical path, platform overhead over the Kubernetes path, affine fit. Also times a fixed topology (`--topology`, `--configure`). | `--sizes`, `--shape`, `--image` |
 | `configure_throughput.py` | One action to every pod at once: wall time, sequential-equivalent time, speedup, per-pod exec time. | `--sizes` |
@@ -50,7 +50,7 @@ Each run writes `results/<script>/<timestamp>/` with `meta.json` (backend versio
 
 ## Reading the numbers
 
-- Restarts always go through `PATCH /pods/restart`. A raw `kubectl delete pod` does not replay, by design.
+- Restarts always go through `PATCH /pods/restart`. A pod deleted with a raw `kubectl delete pod` gets its history back too, from the backend's recovery a few seconds after it is Ready, unless the backend runs with `KUBENDT_RECOVERY=off`.
 - The timeline mixes two clocks, Kubernetes stamps at 1 s resolution and backend milliseconds. `doc/TIMING.md` explains the fields and why phases are a critical path, not a sum.
 - Ready means something different per node type. For a plain container it is the image up, for VyOS the guest's HTTP API answering, for FRR its daemons answering, for OVS `ovsdb-server` up. Compare readiness figures with that in mind.
 - The default host image is `alpine:3.24.2` running `sleep infinity`, chosen because it is Ready as soon as it runs and other platforms can run the same thing.

@@ -12,7 +12,7 @@
 
 **KubeNDT** is a platform for deploying and operating virtual network topologies on Kubernetes.
 
-You define your topology as a JSON file (nodes, links, images, replicas) and KubeNDT deploys it into your cluster and shows it as a live graph in the dashboard. From there you can apply a network configuration (IP addresses, routes, NAT, OSPF, bridging…) across all nodes at once, open a shell into any of them, add or remove nodes on the fly, and monitor interface states in real time. Any container image that ships `sh` and the `ip` command works as a node (see Requirements).
+You define your topology as a JSON file (nodes, links, images, replicas) and KubeNDT deploys it into your cluster and shows it as a live graph in the dashboard. From there you can apply a network configuration (IP addresses, routes, NAT, OSPF, bridging…) across all nodes at once, open a shell into any of them, add or remove nodes on the fly, and monitor interface states in real time. Any container image that stays running works as a node (see Requirements).
 
 Network configuration is abstracted through a **driver and capability system**: regardless of what image a node runs, the same declarative actions apply. The driver takes care of translating them into the right commands for that node type.
 
@@ -34,7 +34,7 @@ See the LICENSE file for full details.
 
 ### Third-party assets
 
-KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRIBUTION.md](./ATTRIBUTION.md) for the full list of authors, collections and licenses (CC BY 4.0, OFL).
+KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRIBUTION.md](./ATTRIBUTION.md) for the full list of authors, collections and licenses (CC BY 4.0).
 
 ## Key Features
 
@@ -43,7 +43,7 @@ KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRI
 - **Real-time topology visualization** using React Flow with drag-and-drop node positioning
 - **Multi-instance nodes** via StatefulSets with configurable replicas (e.g., 3 routers running simultaneously)
 - **Virtual networking overlays** powered by Meshnet CNI for custom L2/L3 connectivity
-- **Meshnet health awareness** - the dashboard shows whether the Meshnet dataplane is running (per cluster and per node) and which Meshnet it is, the stock one or KubeNDT Meshnet (our fork, `emigcm98/meshnet-cni`) with its version, and blocks a deploy when it is missing so topologies don't come up with unwired links
+- **Meshnet health awareness** - the dashboard shows whether the Meshnet dataplane is running (per cluster and per node) and which Meshnet it is, the stock one or KubeNDT Meshnet (our fork, [emigcm98/meshnet-cni](https://github.com/emigcm98/meshnet-cni)) with its version, and blocks a deploy when it is missing so topologies don't come up with unwired links
 - **Link realization** - the link panel shows whether Meshnet wired a link as a veth pair (both ends on one worker) or a VXLAN tunnel (across workers) and which worker each end runs on, also available through `GET /network/links/{namespace}` for scripts
 - **Several addresses per link end** - `localIp` and `peerIp` take one address or an array (dual stack, a second IPv4): the first is wired with the link, the rest are set by the platform after wiring and on every recreation, and the panels list every address of an interface
 - **Link MTU** - every link gets the same MTU once it is wired, 1450 by default and `KUBENDT_LINK_MTU` to change it. A link can declare its own `mtu` in the topology or through the `links` section of a configure request
@@ -95,7 +95,7 @@ KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRI
 ### Requirements
 
 - **Kubernetes 1.25+** (the toolbox is an ephemeral container, GA since 1.25; everything else the backend asks of the API, StatefulSets, CRDs, Leases for the operation lock, pod affinity and sysctls, is older, see [doc/DEPLOYMENT.md](doc/DEPLOYMENT.md)). **1.30 or newer is recommended**: pod execs go over WebSocket there, as kubectl does, and an older API server falls back to SPDY, about a third slower per exec. The kubelet of every worker must allow the `net.ipv4.ip_forward` and `net.ipv6.conf.all.forwarding` sysctls, which router and switch pods set. You can follow the [Kubernetes Installation Guide](doc/How-to-deploy-a-K8s-cluster.md) for more information.
-- **Meshnet CNI** in the cluster: KubeNDT Meshnet 1.x, recommended and one command from the [cluster guide](doc/How-to-deploy-a-K8s-cluster.md) (1.1 or newer for link kinds), or the stock `networkop/meshnet-cni`, which every KubeNDT 1.x keeps working with, with less (a link between running pods is wired by recreating one of them).
+- **Meshnet CNI** in the cluster: [KubeNDT Meshnet](https://github.com/emigcm98/meshnet-cni) 1.x, recommended and one command from the [cluster guide](doc/How-to-deploy-a-K8s-cluster.md) (1.1 or newer for link kinds), or the stock `networkop/meshnet-cni`, which every KubeNDT 1.x keeps working with, with less (a link between running pods is wired by recreating one of them).
 - To run KubeNDT outside the cluster, a kubeconfig with a context on it, and Docker with Docker Compose
 - Optional: QEMU support for VM-based node types (requires `/dev/kvm`)
 
@@ -141,7 +141,7 @@ Then open http://localhost in your browser. Pin a release with `KUBENDT_TAG=1.21
 
 **Authentication:** the dashboard and API require login. The compose file ships a default password **`admin123`**, which the owner gets at the first start on a cluster. Change `KUBENDT_ADMIN_PASSWORD` before that for any real use, or the password on the profile page after. If you unset it entirely, a random password is generated and printed once in the backend logs. For programmatic access, create an API token in the dashboard and send it as `Authorization: Bearer <token>`. That password is the `admin` account's, which creates the others: see [doc/USERS.md](doc/USERS.md) for accounts, sharing and quotas, and [doc/DEPLOYMENT.md](doc/DEPLOYMENT.md#authentication) for all auth variables.
 
-**Common settings** (in the compose file's `environment:`, or via your shell):
+**Common settings** (in the compose file's `environment:` block, only `KUBENDT_TAG` is read from your shell):
 
 - `KUBENDT_ADMIN_PASSWORD`: the admin's password at the first start on a cluster (default `admin123`).
 - `KUBENDT_TAG`: published image tag to run, e.g. `1.0.0` (default `latest`).
@@ -191,9 +191,7 @@ The full technical details were moved out of this top-level README to keep first
 - Writing a driver: [doc/DRIVERS.md](doc/DRIVERS.md)
 - Deployment modes and environment variables: [doc/DEPLOYMENT.md](doc/DEPLOYMENT.md)
 - Troubleshooting: [doc/TROUBLESHOOTING.md](doc/TROUBLESHOOTING.md)
-- Deep implementation notes: [doc/IMPLEMENTATION_DETAILS.md](doc/IMPLEMENTATION_DETAILS.md)
-- Implementation summary: [doc/IMPLEMENTATION_SUMMARY.md](doc/IMPLEMENTATION_SUMMARY.md)
-- Architecture flows and diagrams: [doc/ARCHITECTURE_FLOWS.md](doc/ARCHITECTURE_FLOWS.md)
+- Capture, trace and throughput tests: [doc/TOOLS.md](doc/TOOLS.md)
 - Operation timelines (per-pod lifecycle stamps in API responses): [doc/TIMING.md](doc/TIMING.md)
 - Failure model (what survives, what is lost, what stays manual): [doc/FAILURE_MODEL.md](doc/FAILURE_MODEL.md)
 - Users and workspaces (roles, levels, quotas, the trust model): [doc/USERS.md](doc/USERS.md)
@@ -207,24 +205,24 @@ KubeNDT ships **14 reference deployments** in `deploy/examples/`, numbered in th
 | [1-test-small](deploy/examples/1-test-small/) | [1-README](deploy/examples/1-test-small/README.md) | The basic workflow on five nodes: import and deploy, driver configuration of hosts, an OVS switch and an FRR router, the shell, mounted files and environment variables | Nothing | ⭐ |
 | [2-test-frr-ospf-rip](deploy/examples/2-test-frr-ospf-rip/) | [2-README](deploy/examples/2-test-frr-ospf-rip/README.md) | Three replicas of one FRR router node, each with a role from its configuration: OSPF on one side, RIP on the other, the border router redistributing both ways, in three configuration files that show each step, and a multicast stream across both with PIM | Nothing | ⭐⭐ |
 | [3-test-modify-ospf](deploy/examples/3-test-modify-ospf/) | [3-README](deploy/examples/3-test-modify-ospf/README.md) | The whole lifecycle on a routed lab with an FRR router and a VyOS VM in OSPF: scale, add and delete nodes and links, a second gateway shared over VRRP, restart with replay. The modification case of the paper | The VyOS image on the workers, KVM | ⭐⭐⭐⭐ |
-| [4-test-medium-allfeatures](deploy/examples/4-test-medium-allfeatures/) | [4-README](deploy/examples/4-test-medium-allfeatures/README.md) | The common features together on 13 nodes: OSPF on three FRR routers, NAT, bridges, BIND9 DNS, mounted files, iperf3, traffic shaping, and a firewall at the edge with its DMZ and another before the services | An external uplink for the internet steps | ⭐⭐⭐ |
+| [4-test-medium-allfeatures](deploy/examples/4-test-medium-allfeatures/) | [4-README](deploy/examples/4-test-medium-allfeatures/README.md) | The common features together on 13 nodes: OSPF on three FRR routers, NAT, bridges, BIND9 DNS, mounted files, iperf3, traffic shaping, and a firewall at the edge with its DMZ and another before the services | An external uplink for the checks from outside, internet from the pods for one step | ⭐⭐⭐ |
 | [5-test-full-open5gs](deploy/examples/5-test-full-open5gs/) | [5-README](deploy/examples/5-test-full-open5gs/README.md) | A full Open5GS 5G core with a UERANSIM gNB and three UEs on a wireless segment: each UE registers, gets a PDU session and reaches the internet through the routed core | `/dev/net/tun` on the worker, an external uplink for the gNB, KubeNDT Meshnet with link kinds | ⭐⭐⭐ |
 | [6-test-vyos](deploy/examples/6-test-vyos/) | [6-README](deploy/examples/6-test-vyos/README.md) | VyOS VM routers in OSPF with an external uplink, SNAT and a DNAT port forward, a mounted web page, IPv6 on two links, a firewall on the edge, loopbacks, a backup route behind OSPF, a DHCP pool and a DNS server on a router, and a LAN on both routers over a VXLAN tunnel | The VyOS image, KVM, an external uplink | ⭐⭐⭐⭐ |
 | [7-test-dual-stack](deploy/examples/7-test-dual-stack/) | [7-README](deploy/examples/7-test-dual-stack/README.md) | Dual stack: FRR with OSPFv2 for IPv4 and OSPFv3 for IPv6 with a stub area, a freeRtr router in both, an IPv6-only host next to dual stack ones, router advertisements, and the trace and throughput tools over IPv6 | Nothing | ⭐⭐ |
-| [8-test-two-orgs-rip-ospf](deploy/examples/8-test-two-orgs-rip-ospf/) | [8-README](deploy/examples/8-test-two-orgs-rip-ospf/README.md) | Two organizations on 27 nodes: A on RIPv2 over a six router mesh, B on OSPFv2 in four areas with DR and BDR, stub and totally stubby areas, summarization and MD5, and a border router redistributing between them with metrics and a summary, and BFD on the backbone | KubeNDT Meshnet with link kinds | ⭐⭐⭐ |
-| [9-test-four-orgs-bgp](deploy/examples/9-test-four-orgs-bgp/) | [9-README](deploy/examples/9-test-four-orgs-bgp/README.md) | Four organizations on 32 nodes joined in an eBGP ring: RIPv2, OSPFv2 in one area, IS-IS over IPv4, and an IPv6-only one on IS-IS that reaches the others through NAT64 at its border, with loopbacks in the OSPF one, a BGP policy, aggregates and prefix filters on the ring, a default route from every border and a GRE tunnel between two of them | KubeNDT Meshnet with link kinds | ⭐⭐⭐⭐ |
+| [8-test-two-orgs-rip-ospf](deploy/examples/8-test-two-orgs-rip-ospf/) | [8-README](deploy/examples/8-test-two-orgs-rip-ospf/README.md) | Two organizations on 27 pods: A on RIPv2 over a six router mesh, B on OSPFv2 in four areas with DR and BDR, stub and totally stubby areas, summarization and MD5, and a border router redistributing between them with metrics and a summary, and BFD on the backbone | KubeNDT Meshnet with link kinds | ⭐⭐⭐ |
+| [9-test-four-orgs-bgp](deploy/examples/9-test-four-orgs-bgp/) | [9-README](deploy/examples/9-test-four-orgs-bgp/README.md) | Four organizations on 32 pods joined in an eBGP ring: RIPv2, OSPFv2 in one area, IS-IS over IPv4, and an IPv6-only one on IS-IS that reaches the others through NAT64 at its border, with loopbacks in the OSPF one, a BGP policy, aggregates and prefix filters on the ring, a default route from every border and a GRE tunnel between two of them | KubeNDT Meshnet with link kinds | ⭐⭐⭐⭐ |
 | [10-test-layer2-sdn](deploy/examples/10-test-layer2-sdn/) | [10-README](deploy/examples/10-test-layer2-sdn/README.md) | One site at layer 2: VLANs across OVS and Linux switches in a triangle, classic spanning tree with a chosen root, a router on a stick and an SVI, then the OVS pair handed to a Faucet controller with its VLANs from a YAML and an ACL applied live | Nothing | ⭐⭐⭐ |
 | [11-test-p4](deploy/examples/11-test-p4/) | [11-README](deploy/examples/11-test-p4/README.md) | Three P4 switches (BMv2) in a triangle running the tutorials' `basic.p4` with the entries from files, a path changed by one entry, then one switch swapped live to an ECMP program that spreads flows over its two uplinks, multicast groups forming a tree over the triangle, and a program that resolves the hosts by ARP itself | Nothing | ⭐⭐⭐ |
 | [12-test-openwrt-home-office](deploy/examples/12-test-openwrt-home-office/) | [12-README](deploy/examples/12-test-openwrt-home-office/README.md) | Working from home: two homes behind OpenWrt routers whose PCs join the office's WireGuard VPN, an office router with three VLANs, a public web in a DMZ and an internal one, DHCP and DNS on every site, and a firewall that lets the user into the staff network and the administrator into management too | Internet access from the pods, the `wireguard` kernel module | ⭐⭐⭐ |
 | [13-test-mpls-core](deploy/examples/13-test-mpls-core/) | [13-README](deploy/examples/13-test-mpls-core/README.md) | A provider's core that knows no customer network: two sites told over BGP between the edges cross four FRR routers and a freeRtr by label, first with a path written by hand, then with LDP, then with segment routing over IS-IS, and last through a router of choice with a route of two labels | The `mpls_router` and `mpls_iptunnel` kernel modules | ⭐⭐⭐ |
-| [14-test-two-domains-pce](deploy/examples/14-test-two-domains-pce/) | [14-README](deploy/examples/14-test-two-domains-pce/README.md) | Two providers on eBGP, each with its own IS-IS, segment routing and PCE: a host of one reaches a host of the other first the shortest way, then by the path each PCE computes round the links made expensive, with a colour on BGP sending the traffic into it. Four Cisco XRd routers and eight FRR through the same actions | The XRd node image built at the site, the `mpls_router` and `mpls_iptunnel` kernel modules | ⭐⭐⭐⭐ |
+| [14-test-two-domains-pce](deploy/examples/14-test-two-domains-pce/) | [14-README](deploy/examples/14-test-two-domains-pce/README.md) | Two providers on eBGP, each with its own IS-IS, segment routing and PCE: a host of one reaches a host of the other first the shortest way, then by the path each PCE computes round the links made expensive, with a colour on BGP sending the traffic into it. Four Cisco XRd routers and eight FRR through the same actions | The XRd node image built at the site, the `mpls_router` and `mpls_iptunnel` kernel modules, `fs.inotify.max_user_instances` raised on the workers | ⭐⭐⭐⭐ |
 
 The VyOS image is built once with `build-vyos-qcow2.sh` and imported on the workers, see [deploy/custom_images/vyos/](deploy/custom_images/vyos/); the EXOS switch image the same way with `build-exos-qcow2.sh`, see [deploy/custom_images/exos/](deploy/custom_images/exos/). A Cisco XRd router runs on an image each site builds on the one it has from Cisco, see [deploy/custom_images/xrd/](deploy/custom_images/xrd/). The external uplink is a second interface of a pod on the host network the workers hang from. The examples label it "External Network" and their READMEs say which steps need it.
 
 **Each example includes:**
 
 - `topology-network-*.json`: Node and link definitions
-- `network_conf.json`: Configuration operations (IP assignment, NAT, routing, etc.)
+- `network_conf.json`, or one `network_conf_*.json` per step: Configuration operations (IP assignment, NAT, routing, etc.)
 - `README.md`: Step-by-step instructions and validation tests
 - `files/` or a zip archive: content the nodes mount, in the examples that need it
 
@@ -312,7 +310,7 @@ go run github.com/swaggo/swag/cmd/swag@v1.16.6 init -g main.go
 swag init -g main.go
 ```
 
-Generated files: `backend/docs/swagger.json` and `backend/docs/swagger.yaml`
+Generated files: `backend/docs/docs.go`, `backend/docs/swagger.json` and `backend/docs/swagger.yaml`
 
 View live at: http://localhost:8080/swagger/index.html
 

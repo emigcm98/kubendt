@@ -94,7 +94,7 @@ Apply them in that order. After the first four each organization routes within i
 ## Notable Characteristics
 
 - Four interior protocols, each kept quiet towards the hosts in its own way: RIP with `rip_passive_interface` on the LAN, OSPF with `ospf_passive_default` and `ospf_no_passive` on the router links, IS-IS with `isis_passive_interface`. OSPF and IS-IS make every router link `point-to-point`, so no DR or DIS is elected on them.
-- IS-IS runs level 2 only, one area per organization, and carries one address family per organization: `isis_add_interface` without `family` puts an interface in IS-IS for IPv4 (C), with `family: "6"` for IPv6 (D). The NET of each router ends in its replica number.
+- IS-IS runs level 2 only, one area per organization, and carries one address family per organization: `isis_add_interface` without `family` puts an interface in IS-IS for IPv4 (C), with `family: "6"` for IPv6 (D). The NET of each router ends in its replica number plus one.
 - Only the border routers speak BGP. Each one redistributes its IGP into BGP (`bgp_redistribute`) and BGP back into its IGP (`rip_redistribute`, `ospf_redistribute`, `isis_redistribute` with `bgp`), so the interior routers of A learn C's LANs as RIP routes, B's as OSPF `E2` routes, C's as IS-IS routes, with no idea the ring exists; from step 12 an organization is one /16 to the others. The border's own links are not redistributed (`connected` would carry the pods' management network along), so a border's /30s stay private to its organization, as in example 8. `rd-0` announces its pool with `bgp_add_network` instead, since D has no IPv4 IGP to redistribute.
 - NAT64 is tayga from the toolbox: `nat64_enable` with the pool creates the `nat64` tun device, starts the translator, which takes the first pool address as its own, and routes the pool and the prefix into the device once the translator holds it. The prefix reaches `rd-1` to `rd-3` by `isis_redistribute` of the `kernel` routes for IPv6, so the hosts of D route `64:ff9b::/96` to the border like any other prefix. A host of A answers to a pool address, which the ring carries back to `rd-0`.
 - The ring gives every pair of organizations two paths. BGP prefers the shorter AS path, so A reaches B and D directly and C through one of them; which one is the tie-break between two equal paths, visible in `show ip bgp` on `ra-0`, until step 10 settles it with a policy.
@@ -233,7 +233,7 @@ Create a namespace (e.g. `four-orgs` or any name you prefer).
 B's router IDs, `172.17.0.1` to `172.17.0.4`, were numbers until now. This step puts each on its router's `lo` and into OSPF, so a router has an address that is no cable's, and gives `rb-2` a loopback of its own with a network, `172.17.100.0/24`, that no host is on.
 
 - Load `network_conf_b_loopbacks.json`.
-- Panel of `rb-0`, **State**, **Routes**: `172.17.0.2/32` to `172.17.0.4/32` and `172.17.100.0/24` by OSPF. **Interfaces** on `rb-2` lists `lo` with `172.17.0.3/32` and `dum0` with `172.17.100.1/24`.
+- Panel of `rb-0`, **State**, **Routing table**: `172.17.0.2/32` to `172.17.0.4/32` and `172.17.100.0/24` by OSPF. **Interfaces** on `rb-2` lists `lo` with `172.17.0.3/32` and `dum0` with `172.17.100.1/24`.
 - From `hb-0`, inside B, and from `ha-0`, in A, where they arrive as any other prefix `rb-0` redistributes:
 
   ```bash
@@ -262,7 +262,7 @@ So far the ring ran on BGP's defaults, and between two paths of the same length 
 So far an organization knows the prefixes of the other three and nothing else: a packet for any other address dies at the first router. Here each border gives its organization a default route, in the organization's own protocol, and takes SNAT on its cluster interface, so the default leads somewhere.
 
 - Load `network_conf_defaults.json`. The borders originate the default: `rip_originate_default` on `ra-0`, `ospf_originate_default` on `rb-0`, `isis_originate_default` on `rc-0` and, with `family: "6"`, on `rd-0`. Each one also takes `enable_snat` on `eth0`. The other routers of A, B and C drop the default route their pod came with (`remove_default_route`), which they would otherwise keep ahead of the one they learn; D's routers have none for IPv6.
-- Panel of `ra-2`, **State**, **Routes**: `0.0.0.0/0` by RIP. On `rb-2` it comes by OSPF, on `rc-2` by IS-IS, and on `rd-2` it is `::/0` by IS-IS.
+- Panel of `ra-2`, **State**, **Routing table**: `0.0.0.0/0` by RIP. On `rb-2` it comes by OSPF, on `rc-2` by IS-IS, and on `rd-2` it is `::/0` by IS-IS.
 - From `ha-0`, `hb-0` or `hc-0`, where the cluster reaches the internet:
 
   ```bash
@@ -286,7 +286,7 @@ Every border has announced its organization network by network, and taken whatev
 - Load `network_conf_bgp_filters.json`.
 - Panel of `rb-0`, **State**, **BGP routes**: A is `172.16.0.0/16` and C `172.18.0.0/16`, with none of their LANs. `172.19.0.0/24` has one path left, through C: the one through A of step 10 is gone, since `ra-0` denies the pool in what it exports to `rb-0`.
 - Panel of `rc-0`, **BGP routes**: from `172.31.0.10` (`rd-0`) only `172.19.0.0/24`. A's /16 comes through B alone, where D offered a path too.
-- Panel of `ra-2`, **Routes**: B and C are one RIP route each, `172.17.0.0/16` and `172.18.0.0/16`.
+- Panel of `ra-2`, **Routing table**: B and C are one RIP route each, `172.17.0.0/16` and `172.18.0.0/16`.
 - The pings of step 8 still answer. `ha-0` reaches `hc-1` through D, as step 10 left it, and the replies come back through B: C no longer hears of A from D.
 - On `ra-0`, `vtysh -c "show ip route 172.16.77.1"`, a network A does not have: it matches `172.16.0.0/16` and is `unreachable (blackhole)`. A router holds a null route for the aggregate it announces, so what no LAN matches dies at the border and does not follow the default of step 11 out of the topology.
 
@@ -316,4 +316,4 @@ A and C are not neighbours on the ring: what one sends the other crosses B or D,
 - If `hd-0` cannot reach `64:ff9b::172.16.1.10`, check in this order: `ip -6 route` on `rd-2` holds `64:ff9b::/96` by IS-IS (the `kernel` redistribution on `rd-0`), `show ip bgp 172.19.0.0/24` on `ra-0` has the pool, and `tayga` is running on `rd-0` (`pgrep tayga` in its toolbox). The platform starts tayga with `wkpf-strict no`, so private IPv4 addresses behind the well known prefix are translated, which a stock tayga refuses.
 - The hosts of D resolve nothing: no DNS64 here. Use addresses, `64:ff9b::` followed by the IPv4 one.
 
-> Last reviewed: 23 Dec 2026
+> Last reviewed: 27 Dec 2026

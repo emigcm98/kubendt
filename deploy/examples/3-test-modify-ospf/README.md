@@ -10,7 +10,7 @@ End-to-end scenario that exercises the full topology lifecycle of KubeNDT on a h
 - A link added to the running VyOS router, and a gateway address the two routers then share over VRRP
 - Replay-based recovery after a forced pod restart
 
-This is the reference scenario used in the KubeNDT paper for the dynamic-modification use case. It also demonstrates **driver heterogeneity**: the FRR router and the VyOS router implement the _same_ `OSPFCapable` capability interface through two completely different driver implementations (`FRRRouterDriver` via `vtysh`/`kubectl exec`, `VyOSRouterDriver` via SSH configure-mode against the QEMU guest), yet are configured through the identical `ospf_*` action set. See the VyOS driver details in the implementation section of the paper.
+This is the reference scenario used in the KubeNDT paper for the dynamic-modification use case. It also demonstrates **driver heterogeneity**: the FRR router and the VyOS router implement the _same_ `OSPFCapable` capability interface through two completely different driver implementations (`FRRRouterDriver` via `vtysh`/`kubectl exec`, `VyOSRouterDriver` through the HTTP API of the QEMU guest), yet are configured through the identical `ospf_*` action set. See the VyOS driver details in the implementation section of the paper.
 
 ## Prerequisites
 
@@ -53,7 +53,7 @@ Network segments:
 | LAN B | `10.0.2.0/24` | `alpine-host` replicas attached to `switch-1`; `vyos-router eth1` (`.1`) is the LAN gateway |
 | Transit | `10.0.254.0/30` | Point-to-point link between `frr-router eth2` (`.1`) and `vyos-router eth2` (`.2`); used by OSPF for inter-LAN routing |
 
-The FRR and VyOS routers establish an OSPF adjacency over the transit link and announce their respective LANs into area 0. After convergence, hosts on LAN A and LAN B can reach each other through the routed core. `ospf_mtu_ignore` is applied on the transit interface of both routers so the adjacency forms regardless of any MTU difference between the container and the VM data path.
+The FRR and VyOS routers establish an OSPF adjacency over the transit link and announce their respective LANs into area 0. After convergence, hosts on LAN A and LAN B can reach each other through the routed core. Both ends of the transit link get the same MTU from the platform, so the adjacency forms with no `ospf_mtu_ignore`.
 
 ## Files In This Folder
 
@@ -74,7 +74,7 @@ The scenario is organized as seven sequential phases. Each phase has a clear Kub
 
 | Phase | Action | Mechanism exercised |
 | --- | --- | --- |
-| 1 | Deploy initial topology + apply `network_conf.json` | Driver/capability dispatch (HostDriver, HostDriver, OpenVSwitchDriver, FRRRouterDriver, VyOSRouterDriver), OSPF capability across container and VM drivers, bridge setup |
+| 1 | Deploy initial topology + apply `network_conf.json` | Driver/capability dispatch (HostDriver, OpenVSwitchDriver, FRRRouterDriver, VyOSRouterDriver), OSPF capability across container and VM drivers, bridge setup |
 | 2 | Apply `modify-phase2-scaleup.json` + `network_conf-phase2.json` | Scale-up of an existing StatefulSet without redeployment, peer-side link upsert, post-scale configuration on new replicas |
 | 3 | Apply `modify-phase3-add.json` + `network_conf-phase3.json` | Add phase of dynamic modification (new node + new link) |
 | 4 | Apply `modify-phase4-scaledown.json` | Scale-down of an existing StatefulSet, automatic peer cleanup and operation-history pruning |
@@ -84,7 +84,7 @@ The scenario is organized as seven sequential phases. Each phase has a clear Kub
 
 ## Notable Characteristics
 
-- The scenario combines **five different drivers** in a single topology: `HostDriver`, `HostDriver`, `OpenVSwitchDriver`, `FRRRouterDriver`, and the VM-based `VyOSRouterDriver`. Each modify phase exercises capability dispatch through the resolved driver of the target pod.
+- The scenario combines **four different drivers** in a single topology: `HostDriver`, `OpenVSwitchDriver`, `FRRRouterDriver`, and the VM-based `VyOSRouterDriver`. Each modify phase exercises capability dispatch through the resolved driver of the target pod.
 - The FRR and VyOS routers are configured through the **same** `ospf_*` action set, even though one is a container reached via `kubectl exec` and the other is a QEMU guest reached over SSH. This is the clearest demonstration of the driver/capability separation: a single `OSPFCapable` interface, two driver realizations.
 - OSPF networks are announced via the `ospf_add_network` action, dispatched through each router's OSPF capability rather than via raw shell commands.
 - The transit link (`10.0.254.0/30`) is announced into OSPF so that the routers learn each other's LAN prefixes dynamically. No static routes are configured between routers.
@@ -216,10 +216,10 @@ No manual reconfiguration is required in either case. The switch ports facing th
 
 ## Troubleshooting
 
-- If `frr-router` and `vyos-router` never reach the `Full` OSPF state, verify that the transit link is up on both ends (`ip a show eth2` on FRR; `show interfaces` on VyOS) and that the `ospf_add_network` actions were applied successfully on both routers. On FRR, `vtysh -c "show running-config"` should show the `network` statements under `router ospf`; on VyOS, `show configuration commands | match ospf`. A common cause of a stuck `ExStart`/`Exchange` state between heterogeneous routers is an MTU mismatch, confirm `ospf_mtu_ignore` was applied on `eth2` of both routers.
+- If `frr-router` and `vyos-router` never reach the `Full` OSPF state, verify that the transit link is up on both ends (`ip a show eth2` on FRR; `show interfaces` on VyOS) and that the `ospf_add_network` actions were applied successfully on both routers. On FRR, `vtysh -c "show running-config"` should show the `network` statements under `router ospf`; on VyOS, `show configuration commands | match ospf`. Both ends of the link get the same MTU from the platform, so an adjacency stuck in `ExStart` or `Exchange` points at the configuration, not at an MTU mismatch.
 - If the VyOS guest does not pick up its interface addresses, check that the boot-time configuration was generated (the entrypoint builds a seed ISO from the topology) and that the pod has `/dev/kvm` access; without KVM the guest may fail to boot or boot too slowly for the readiness probe.
-- If a freshly scaled or added host has no default route, confirm that the corresponding `network_conf-phaseN.json` was applied AFTER the modify request. Operations targeting a pod that does not yet exist are skipped.
+- If a freshly scaled or added host has no default route, confirm that the corresponding `network_conf-phaseN.json` was applied AFTER the modify request. An action on a pod that does not exist yet fails with `pod '...' not found in namespace '...'`.
 - If `alpine-host-1` or `alpine-host-2` does not get an IP on `eth1`, verify that the corresponding link entry exists in `modify-phase2-scaleup.json` and that `switch-1` bridge includes the new interface.
 - If after deleting a router pod the OSPF neighbor never returns to `Full`, check the KubeNDT backend logs for replay results. The expected sequence after restart is: IP assignment on `eth1` and `eth2`, then the `ospf_*` actions on both LAN and transit subnets.
 
-> Last reviewed: 25 Dec 2026
+> Last reviewed: 27 Dec 2026

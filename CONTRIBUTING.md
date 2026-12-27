@@ -123,12 +123,16 @@ golangci-lint run ./...   # report issues
 gofmt -w .                # auto-format
 ```
 
+CI also checks that `gofmt -l .` prints nothing and runs `go vet ./...` and `go build ./...`.
+
 **Frontend** (from `frontend/`) is formatted with Prettier (config in `frontend/.prettierrc`):
 
 ```bash
 npm run format            # auto-format src/
 npm run format:check      # check without writing
 ```
+
+CI also builds the frontend, and an ESLint warning fails that build. Run `CI=true npm run build` before pushing.
 
 ### Testing
 
@@ -182,6 +186,7 @@ When submitting a pull request:
 - Any impacted docs updated (`README.md`, `doc/*`, or example README files).
 - Swagger regenerated if routes/contracts changed.
 - Scope limited to one logical change.
+- Lint and format pass locally (`golangci-lint run` in `backend/`, `npm run format:check` in `frontend/`).
 - Keep the CLA confirmation line from the template (see step 6 above).
 
 ## Contributor License Agreement (CLA)

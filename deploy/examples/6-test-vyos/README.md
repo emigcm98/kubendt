@@ -271,7 +271,7 @@ Notes on the rules:
 Every address so far belongs to a cable, and goes with it. This step gives each router an address on `lo`, which answers while any path to the router is up, and `router-1` a loopback of its own with a whole network on it, all three announced by OSPF.
 
 - Load `network_conf_loopbacks.json`.
-- Panel of `router-0`, tab **State**, **Routes**: `10.255.0.2/32` and `10.0.50.0/24` learned by OSPF through `eth1`. **Interfaces** on `router-1` lists `lo` with `10.255.0.2/32` and `dum0` with `10.0.50.1/24`.
+- Panel of `router-0`, tab **State**, **Routing table**: `10.255.0.2/32` and `10.0.50.0/24` learned by OSPF through `eth1`. **Interfaces** on `router-1` lists `lo` with `10.255.0.2/32` and `dum0` with `10.0.50.1/24`.
 - From `host-0`:
 
   ```bash
@@ -293,8 +293,8 @@ Notes on the loopbacks:
 `router-0` knows LAN 2 and LAN 3 through OSPF alone. This step puts a static route behind each, on distance 200, which the router keeps aside while OSPF (distance 110) has the prefix and uses when OSPF loses it, and a null route for the whole `10.0.0.0/16`, so a packet for a LAN the site does not have dies on the edge router and does not leave through its SNAT.
 
 - Load `network_conf_backup_route.json`.
-- Panel of `router-0`, tab **State**, **Routes**: `10.0.2.0/24` and `10.0.3.0/24` still by OSPF, each with a static twin that is not installed, and `10.0.0.0/16` static with no gateway.
-- Silence OSPF on the transit link: load a network conf with `ospf_remove_no_passive` and `iface: eth1` on `router-0`. After the dead interval, 40 s, the neighbour is gone and **Routes** shows the two prefixes as static, distance 200. From `host-0`:
+- Panel of `router-0`, tab **State**, **Routing table**: `10.0.2.0/24` and `10.0.3.0/24` still by OSPF, each with a static twin that is not installed, and `10.0.0.0/16` static with no gateway.
+- Silence OSPF on the transit link: load a network conf with `ospf_remove_no_passive` and `iface: eth1` on `router-0`. After the dead interval, 40 s, the neighbour is gone and **Routing table** shows the two prefixes as static, distance 200. From `host-0`:
 
   ```bash
   ping -c 3 10.0.2.10    # still answers, over the backup route
@@ -372,4 +372,4 @@ Notes on the tunnel:
 - If `host-4` does not reach `host-5` after step 15, check that step 12 was applied: the tunnel runs between the routers' loopbacks, and **VXLAN tunnels** shows it `UP` even when its far end does not answer.
 - If a path stops after step 11, **Firewall rules** on `router-0` shows each rule with its counter; a rule that should match and stays at zero has its interfaces swapped (`in_iface` is where the packet came in) or names the address the packet had before the DNAT. Setting the policies back to `accept` opens the router while looking.
 
-> Last reviewed: 25 Dec 2026
+> Last reviewed: 27 Dec 2026
