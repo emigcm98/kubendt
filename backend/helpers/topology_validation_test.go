@@ -1,6 +1,9 @@
 package helpers
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -74,5 +77,57 @@ func TestValidateNodeInputsEnvAndImage(t *testing.T) {
 		Env: map[string]string{"MY_VAR": "1", "_ok2": "y"},
 	}}); err != nil {
 		t.Errorf("expected valid node to pass, got: %v", err)
+	}
+}
+
+func TestValidateLinkEnds(t *testing.T) {
+	nodes := []types.NodeSpec{{Name: "r1"}, {Name: "sw", Replicas: 2}, {Name: "edge-1"}}
+	link := func(node, peer string) []types.LinkSpec {
+		return []types.LinkSpec{{Node: node, PeerNode: peer}}
+	}
+	good := [][]types.LinkSpec{
+		link("r1", "sw-0"),
+		link("r1-0", "sw-1"),
+		link("sw", "external"), // a node's bare name is its first pod
+		link("edge-1", "edge-1-0"),
+	}
+	for _, links := range good {
+		if err := ValidateLinkEnds(links, nodes); err != nil {
+			t.Errorf("%+v was refused: %v", links[0], err)
+		}
+	}
+	bad := map[string][]types.LinkSpec{
+		"node 'ghost' does not exist":        link("r1", "ghost"),
+		"node 'ghost-0' does not exist":      link("ghost-0", "r1"),
+		"'sw-2' is out of replicas range (2": link("r1", "sw-2"),
+		"'r1-1' is out of replicas range (1": link("r1-1", "sw-0"),
+		"'node' and 'peerNode' are required": link("r1", " "),
+	}
+	for want, links := range bad {
+		if err := ValidateLinkEnds(links, nodes); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%+v: got %v, want an error with %q", links[0], err, want)
+		}
+	}
+}
+
+// Every example's topology names nodes it has at both ends of its links.
+func TestExamplesNameTheirLinkEnds(t *testing.T) {
+	files, err := filepath.Glob("../../deploy/examples/*/topology*.json")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no example topologies found: %v", err)
+	}
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var topology types.DeployRequest
+		if err := json.Unmarshal(raw, &topology); err != nil {
+			t.Errorf("%s: %v", f, err)
+			continue
+		}
+		if err := ValidateLinkEnds(topology.Links, topology.Nodes); err != nil {
+			t.Errorf("%s: %v", f, err)
+		}
 	}
 }
