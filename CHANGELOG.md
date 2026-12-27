@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.22.0] - 2026-12-27
+
 ### Added
 
 - Cisco XRd routers: the XRd control plane as a router node, with addresses, static routes, static neighbours and its resolver as actions committed over gNMI. Each site builds the image on the one it has from Cisco, see `deploy/custom_images/xrd`.
@@ -788,7 +790,8 @@ Initial public release. KubeNDT deploys and operates virtual network topologies 
 - Health, readiness and version endpoints, and Swagger docs at `/swagger`.
 - Container images published to GHCR and a Docker Compose deployment.
 
-[Unreleased]: https://github.com/emigcm98/kubendt/compare/v1.21.0...HEAD
+[Unreleased]: https://github.com/emigcm98/kubendt/compare/v1.22.0...HEAD
+[1.22.0]: https://github.com/emigcm98/kubendt/compare/v1.21.0...v1.22.0
 [1.21.0]: https://github.com/emigcm98/kubendt/compare/v1.20.0...v1.21.0
 [1.20.0]: https://github.com/emigcm98/kubendt/compare/v1.19.0...v1.20.0
 [1.19.0]: https://github.com/emigcm98/kubendt/compare/v1.18.0...v1.19.0
