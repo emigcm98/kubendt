@@ -33,48 +33,8 @@ import (
 // manager so the ConfigMap was skipped).
 func ApplyAddToExistingTopology(namespace string, request types.DeployRequest, existingNodes []types.NodeSpec) ([]string, []string, []types.Warning, error) {
 	warnings := make([]types.Warning, 0)
-	existingSet := make(map[string]struct{}, len(existingNodes))
-	for _, n := range existingNodes {
-		existingSet[n.Name] = struct{}{}
-	}
-
-	newNodeSet := make(map[string]struct{}, len(request.Nodes))
-	for i, node := range request.Nodes {
-		if node.Name == "" {
-			return nil, nil, nil, fmt.Errorf("VALIDATION:There are nodes without name")
-		}
-		if _, exists := existingSet[node.Name]; exists {
-			return nil, nil, nil, fmt.Errorf("VALIDATION:Node '%s' already exists in namespace", node.Name)
-		}
-		if _, exists := newNodeSet[node.Name]; exists {
-			return nil, nil, nil, fmt.Errorf("VALIDATION:Duplicate node in add: '%s'", node.Name)
-		}
-		newNodeSet[node.Name] = struct{}{}
-
-		if err := FillNodeType(&request.Nodes[i]); err != nil {
-			return nil, nil, nil, fmt.Errorf("VALIDATION:%s", err.Error())
-		}
-
-		switch {
-		case node.Replicas == 0:
-			request.Nodes[i].Replicas = 1
-		case node.Replicas < 0:
-			return nil, nil, nil, fmt.Errorf("VALIDATION:Node '%s' has invalid replicas count (%d), must be >= 1", node.Name, node.Replicas)
-		case node.Replicas > types.MaxReplicas:
-			request.Nodes[i].Replicas = types.MaxReplicas
-		}
-		if err := NormalizeTerminationGracePeriod(&request.Nodes[i]); err != nil {
-			return nil, nil, nil, fmt.Errorf("VALIDATION:%s", err.Error())
-		}
-	}
-
-	if len(request.Nodes) > 0 {
-		if _, err := ResolveDriversForNodes(request.Nodes); err != nil {
-			return nil, nil, nil, fmt.Errorf("VALIDATION:%s", err.Error())
-		}
-		if err := ValidateNodePlacement(request.Nodes); err != nil {
-			return nil, nil, nil, fmt.Errorf("VALIDATION:%s", err.Error())
-		}
+	if err := prepareAddedNodes(request.Nodes, existingNodes); err != nil {
+		return nil, nil, nil, err
 	}
 
 	allNodes := make([]types.NodeSpec, 0, len(existingNodes)+len(request.Nodes))
@@ -210,6 +170,55 @@ func ApplyAddToExistingTopology(namespace string, request types.DeployRequest, e
 	return newPodNames, touchedPods, warnings, nil
 }
 
+// prepareAddedNodes checks the nodes of an add against the ones the lab has
+// and fills in their type, driver, replicas and grace period.
+func prepareAddedNodes(nodes, existingNodes []types.NodeSpec) error {
+	existingSet := make(map[string]struct{}, len(existingNodes))
+	for _, n := range existingNodes {
+		existingSet[n.Name] = struct{}{}
+	}
+
+	newNodeSet := make(map[string]struct{}, len(nodes))
+	for i, node := range nodes {
+		if node.Name == "" {
+			return fmt.Errorf("VALIDATION:There are nodes without name")
+		}
+		if _, exists := existingSet[node.Name]; exists {
+			return fmt.Errorf("VALIDATION:Node '%s' already exists in namespace", node.Name)
+		}
+		if _, exists := newNodeSet[node.Name]; exists {
+			return fmt.Errorf("VALIDATION:Duplicate node in add: '%s'", node.Name)
+		}
+		newNodeSet[node.Name] = struct{}{}
+
+		if err := FillNodeType(&nodes[i]); err != nil {
+			return fmt.Errorf("VALIDATION:%s", err.Error())
+		}
+
+		switch {
+		case node.Replicas == 0:
+			nodes[i].Replicas = 1
+		case node.Replicas < 0:
+			return fmt.Errorf("VALIDATION:Node '%s' has invalid replicas count (%d), must be >= 1", node.Name, node.Replicas)
+		case node.Replicas > types.MaxReplicas:
+			nodes[i].Replicas = types.MaxReplicas
+		}
+		if err := NormalizeTerminationGracePeriod(&nodes[i]); err != nil {
+			return fmt.Errorf("VALIDATION:%s", err.Error())
+		}
+	}
+
+	if len(nodes) > 0 {
+		if _, err := ResolveDriversForNodes(nodes); err != nil {
+			return fmt.Errorf("VALIDATION:%s", err.Error())
+		}
+		if err := ValidateNodePlacement(nodes); err != nil {
+			return fmt.Errorf("VALIDATION:%s", err.Error())
+		}
+	}
+	return nil
+}
+
 func ApplyDeleteOnExistingTopology(namespace string, deleteNodes []string, deleteLinks []types.LinkSpec, existingNodes []types.NodeSpec) ([]string, []string, error) {
 	if len(deleteNodes) == 0 && len(deleteLinks) == 0 {
 		return []string{}, []string{}, nil
@@ -220,19 +229,9 @@ func ApplyDeleteOnExistingTopology(namespace string, deleteNodes []string, delet
 		nodeByName[n.Name] = n
 	}
 
-	toDeleteNodes := make(map[string]struct{})
-	for _, nodeName := range deleteNodes {
-		nodeName = strings.TrimSpace(nodeName)
-		if nodeName == "" {
-			return nil, nil, fmt.Errorf("VALIDATION:delete.nodes contains empty name")
-		}
-		if _, _, ok := SplitIndexedPodName(nodeName); ok {
-			return nil, nil, fmt.Errorf("VALIDATION:delete.nodes must use node name (e.g.: 'host3'), not indexed pod ('%s')", nodeName)
-		}
-		if _, exists := nodeByName[nodeName]; !exists {
-			return nil, nil, fmt.Errorf("VALIDATION:node '%s' does not exist and cannot be deleted", nodeName)
-		}
-		toDeleteNodes[nodeName] = struct{}{}
+	toDeleteNodes, err := nodesToDelete(deleteNodes, existingNodes)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	if err := ValidateLinksForModify(deleteLinks, existingNodes); err != nil {
@@ -315,6 +314,29 @@ func ApplyDeleteOnExistingTopology(namespace string, deleteNodes []string, delet
 
 	sort.Strings(deletedNodeNames)
 	return touchedPeers, deletedNodeNames, nil
+}
+
+// nodesToDelete is the nodes a delete names, each one the lab has.
+func nodesToDelete(names []string, existingNodes []types.NodeSpec) (map[string]struct{}, error) {
+	existing := make(map[string]struct{}, len(existingNodes))
+	for _, n := range existingNodes {
+		existing[n.Name] = struct{}{}
+	}
+	out := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return nil, fmt.Errorf("VALIDATION:delete.nodes contains empty name")
+		}
+		if _, _, ok := SplitIndexedPodName(name); ok {
+			return nil, fmt.Errorf("VALIDATION:delete.nodes must use node name (e.g.: 'host3'), not indexed pod ('%s')", name)
+		}
+		if _, ok := existing[name]; !ok {
+			return nil, fmt.Errorf("VALIDATION:node '%s' does not exist and cannot be deleted", name)
+		}
+		out[name] = struct{}{}
+	}
+	return out, nil
 }
 
 // nodeStatefulSets is the client the nodes are read through, a variable so
@@ -604,7 +626,12 @@ func ValidateDeleteLinksExist(namespace string, links []types.LinkSpec, allNodes
 	if err != nil {
 		return fmt.Errorf("error listing topologies: %w", err)
 	}
-	declared := declaredLinkKeys(list.Items)
+	return checkLinksDeclared(list.Items, links, allNodes)
+}
+
+// checkLinksDeclared is the cluster-independent half of ValidateDeleteLinksExist.
+func checkLinksDeclared(items []unstructured.Unstructured, links []types.LinkSpec, allNodes []types.NodeSpec) error {
+	declared := declaredLinkKeys(items)
 
 	// A link counts as there when either end declares it: a modify that stopped
 	// halfway leaves one end only, and that is exactly what a second delete has

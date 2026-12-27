@@ -175,15 +175,6 @@ func ModifyNetwork(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		// External-label consistency: every external link in the new payload
-		// must agree with the live state of the namespace on the
-		// peerLabel ↔ peerIntf mapping. Catches relabel attempts and label
-		// reuse across distinct ifaces before any state mutation happens.
-		if err := helpers.ValidateExternalLabelConsistency(namespace, request.Add.Links); err != nil {
-			applog.Infof("modify pre-validation rejected request after %s: %v", time.Since(preValStart), err)
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
 	}
 
 	lock, acquired, err := helpers.AcquireNamespaceOperationLock(namespace, "modify-network")
@@ -223,14 +214,6 @@ func ModifyNetwork(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "No previous topology exists in the namespace"})
 		return
 	}
-	var movedShaping []string
-	if hasAdd || hasDelete || hasScale {
-		var err error
-		if movedShaping, err = placeShaping(namespace, meshnet, nil); err != nil {
-			applog.Warnf("Modify: %v", err)
-		}
-	}
-
 	// Track peer-restart pressure split by source phase: delete/scale-down need
 	// every touched peer restarted (CNI DEL/ADD does VXLAN cleanup), while
 	// add/scale-up only restart QEMU peers here (their NICs are fixed at launch).
@@ -289,6 +272,28 @@ func ModifyNetwork(c *gin.Context) {
 	if exposeRefused(c, namespace, opened) {
 		return
 	}
+	// The last check, against the lab as this request leaves it. Nothing is
+	// written before it, so a request it refuses changes nothing.
+	if err := helpers.CheckModify(namespace, helpers.ModifyChange{
+		DeleteNodes: request.Delete.Nodes, DeleteLinks: request.Delete.Links, Scale: scalePlans,
+		AddNodes: request.Add.Nodes, AddLinks: request.Add.Links,
+	}, existingNodes); err != nil {
+		status := http.StatusInternalServerError
+		if strings.HasPrefix(err.Error(), "VALIDATION:") {
+			status = http.StatusBadRequest
+			err = fmt.Errorf("%s", strings.TrimPrefix(err.Error(), "VALIDATION:"))
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
+		return
+	}
+	var movedShaping []string
+	if hasAdd || hasDelete || hasScale {
+		var err error
+		if movedShaping, err = placeShaping(namespace, meshnet, nil); err != nil {
+			applog.Warnf("Modify: %v", err)
+		}
+	}
+
 	scaleDowns, scaleUps := helpers.SplitScalePlans(scalePlans)
 
 	// The links are read before the changes to tell afterwards which interfaces
