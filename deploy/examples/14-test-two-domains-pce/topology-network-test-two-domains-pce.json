@@ -26,7 +26,7 @@
     },
     {
       "name": "e1",
-      "image": "localhost/xrd-router:24.4.2-3",
+      "image": "localhost/xrd-router:24.4.2-4",
       "driver": "XRDRouterDriver"
     },
     {
@@ -41,7 +41,7 @@
     },
     {
       "name": "e2",
-      "image": "localhost/xrd-router:24.4.2-3",
+      "image": "localhost/xrd-router:24.4.2-4",
       "driver": "XRDRouterDriver"
     },
     {
@@ -51,7 +51,7 @@
     },
     {
       "name": "pce1",
-      "image": "localhost/xrd-router:24.4.2-3",
+      "image": "localhost/xrd-router:24.4.2-4",
       "driver": "XRDRouterDriver"
     },
     {
@@ -81,7 +81,7 @@
     },
     {
       "name": "pce2",
-      "image": "localhost/xrd-router:24.4.2-3",
+      "image": "localhost/xrd-router:24.4.2-4",
       "driver": "XRDRouterDriver"
     }
   ],

@@ -6,10 +6,10 @@ Cisco's XRd control plane, IOS XR in a container, as a KubeNDT router node: a ve
 
 ## What the image is
 
-- **Cisco's own image with five files on top**: `kubendt-entrypoint`, `kubendt-ready`, `kubendt-apply`, `kubendt-cli` and `gnmic`, OpenConfig's gNMI client (Apache 2.0), as its project releases it. Nothing of Cisco's is changed or removed.
+- **Cisco's own image with six files on top**: `kubendt-entrypoint`, `kubendt-ready`, `kubendt-apply`, `kubendt-cli`, `kubendt-rewire-tc` and `gnmic`, OpenConfig's gNMI client (Apache 2.0), as its project releases it. Nothing of Cisco's is changed or removed.
 - **Cisco's image is not included, and this one is not published.** XRd is Cisco's software under Cisco's terms. This repository holds the Dockerfile and its scripts alone, no registry of KubeNDT's carries either image and none will. Each site gets XRd from Cisco under its own agreement, builds the node image on it and keeps it where only that site reaches it: its workers or a private registry.
 - **The licence is yours to settle with Cisco.** KubeNDT configures none, the router runs as it comes.
-- **The driver was written against XRd control plane 24.4.2**, and the image's tag says so: `xrd-router:24.4.2-3` is that XRd release and the third revision of what this folder adds. The driver knows exactly that image, and a change to the entrypoint raises the revision in the Dockerfile and in the driver together.
+- **The driver was written against XRd control plane 24.4.2**, and the image's tag says so: `xrd-router:24.4.2-4` is that XRd release and the fourth revision of what this folder adds. The driver knows exactly that image, and a change to the entrypoint raises the revision in the Dockerfile and in the driver together.
 - **What a router needs**: about 2 GiB of memory, up to three and a half cores while it boots and a fraction of one after, a privileged pod (every KubeNDT router is one) and a terminal, which KubeNDT gives a node that has no `commands` of its own. It is ready about half a minute after its pod starts.
 - **What it does not have**: IP tunnels (GRE, IP in IP, VXLAN and IPsec are in none of this image's packages), static IPv6 neighbours, any interface type but GigabitEthernet for a pod's link, BFD, which takes the lines and whose sessions never come up, and a label on a static route.
 
@@ -38,7 +38,7 @@ podman tag <name or id> localhost/xrd-control-plane:24.4.2
 ### 2. The node image
 
 ```bash
-./build.sh                                                        # builds localhost/xrd-router:24.4.2-3
+./build.sh                                                        # builds localhost/xrd-router:24.4.2-4
 BASE=registry.lab.example/xrd-control-plane:24.4.2 ./build.sh     # Cisco's image under another name
 ```
 
@@ -49,16 +49,16 @@ BASE=registry.lab.example/xrd-control-plane:24.4.2 ./build.sh     # Cisco's imag
 Import it on every worker:
 
 ```bash
-podman save -o xrd-router.tar localhost/xrd-router:24.4.2-3
+podman save -o xrd-router.tar localhost/xrd-router:24.4.2-4
 scp xrd-router.tar user@worker:~
-sudo ctr -n k8s.io images import xrd-router.tar     # lands as localhost/xrd-router:24.4.2-3
+sudo ctr -n k8s.io images import xrd-router.tar     # lands as localhost/xrd-router:24.4.2-4
 ```
 
 or push it to a registry of your own that only your cluster reaches, never a public one:
 
 ```bash
-podman tag localhost/xrd-router:24.4.2-3 registry.lab.example/net/xrd-router:24.4.2-3
-podman push registry.lab.example/net/xrd-router:24.4.2-3
+podman tag localhost/xrd-router:24.4.2-4 registry.lab.example/net/xrd-router:24.4.2-4
+podman push registry.lab.example/net/xrd-router:24.4.2-4
 ```
 
 The driver knows the image by its name and its tag wherever it is kept, so both references deploy with no warning. Another tag works and deploys with an `image_untested` warning.
@@ -84,6 +84,8 @@ A link's end on an XRd node is named as the router's interface, with dashes wher
 
 A modify that adds or removes a link of the node makes its pod again, a router cannot take an interface afterwards, and KubeNDT puts its configuration back.
 
+`rewire.sh` is for the stock Meshnet, which makes a pod's interface anew when the neighbour at the other end of the link restarts. The backend runs it then, as `kubendt-rewire-tc`, and it puts the new interface back behind its bridge and takes the link's address off it. KubeNDT Meshnet keeps the interface, and the script finds nothing to do.
+
 `ready.sh` is the pod's readiness check: the router's running configuration answers, with the pod's name as its hostname and every interface the pod gave it, and its gNMI service takes the platform's login.
 
 ## The pod's network is the router's management interface
@@ -91,7 +93,7 @@ A modify that adds or removes a link of the node makes its pod again, a router c
 The pod's `eth0` goes to the router as `MgmtEth0/RP0/CPU0/0`, with the pod's address and a default route to the pod's gateway in the router's own table, as a VyOS or an FRR node has them. So the router is reached at the pod's address from the cluster, and a port of it can be opened on the workers with the node's `expose`:
 
 ```json
-{ "name": "x1", "type": "router", "driver": "XRDRouterDriver", "image": "localhost/xrd-router:24.4.2-3", "expose": [{ "port": 22 }] }
+{ "name": "x1", "type": "router", "driver": "XRDRouterDriver", "image": "localhost/xrd-router:24.4.2-4", "expose": [{ "port": 22 }] }
 ```
 
 - **SSH** is on, with the login below.
@@ -145,6 +147,7 @@ The inspections read `show interfaces`, `show route ipv4` and `ipv6`, `show arp`
 - **A node with `commands` in the topology has no interfaces.** They replace the entrypoint, and with it everything above. An XRd node takes none.
 - **A deploy warns `meshnet_links_unsettled` with an interface at MTU 9000.** The image was built from an older copy of this folder, build it again.
 - **A transfer through the router crawls, or TCP gets no answer where a ping does.** The image is older than revision 3, which reads each link through a pair so that frames reach the router whole. Build it again. A link that is a host uplink has no pair: what comes in by it merged by the worker's NIC is the router's to take or drop.
+- **On the stock Meshnet, the router no longer reaches a neighbour that restarted.** The image is older than revision 4, which brings `kubendt-rewire-tc`. Build it again.
 - **The router goes on showing an interface up with the other end of the link down.** It reads its end of the pair, which stays up, and its protocols notice by their own timers.
 - **The XR CLI session says `Permission denied`.** The user's key goes in a moment after the router is Ready, try again. If the user was removed from the router, the key went with it.
 - **An ssh to the router is closed at once.** The router lets in ten new sessions a second (`ssh server rate-limit 600`), and its default of one when that line is taken out.
