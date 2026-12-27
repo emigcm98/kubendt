@@ -38,24 +38,9 @@ func PrepareUniqueLinkUIDs(namespace string, links []types.LinkSpec) ([]types.Li
 	prepared := make([]types.LinkSpec, len(links))
 	copy(prepared, links)
 
-	reservedInRequest := make(map[int]LinkUIDOwner, len(prepared))
-	for i := range prepared {
-		owner := linkUIDOwnerFromSpec(namespace, prepared[i])
-		if prepared[i].UID == nil {
-			continue
-		}
-
-		uid := *prepared[i].UID
-		if uid < minLinkUID || uid > maxLinkUID {
-			return nil, fmt.Errorf("VALIDATION:link[%d].uid %d is out of allowed range [%d, %d]", i, uid, minLinkUID, maxLinkUID)
-		}
-		if existing, exists := reservedInRequest[uid]; exists {
-			return nil, fmt.Errorf("VALIDATION:%s is already in use by %s", describeLinkUIDOwner(owner), describeLinkUIDOwner(existing))
-		}
-		if existing, exists := usedUIDs[uid]; exists {
-			return nil, fmt.Errorf("VALIDATION:%s is already in use by %s", describeLinkUIDOwner(owner), describeLinkUIDOwner(existing))
-		}
-		reservedInRequest[uid] = owner
+	reservedInRequest, err := checkLinkUIDs(namespace, prepared, usedUIDs)
+	if err != nil {
+		return nil, err
 	}
 
 	for i := range prepared {
@@ -76,6 +61,30 @@ func PrepareUniqueLinkUIDs(namespace string, links []types.LinkSpec) ([]types.Li
 	return prepared, nil
 }
 
+// checkLinkUIDs refuses a uid the request gives that is out of range, given
+// twice or in use, and returns the ones it reserves.
+func checkLinkUIDs(namespace string, links []types.LinkSpec, used map[int]LinkUIDOwner) (map[int]LinkUIDOwner, error) {
+	reserved := make(map[int]LinkUIDOwner, len(links))
+	for i := range links {
+		if links[i].UID == nil {
+			continue
+		}
+		owner := linkUIDOwnerFromSpec(namespace, links[i])
+		uid := *links[i].UID
+		if uid < minLinkUID || uid > maxLinkUID {
+			return nil, fmt.Errorf("VALIDATION:link[%d].uid %d is out of allowed range [%d, %d]", i, uid, minLinkUID, maxLinkUID)
+		}
+		if existing, exists := reserved[uid]; exists {
+			return nil, fmt.Errorf("VALIDATION:%s is already in use by %s", describeLinkUIDOwner(owner), describeLinkUIDOwner(existing))
+		}
+		if existing, exists := used[uid]; exists {
+			return nil, fmt.Errorf("VALIDATION:%s is already in use by %s", describeLinkUIDOwner(owner), describeLinkUIDOwner(existing))
+		}
+		reserved[uid] = owner
+	}
+	return reserved, nil
+}
+
 // allTopologies is the cluster-wide Topology client, a variable so the
 // tests can hand it a fake.
 var allTopologies = func() dynamic.ResourceInterface {
@@ -92,13 +101,15 @@ func GetRegisteredLinkUIDs() (map[int]LinkUIDOwner, error) {
 	if err != nil {
 		return nil, fmt.Errorf("error listing Topology objects for the link uids: %w", err)
 	}
+	return usedLinkUIDs(list.Items), nil
+}
+
+func usedLinkUIDs(items []unstructured.Unstructured) map[int]LinkUIDOwner {
 	used := make(map[int]LinkUIDOwner)
-	for _, owner := range ownersFromTopologies(list.Items) {
-		if _, exists := used[owner.UID]; !exists {
-			used[owner.UID] = owner
-		}
+	for _, owner := range ownersFromTopologies(items) {
+		used[owner.UID] = owner
 	}
-	return used, nil
+	return used
 }
 
 // ownersFromTopologies is one owner per uid the objects declare, the first

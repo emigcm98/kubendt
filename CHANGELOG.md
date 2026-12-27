@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A modify checks the whole request before it writes anything. One refused for its `add` had already applied its `delete` and its `scale`.
+- A link to a replica the same modify makes is refused when the other end's interface is in use.
+
 ## [1.22.0] - 2026-12-27
 
 ### Added

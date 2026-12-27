@@ -19,15 +19,20 @@ import (
 // returns each such pod with the keys of its stale entries. A link with a pod
 // on one side only (an uplink) has one entry by design and is never half.
 func halfDeclaredEnds(namespace string, links []types.LinkSpec, nodes []types.NodeSpec) (map[string][]string, error) {
-	stale := map[string][]string{}
 	if len(links) == 0 {
-		return stale, nil
+		return map[string][]string{}, nil
 	}
 	list, err := kubeclient.DynamicClient.Resource(TopologyGVR).Namespace(namespace).List(context.TODO(), metav1.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("error listing topologies: %w", err)
 	}
-	declared := declaredLinkKeys(list.Items)
+	return halfDeclaredIn(list.Items, links, nodes), nil
+}
+
+// halfDeclaredIn is the cluster-independent half of halfDeclaredEnds.
+func halfDeclaredIn(items []unstructured.Unstructured, links []types.LinkSpec, nodes []types.NodeSpec) map[string][]string {
+	stale := map[string][]string{}
+	declared := declaredLinkKeys(items)
 	for _, link := range links {
 		ends := buildPerPodLinkEntries([]types.LinkSpec{link}, nodes)
 		if len(ends) != 2 {
@@ -50,7 +55,7 @@ func halfDeclaredEnds(namespace string, links []types.LinkSpec, nodes []types.No
 			stale[pod] = append(stale[pod], topologyLinkKeyForModify(ends[pod][0]))
 		}
 	}
-	return stale, nil
+	return stale
 }
 
 // staleInterfaces is the interface names of the stale entries, by pod. A key

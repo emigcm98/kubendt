@@ -1637,7 +1637,7 @@ def ex14():
 # ---------- what a deploy and a modify check ----------
 def checks():
     """What a deploy and a modify refuse and what a scale keeps of a link, on a
-    lab of two hosts."""
+    lab of three hosts."""
     ns = "checks-lab"; ex = Example("checks", ns)
     setup(ex)
     host = lambda name, **more: {"name": name, "image": "alpine:3.24.2", "type": "host", **more}
@@ -1674,6 +1674,26 @@ def checks():
         ex.check(f"a node added alone with {what} is refused", st == 400 and says(r, word), r)
     rc, out, _ = C.kubectl(["-n", ns, "get", "statefulsets,topologies", "-o", "name"], 30)
     ex.check("and nothing of it was made", "h3" not in out, out)
+
+    # A modify refused for one of its parts applies none of them.
+    st, r = modify_({"add": {"nodes": [host("h3")]}})
+    ex.check("a third host with no link", st == 200, r if st != 200 else "")
+    def lab():
+        net = api("GET", f"/network/get-network/{ns}")[1]
+        return sorted((n["name"], n["replicas"]) for n in net["nodes"]), sorted(l["uid"] for l in net["links"])
+    before = lab()
+    old = link("h1", "eth1", "h2", "eth1", 1)
+    for what, body, word in (
+            ("an add on an interface in use", {"delete": {"nodes": ["h3"]}, "add": {"nodes": [host("h4")], "links": [link("h4", "eth1", "h1", "eth1", 5)]}}, "already in use"),
+            ("an add to a node it deletes", {"delete": {"nodes": ["h3"], "links": [old]}, "add": {"links": [link("h1", "eth1", "h3", "eth1", 5)]}}, "does not exist"),
+            ("a scale-up with a link on an interface in use", {"delete": {"nodes": ["h3"]}, "scale": [{"name": "h2", "replicas": 2}], "add": {"links": [link("h2-1", "eth1", "h1", "eth1", 5)]}}, "already in use")):
+        st, r = modify_(body)
+        ex.check(f"a modify with {what} is refused", st == 400 and says(r, word), r)
+        now = lab(); ex.check("and changes nothing", now == before, (before, now))
+    # What it deletes is free for what it adds.
+    st, r = modify_({"delete": {"nodes": ["h3"], "links": [old]}, "add": {"nodes": [host("h3")], "links": [link("h1", "eth1", "h3", "eth1", 6), link("h2", "eth1", "h3", "eth2", 7)]}})
+    ex.check("one that uses again the name and the interfaces it frees", st == 200, r if st != 200 else "")
+    ok, det, w = retry(contains(ns, "h1-0", "ping -c 2 -W 2 10.9.6.2", " 0% packet loss"), 60); ex.check("and its links carry traffic", ok, det, w)
 
     # A link to a replica the same modify makes keeps what it declares.
     declared = {"mtu": 1400, "delay": "30ms"}

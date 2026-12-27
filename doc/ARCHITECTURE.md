@@ -37,7 +37,7 @@ Each operation in the order it happens, one line a step. The sections below expl
 
 **Modify** (`POST /network/modify-network/{namespace}`) changes a running lab.
 
-1. The lock, as in a deploy, on a namespace that has a topology, and the checks of what it adds.
+1. The lock, as in a deploy, on a namespace that has a topology, and every check of the request, the add against the lab as the delete and the scale leave it. A refused modify changes nothing.
 2. Its sections write their objects in a fixed order whatever the JSON's: delete, scale down, scale up, add. Topologies are edited, StatefulSets made, scaled or deleted, and a pod that goes takes its history.
 3. A pod that stays forgets what it held on a link end that went, the operations on that interface and the routes through it, named in an `operations_forgotten` warning.
 4. The pods to recreate are chosen. With KubeNDT Meshnet links come and go on running pods, so only a node that binds its interfaces when it starts is recreated. On the stock Meshnet so are the neighbours of what was deleted and one end of each link added between running pods.

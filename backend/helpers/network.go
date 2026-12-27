@@ -420,8 +420,8 @@ func extractExternalSide(link types.LinkSpec) (peerIntf string, peerLabel string
 	}
 }
 
-// buildNamespaceExternalLabelMaps reads every Topology CRD in the namespace
-// and reconstructs the (peerIntf -> peerLabel) and (peerLabel -> peerIntf)
+// externalLabelMaps reads the Topology objects of a namespace and
+// reconstructs the (peerIntf -> peerLabel) and (peerLabel -> peerIntf)
 // mappings already in effect. The peerLabel is stored as a per-pod
 // annotation (kubendt/peerlabel) and applies to every external link of that
 // pod, so we walk spec.links of each pod and pair every "peer_pod=localhost"
@@ -431,16 +431,11 @@ func extractExternalSide(link types.LinkSpec) (peerIntf string, peerLabel string
 // either map key) we keep whichever value we read last; the validator only
 // blocks NEW writes that conflict with the current view, it does not try to
 // retroactively fix history.
-func buildNamespaceExternalLabelMaps(namespace string) (labelByIntf map[string]string, intfByLabel map[string]string, err error) {
+func externalLabelMaps(items []unstructured.Unstructured) (labelByIntf, intfByLabel map[string]string) {
 	labelByIntf = make(map[string]string)
 	intfByLabel = make(map[string]string)
 
-	topologies, listErr := kubeclient.DynamicClient.Resource(TopologyGVR).Namespace(namespace).List(context.TODO(), metav1.ListOptions{})
-	if listErr != nil {
-		return nil, nil, fmt.Errorf("could not list topologies for external-label validation: %w", listErr)
-	}
-
-	for _, topo := range topologies.Items {
+	for _, topo := range items {
 		label := strings.TrimSpace(topo.GetAnnotations()["kubendt/peerlabel"])
 		if label == "" {
 			continue
@@ -467,7 +462,7 @@ func buildNamespaceExternalLabelMaps(namespace string) (labelByIntf map[string]s
 			intfByLabel[label] = peerIntf
 		}
 	}
-	return labelByIntf, intfByLabel, nil
+	return labelByIntf, intfByLabel
 }
 
 // ValidateExternalLabelConsistency enforces a 1:1 mapping between peerLabel
@@ -483,10 +478,17 @@ func buildNamespaceExternalLabelMaps(namespace string) (labelByIntf map[string]s
 // incoming links together, so it catches conflicts that span existing state
 // vs new payload and conflicts within the same request.
 func ValidateExternalLabelConsistency(namespace string, links []types.LinkSpec) error {
-	labelByIntf, intfByLabel, err := buildNamespaceExternalLabelMaps(namespace)
+	topologies, err := kubeclient.DynamicClient.Resource(TopologyGVR).Namespace(namespace).List(context.TODO(), metav1.ListOptions{})
 	if err != nil {
-		return err
+		return fmt.Errorf("could not list topologies for external-label validation: %w", err)
 	}
+	return checkExternalLabels(topologies.Items, links)
+}
+
+// checkExternalLabels is the cluster-independent half of
+// ValidateExternalLabelConsistency.
+func checkExternalLabels(items []unstructured.Unstructured, links []types.LinkSpec) error {
+	labelByIntf, intfByLabel := externalLabelMaps(items)
 
 	for i, link := range links {
 		peerIntf, peerLabel, isExternal := extractExternalSide(link)
