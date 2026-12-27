@@ -35,6 +35,7 @@ func updateTopology(namespace, name string, mutate func(obj *unstructured.Unstru
 		if err != nil || !changed {
 			return err
 		}
+		dropStaleLinkTexts(obj)
 		_, err = kubeclient.DynamicClient.Resource(TopologyGVR).Namespace(namespace).Update(context.TODO(), obj, metav1.UpdateOptions{})
 		return err
 	})

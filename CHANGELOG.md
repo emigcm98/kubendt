@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A modify checks the whole request before it writes anything. One refused for its `add` had already applied its `delete` and its `scale`.
 - A link to a replica the same modify makes is refused when the other end's interface is in use.
+- A topology read back or exported is the one deployed. It lacked `readiness` and `devices`, and gave the start command and the privileges of the driver as the node's own.
+- Each uplink of a node keeps its own label. All of them came back with the last one.
+- A link made again under the same uid no longer takes the name of the old one.
 
 ## [1.22.0] - 2026-12-27
 

@@ -2310,7 +2310,7 @@
         },
         "/network/get-network/{namespace}": {
             "get": {
-                "description": "Returns the current network topology deployed in a namespace, as a file the deploy takes back.",
+                "description": "Returns the current network topology deployed in a namespace, as a file the deploy takes back. A node carries what its topology gave, not what its driver filled in (the start command, the readiness probe, the devices, the privileges).",
                 "produces": [
                     "application/json"
                 ],

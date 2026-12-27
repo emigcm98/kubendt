@@ -267,6 +267,10 @@ def stamped(ex, after):
                and not (p["metadata"].get("annotations") or {}).get("kubendt/applied", "").isdigit()]
     ex.check(f"every Ready pod is stamped after the {after}", not missing, missing)
 
+def reads_back(ex, sent, name):
+    diff = C.topology_differences(sent, api("GET", f"/network/get-network/{ex.ns}")[1])
+    ex.check(name, not diff, diff)
+
 def deploy(ex, topo_path, label="deploy"):
     st, r = api("POST", f"/network/deploy-network/{ex.ns}", body=json.load(open(topo_path)))
     ok = st == 200
@@ -281,6 +285,7 @@ def deploy(ex, topo_path, label="deploy"):
         if r.get("warnings"): ex.note(f"deploy warnings: {r['warnings']}")
         untested = [w for w in (r.get("warnings") or []) if w.get("kind") == "image_untested"]
         ex.check("every image is one its driver was tried with", not untested, untested)
+        reads_back(ex, json.load(open(topo_path)), "the topology reads back as it was sent")
         stamped(ex, label)
     return ok
 
@@ -1636,8 +1641,8 @@ def ex14():
 
 # ---------- what a deploy and a modify check ----------
 def checks():
-    """What a deploy and a modify refuse and what a scale keeps of a link, on a
-    lab of three hosts."""
+    """What a deploy and a modify refuse, what a scale keeps of a link and that a
+    topology read back deploys again, on a lab of three hosts."""
     ns = "checks-lab"; ex = Example("checks", ns)
     setup(ex)
     host = lambda name, **more: {"name": name, "image": "alpine:3.24.2", "type": "host", **more}
@@ -1712,6 +1717,13 @@ def checks():
         st, r = modify_({"add": {"links": [link("h2-0", "eth2", "h1", "eth2", 4)]}})
         ex.check("a plain link on the interface that was freed", st == 200, r if st != 200 else "")
         ok, det, w = retry(end("h1-0", "eth2", "10.9.4.1", 1450, "", False), 60); ex.check("which carries nothing of the old one", ok and "10.9.3.1" not in str(det), det, w)
+
+        # What get-network answers is a file to deploy, and it makes the same lab.
+        net = api("GET", f"/network/get-network/{ns}")[1]
+        st, r = api("DELETE", f"/network/clear-topology/{ns}")
+        if st == 200: st, r = deploy_(net)
+        ex.check("what get-network answers deploys", st == 200, r if st != 200 else "")
+        reads_back(ex, net, "and makes the same lab")
     teardown(ex); return ex
 
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"kubendt/applog"
@@ -159,8 +160,7 @@ func resolveLinkUIDs(links []types.LinkSpec) []int {
 // createTopologyForPod builds and POSTs the Topology CRD for one pod.
 // Shared by the per-replica loop and the single-pod (scale-up) path.
 func createTopologyForPod(namespace, podName string, links []types.LinkSpec, resolvedUIDs []int, allNodes []types.NodeSpec) error {
-	var peerLabel string
-	linkNames := make(map[string]string) // uid (string) → link name
+	linkNames, uplinkLabels := map[string]string{}, map[string]string{} // by uid
 	var podLinks []map[string]interface{}
 
 	for linkIdx, link := range links {
@@ -189,11 +189,11 @@ func createTopologyForPod(namespace, podName string, links []types.LinkSpec, res
 
 		// External uplinks carry their label through to the participating pod.
 		if link.PeerLabel != "" && (link.PeerNode == externalNodeName || link.Node == externalNodeName) {
-			peerLabel = link.PeerLabel
+			uplinkLabels[strconv.Itoa(uid)] = link.PeerLabel
 		}
 
 		if link.Name != "" {
-			linkNames[fmt.Sprintf("%d", uid)] = link.Name
+			linkNames[strconv.Itoa(uid)] = link.Name
 		}
 
 		applog.Debugf("Link for %s => %s(%s) <-> %s(%s)", podName, localIntf, localIP, peerPod, peerIP)
@@ -208,23 +208,9 @@ func createTopologyForPod(namespace, podName string, links []types.LinkSpec, res
 		})
 	}
 
-	annotations := map[string]string{}
-	if peerLabel != "" {
-		annotations["kubendt/peerlabel"] = peerLabel
-	}
-	if len(linkNames) > 0 {
-		if namesJSON, err := json.Marshal(linkNames); err == nil {
-			annotations["kubendt/linknames"] = string(namesJSON)
-		}
-	}
-
 	metadata := map[string]interface{}{
 		"name":      podName,
 		"namespace": namespace,
-	}
-
-	if len(annotations) > 0 {
-		metadata["annotations"] = annotations
 	}
 
 	topology := map[string]interface{}{
@@ -235,6 +221,10 @@ func createTopologyForPod(namespace, podName string, links []types.LinkSpec, res
 			"links": podLinks,
 		},
 	}
+
+	obj := &unstructured.Unstructured{Object: topology}
+	setLinkTexts(obj, linkNamesAnnotation, linkNames)
+	setLinkTexts(obj, uplinkLabelsAnnotation, uplinkLabels)
 
 	topologyJSON, _ := json.Marshal(topology)
 	err := kubeclient.Clientset.RESTClient().
@@ -422,10 +412,8 @@ func extractExternalSide(link types.LinkSpec) (peerIntf string, peerLabel string
 
 // externalLabelMaps reads the Topology objects of a namespace and
 // reconstructs the (peerIntf -> peerLabel) and (peerLabel -> peerIntf)
-// mappings already in effect. The peerLabel is stored as a per-pod
-// annotation (kubendt/peerlabel) and applies to every external link of that
-// pod, so we walk spec.links of each pod and pair every "peer_pod=localhost"
-// entry's peer_intf with the pod's annotation value.
+// mappings already in effect, one per "peer_pod=localhost" entry that carries
+// a label.
 //
 // If pre-existing state already contained a conflict (last-write-wins on
 // either map key) we keep whichever value we read last; the validator only
@@ -435,11 +423,9 @@ func externalLabelMaps(items []unstructured.Unstructured) (labelByIntf, intfByLa
 	labelByIntf = make(map[string]string)
 	intfByLabel = make(map[string]string)
 
-	for _, topo := range items {
-		label := strings.TrimSpace(topo.GetAnnotations()["kubendt/peerlabel"])
-		if label == "" {
-			continue
-		}
+	for i := range items {
+		topo := &items[i]
+		labels := linkTexts(topo, uplinkLabelsAnnotation)
 		spec, found, _ := unstructured.NestedSlice(topo.Object, "spec", "links")
 		if !found {
 			continue
@@ -455,7 +441,9 @@ func externalLabelMaps(items []unstructured.Unstructured) (labelByIntf, intfByLa
 			}
 			peerIntf, _ := linkMap["peer_intf"].(string)
 			peerIntf = strings.TrimSpace(peerIntf)
-			if peerIntf == "" {
+			uid, _ := readLinkUIDValue(linkMap["uid"])
+			label := strings.TrimSpace(uplinkLabel(topo, labels, uid))
+			if peerIntf == "" || label == "" {
 				continue
 			}
 			labelByIntf[peerIntf] = label

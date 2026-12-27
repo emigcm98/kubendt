@@ -377,7 +377,7 @@ func swaggerPutNodeIcon() {}
 // swaggerGetNetwork godoc
 //
 //	@Summary      Get network topology
-//	@Description  Returns the current network topology deployed in a namespace, as a file the deploy takes back.
+//	@Description  Returns the current network topology deployed in a namespace, as a file the deploy takes back. A node carries what its topology gave, not what its driver filled in (the start command, the readiness probe, the devices, the privileges).
 //	@Tags         network
 //	@Produce      json
 //	@Param        namespace  path      string  true   "Namespace name"

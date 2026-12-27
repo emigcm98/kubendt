@@ -2,7 +2,6 @@ package helpers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand"
@@ -350,39 +349,10 @@ func GetExistingNodes(namespace string) ([]types.NodeSpec, error) {
 	if err != nil {
 		return nil, err
 	}
-
 	nodes := make([]types.NodeSpec, 0, len(stsList.Items))
-	for _, sts := range stsList.Items {
-		name := sts.Spec.Template.Labels["app"]
-		if name == "" {
-			name = sts.Name
-		}
-
-		replicas := 1
-		if sts.Spec.Replicas != nil {
-			replicas = int(*sts.Spec.Replicas)
-		}
-
-		var gracePeriod int64
-		if sts.Spec.Template.Spec.TerminationGracePeriodSeconds != nil {
-			gracePeriod = *sts.Spec.Template.Spec.TerminationGracePeriodSeconds
-		}
-
-		nodes = append(nodes, types.NodeSpec{
-			Name:                          name,
-			Replicas:                      replicas,
-			Type:                          sts.Spec.Template.Labels["kubendt/type"],
-			Driver:                        sts.Spec.Template.Labels["kubendt/driver"],
-			Icon:                          sts.Annotations[NodeIconAnnotation],
-			Expose:                        ExposeFromAnnotation(sts.Annotations[ExposeAnnotation]),
-			Qemu:                          IsGuestVM(sts.Spec.Template.Labels),
-			GuestDataplane:                sts.Spec.Template.Labels[DataplaneLabel] == DataplaneGuest,
-			TerminationGracePeriodSeconds: gracePeriod,
-			NodeSelector:                  sts.Spec.Template.Spec.NodeSelector,
-			NodeName:                      sts.Spec.Template.Spec.NodeName,
-		})
+	for i := range stsList.Items {
+		nodes = append(nodes, nodeOfStatefulSet(&stsList.Items[i]))
 	}
-
 	return nodes, nil
 }
 
@@ -977,10 +947,10 @@ func upsertAppendLinksInTopologies(namespace string, links []types.LinkSpec, all
 	links = SanitizeLinksForQemuNodes(links, allNodes)
 
 	podLinks := make(map[string][]map[string]interface{})
-	peerLabelByPod := make(map[string]string)
-	// A link's name goes where a deploy keeps it, the kubendt/linknames
-	// annotation of each end's Topology, by uid.
+	// A link's name and an uplink's label go where a deploy keeps them, on
+	// each end's Topology by uid.
 	namesByPod := make(map[string]map[string]string)
+	labelsByPod := make(map[string]map[string]string)
 
 	for _, link := range links {
 		resolvedNode := ResolvePodNameFromLink(link.Node, allNodes)
@@ -992,16 +962,20 @@ func upsertAppendLinksInTopologies(namespace string, links []types.LinkSpec, all
 		} else {
 			uid = rand.Intn(9_000_000) + 1_000_000
 		}
-		if link.Name != "" {
+		keep := func(byPod map[string]map[string]string, text string) {
 			for _, pod := range []string{resolvedNode, resolvedPeer} {
-				if pod == "external" {
+				if pod == externalNodeName || text == "" {
 					continue
 				}
-				if namesByPod[pod] == nil {
-					namesByPod[pod] = map[string]string{}
+				if byPod[pod] == nil {
+					byPod[pod] = map[string]string{}
 				}
-				namesByPod[pod][strconv.Itoa(uid)] = link.Name
+				byPod[pod][strconv.Itoa(uid)] = text
 			}
+		}
+		keep(namesByPod, link.Name)
+		if link.PeerNode == externalNodeName || link.Node == externalNodeName {
+			keep(labelsByPod, link.PeerLabel)
 		}
 
 		if resolvedNode != "external" {
@@ -1013,11 +987,6 @@ func upsertAppendLinksInTopologies(namespace string, links []types.LinkSpec, all
 				"peer_ip":    link.PeerIP.First(),
 				"uid":        int64(uid),
 			})
-
-			// peerLabel: store on the real-pod side regardless of which end is external
-			if link.PeerLabel != "" && (link.PeerNode == externalNodeName || link.Node == externalNodeName) {
-				peerLabelByPod[resolvedNode] = link.PeerLabel
-			}
 		}
 
 		if resolvedPeer != "external" {
@@ -1029,10 +998,6 @@ func upsertAppendLinksInTopologies(namespace string, links []types.LinkSpec, all
 				"peer_ip":    link.LocalIP.First(),
 				"uid":        int64(uid),
 			})
-			// peerLabel when node is the external side (peer is the real pod)
-			if link.PeerLabel != "" && link.Node == externalNodeName {
-				peerLabelByPod[resolvedPeer] = link.PeerLabel
-			}
 		}
 	}
 
@@ -1074,41 +1039,28 @@ func upsertAppendLinksInTopologies(namespace string, links []types.LinkSpec, all
 			if !added {
 				return false, nil
 			}
-			if err := addLinkNames(obj, namesByPod[podName]); err != nil {
-				return false, err
-			}
+			addLinkTexts(obj, linkNamesAnnotation, namesByPod[podName])
+			addLinkTexts(obj, uplinkLabelsAnnotation, labelsByPod[podName])
 
 			if err := unstructured.SetNestedSlice(obj.Object, existingLinks, "spec", "links"); err != nil {
 				return false, fmt.Errorf("error updating links in %s: %w", podName, err)
 			}
-			if peerLabel, ok := peerLabelByPod[podName]; ok && peerLabel != "" {
-				annotations := obj.GetAnnotations()
-				if annotations == nil {
-					annotations = map[string]string{}
-				}
-				annotations["kubendt/peerlabel"] = peerLabel
-				obj.SetAnnotations(annotations)
-			}
 			return true, nil
 		})
 		if apierrors.IsNotFound(err) {
-			annotations := map[string]string{}
-			if peerLabel, ok := peerLabelByPod[podName]; ok && peerLabel != "" {
-				annotations["kubendt/peerlabel"] = peerLabel
-			}
-
 			topology := &unstructured.Unstructured{Object: map[string]interface{}{
 				"apiVersion": "networkop.co.uk/v1beta1",
 				"kind":       "Topology",
 				"metadata": map[string]interface{}{
-					"name":        podName,
-					"namespace":   namespace,
-					"annotations": annotations,
+					"name":      podName,
+					"namespace": namespace,
 				},
 				"spec": map[string]interface{}{
 					"links": addedLinks,
 				},
 			}}
+			setLinkTexts(topology, linkNamesAnnotation, namesByPod[podName])
+			setLinkTexts(topology, uplinkLabelsAnnotation, labelsByPod[podName])
 
 			if _, err := kubeclient.DynamicClient.Resource(TopologyGVR).Namespace(namespace).Create(context.TODO(), topology, metav1.CreateOptions{}); err != nil {
 				return nil, fmt.Errorf("error creating Topology %s: %w", podName, err)
@@ -1125,35 +1077,6 @@ func upsertAppendLinksInTopologies(namespace string, links []types.LinkSpec, all
 	}
 
 	return touched, nil
-}
-
-// addLinkNames merges names, by uid, into the Topology's kubendt/linknames.
-// An annotation that does not parse is started over, as its readers skip it.
-func addLinkNames(obj *unstructured.Unstructured, names map[string]string) error {
-	if len(names) == 0 {
-		return nil
-	}
-	annotations := obj.GetAnnotations()
-	if annotations == nil {
-		annotations = map[string]string{}
-	}
-	all := map[string]string{}
-	if raw := annotations["kubendt/linknames"]; raw != "" {
-		if err := json.Unmarshal([]byte(raw), &all); err != nil {
-			applog.Warnf("modify: could not parse kubendt/linknames on %s, writing it anew: %v", obj.GetName(), err)
-			all = map[string]string{}
-		}
-	}
-	for uid, name := range names {
-		all[uid] = name
-	}
-	raw, err := json.Marshal(all)
-	if err != nil {
-		return err
-	}
-	annotations["kubendt/linknames"] = string(raw)
-	obj.SetAnnotations(annotations)
-	return nil
 }
 
 func topologyLinkKey(link map[string]interface{}) string {
