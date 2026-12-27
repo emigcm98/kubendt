@@ -103,7 +103,7 @@ Create a namespace (e.g. `mpls-core` or any name you prefer).
 
 - Click **Load network conf** and select `network_conf_core.json`.
 - Panel of `pe1`, tab **State**, **BGP neighbors**: `10.255.0.4`, `Established`. **BGP routes**: `192.168.2.0/24` with next hop `10.255.0.4`.
-- Panel of `p1`, **State**, **Routes**: the core's links and the five loopbacks by IS-IS, and no `192.168` network. The same on `p2` and `p3`.
+- Panel of `p1`, **State**, **Routing table**: the core's links and the five loopbacks by IS-IS, and no `192.168` network. The same on `p2` and `p3`.
 - From `site-a`:
 
   ```bash
@@ -125,7 +125,7 @@ Create a namespace (e.g. `mpls-core` or any name you prefer).
   `encap mpls 2001 via 10.0.0.2`: the packet leaves with label 2001.
 
 - Panel of `p1`, **State**, **Label table**: `2001` handed on as `2002` toward `10.0.0.6`, and `3002` taken off toward `pe1`, the last step of the way back. On `p2`, the freeRtr: `2002` taken off toward `pe2`, and `3001` handed on as `3002`.
-- **Routes** on `p1` still has no `192.168` network. It forwards by the label alone.
+- **Routing table** on `p1` still has no `192.168` network. It forwards by the label alone.
 
 Six actions for two networks and one path each way, and nothing to fall back on if a link goes. The next two steps have the routers do it themselves.
 

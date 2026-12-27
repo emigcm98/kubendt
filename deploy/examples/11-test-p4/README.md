@@ -88,7 +88,7 @@ Create a namespace (e.g. `p4` or any name you prefer).
 
 ### 2. Upload the programs
 
-- Open **File Manager** and upload the six files of `files/` to the namespace, the `.p4` sources included so they can be read next to their compiled form.
+- Open **File Manager** and upload the twelve files of `files/` to the namespace, the `.p4` sources included so they can be read next to their compiled form.
 
 ### 3. Import topology
 
@@ -172,7 +172,7 @@ podman run --rm -v "$PWD:/w" docker.io/p4lang/p4c:1.2.5.19 \
 
 - **Drop a host.** `table_delete` on `s1` with `10.0.2.2/32` through **Load network conf**: `h1` loses `h2` while `h3` goes on, and the State tab shows the entry gone. Add it back with the same `table_add` as in `network_conf_entries.json`.
 - **A wrong MAC.** Add `h2`'s entry on `s2` with another MAC: the switch forwards, `h2`'s kernel drops the frame as not its own, and the ping fails though every counter climbs. The capture on the link between `h2` and `s2` shows why.
-- **Loop it.** Point `s1`'s entry for `h3` at port 2 and `s2`'s at port 2 too: each switch hands the packet back to the other until the TTL reaches zero, some thirty round trips, visible in the counters of the link between `s1` and `s2`. Nothing else protects a P4 network from itself.
+- **Loop it.** Point `s1`'s entry for `h3` at port 2 and `s2`'s at port 2 too: each switch hands the packet back to the other and nothing stops it. `basic.p4` takes one from the TTL and never reads it, so the counters of the link between `s1` and `s2` keep running until one entry is put back. Nothing protects a P4 network from itself.
 - **Three ways.** Make `h3` a group of three on `s1` (`set_ecmp_group 1 3` and a third `ecmp_nhop` entry, `1 2`, out of port 1 toward `h1` itself): the flows that hash to it go back to `h1` and die, a third of them. The counters of `s1 eth1` show the share.
 - **Close the triangle.** Give `s2`'s group its three ports (`add_multicast_group` with `1 2 3`): one echo from `h1` now comes back round, `s2` to `s3` to `s1` to `s2`, for ever, since no switch takes from its TTL, and every lap leaves a copy on each host. The counters of the three links run away at the switches' speed until `remove_multicast_group` on `s2`, or the group with `1 2` again. The tree of step 10 is what a flooding network needs and what spanning tree computes for a real switch.
 - **Who answers for the gateway.** `table_delete` on `s1`'s `arp_responder` entry (`10.0.1.10`): nothing answers `h1`'s next ARP request, so once its neighbor entry ages out the pings from `h1` stop while `h2` and `h3` go on, and **P4 counters** shows the entry gone with its count. Add it back and `h1` resolves again.
@@ -187,4 +187,4 @@ podman run --rm -v "$PWD:/w" docker.io/p4lang/p4c:1.2.5.19 \
 - `ping 224.1.1.1` reports every packet lost: expected, the hosts do not answer echo requests to a multicast address; the counters of their `eth1` and the capture are the evidence. If they do not climb either, **P4 multicast groups** on the switches shows whether the groups are there with the ports of step 10.
 - A switch pod never becomes ready: the image could not be pulled (`ghcr.io/emigcm98/kubendt-p4`, public), or its CLI port is not answering; the pod's logs show `simple_switch` starting.
 
-> Last reviewed: 23 Dec 2026
+> Last reviewed: 27 Dec 2026

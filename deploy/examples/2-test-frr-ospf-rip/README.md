@@ -167,7 +167,7 @@ Every packet so far had one destination. Here `web-0` sends a stream to a group,
 
 - Load `network_conf_multicast.json`. Each router is told the rendezvous point, `10.0.0.2` on `router-1`, where the senders and the receivers of a group first meet, and runs PIM on its links to the other routers and to the hosts' LANs. `host-0` and `host-2` join the group, each with a receiver.
 - Panel of `router-0`, tab **State**: **PIM neighbors** lists `10.0.0.2`, **Rendezvous points** `10.0.0.2` through `eth2`, and **Group members** `239.1.1.1` on `eth1`, heard from `host-0`. `router-1` reads `yes` under **This router**.
-- From the menu of `web-0`, under **Tools**, open **network tools (toolbox)**, a shell with the tools its image lacks, and send the group five seconds of UDP. `-T 8` is the TTL: a packet for a group starts with 1 and would stop at the first router.
+- From the menu of `web-0`, under **Tools**, open the **Network tools shell**, a shell with the tools its image lacks, and send the group five seconds of UDP. `-T 8` is the TTL: a packet for a group starts with 1 and would stop at the first router.
 
   ```bash
   iperf -c 239.1.1.1 -u -T 8 -t 5 -b 500K
@@ -196,10 +196,10 @@ Notes on multicast:
 
 - If `show ip ospf neighbor` on `router-0` is empty, verify both ends have the OSPF actions applied and that the `10.0.0.0/30` link is up.
 - If `show ip rip` on `router-2` shows no routes, verify `router-1` has `rip_add_interface` on `eth2` (in `network_conf_rip.json`) and `rip_redistribute ospf` (in `network_conf_redistribute.json`), and wait one update (30 seconds).
-- If an OSPF or RIP action fails with "ospfd is not running" or "ripd is not running", the router was started without that daemon: the startup command in the topology enables it, see the troubleshooting guide.
+- If an OSPF or RIP action fails with "ospfd is not running" or "ripd is not running", the router was started without that daemon: the driver enables it when the node sets no `commands` of its own, see the troubleshooting guide.
 - If inter-subnet ping fails, check which side is missing routes with `vtysh -c "show ip route"` on `router-0` and `router-2`; each needs the other side's LANs, which only the two lines of `network_conf_redistribute.json` on `router-1` provide.
 - If same-subnet ping fails, verify `br0` exists on the corresponding `switch-*` node and includes all expected interfaces.
 - If a host that joined gets nothing, check **Group members** on its router, then **Rendezvous points** on every router: an empty **Interface** is a router with no route to `10.0.0.2`. See the troubleshooting guide.
 - If outbound internet access is required from downstream networks, verify `router-1` has `SNAT` enabled on `eth0` and that the other two routers keep their default route towards it.
 
-> Last reviewed: 23 Dec 2026
+> Last reviewed: 27 Dec 2026

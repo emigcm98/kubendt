@@ -40,7 +40,7 @@ kubectl -n kubendt-system port-forward svc/kubendt-frontend 8080:80   # then htt
 
 The UI's nginx proxies `/api` to the backend's Service, so one host serves both; `deploy/k8s/optional/ingress.yaml` is an Ingress to adapt. The backend keeps the platform's objects in the namespace it runs in and needs nothing else: no volume, no database. One replica: the state is in the cluster, but a capture, a shell or a trace lives in the backend that opened it, so a second replica would need the Service to keep each client on one pod; when a lab is heavy, give the one replica more memory in `backend.yaml` (its limit is 1 GiB, its CPU unlimited) rather than a second one. The heavy traffic of a lab, the exec streams of shells, captures and actions, goes through the API server and the kubelets whichever way the backend runs; in the cluster it only loses a hop. `deploy/k8s/rbac.yaml` is the exact list of what the ServiceAccount may do, verb by verb, the same the state browser shows in use.
 
-The backend's variables (the reference below) come from two objects the manifests name and the install provides, `deploy/k8s/optional/config.example.yaml` being both filled in as an example: the Secret `kubendt-backend-env` for the password and anything secret, and a ConfigMap `kubendt-backend-config` for plain settings, every key of both an environment variable. The manifests set `KUBENDT_SYSTEM_NAMESPACE` to the backend's own namespace and leave `KUBENDT_DB_PATH` empty, nothing else. A change is read at start, so it takes `kubectl -n kubendt-system rollout restart deploy/kubendt-backend`. The password is the exception, it only counts on a cluster with no owner yet (see `KUBENDT_ADMIN_PASSWORD` below):
+The backend's variables (the reference below) come from two objects the manifests name and the install provides, `deploy/k8s/optional/config.example.yaml` being both filled in as an example: the Secret `kubendt-backend-env` for the password and anything secret, and a ConfigMap `kubendt-backend-config` for plain settings, every key of both an environment variable. The manifests set `KUBENDT_SYSTEM_NAMESPACE` to the backend's own namespace and `GIN_MODE` to `release`, and leave `KUBENDT_DB_PATH` empty, nothing else. A change is read at start, so it takes `kubectl -n kubendt-system rollout restart deploy/kubendt-backend`. The password is the exception, it only counts on a cluster with no owner yet (see `KUBENDT_ADMIN_PASSWORD` below):
 
 ```bash
 kubectl -n kubendt-system create configmap kubendt-backend-config \
@@ -50,7 +50,7 @@ kubectl -n kubendt-system rollout restart deploy/kubendt-backend
 
 The UI's only variable is `BACKEND_HOST`, set in `frontend.yaml` to the backend's Service. Its nginx resolves that name through the pod's own DNS server when a request needs it, so the UI starts whether or not the backend's Service answers yet. It takes request bodies of up to 64 MB, an archive of the file manager being the largest thing sent, and answers `413` with `UPLOAD_TOO_LARGE` over that. It compresses the build it serves and lets browsers keep the files under `/static`, whose names change with their content, while the page itself is asked for again at every load.
 
-Meshnet (`deploy/meshnet`, one command in the cluster guide) and, for VM nodes, `/dev/kvm` on the workers are the cluster's side, as for any install; metrics-server is optional.
+Meshnet (`deploy/meshnet`, one command in the cluster guide) and, for VM nodes, `/dev/kvm` on the workers are the cluster's side, as for any install. What else a kind of node asks of a worker (a kernel module, a sysctl) is in the [cluster guide's requirements](How-to-deploy-a-K8s-cluster.md#2-common-requirements). metrics-server is optional.
 
 A compose install of 1.11 or older moving to this version keeps its `backend-db` and `kubendt-files` volumes for one more start: the backend moves what they hold (the admin password, the API tokens, and every lab's layout, history, link attributes and files) into the cluster as it starts and says so in its log, after which the volumes can go. To carry such an install into its cluster, start it once on this version where it is, then install the manifests and point the proxy at them; users keep their URL, their password and their tokens.
 
@@ -97,7 +97,7 @@ npm start
 
 Runs on http://localhost:3000.
 
-The frontend dev server proxies `/api` requests to the backend at `localhost:8080`.
+The dev frontend does not proxy. Unless `REACT_APP_API_BASE_URL` names another address it calls the backend at `http://localhost:8080` directly, from another origin, which is why `CORS_ALLOWED_ORIGINS` defaults to `http://localhost:3000`.
 
 The backend reads configuration from environment variables at startup, there is no auto-loaded `.env` file. Set any needed variables in your shell before running:
 
@@ -141,18 +141,19 @@ The backend's credentials (the kubeconfig, or the ServiceAccount of `deploy/k8s/
 
 ## Environment Variables Reference
 
-The owner may override some of these from the portal's settings: the password's minimum length, the sessions' hours, the default quotas, the pods' requests and limits, the largest capture, the placement, the link MTU, the log's level and the sign-in with a provider. A value saved there wins over the environment until it is dropped, and is kept in the ConfigMap `kubendt-internal-settings` of the system namespace, so every backend follows it. The provider's client secret goes to the Secret `kubendt-internal-settings-secrets` next to it and is never read back. The rest are the process's own and only the environment sets them.
+The owner may override some of these from the portal's settings: the password's minimum length, the sessions' hours, the default quotas, the pods' requests and limits, the largest capture, the placement, the link MTU, who may open a node's port, the log's level and the sign-in with a provider. A value saved there wins over the environment until it is dropped, and is kept in the ConfigMap `kubendt-internal-settings` of the system namespace, so every backend follows it. The provider's client secret goes to the Secret `kubendt-internal-settings-secrets` next to it and is never read back. The rest are the process's own and only the environment sets them.
 
 ### Backend
 
 - `KUBECONFIG`: kubeconfig path, read and never written.
 - `KUBE_CONTEXT`: optional kube context override, the context a restart comes back to.
 - `PORT`: API port (default `8080`).
+- `GIN_MODE`: gin's own mode. The backend runs in release mode when it is unset, and both installs set `release`. `debug` prints the route table at start.
 - `CORS_ALLOWED_ORIGINS`: comma-separated list of allowed frontend origins (default: `http://localhost:3000`). A request from any other origin than these and the backend's own host is refused with a `403`. A shell, a capture or a log stream opens only from an origin named here, a `*` in the list does not count for them.
 - `FILES_BASE_PATH`: the folder an older backend kept the namespace files in (default: `files` relative to cwd). The files live in the cluster now, as ConfigMaps and Secrets of the namespace; what is on disk moves there the first time a namespace is touched and stays behind a marker, so the variable and its volume are only needed to migrate.
 - `KUBENDT_DB_PATH`: SQLite database path. Optional: the backend runs without one, the state lives in the cluster, and a file is only read to move what an older backend kept in it (its layouts, history, link attributes, file flags, admin password and API tokens). Unset, a `kubendt.db` in the working directory is still opened when there is one.
 - `KUBENDT_SYSTEM_NAMESPACE`: the namespace the platform keeps its own objects in, created at start (default `kubendt-system`): the admin password hash, the API tokens, the key the sessions are signed with, and the layouts of deleted namespaces waiting for a namespace of the same name. The cluster in use holds them, and a switch to another cluster takes that cluster's.
-- `KUBECTL_EXEC_TIMEOUT_SECONDS`: max wall-clock seconds for any single in-pod exec (kubectl exec, `ssh_qemu` into a QEMU guest, batched VyOS commits, the one script that runs a pod's consecutive Linux actions in a configure or a replay, and the reads and probes behind a node's panel). Default `30`. Bump it if you run against a slow cluster or busy guests and start seeing "exec timeout" errors from network-configure or modify operations. The SSH layer detects dead sessions independently within ~11s, so this deadline only bounds genuinely-long commands.
+- `KUBECTL_EXEC_TIMEOUT_SECONDS`: max wall-clock seconds for any single in-pod exec (kubectl exec, `ssh_qemu` into a QEMU guest, batched VyOS commits, the one script that runs a pod's consecutive Linux actions in a configure or a replay, and the reads and probes behind a node's panel). Default `30`. Bump it if you run against a slow cluster or busy guests and start seeing "exec timeout" errors from network-configure or modify operations. The SSH layer detects dead sessions independently within ~14s, so this deadline only bounds genuinely-long commands.
 - `KUBENDT_K8S_QPS` / `KUBENDT_K8S_BURST`: client-side rate limit for requests to the Kubernetes API (default `100` requests per second, burst `200`). client-go's own default is 5/10, which queues per-pod operations for tens of seconds on large topologies. Lower them only on a shared API server under pressure; it applies its own priority and fairness on top.
 - `SWAGGER_BASE_PATH`: base path prefix for Swagger UI. The published image sets `/api/`, where its nginx serves the API; unset when run from source.
 - `KUBENDT_VERSION`: optional build version metadata.
@@ -188,6 +189,6 @@ Programmatic access uses **API tokens** (created in the dashboard or via `POST /
 
 ### Frontend
 
-- `REACT_APP_API_BASE_URL`: API base URL, read at build time (`/api` in the published image, which proxies it).
+- `REACT_APP_API_BASE_URL`: API base URL, read at build time. Unset, the UI calls `http://localhost:8080`, the backend run from source. The published image is built with `/api`, which its nginx proxies.
 - `PORT`: frontend dev server port (default `3000`).
 - `BACKEND_HOST`: in the published image, the host its nginx proxies `/api` to (default `backend`, the compose service; `kubendt-backend` in the cluster manifests). A DNS name, resolved per request with the container's own resolvers, or an address. A short Service name gets the pod's namespace domain at start and a name of `/etc/hosts` its address, since nginx's resolver follows neither.

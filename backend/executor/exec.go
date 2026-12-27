@@ -102,7 +102,7 @@ func ResolveForDriver(driver any) (CommandExecutor, string, error) {
 //
 // Sizing rationale: the SSH layer used by ssh_qemu already detects dead
 // sessions on its own via ConnectTimeout(5) + ServerAliveInterval(3) ×
-// ServerAliveCountMax(2) = 11s, so this deadline does NOT need to be a
+// ServerAliveCountMax(3) = 14s, so this deadline does NOT need to be a
 // dead-session detector. Its job is to bound legitimately-long commands.
 // VyOS batched commits (delete + set + commit covering many subsystems
 // like interfaces, NAT, OSPF, DNS, firewall) routinely take 10-20s the

@@ -2,14 +2,14 @@
 
 Cisco's XRd control plane, IOS XR in a container, as a KubeNDT router node: a vendor router with IOS XR's own configuration next to the open ones. XRd forwards for itself and reads nothing from the pod, so the image this folder builds adds what a pod needs and nothing else: an entrypoint that hands the pod's interfaces to the router and gives it a login, a gNMI client the platform configures it through, a way into its CLI and a readiness check.
 
-> Last reviewed: 26 Dec 2026
+> Last reviewed: 27 Dec 2026
 
 ## What the image is
 
 - **Cisco's own image with five files on top**: `kubendt-entrypoint`, `kubendt-ready`, `kubendt-apply`, `kubendt-cli` and `gnmic`, OpenConfig's gNMI client (Apache 2.0), as its project releases it. Nothing of Cisco's is changed or removed.
-- **Cisco's image is not included, and this one is not published.** XRd is Cisco's software under Cisco's terms. This repository holds the Dockerfile and the two scripts alone, no registry of KubeNDT's carries either image and none will. Each site gets XRd from Cisco under its own agreement, builds the node image on it and keeps it where only that site reaches it: its workers or a private registry.
+- **Cisco's image is not included, and this one is not published.** XRd is Cisco's software under Cisco's terms. This repository holds the Dockerfile and its scripts alone, no registry of KubeNDT's carries either image and none will. Each site gets XRd from Cisco under its own agreement, builds the node image on it and keeps it where only that site reaches it: its workers or a private registry.
 - **The licence is yours to settle with Cisco.** KubeNDT configures none, the router runs as it comes.
-- **The driver was written against XRd control plane 24.4.2**, and the image's tag says so: `xrd-router:24.4.2-3` is that XRd release and the second revision of what this folder adds. The driver knows exactly that image, and a change to the entrypoint raises the revision in the Dockerfile and in the driver together.
+- **The driver was written against XRd control plane 24.4.2**, and the image's tag says so: `xrd-router:24.4.2-3` is that XRd release and the third revision of what this folder adds. The driver knows exactly that image, and a change to the entrypoint raises the revision in the Dockerfile and in the driver together.
 - **What a router needs**: about 2 GiB of memory, up to three and a half cores while it boots and a fraction of one after, a privileged pod (every KubeNDT router is one) and a terminal, which KubeNDT gives a node that has no `commands` of its own. It is ready about half a minute after its pod starts.
 - **What it does not have**: IP tunnels (GRE, IP in IP, VXLAN and IPsec are in none of this image's packages), static IPv6 neighbours, any interface type but GigabitEthernet for a pod's link, BFD, which takes the lines and whose sessions never come up, and a label on a static route.
 

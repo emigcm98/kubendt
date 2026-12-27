@@ -223,6 +223,6 @@ Open the info panel of any `pc-*` and go to the last tab, `Files/Vars`. It summa
 - If same-subnet ping fails, verify `br0` exists on `sw-*`/`ovs` and includes the expected interfaces.
 - Script `/mnt/test.sh` should be executed with `sh`, as it is mounted with read-only permissions.
 - If a target name in `network_conf.json` is ambiguous (multi-replica), use the explicit `-N` pod name.
-- If `cat /etc/kubendt/secret.env` on `server-0` is missing, the topology was imported before the file existed. Create it, mark sensitive, then redeploy or restart `server-0`.
+- If `/etc/kubendt/secret.env` is missing on `server-0`, the topology was imported before the file existed and the mount was skipped. Create the file, clear the topology and import it again. A restart alone does not bring the mount.
 
-> Last reviewed: 23 Dec 2026
+> Last reviewed: 27 Dec 2026

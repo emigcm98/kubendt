@@ -10,7 +10,7 @@ REGISTRATION TIME (Backend Startup):
 ├─ RegisterAllDrivers()
 │  ├─ Register(NewHostDriver)
 │  │  └─ Extracts Name="HostDriver", Type="host"
-│  │     Stores: registry["HostDriver"] = *HostDriver type
+│  │     Stores: registryCtor["HostDriver"] = its constructor
 │  ├─ Register(NewLinuxSwitchDriver)
 │  │  └─ Extracts Name="LinuxSwitchDriver", Type="switch"
 │  ├─ Register(NewOpenVSwitchDriver)
@@ -19,9 +19,21 @@ REGISTRATION TIME (Backend Startup):
 │  │  └─ Extracts Name="LinuxRouterDriver", Type="router"
 │  ├─ Register(NewFRRRouterDriver)
 │  │  └─ Extracts Name="FRRRouterDriver", Type="router"
-│  └─ Register(NewVyOSRouterDriver)
-│     └─ Extracts Name="VyOSRouterDriver", Type="router"
-│        The driver declares /dev/kvm through DeviceProvider
+│  ├─ Register(NewVyOSRouterDriver)
+│  │  └─ Extracts Name="VyOSRouterDriver", Type="router"
+│  │     The driver declares /dev/kvm through DeviceProvider
+│  ├─ Register(NewFaucetControllerDriver)
+│  │  └─ Extracts Name="FaucetControllerDriver", Type="host"
+│  ├─ Register(NewP4SwitchDriver)
+│  │  └─ Extracts Name="P4SwitchDriver", Type="switch"
+│  ├─ Register(NewEXOSSwitchDriver)
+│  │  └─ Extracts Name="EXOSSwitchDriver", Type="switch"
+│  ├─ Register(NewOpenWrtRouterDriver)
+│  │  └─ Extracts Name="OpenWrtRouterDriver", Type="router"
+│  ├─ Register(NewFreeRtrRouterDriver)
+│  │  └─ Extracts Name="FreeRtrRouterDriver", Type="router"
+│  └─ Register(NewXRDRouterDriver)
+│     └─ Extracts Name="XRDRouterDriver", Type="router"
 │
 └─ DefaultDriverByType = {
      "host": "HostDriver" ("BasicHostDriver" is accepted one version as its alias)
@@ -35,7 +47,7 @@ DRIVER RESOLUTION (on pod action):
 │  ├─ Fetch pod object
 │  ├─ Check pod.Labels["kubendt/driver"] = "FRRRouterDriver"
 │  └─ Call NewByName("FRRRouterDriver")
-│     └─ Instantiate using reflection from registry
+│     └─ Call the registered constructor
 │        → returns *FRRRouterDriver instance
 │
 └─ ResolveDriverExecutionPlanForPod(ns, pod, driver, action)

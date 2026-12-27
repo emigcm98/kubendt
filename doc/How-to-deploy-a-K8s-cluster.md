@@ -32,7 +32,11 @@ KubeNDT runs inside the cluster it manages or outside it, with the compose. Outs
 - Minimum recommended lab resources: 4 vCPU, 8 GB RAM
 - Optional, for WireGuard tunnels on OpenWrt routers: the `wireguard` kernel module on every worker, in the kernel since Linux 5.6. It need not be loaded, the kernel loads it when a node makes its first tunnel; `modinfo wireguard` on a worker says whether it is there
 - Optional, for GRE and VXLAN tunnels on FRR, Linux and VyOS routers: the `ip_gre` and `vxlan` kernel modules on every worker, loaded by the kernel the same way at a node's first tunnel. A VyOS router is a VM with a kernel of its own and needs nothing of the worker
-- Optional, for MPLS on FRR routers: the `mpls_router` and `mpls_iptunnel` kernel modules loaded on every worker before the lab is deployed (`modprobe -a mpls_router mpls_iptunnel`, and a file under `/etc/modules-load.d/` to keep them). The kernel does not load them by itself, FRR looks for MPLS once as it starts, and an action that needs it is refused saying which is missing. A freeRtr or a VyOS router forwards labels itself and needs nothing of the worker
+- Optional, for MPLS on FRR routers: the `mpls_router` and `mpls_iptunnel` kernel modules loaded on every worker before the lab is deployed (`modprobe -a mpls_router mpls_iptunnel`, and a file under `/etc/modules-load.d/` to keep them). The kernel does not load them by itself, FRR looks for MPLS once as it starts, and an action that needs it is refused saying which is missing. A freeRtr, a VyOS or an XRd router forwards labels itself and needs nothing of the worker for it
+- Optional, for VRRP on FRR routers and for a link to the host network: the `macvlan` kernel module on every worker (`modprobe macvlan` when the kernel does not load it by itself)
+- Optional, for OpenWrt routers: nftables in the workers' kernel, which the router's firewall and NAT are written in
+- Optional, for Cisco XRd routers: `fs.inotify.max_user_instances` raised on every worker, in a file under `/etc/sysctl.d/` (`fs.inotify.max_user_instances = 64000`). Each router wants 4000 and a default Ubuntu worker allows a user 128, so a router there may never get Ready. A router takes about 2 GiB of memory and up to three and a half cores while it boots. Cisco's `host-check -p xrd-control-plane` says what else a host is short of, see [the image's README](../deploy/custom_images/xrd/README-xrd.md#what-the-workers-need)
+- Optional, for Extreme EXOS switches and VyOS routers, which are VMs: KVM on every worker that runs one (`/dev/kvm`, and `egrep -c 'vmx|svm' /proc/cpuinfo` not 0)
 - Recommended on every worker: `net.core.fb_tunnels_only_for_init_net=1`, in a file under `/etc/sysctl.d/`. By the kernel's default a tunnel module loaded on a worker (`ip_gre`, `ipip`, `sit`) gives every pod there devices of its own (`gre0`, `gretap0`, `erspan0`, `tunl0`, `sit0`); with this they stay in the worker's own namespace. KubeNDT works either way and leaves them out of what it lists
 - One of the following, depending on the option you pick:
   - [Minikube](https://minikube.sigs.k8s.io/docs/start/) (Option 1)
@@ -565,7 +569,7 @@ Once metrics-server is running, wait 60 seconds for the first scrape cycle, then
 kubectl top pod -n <your-kubendt-namespace>
 ```
 
-The CPU and RAM values should now appear in the KubeNDT pod info panel (Summary tab) and update every 5 seconds automatically while the panel is open.
+The CPU and RAM values should now appear in the KubeNDT pod info panel (Summary tab) and update every 10 seconds automatically while the panel is open.
 
 ## 12. Link MTU and jumbo frames
 

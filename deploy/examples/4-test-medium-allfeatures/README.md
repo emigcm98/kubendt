@@ -18,7 +18,7 @@ Medium-scale scenario that exercises the most common KubeNDT features together i
 - [Files In This Folder](#files-in-this-folder)
 - [Notable Characteristics](#notable-characteristics)
 - [Step-By-Step (UI)](#step-by-step-ui)
-- [Apply Traffic Shaping (TC)](#apply-traffic-shaping-tc-and-observe-bandwidth-drop)
+- [Apply Traffic Shaping (TC)](#13-apply-traffic-shaping-tc-and-observe-bandwidth-drop)
 - [Firewall](#14-firewall)
 - [Troubleshooting](#troubleshooting)
 
@@ -119,7 +119,7 @@ These files are mounted into the corresponding nodes at deploy time:
 | `dns/named.conf.local` | `dns-server-0:/etc/bind/named.conf.local` | Zone declarations |
 | `dns/db.kubendt.local` | `dns-server-0:/etc/bind/db.kubendt.local` | Zone data file |
 
-> These files must exist in the Namespace File Manager **before** importing the topology. Missing files will cause the affected nodes to fail to start.
+> These files must exist in the Namespace File Manager **before** importing the topology. A file that is missing is not mounted: the deploy warns `mount_file_missing` and the node starts without it.
 
 ## Notable Characteristics
 
@@ -130,7 +130,7 @@ These files are mounted into the corresponding nodes at deploy time:
   - TCP `80` → `web-public-0` (`10.0.254.20:80`) for external web access.
 - The same web is forwarded on `eth0` too, TCP `80`, for the router's port opened on the workers in [step 11](#11-validate-external-web-access-via-dnat): a way in that needs no physical network.
 - The DMZ hangs from `edge-router-0` alone, on `eth3` and a subnet of its own, so everything between the DMZ and the rest of the lab crosses the edge, where the firewall of step 14 decides. The edge announces the DMZ by OSPF with the interface passive, so no hello reaches the servers.
-- The room, DMZ and services switches are Linux bridges from the default `LinuxSwitchDriver` (set up by `setup_bridge`), since the topology declares no `driver` for them. `core-sw-0` and `dist-sw-0` run the Open vSwitch image, whose entrypoint starts its daemons, and declare `OpenVSwitchDriver`, so the same `setup_bridge` goes through `ovs-vsctl` there.
+- The room, DMZ and services switches declare `LinuxSwitchDriver` and are Linux bridges, set up by `setup_bridge`. `core-sw-0` and `dist-sw-0` run the Open vSwitch image, whose entrypoint starts its daemons, and declare `OpenVSwitchDriver`, so the same `setup_bridge` goes through `ovs-vsctl` there.
 - `iperf-server-*` nodes auto-start `iperf3 -s -p 5201` on boot. No manual server startup needed.
 - DNS is fully functional after applying `network_conf.json`: `user-*` nodes can resolve `web-internal` and `web-public` by short name.
 - The `dist-sw` to `room-router` backbone link declares `"delay": "10ms"` and `"bandwidth": "50mbit"` in the topology JSON. The platform applies them on both ends right after wiring the link and replays them after a restart, so every path from the rooms to the services network pays 20 ms of RTT and is capped at 50 Mbit/s. The link panel shows them as **Declared**, or on KubeNDT Meshnet as the shaping of each end, in its Interfaces tab. The same shaping can be applied later by hand, see [step 13](#13-apply-traffic-shaping-tc-and-observe-bandwidth-drop).
@@ -153,13 +153,13 @@ The easiest approach is to create each file by hand:
 
 Alternatively, if the File Manager supports zip import, you can zip the `files/` directory and upload it directly.
 
-> Files must exist **before** importing the topology because they are mounted at node creation time. Missing files will cause the affected nodes to fail to start.
+> Files must exist **before** importing the topology because they are mounted at node creation time. A file that is missing is not mounted: the deploy warns `mount_file_missing` and the node starts without it.
 
 ### 3. Import topology
 
 - Click **Import topology**.
 - Select `topology-network-test-allfeatures.json`.
-- Wait until all nodes reach `Running` state. The `dns-server-0`, `iperf-server-*`, and `web-*` nodes may take a moment due to their startup commands.
+- Wait until all nodes reach `Running` state. The `dns-server-0` and `iperf-server-*` nodes may take a moment due to their startup commands.
 - Optionally arrange and save the layout with **Save layout**.
 
 ### 4. Edit `network_conf.json` for your environment
@@ -294,7 +294,7 @@ The `dist-sw` to `room-router` link is already shaped from the topology JSON (10
 
 #### How to apply TC
 
-1. Right-click the link between a `user-*` node and its room switch and choose **Traffic control on user-…:eth1**. The node's shaping panel opens with `eth1` selected. You can also right-click the node and choose **Traffic control**, then pick the interface in the panel, or open it from the node's **Pod Info Panel → Links** tab with **Open traffic control**.
+1. Right-click the link between a `user-*` node and its room switch and choose **Traffic control on user-…:eth1**. The node's shaping panel opens with `eth1` selected. You can also right-click the node and choose **Traffic control**, then pick the interface in the panel, or open it from the node's **Pod Info Panel → Links** tab with **Traffic control**.
 2. Pick **tbf** and fill in the parameters:
    | Field   | Value    | Meaning                                    |
    | ------- | -------- | ------------------------------------------ |
@@ -308,7 +308,7 @@ The `dist-sw` to `room-router` link is already shaped from the topology JSON (10
 
 #### Verify the bandwidth drop with iperf3
 
-Before applying TC, the internal iperf3 test (step 9) reports several hundred Mbit/s inside the cluster. After applying the 1 mbit TBF rule on `user-0 eth1`, re-run the test from the **Shell** of `user-0`:
+Before applying TC, the internal iperf3 test (step 9) reports up to the 50 Mbit/s the `dist-sw` to `room-router` link declares. After applying the 1 mbit TBF rule on `user-0 eth1`, re-run the test from the **Shell** of `user-0`:
 
 ```bash
 iperf3 -c iperf-svc-1.kubendt.local -p 5201 -t 10
@@ -483,13 +483,13 @@ Notes on the rules:
 
 ## Troubleshooting
 
-- **Node stuck in `Init` / crash loop**: the most common cause is a missing mounted file. Verify all six files from the [Files In This Folder](#files-in-this-folder) table exist in the Namespace File Manager.
+- **A node runs without its content**: a mounted file was missing at import, which the deploy reports as a `mount_file_missing` warning. Verify all six files from the [Files In This Folder](#files-in-this-folder) table exist in the Namespace File Manager and import the topology again.
 - **OSPF neighbors not forming**: verify the `10.0.255.0/24` links are up on all three routers. Both ends of every link get the same MTU from the platform, so an adjacency stuck in ExStart points at the configuration, not at an MTU mismatch.
 - **DNS not resolving**: check that `dns-server-0` is in `Running` state and that its zone files were loaded correctly, open a shell on it and run `named-checkzone kubendt.local /etc/bind/db.kubendt.local`. Also confirm `user-*` nodes have `192.168.10.15` in `/etc/resolv.conf` after applying the conf.
 - **iperf3 internal test fails**: verify `user-*` nodes can reach `192.168.10.0/24` via ping first. If not, check OSPF routes on `room-router-0` and `svc-router-0`.
 - **iperf3 external DNAT fails**: check that the port forward appears in **NAT rules** on `edge-router-0`, and that `iperf-server-0` has a default route via `10.0.254.254`. After step 14, **Firewall rules** shows whether rule 50 of `forward` counts the connection.
-- **`web-internal` returns default nginx page**: the file `web_internal/index_internal.html` may have been created after the node was started. Restart `web-internal-0` to re-mount the file.
+- **`web-internal` returns default nginx page**: the file `web_internal/index_internal.html` did not exist when the topology was imported, so it was not mounted. Create it, clear the topology and import it again. A restart is enough only for a file edited after the import.
 - **Internet access not working**: verify the masquerade on `edge-router-0 eth0` in **NAT rules** and that pods in the cluster can reach the internet at all; the external IP on `eth1` only matters for the DNAT tests.
 - **A path stops after step 14**: **Firewall rules** on `edge-router-0` and `svc-router-0` shows each rule with its counter; a rule that should match and stays at zero has its interfaces swapped (`in_iface` is where the packet came in) or names the address the packet had before the DNAT. Setting the policies back to `accept` opens a router while looking.
 
-> Last reviewed: 23 Dec 2026
+> Last reviewed: 27 Dec 2026

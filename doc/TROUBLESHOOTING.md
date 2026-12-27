@@ -10,7 +10,7 @@ KubeNDT surfaces this so you don't have to guess:
 
 - The cluster card of the Home and the cluster page, both for admins, show one count of the nodes that work, those that are Ready and have their Meshnet pod. It is green when all do, amber when a node is not Ready, red when a node lacks its pod, and it reads `No Meshnet` when no meshnet DaemonSet is found, and the cluster page says which node and why.
 - Each node card shows whether a meshnet pod is running on it. Opening a node shows that pod (its state, restarts and image) and flags one that still runs the old image in the middle of an upgrade.
-- Under the title is the CNI that runs: `Meshnet (networkop)` for the stock one, `KubeNDT Meshnet` (the fork at `emigcm98/meshnet-cni`) with its release or the commit of a development build, or `Meshnet (not recognised)`. It links to its source, and a hover gives the image and, during an upgrade, how many nodes run each. The cluster page adds a line when the daemon and the Topology CRD are not of the same Meshnet, or when the version is one this KubeNDT does not work with.
+- Under the title is the CNI that runs: `Meshnet (networkop)` for the stock one, `KubeNDT Meshnet` (the fork at [emigcm98/meshnet-cni](https://github.com/emigcm98/meshnet-cni)) with its release or the commit of a development build, or `Meshnet (not recognised)`. It links to its source, and a hover gives the image and, during an upgrade, how many nodes run each. The cluster page adds a line when the daemon and the Topology CRD are not of the same Meshnet, or when the version is one this KubeNDT does not work with.
 - The control plane and the workers are set apart, and a node where the scheduler places no lab pods, cordoned or tainted as a control plane usually is, says `no labs`. A topology node pinned to it with `nodeName` still runs there.
 - Any topology change (deploy, add, delete or scale) is blocked with a `412` when meshnet is missing, since it would leave pods unwired or stuck. Pass `?force=true` to proceed anyway. Clearing a topology and deleting the namespace are always allowed, so a full teardown never gets blocked.
 
@@ -19,7 +19,7 @@ To check by hand:
 - Verify Meshnet is installed:
 
 ```bash
-kubectl get daemonset -n kube-system | grep meshnet
+kubectl get daemonset -n meshnet
 ```
 
 - Verify Topology CRDs in namespace:
@@ -36,7 +36,7 @@ kubectl describe pod -n <namespace> <pod-name>
 
 ## A node never becomes Ready
 
-The deploy ends with `timeout waiting for pods to be Ready: <pod> (running-not-ready, readiness probe failed: ...)`. A plain node has no probe and is Ready when its container runs, so this comes from a driver's probe and its output says what is missing. FRR, Open vSwitch and VyOS nodes have their own probe (the vty sockets, `ovs-vsctl`, SSH into the guest), so for them the message points at the daemon that is not up yet. `kubectl describe pod -n <namespace> <pod>` shows the same events.
+The deploy ends with `timeout waiting for pods to be Ready: <pod> (running-not-ready, readiness probe failed: ...)`. A plain node has no probe and is Ready when its container runs, so this comes from a driver's probe, or from the node's own `readiness`, and its output says what is missing. Every driver but the plain Linux ones has a probe (FRR and OpenWrt the vty sockets, Open vSwitch `ovs-vsctl`, VyOS SSH into the guest and its API, EXOS, freeRtr and XRd the switch or the router answering, a P4 switch and Faucet the port they listen on), so for them the message points at what is not up yet. `kubectl describe pod -n <namespace> <pod>` shows the same events.
 
 The deploy is rolled back, so the pod is gone by the time one looks. The response carries the end of its log in `pod_logs`, with the run before its last restart when it restarted, and the error dialog shows it under the message: a startup command that could not download a package, for instance.
 
@@ -61,7 +61,7 @@ A link between two workers carries the lab's packets inside a VXLAN flow that le
 
 ## Router and switch pods stay in SysctlForbidden
 
-`kubectl get pods` shows every router and switch of the namespace at `0/1 SysctlForbidden` and the deploy times out. Those pods set `net.ipv4.ip_forward` and `net.ipv6.conf.all.forwarding` through the pod security context, and the kubelet only applies sysctls it has been told to allow. Add both to `allowedUnsafeSysctls` on every node, as the [cluster guide](How-to-deploy-a-K8s-cluster.md) does for minikube, kind and kubeadm; its troubleshooting section shows how to add them to a cluster that is already running. An allowlist with only `net.ipv4.ip_forward` ran every version before 1.6.0, which added the IPv6 sysctl, so an older cluster needs the second entry.
+`kubectl get pods` shows every router and switch of the namespace at `0/1 SysctlForbidden` and the deploy times out. Those pods set `net.ipv4.ip_forward` and `net.ipv6.conf.all.forwarding` through the pod security context, and the kubelet only applies sysctls it has been told to allow. Add both to `allowedUnsafeSysctls` on every node, as the [cluster guide](How-to-deploy-a-K8s-cluster.md) does for minikube, kind, kubeadm and k3s; its troubleshooting section shows how to add them to a cluster that is already running. An allowlist with only `net.ipv4.ip_forward` ran every version before 1.6.0, which added the IPv6 sysctl, so an older cluster needs the second entry.
 
 ## The deploy fails naming a link's MTU
 
@@ -155,7 +155,7 @@ FRR and VyOS take OSPF by network statement (`ospf_add_network`) or interface by
 
 An FRR router hands its labels to the pod's kernel, which is the worker's, and that kernel has MPLS only with the modules `mpls_router` and `mpls_iptunnel` loaded. It does not load them when asked for a label, so the backend looks before an action that needs MPLS and fails it naming them. Load both on every worker, `modprobe -a mpls_router mpls_iptunnel` (without `-a` the second name is taken for an option of the first), and keep them with a file under `/etc/modules-load.d/`.
 
-FRR looks for MPLS once, as it starts. A node that was running when the modules were loaded goes on without it and gets the second message: restart it from its menu, which brings its configuration back. A freeRtr or a VyOS router has a dataplane of its own and is never refused for either.
+FRR looks for MPLS once, as it starts. A node that was running when the modules were loaded goes on without it and gets the second message: restart it from its menu, which brings its configuration back. A freeRtr, a VyOS or an XRd router has a dataplane of its own and is never refused for either.
 
 ## LDP on a VyOS router is refused with "An LDP interface is mandatory" or "An LDP router id is mandatory"
 
@@ -211,7 +211,7 @@ Labels by hand share the node's label table with what a protocol writes there. P
 
 ## A route with more than one label does not get there
 
-On an FRR router `labels` takes several, to send traffic through a router that is no neighbor: where segment routing runs, a router's label is its block's first plus its index, and the route lists the ones to go through, the last being the router the traffic is for. The first label is the outermost, the one the gateway reads, and each one after it is read by the router the label before led to. In the other order the packets are lost. A freeRtr router keeps one label on a route and refuses more, and a VyOS, an OpenWrt or a Linux router writes none.
+On an FRR router `labels` takes several, to send traffic through a router that is no neighbor: where segment routing runs, a router's label is its block's first plus its index, and the route lists the ones to go through, the last being the router the traffic is for. The first label is the outermost, the one the gateway reads, and each one after it is read by the router the label before led to. In the other order the packets are lost. A freeRtr router keeps one label on a route and refuses more, an XRd router refuses a label on a route, and a VyOS, an OpenWrt or a Linux router writes none.
 
 Every label is four bytes more on the links of the core. The links toward the hosts declare a lower `mtu` in the topology to leave room for them.
 
@@ -349,7 +349,7 @@ kubectl logs -n <namespace> <pod-name>
 - Verify driver registry endpoint:
 
 ```bash
-curl http://localhost:8080/drivers
+curl -H "Authorization: Bearer <token>" http://localhost:8080/drivers
 ```
 
 - Check Meshnet controller logs:
@@ -377,7 +377,7 @@ ls -la /dev/kvm /dev/net/tun
 
 ## "exec timeout after Xs" during network-configure or modify
 
-Symptom: backend logs show `WARN  Exec TIMEOUT executor='...' pod='...' after 30s ...` and one or more actions (`replace_ip`, `enable_snat`, `ospf_*`, etc.) are reported as failed in the result dialog. Frequently the changes are visible inside the pod afterwards, the command just took longer than the deadline.
+Symptom: backend logs show `WARN  Exec TIMEOUT executor='...' pod='...' ns='...' after 30s cmd=...` and one or more actions (`replace_ip`, `enable_snat`, `ospf_*`, etc.) are reported as failed in the result dialog. Frequently the changes are visible inside the pod afterwards, the command just took longer than the deadline.
 
 This is the global in-pod exec deadline. It bounds every single `kubectl exec` and every `ssh_qemu` into a QEMU guest. Since the consecutive Linux actions of a pod in a configure or a replay run as one exec, the deadline covers that whole script, not each action on its own. For QEMU-based pods, a single batched VyOS commit can legitimately take 10-20s the first time after the guest boots, when configd caches are cold.
 

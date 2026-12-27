@@ -62,7 +62,7 @@ Who reaches what once everything is applied:
 | Anyone, no VPN | yes, on `198.51.100.2` | no | no |
 | The user, on the VPN | yes | yes | no |
 | The admin, on the VPN | yes | yes | yes |
-| `staff`, inside the office | yes | yes | no |
+| `staff`, inside the office | no | yes | no |
 
 ## Files In This Folder
 
@@ -219,4 +219,4 @@ Neither port has a login of KubeNDT's in front of it, and from here on whoever r
 - A server does not start: it waits for the address of its management leg before nginx listens on it. `ip addr` on the server shows whether `eth2` has it.
 - `staff` gets no address: the switch's ports are not in their VLANs yet, or the pool is not on `eth2.10`. **VLAN ports** on `switch` and **DHCP leases** on `office` show which.
 
-> Last reviewed: 23 Dec 2026
+> Last reviewed: 27 Dec 2026

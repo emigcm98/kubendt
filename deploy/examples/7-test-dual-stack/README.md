@@ -166,7 +166,7 @@ Up to here both routers are in area 0 for IPv6. This step puts the lab side in a
 
 - Load `network_conf_ospf6_area.json`. It adds `eth2` of `office-router` and both interfaces of `lab-router` again with `ospf_area: "1"`, which moves them, sets the area type on both routers (`totally-stub` on the border, `stub` inside: every router of a stub area has to say so, or they do not become neighbours) and the cost on `office-router eth2`.
 - Panel of `office-router`, **State**, **OSPFv3 interfaces**: `eth1` in area `0.0.0.0`, `eth2` in `0.0.0.1` with cost 50. **OSPFv3 neighbors** shows `lab-router` in `Full` again within a minute: an interface that changes area makes its adjacency anew.
-- Panel of `lab-router`, **State**, **Routes**: its only OSPFv3 route is `::/0` through `eth2`, and `fd00:10::/64` is gone. On `office-router` the lab prefix `fd00:20::/64` has metric 60, the 50 of its `eth2` and the 10 of the lab's LAN. From the consoles:
+- Panel of `lab-router`, **State**, **Routing table**: its only OSPFv3 route is `::/0` through `eth2`, and `fd00:10::/64` is gone. On `office-router` the lab prefix `fd00:20::/64` has metric 60, the 50 of its `eth2` and the 10 of the lab's LAN. From the consoles:
 
   ```bash
   vtysh -c "show ipv6 route ospf6"    # on both
