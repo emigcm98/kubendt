@@ -17,7 +17,7 @@ Two providers side by side, each a domain of its own: its own IS-IS, its own seg
 | Pods | 16 |
 | Memory | Up to about 9 GiB, some 2.1 GiB for each of the four XRd routers |
 | CPU | About 2 cores once it runs, and up to 3 for each XRd router while it starts |
-| Images | FRR and the hosts' are public. The XRd node image, `localhost/xrd-router:24.4.2-3`, is built at each site, see [deploy/custom_images/xrd](../../custom_images/xrd/README-xrd.md) |
+| Images | FRR and the hosts' are public. The XRd node image, `localhost/xrd-router:24.4.2-4`, is built at each site, see [deploy/custom_images/xrd](../../custom_images/xrd/README-xrd.md) |
 | Licences | Cisco's, for its XRd control plane image, which that one is built on |
 | Cluster | The `mpls_router` and `mpls_iptunnel` kernel modules loaded on the workers, and `fs.inotify.max_user_instances` raised on them for XRd |
 
@@ -32,12 +32,12 @@ Nodes deployed:
 | Node | Driver | Image | Role |
 | --- | --- | --- | --- |
 | `pa`, `pb`, `pc`, `pd` | `HostDriver` | `alpine:3.24.2` | A host behind each edge router |
-| `e1`, `e2` | `XRDRouterDriver` | `localhost/xrd-router:24.4.2-3` | Domain 1's edges. `e2` is its border |
+| `e1`, `e2` | `XRDRouterDriver` | `localhost/xrd-router:24.4.2-4` | Domain 1's edges. `e2` is its border |
 | `c1`, `c2`, `b1` | `FRRRouterDriver` | `quay.io/frrouting/frr:10.7.1` | Domain 1's core: `c1` and `c2` in the row, `b1` the way below |
-| `pce1` | `XRDRouterDriver` | `localhost/xrd-router:24.4.2-3` | Domain 1's PCE |
+| `pce1` | `XRDRouterDriver` | `localhost/xrd-router:24.4.2-4` | Domain 1's PCE |
 | `e3`, `e4` | `FRRRouterDriver` | `quay.io/frrouting/frr:10.7.1` | Domain 2's edges. `e3` is its border |
 | `c3`, `c4`, `b2` | `FRRRouterDriver` | `quay.io/frrouting/frr:10.7.1` | Domain 2's core |
-| `pce2` | `XRDRouterDriver` | `localhost/xrd-router:24.4.2-3` | Domain 2's PCE |
+| `pce2` | `XRDRouterDriver` | `localhost/xrd-router:24.4.2-4` | Domain 2's PCE |
 
 A link end on an XRd router is named as the router's interface, `Gi0-0-0-N` for `GigabitEthernet0/0/0/N`, and on an FRR router `ethN`.
 

@@ -44,6 +44,30 @@ func TestXRdKnowsTheImageItsFolderBuilds(t *testing.T) {
 	}
 }
 
+// On the stock Meshnet the backend asks a guest to take a link's interface
+// again after a neighbour's restart, at this path. The script leaves it as
+// the entrypoint does.
+func TestXRdImageRewiresALinkMadeAnew(t *testing.T) {
+	if !strings.Contains(imageFile(t, "Dockerfile"), "rewire.sh /usr/local/bin/kubendt-rewire-tc\n") {
+		t.Error("the Dockerfile puts no rewire script where the backend runs it")
+	}
+	rewire, entrypoint := imageFile(t, "rewire.sh"), imageFile(t, "entrypoint.sh")
+	for _, want := range []string{
+		`OFFLOADS="tso off gso off gro off tx off rx off sg off"`,
+		"e=" + xrdLinkPrefix + "$n",
+		`ip addr flush dev "$e" scope global`,
+		`ip link set dev "$e" master "xb-$n"`,
+	} {
+		if !strings.Contains(rewire, want) {
+			t.Errorf("the rewire script lacks %q", want)
+		}
+	}
+	offloads := regexp.MustCompile(`(?m)^OFFLOADS=.*$`)
+	if offloads.FindString(rewire) != offloads.FindString(entrypoint) {
+		t.Error("the rewire script and the entrypoint turn off different offloads")
+	}
+}
+
 // The entrypoint gives the router the interfaces the driver lets a link end
 // be named, each under the name the driver then configures, and each read
 // through a pair of its own so the kernel sends its frames on whole.
