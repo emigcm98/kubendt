@@ -14,6 +14,14 @@ RAM_MB="${RAM_MB:-1024}"
 CPU_CORES="${CPU_CORES:-2}"
 QEMU_BIN="${QEMU_BIN:-qemu-system-x86_64}"
 NIC_MODEL="${NIC_MODEL:-virtio-net-pci}"
+# The switch's own forwarding loses or delays a frame that carries more than
+# one segment or a checksum left to be finished, for about half the address
+# pairs. A port's NIC hands it whole frames, each with its checksum, and takes
+# none back otherwise; guest_whole_frames below is the guest's half of this.
+NIC_WHOLE_FRAMES=""
+if [[ "${NIC_MODEL}" == "virtio-net-pci" ]]; then
+  NIC_WHOLE_FRAMES=",csum=off,guest_csum=off,gso=off,guest_tso4=off,guest_tso6=off,guest_ecn=off,guest_ufo=off,host_tso4=off,host_tso6=off,host_ecn=off,host_ufo=off"
+fi
 
 # The guest's HTTP API (JSON-RPC on port 80) over a loopback hostfwd, where
 # the exos_api wrapper the backend execs talks to it.
@@ -272,7 +280,7 @@ for (( port = 1; port <= LAST_PORT; port++ )); do
 
   QEMU_ARGS+=(
     -netdev "tap,id=p${port},ifname=${tap_if},script=no,downscript=no"
-    -device "${NIC_MODEL},netdev=p${port},mac=${guest_mac},bus=pci.0,addr=${pci_addr}"
+    -device "${NIC_MODEL}${NIC_WHOLE_FRAMES},netdev=p${port},mac=${guest_mac},bus=pci.0,addr=${pci_addr}"
   )
 done
 
@@ -346,6 +354,22 @@ watch_console() {
 # the startup lines are in and the API answers again after them.
 READY_FLAG=/run/exos/ready
 
+# The guest's kernel merges the segments it receives into one frame before
+# the switch forwards it, which the NIC options alone do not stop: it is told
+# not to, on every interface, through the API's python call.
+guest_whole_frames() {
+  local script payload
+  script='import os, subprocess
+quiet = open(os.devnull, "w")
+for name in os.listdir("/sys/class/net"):
+    subprocess.call(["/exos/tools/ethtool", "-K", name, "gro", "off"], stdout=quiet, stderr=quiet)
+left = [n for n in ("eth1", "eth2") if os.path.exists("/sys/class/net/" + n) and b"generic-receive-offload: on" in subprocess.check_output(["/exos/tools/ethtool", "-k", n])]
+print("whole-frames " + ("kept " + " ".join(left) if left else "set"))'
+  payload="$(jq -cn --arg s "${script}" '{jsonrpc:"2.0",method:"python",params:[$s],id:1}')"
+  curl -sS --connect-timeout 5 --max-time 40 -u "${API_USER}:${API_PASSWORD}" -H 'Content-Type: application/json' \
+    -d "${payload}" "http://127.0.0.1:${API_FORWARD_PORT}/jsonrpc/" 2>/dev/null | grep -q 'whole-frames set'
+}
+
 watch_api() {
   local started=${SECONDS} applied=0
   while (( SECONDS - started < BOOT_TIMEOUT )); do
@@ -362,13 +386,18 @@ watch_api() {
         applied=1
         continue
       fi
+      if ! guest_whole_frames; then
+        echo "[WARN] The guest did not take the receive setting, trying again"
+        sleep 5
+        continue
+      fi
       touch "${READY_FLAG}"
-      echo "[INFO] Startup lines applied and the API answers after $((SECONDS - started))s"
+      echo "[INFO] Startup lines applied, the guest forwards whole frames and the API answers after $((SECONDS - started))s"
       return 0
     fi
     sleep 5
   done
-  request_reboot "the switch was not OPERATIONAL after ${BOOT_TIMEOUT}s"
+  request_reboot "the switch was not ready after ${BOOT_TIMEOUT}s"
 }
 
 boot_guest() {

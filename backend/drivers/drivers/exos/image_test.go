@@ -31,3 +31,33 @@ func TestEXOSImageTakesLinkEndsAlone(t *testing.T) {
 		}
 	}
 }
+
+// The image hands the switch whole frames, which is all it forwards well: a
+// port's NIC with no checksum or segmentation offload either way, and the
+// guest told to merge nothing on receive before the pod says it is ready.
+func TestEXOSImageHandsWholeFrames(t *testing.T) {
+	raw, err := os.ReadFile("../../../../deploy/custom_images/exos/entrypoint.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := string(raw)
+	options := regexp.MustCompile(`NIC_WHOLE_FRAMES="(,[^"]+)"`).FindStringSubmatch(script)
+	if options == nil {
+		t.Fatal("the ports' NICs take no options")
+	}
+	for _, off := range []string{"csum", "guest_csum", "gso", "guest_tso4", "guest_tso6", "host_tso4", "host_tso6"} {
+		if !regexp.MustCompile(`,` + off + `=off(,|$)`).MatchString(options[1]) {
+			t.Errorf("a port's NIC keeps %s", off)
+		}
+	}
+	if !regexp.MustCompile(`-device "\$\{NIC_MODEL\}\$\{NIC_WHOLE_FRAMES\},netdev=p`).MatchString(script) {
+		t.Error("a port's NIC is not given the options")
+	}
+	if !regexp.MustCompile(`"-K", name, "gro", "off"`).MatchString(script) {
+		t.Error("the guest is not told to merge nothing on receive")
+	}
+	ready := regexp.MustCompile(`(?s)if ! guest_whole_frames; then.*?continue\s+fi\s+touch "\$\{READY_FLAG\}"`)
+	if !ready.MatchString(script) {
+		t.Error("the pod is ready before the guest took the setting")
+	}
+}
