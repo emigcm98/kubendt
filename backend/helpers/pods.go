@@ -334,7 +334,15 @@ func nodeShellMode(node types.NodeSpec) string {
 	return "sh"
 }
 
-func CreateNetworkStatefulSet(namespace string, node types.NodeSpec, validMounts []types.MountSpec, links []types.LinkSpec) error {
+// runsPrivileged says whether a node gets the privileges without asking: a
+// router, a VM and one with devices of the worker do.
+func runsPrivileged(node types.NodeSpec, devices int) bool {
+	return node.Type == "router" || node.Qemu || devices > 0
+}
+
+// networkStatefulSet is the StatefulSet of a node, its environment in the
+// ConfigMap configMapName. nodeOfStatefulSet reads the node back from it.
+func networkStatefulSet(namespace, configMapName string, node types.NodeSpec, validMounts []types.MountSpec, links []types.LinkSpec) *appsv1.StatefulSet {
 	var commands []string
 	useCustomCommand := false
 	shellMode := nodeShellMode(node)
@@ -347,13 +355,6 @@ func CreateNetworkStatefulSet(namespace string, node types.NodeSpec, validMounts
 		commands = p.StartupCommands()
 		useCustomCommand = true
 	}
-
-	// Create environment variables ConfigMap
-	if err := CreateEnvConfigMapFromNode(namespace, node); err != nil {
-		return err
-	}
-
-	configMapName := fmt.Sprintf("%s-env", node.Name)
 
 	container := v1.Container{
 		Name:  node.Name,
@@ -499,8 +500,7 @@ func CreateNetworkStatefulSet(namespace string, node types.NodeSpec, validMounts
 		Affinity: placementAffinity(NamespacePlacement(namespace)),
 	}
 
-	// if type==router, qemu, has devices, or is explicitly requested, activate privileges
-	if node.Privileged || node.Type == "router" || node.Qemu || len(effectiveDevices) > 0 {
+	if node.Privileged || runsPrivileged(node, len(effectiveDevices)) {
 		podSpec.Containers[0].SecurityContext.Privileged = ptr.To(true)
 	}
 
@@ -527,14 +527,14 @@ func CreateNetworkStatefulSet(namespace string, node types.NodeSpec, validMounts
 	}
 	replicas := int32(node.Replicas)
 
-	stsAnnotations := map[string]string{}
+	stsAnnotations := map[string]string{DeclaredAnnotation: declaredFields(node)}
 	if node.Icon != "" {
 		stsAnnotations[NodeIconAnnotation] = node.Icon
 	}
 	if len(node.Expose) > 0 {
 		stsAnnotations[ExposeAnnotation] = exposeAnnotationValue(node.Expose)
 	}
-	statefulSet := &appsv1.StatefulSet{
+	return &appsv1.StatefulSet{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:        node.Name,
 			Namespace:   namespace,
@@ -552,6 +552,14 @@ func CreateNetworkStatefulSet(namespace string, node types.NodeSpec, validMounts
 			Template: podTemplate,
 		},
 	}
+}
+
+func CreateNetworkStatefulSet(namespace string, node types.NodeSpec, validMounts []types.MountSpec, links []types.LinkSpec) error {
+	if err := CreateEnvConfigMapFromNode(namespace, node); err != nil {
+		return err
+	}
+	configMapName := fmt.Sprintf("%s-env", node.Name)
+	statefulSet := networkStatefulSet(namespace, configMapName, node, validMounts, links)
 
 	_, err := kubeclient.Clientset.AppsV1().StatefulSets(namespace).Create(context.TODO(), statefulSet, metav1.CreateOptions{})
 	if err != nil {

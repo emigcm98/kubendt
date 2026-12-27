@@ -2,7 +2,6 @@ package helpers
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"sort"
@@ -103,26 +102,21 @@ func linkRealization(nodeWorker, peerWorker string, external bool) string {
 	}
 }
 
-// linkNamesFromTopologyCRDs collects the optional per-link names, keyed by
-// link UID, from the kubendt/linknames annotation of every Topology CRD.
+// linkNamesFromTopologyCRDs is the names of the namespace's links, by uid.
 func linkNamesFromTopologyCRDs(namespace string) map[int]string {
-	names := map[int]string{}
 	list, err := kubeclient.DynamicClient.Resource(TopologyGVR).Namespace(namespace).List(context.TODO(), metav1.ListOptions{})
 	if err != nil {
 		applog.Warnf("link status: could not list Topology CRDs for link names: %v", err)
-		return names
+		return map[int]string{}
 	}
-	for _, item := range list.Items {
-		raw := item.GetAnnotations()["kubendt/linknames"]
-		if raw == "" {
-			continue
-		}
-		var byUID map[string]string
-		if err := json.Unmarshal([]byte(raw), &byUID); err != nil {
-			applog.Warnf("link status: could not parse kubendt/linknames on %s: %v", item.GetName(), err)
-			continue
-		}
-		for k, v := range byUID {
+	return linkNamesIn(list.Items)
+}
+
+// linkNamesIn takes a link's name from whichever end has it.
+func linkNamesIn(items []unstructured.Unstructured) map[int]string {
+	names := map[int]string{}
+	for i := range items {
+		for k, v := range linkTexts(&items[i], linkNamesAnnotation) {
 			if uid, err := strconv.Atoi(k); err == nil && v != "" {
 				names[uid] = v
 			}

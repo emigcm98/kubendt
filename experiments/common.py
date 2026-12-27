@@ -39,6 +39,48 @@ def log(msg):
     print(time.strftime("%H:%M:%S") + " " + msg, flush=True)
 
 
+# ---------------------------------------------------------------- topologies
+def topology_as_declared(topology):
+    """A topology with its defaults written out and each link the same way round, to
+    compare the file sent with what get-network answers. Keyed by node and by link."""
+    nodes, replicas = {}, {}
+    for n in topology.get("nodes") or []:
+        n = {k: v for k, v in n.items() if v not in (None, "", [], {}, False)}
+        n.setdefault("replicas", 1)
+        if n.get("terminationGracePeriodSeconds") == 2:
+            del n["terminationGracePeriodSeconds"]
+        n["mounts"] = sorted(json.dumps({k: v for k, v in m.items() if v}, sort_keys=True) for m in n.get("mounts") or [])
+        n["expose"] = sorted((e["port"], e.get("protocol") or "tcp") for e in n.get("expose") or [])
+        n["env"] = {k: str(v) for k, v in (n.get("env") or {}).items()}
+        nodes[n["name"]], replicas[n["name"]] = n, n["replicas"]
+    addrs = lambda a: [x for x in ([a] if isinstance(a, str) else a or []) if x]
+    links = {}
+    for l in topology.get("links") or []:
+        ends = [(l["node"] + ("-0" if replicas.get(l["node"]) == 1 else ""), l["localIntf"], addrs(l.get("localIp"))),
+                (l["peerNode"] + ("-0" if replicas.get(l["peerNode"]) == 1 else ""), l["peerIntf"], addrs(l.get("peerIp")))]
+        ends.sort(key=lambda e: e[:2])
+        rest = {k: v for k, v in l.items() if v and k not in ("node", "localIntf", "localIp", "peerNode", "peerIntf", "peerIp")}
+        links[" - ".join(f"{e[0]}:{e[1]}" for e in ends)] = {"addresses": [e[2] for e in ends], **rest}
+    return nodes, links
+
+
+def topology_differences(sent, read):
+    """What get-network tells otherwise than the topology that was sent. The type and the
+    driver of a node and the uid of a link may be left out of a file, and are answered."""
+    out = []
+    for what, a, b, given in zip(("node", "link"), topology_as_declared(sent), topology_as_declared(read), (("type", "driver"), ("uid",))):
+        for name in sorted(set(a) | set(b)):
+            if name not in a or name not in b:
+                out.append(f"{what} {name}: only in the {'file' if name in a else 'answer'}"); continue
+            for k in sorted(set(a[name]) | set(b[name])):
+                x, y = a[name].get(k), b[name].get(k)
+                if x != y and not (k in given and x is None):
+                    out.append(f"{what} {name}: {k} {json.dumps(x)[:120]} came back as {json.dumps(y)[:120]}")
+    if (sent.get("placement") or "") != (read.get("placement") or "") and sent.get("placement"):
+        out.append(f"placement {sent.get('placement')} came back as {read.get('placement')}")
+    return out
+
+
 # ---------------------------------------------------------------- API client
 class Client:
     """Thin wrapper over the REST API. Auth is a login cookie (KUBENDT_PASSWORD) or a
