@@ -119,7 +119,7 @@ These files are mounted into the corresponding nodes at deploy time:
 | `dns/named.conf.local` | `dns-server-0:/etc/bind/named.conf.local` | Zone declarations |
 | `dns/db.kubendt.local` | `dns-server-0:/etc/bind/db.kubendt.local` | Zone data file |
 
-> These files must exist in the Namespace File Manager **before** importing the topology. A file that is missing is not mounted: the deploy warns `mount_file_missing` and the node starts without it.
+> These files must exist in the Namespace File Manager **before** importing the topology. The deploy refuses a mount whose file is missing, naming the file.
 
 ## Notable Characteristics
 
@@ -153,7 +153,7 @@ The easiest approach is to create each file by hand:
 
 Alternatively, if the File Manager supports zip import, you can zip the `files/` directory and upload it directly.
 
-> Files must exist **before** importing the topology because they are mounted at node creation time. A file that is missing is not mounted: the deploy warns `mount_file_missing` and the node starts without it.
+> Files must exist **before** importing the topology because they are mounted at node creation time. The deploy refuses a mount whose file is missing, naming the file.
 
 ### 3. Import topology
 
@@ -483,12 +483,12 @@ Notes on the rules:
 
 ## Troubleshooting
 
-- **A node runs without its content**: a mounted file was missing at import, which the deploy reports as a `mount_file_missing` warning. Verify all six files from the [Files In This Folder](#files-in-this-folder) table exist in the Namespace File Manager and import the topology again.
+- **The import is refused with `mount file ... does not exist`**: a mounted file is missing. Verify all six files from the [Files In This Folder](#files-in-this-folder) table exist in the Namespace File Manager and import the topology again.
 - **OSPF neighbors not forming**: verify the `10.0.255.0/24` links are up on all three routers. Both ends of every link get the same MTU from the platform, so an adjacency stuck in ExStart points at the configuration, not at an MTU mismatch.
 - **DNS not resolving**: check that `dns-server-0` is in `Running` state and that its zone files were loaded correctly, open a shell on it and run `named-checkzone kubendt.local /etc/bind/db.kubendt.local`. Also confirm `user-*` nodes have `192.168.10.15` in `/etc/resolv.conf` after applying the conf.
 - **iperf3 internal test fails**: verify `user-*` nodes can reach `192.168.10.0/24` via ping first. If not, check OSPF routes on `room-router-0` and `svc-router-0`.
 - **iperf3 external DNAT fails**: check that the port forward appears in **NAT rules** on `edge-router-0`, and that `iperf-server-0` has a default route via `10.0.254.254`. After step 14, **Firewall rules** shows whether rule 50 of `forward` counts the connection.
-- **`web-internal` returns default nginx page**: the file `web_internal/index_internal.html` did not exist when the topology was imported, so it was not mounted. Create it, clear the topology and import it again. A restart is enough only for a file edited after the import.
+- **`web-internal` serves an older page**: `web_internal/index_internal.html` was edited after the import. Restart `web-internal-0`, a pod takes an edited file when it starts.
 - **Internet access not working**: verify the masquerade on `edge-router-0 eth0` in **NAT rules** and that pods in the cluster can reach the internet at all; the external IP on `eth1` only matters for the DNAT tests.
 - **A path stops after step 14**: **Firewall rules** on `edge-router-0` and `svc-router-0` shows each rule with its counter; a rule that should match and stays at zero has its interfaces swapped (`in_iface` is where the packet came in) or names the address the packet had before the DNAT. Setting the policies back to `accept` opens a router while looking.
 

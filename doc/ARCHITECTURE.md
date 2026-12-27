@@ -19,6 +19,58 @@ KubeNDT maps a topology model into Kubernetes resources:
 
 Every command a node runs goes through a pod exec, a round trip to the API server and the kubelet. The transport is WebSocket, what kubectl uses since Kubernetes 1.29 (on by default in the API server from 1.30, GA in 1.31), with SPDY as the fallback when a server or a proxy cannot upgrade, remembered after the first refusal so later execs do not pay the attempt (`KUBENDT_EXEC_TRANSPORT=spdy` skips it); measured on dev, an exec costs about 240 ms over WebSocket against 360 to 480 over SPDY.
 
+## What an operation does
+
+Each operation in the order it happens, one line a step. The sections below explain each step, and [TIMING.md](TIMING.md) names the phases an answer times.
+
+**Deploy** (`POST /network/deploy-network/{namespace}`) makes a lab in a namespace that has none.
+
+1. The namespace's lock is taken, a 409 while another operation holds it or when the namespace already has a topology. Without Meshnet in the cluster the answer is a 412.
+2. The whole topology is checked before anything is made: the nodes and their drivers, each link end's interface name against its driver's naming, the addresses, the link attributes and kinds, the files of the mounts, the placement, the account's quota and the links' uids.
+3. One Topology per pod, with the first address of each link end and, in an annotation, what the links declare beyond it. With KubeNDT Meshnet the MTU, the extra addresses and the speed of a link's kind are declared in the Topologies here, before any pod exists.
+4. One StatefulSet per node. The driver gives the startup command, the readiness probe, the devices and the rest of what its pod needs, and a mount is the file manager's own object.
+5. The backend waits for every pod to be Ready. If one never is, the deploy is rolled back and the answer carries the last lines of that pod's log.
+6. The links are checked, against the daemon's status of each Topology with KubeNDT Meshnet and by the heal pass on the stock one, or when that status does not settle.
+7. The link pass sets the MTU and the extra addresses.
+8. The shaping the links declare is applied as actions, so it is in each pod's history.
+9. Every pod is stamped `kubendt/applied`, and the answer carries the timeline and the warnings.
+
+**Modify** (`POST /network/modify-network/{namespace}`) changes a running lab.
+
+1. The lock, as in a deploy, on a namespace that has a topology, and the checks of what it adds.
+2. Its sections write their objects in a fixed order whatever the JSON's: delete, scale down, scale up, add. Topologies are edited, StatefulSets made, scaled or deleted, and a pod that goes takes its history.
+3. A pod that stays forgets what it held on a link end that went, the operations on that interface and the routes through it, named in an `operations_forgotten` warning.
+4. The pods to recreate are chosen. With KubeNDT Meshnet links come and go on running pods, so only a node that binds its interfaces when it starts is recreated. On the stock Meshnet so are the neighbours of what was deleted and one end of each link added between running pods.
+5. With KubeNDT Meshnet a running pod that lost a link end lets go of what its driver held on it.
+6. Those pods are deleted, and the backend waits for them and for the new ones to be Ready.
+7. Each recreated pod gets the link pass and the replay of its history, and on the stock Meshnet its neighbours get back what they held on the interface made anew.
+8. The new and the recreated pods are stamped.
+9. The links are checked as in a deploy, and with KubeNDT Meshnet a driver with something to do for an interface that appeared on a running pod does it.
+10. The added links' attributes are saved and their shaping applied, and the link pass runs over the namespace.
+11. Nothing is rolled back: a modify that fails half way leaves what it changed, and can be sent again.
+
+**Configure** (`POST /network/configure/{namespace}`) applies actions to running pods. It takes no lock of the namespace.
+
+1. The request names `targets`, each a pod with its actions in order, and `links`, the shaping, MTU and kind of running links. An unknown field is a 400, and a pod that a Restart or the recovery is working on a 409.
+2. Per pod, several pods at once, the driver comes from the pod's `kubendt/driver` label and the pod's history is opened.
+3. Every action is planned before any runs: its parameters checked against the declaration, the driver asked whether it implements or declines it, the interface names mapped to the guest's, its commands built. One the history already holds with the same payload since the pod was made is skipped as already applied.
+4. The plan runs in order, consecutive actions sharing one exec or one commit where the executor takes it. After a `link_up`, what the kernel dropped from that interface is put back.
+5. What succeeded is saved to the history, one write per pod.
+6. With KubeNDT Meshnet the shaping and the kind of a link are declared in the Topologies, and the request waits for the daemon to show them. An MTU that changed goes through the link pass.
+7. The answer is a 200 with one result per action, `completed_with_errors` when some failed.
+
+**Restart** (`PATCH /pods/restart/{namespace}/{pod}`) recreates one pod and puts back what it carried.
+
+1. The pod is claimed, a 409 if a recovery holds it.
+2. On the stock Meshnet the neighbours' ends of its links are deleted first, so both ends are made again with the pod.
+3. The pod is deleted, its StatefulSet makes it again and the backend waits for Ready.
+4. The link pass sets the MTU and the extra addresses of its links.
+5. Its history is replayed in order, each exec tried again while a daemon is still starting. An operation that keeps failing is dropped from the history.
+6. The pod is stamped `kubendt/applied`.
+7. On the stock Meshnet the neighbours get back what they held on the interface that was made anew, and a neighbour that hands the interface to a guest hands over the new one.
+
+**Recovery.** A pod Kubernetes recreated by itself gets steps 4 to 7 from a sweep that reads the lab pods every five seconds, and there an operation that fails stays in the history. [FAILURE_MODEL.md](FAILURE_MODEL.md) tells how the sweep knows such a pod and when it gives up.
+
 ## Authentication
 
 Four middlewares run before any handler:
@@ -127,8 +179,11 @@ The schema version is tracked in the SQLite file via `PRAGMA user_version`. `app
 - QEMU-based runtime: VM-in-pod workflows for network operating systems requiring guest-level control.
 - Container with a dataplane of its own: a router process that reads the pod's interfaces for itself, as freeRtr and XRd do. It runs as a plain container, its pods carry `kubendt/dataplane=guest`, and the pod's kernel holds none of its addresses, as with a VM.
 
-For extended design and flow diagrams, see:
+## The rest of the documentation
 
-- [doc/ARCHITECTURE_FLOWS.md](ARCHITECTURE_FLOWS.md)
-- [doc/IMPLEMENTATION_SUMMARY.md](IMPLEMENTATION_SUMMARY.md)
-- [doc/IMPLEMENTATION_DETAILS.md](IMPLEMENTATION_DETAILS.md)
+- [DRIVERS.md](DRIVERS.md): how to write a driver, a capability or an action.
+- [FAILURE_MODEL.md](FAILURE_MODEL.md): what survives a failure and what stays manual.
+- [TIMING.md](TIMING.md): the timeline an operation answers with.
+- [TOOLS.md](TOOLS.md): capture, trace and throughput tests.
+- [FILE_MANAGER.md](FILE_MANAGER.md): the files of a namespace.
+- [USERS.md](USERS.md): accounts, roles and workspaces.

@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An FRR router starts `pathd`, with its PCEP module.
 - A freeRtr node's link ends carry the router's own names, `ethernet1` on, and `eth1` is refused in a topology and in an action. Its image is `kubendt-freertr:26.12.18-2`.
 - An EXOS node's link ends are `port1` to `port12`, each the switch's port of that number. Its image is built again for it.
+- `doc/ARCHITECTURE_FLOWS.md` and the two `doc/IMPLEMENTATION_*.md` are gone. `doc/ARCHITECTURE.md` tells each operation step by step and `doc/TOOLS.md` capture, trace and throughput tests.
 
 ### Fixed
 

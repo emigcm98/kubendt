@@ -101,6 +101,12 @@ Capture, interface counters and traffic control watch the wire: they run in the 
 
 A guest that declares `trace` ships `traceroute`, `tcptraceroute` for the tcp method and `mtr` with `--json`. One that declares `iperf` ships iperf3 3.17 or later, for `--json-stream`. The toolbox images already do; a guest image is the driver author's to build. The VyOS build shows the pattern: a static iperf3 built in a stage of `Dockerfile.kubendt` and uploaded into the guest's overlay by `customize-qcow2.sh`, since the version VyOS ships is too old; see `deploy/custom_images/vyos/README-vyos.md`.
 
+## A new capability or action
+
+A driver may need something the catalogue lacks. A capability is an interface in `backend/capabilities` with one method per action, a base with the Linux commands when Linux has them, and its declaration next to it in an `init` with `actions.Register`: the capability's id, family, label and description, then its actions. Dispatch, validation, `GET /drivers` and the Catalog come from that declaration.
+
+An action's parameters are fields of `types.ActionEntry` with their JSON names, each with a `Param` in `backend/actions/params.go`. Its `actions.Action` entry names the type, the label, the parameters, the state it sets or clears with the key that tells two pieces of it apart, and the method that builds its commands. It needs a sample in `backend/helpers/action_samples.json`, which the Catalog shows and the expected plans run.
+
 ## Tests and the rest
 
 - `go test ./drivers/...` runs the contract test: the registry refuses a driver that lacks the capabilities of its type.
