@@ -35,7 +35,7 @@ Nodes deployed:
 | `site-a`, `site-b` | `HostDriver` | `alpine:3.24.2` | A host in each of the customer's two sites |
 | `pe1`, `pe2` | `FRRRouterDriver` | `quay.io/frrouting/frr:10.7.1` | The provider's edge routers: each has a site behind it and speaks BGP with the other |
 | `p1`, `p3` | `FRRRouterDriver` | `quay.io/frrouting/frr:10.7.1` | Core routers: IS-IS and labels, no BGP |
-| `p2` | `FreeRtrRouterDriver` | `ghcr.io/emigcm98/kubendt-freertr:26.12.18` | A core router that is a freeRtr |
+| `p2` | `FreeRtrRouterDriver` | `ghcr.io/emigcm98/kubendt-freertr:26.12.18-2` | A core router that is a freeRtr |
 
 Network segments:
 
@@ -44,10 +44,10 @@ Network segments:
 | Site A | `192.168.1.0/24` | `site-a eth1` (`.10`) and `pe1 eth1` (`.1`), its gateway |
 | Site B | `192.168.2.0/24` | `site-b eth1` (`.10`) and `pe2 eth1` (`.1`), its gateway |
 | `pe1` to `p1` | `10.0.0.0/30` | `pe1 eth2` (`.1`), `p1 eth1` (`.2`) |
-| `p1` to `p2` | `10.0.0.4/30` | `p1 eth2` (`.5`), `p2 eth1` (`.6`) |
-| `p2` to `pe2` | `10.0.0.8/30` | `p2 eth2` (`.9`), `pe2 eth2` (`.10`) |
+| `p1` to `p2` | `10.0.0.4/30` | `p1 eth2` (`.5`), `p2 ethernet1` (`.6`) |
+| `p2` to `pe2` | `10.0.0.8/30` | `p2 ethernet2` (`.9`), `pe2 eth2` (`.10`) |
 | `p1` to `p3` | `10.0.0.12/30` | `p1 eth3` (`.13`), `p3 eth1` (`.14`) |
-| `p3` to `p2` | `10.0.0.16/30` | `p3 eth2` (`.17`), `p2 eth3` (`.18`) |
+| `p3` to `p2` | `10.0.0.16/30` | `p3 eth2` (`.17`), `p2 ethernet3` (`.18`) |
 
 Each router has a loopback, `dum0`, and from step 6 an index in segment routing, which gives its label in the common block, 16000 to 23999:
 
@@ -82,7 +82,7 @@ Apply them in that order.
 - LDP and segment routing are two ways to give the same loopbacks a label, and a core runs one of them. `network_conf_segment_routing.json` stops the first as it starts the second.
 - With segment routing every router keeps the same block of labels and announces an index for its loopback in IS-IS itself. The label for `pe2` is 16004 on every router that keeps that block, where LDP gives each hop a number of its own.
 - `labels` on a route takes several, the outermost first: `[16005, 16004]` on `pe1` says go to `p3`, then to `pe2`. `p1` reads the first, `p3` the second. This is what segment routing adds over LDP, a path the first router chooses.
-- `p2` is a freeRtr. It runs LDP by interface with no id for the router, so its file has no `ldp_set_router` and its neighbors list it under the address of its end of each link. It keeps a segment routing index only once segment routing runs, so `isis_set_segment_routing` goes before `isis_set_node_index` in its file, as it does for all five.
+- `p2` is a freeRtr, and its link ends carry the names the router gives them, `ethernet1` to `ethernet3`. It runs LDP by interface with no id for the router, so its file has no `ldp_set_router` and its neighbors list it under the address of its end of each link. It keeps a segment routing index only once segment routing runs, so `isis_set_segment_routing` goes before `isis_set_node_index` in its file, as it does for all five.
 - A freeRtr does not always keep its block of labels where it is asked: about one start in ten it keeps it somewhere else, and its neighbors use the labels it tells them, so everything here still works. Only the labels `p1`, `p3` and `pe2` put on what they send to `p2` change then. No label written in these files is read by `p2`, which is why it sits where it does. See [Troubleshooting](../../../doc/TROUBLESHOOTING.md).
 - A core router has no route back to a host, so an FRR one does not answer a trace: the hops between the edges show as stars. The freeRtr does answer.
 
@@ -189,4 +189,4 @@ Six actions for two networks and one path each way, and nothing to fall back on 
 
 More in [Troubleshooting](../../../doc/TROUBLESHOOTING.md), under MPLS.
 
-> Last reviewed: 23 Dec 2026
+> Last reviewed: 27 Dec 2026

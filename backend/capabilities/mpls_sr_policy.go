@@ -66,7 +66,11 @@ func srPolicy(a types.ActionEntry) (SRPolicy, error) {
 }
 
 func keySRPolicy(a types.ActionEntry) string {
-	return strconv.Itoa(a.Color) + "/" + a.Endpoint
+	endpoint, err := ownIPv4(a, "endpoint", a.Endpoint)
+	if err != nil {
+		endpoint = a.Endpoint
+	}
+	return strconv.Itoa(a.Color) + "/" + endpoint
 }
 
 func init() {

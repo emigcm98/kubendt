@@ -150,7 +150,6 @@ func TestXRdBGPAgainstTheNode(t *testing.T) {
 		"a neighbour out, its policy with it":    {types.ActionEntry{Type: "bgp_remove_neighbor", Neighbor: "10.96.13.2"}, "no " + bgp + "neighbor 10.96.13.2 ; no route-policy kubendt-10-96-13-2-in"},
 		"a border policy off, the pass one back": {types.ActionEntry{Type: "bgp_remove_import_policy", Neighbor: "10.96.13.2"}, pass + " ; " + border + "kubendt-pass in ; no route-policy kubendt-10-96-13-2-in"},
 		"a policy that is not there":             {types.ActionEntry{Type: "bgp_remove_export_policy", Neighbor: "10.96.13.2"}, ""},
-		"BGP stopped, its policies with it":      {types.ActionEntry{Type: "bgp_remove_router"}, "no router bgp 65001 ; no route-policy kubendt-pass ; no route-policy kubendt-10-96-13-2-in"},
 		"static routes, through the lab's policy": {types.ActionEntry{Type: "bgp_redistribute", Redistribute: "static"},
 			"route-policy kubendt-lab\n  if destination in (10.244.1.0/24 le 32) then\n    drop\n  endif\n  pass\nend-policy ; " + bgp + "address-family ipv4 unicast redistribute static route-policy kubendt-lab"},
 		"what IS-IS knows, with a metric off": {types.ActionEntry{Type: "bgp_remove_redistribute", Redistribute: "isis"}, "no " + bgp + "address-family ipv4 unicast redistribute isis kubendt"},
@@ -158,6 +157,11 @@ func TestXRdBGPAgainstTheNode(t *testing.T) {
 		if got := fromNode(t, cfg, c.a); got != c.want {
 			t.Errorf("%s:\n got %q\nwant %q", name, got, c.want)
 		}
+	}
+	// BGP stops with its policies, once IS-IS redistributes nothing of it.
+	alone := parseXRDConfig(strings.Replace(sample(t, "running-config-routing.txt"), "  redistribute bgp 65001 level-2\n", "", 1))
+	if got := fromNode(t, alone, types.ActionEntry{Type: "bgp_remove_router"}); got != "no router bgp 65001 ; no route-policy kubendt-pass ; no route-policy kubendt-10-96-13-2-in" {
+		t.Errorf("BGP stopped, its policies with it: %q", got)
 	}
 	// A neighbour across a border is bound to the pass policy where the lab
 	// set none, and one of the router's own AS is not.
@@ -242,6 +246,15 @@ func TestXRdColourOnWhatBGPLearns(t *testing.T) {
 				t.Errorf("%s: %q in %q", name, w, got)
 			}
 		}
+	}
+	// A colour beside other settings of the policy is found the same.
+	mixed := parseXRDConfig("router bgp 65001\n neighbor 10.95.0.2\n  remote-as 65001\n  address-family ipv4 unicast\n   route-policy kubendt-10-95-0-2-in in\n  !\n !\n!\nextcommunity-set opaque kubendt-color-10\n  10\nend-set\n!\n" +
+		"route-policy kubendt-10-95-0-2-in\n  set local-preference 200\n  set extcommunity color kubendt-color-10\n  pass\nend-policy\n!\n")
+	if got := fromNode(t, mixed, types.ActionEntry{Type: "bgp_remove_import_policy", Neighbor: "10.95.0.2"}); !strings.Contains(got, "no extcommunity-set opaque kubendt-color-10") {
+		t.Errorf("a colour after a local preference, its policy out: %q", got)
+	}
+	if got := fromNode(t, mixed, types.ActionEntry{Type: "bgp_set_export_policy", Neighbor: "10.95.0.2", MED: ptrInt(5)}); strings.Contains(got, "no extcommunity-set") {
+		t.Errorf("a colour after a local preference, another policy set: %q", got)
 	}
 	// The last policy that names a set takes it along.
 	one := parseXRDConfig("router bgp 65001\n neighbor 10.95.0.2\n  remote-as 65001\n  address-family ipv4 unicast\n   route-policy kubendt-10-95-0-2-in in\n  !\n !\n!\nextcommunity-set opaque kubendt-color-10\n  10\nend-set\n!\n" +

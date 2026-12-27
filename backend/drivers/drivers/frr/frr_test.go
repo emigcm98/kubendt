@@ -93,7 +93,7 @@ func TestFRRLabelsByHand(t *testing.T) {
 	if got := d.MPLSRemoveLabelSwap(2003); len(got) != 1 || !strings.Contains(got[0][2], "grep -q '^mpls lsp 2003 ' || exit 0") || !strings.HasSuffix(got[0][2], "-c 'no mpls lsp 2003'") {
 		t.Errorf("an entry removed, or nothing where there is none: %v", got)
 	}
-	if !strings.Contains(frrMPLSOn, "platform_labels") || !strings.Contains(frrMPLSOn, "conf/eth[1-9]*/input") {
+	if !strings.Contains(frrMPLSOn, "platform_labels") || !strings.Contains(frrMPLSOn, "conf/*/input") || !strings.Contains(frrMPLSOn, "*/conf/eth0/input) ;;") {
 		t.Errorf("what makes the kernel take labels: %s", frrMPLSOn)
 	}
 	// The kernel's MPLS is asked for wherever a label is, and nowhere else.

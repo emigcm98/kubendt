@@ -50,6 +50,7 @@ var _ drivers_meta.NodeReader = (*FreeRtrRouterDriver)(nil)
 var _ drivers_meta.StaticRouteKeeper = (*FreeRtrRouterDriver)(nil)
 var _ drivers_meta.ReadinessProbeProvider = (*FreeRtrRouterDriver)(nil)
 var _ drivers_meta.InterfaceNameConstrainer = (*FreeRtrRouterDriver)(nil)
+var _ drivers_meta.GuestInterfaceMapper = (*FreeRtrRouterDriver)(nil)
 var _ drivers_meta.KnownImagesProvider = (*FreeRtrRouterDriver)(nil)
 var _ drivers_meta.ShellProvider = (*FreeRtrRouterDriver)(nil)
 var _ drivers_meta.EffectiveInterfaceInspector = (*FreeRtrRouterDriver)(nil)
@@ -64,7 +65,7 @@ const freertrVRF = "v1"
 func (FreeRtrRouterDriver) GuestDataplane() bool { return true }
 
 func (FreeRtrRouterDriver) KnownImages() []string {
-	return []string{"ghcr.io/emigcm98/kubendt-freertr:26.12.18"}
+	return []string{"ghcr.io/emigcm98/kubendt-freertr:26.12.18-2"}
 }
 
 // ReadinessProbeCommands: the router answers its API once it has read its
@@ -79,16 +80,33 @@ func (FreeRtrRouterDriver) ReadinessProbeCommands() drivers_meta.ReadinessProbeS
 	}
 }
 
-var freertrIfaceNameRe = regexp.MustCompile(`^eth\d+$`)
+var freertrIfaceNameRe = regexp.MustCompile(`^ethernet[1-9]\d{0,2}$`)
 
-// InterfaceNameConstraints: the entrypoint gives the router ethN as its
-// ethernetN, and eth0 is the pod's own.
+// InterfaceNameConstraints: a link's interface carries the router's own name
+// for it. ethernet0 is the pod's eth0, which is no link's.
 func (FreeRtrRouterDriver) InterfaceNameConstraints() drivers_meta.InterfaceNameConstraints {
 	return drivers_meta.InterfaceNameConstraints{
 		Pattern:      freertrIfaceNameRe,
-		PatternHuman: `^eth\d+$ (e.g. eth1, eth10, eth42)`,
-		Reserved:     []string{"eth0"},
+		PatternHuman: "ethernetN, as the router names it (e.g. ethernet1, ethernet12)",
+		Template:     "ethernet%d",
+		First:        1,
 	}
+}
+
+var freertrOldLinkRe = regexp.MustCompile(`^eth([1-9]\d*(\.\d+)?)$`)
+
+// GuestInterface passes an action's interface on as it comes, the driver
+// writes the router's name itself. An ethN is refused: the router would take
+// it for short of ethernetN, and what the driver reads would not find it.
+// So is ethernet0, the pod's eth0 past the guard that keeps actions off it.
+func (FreeRtrRouterDriver) GuestInterface(namespace, podName, podInterface string) (string, error) {
+	if m := freertrOldLinkRe.FindStringSubmatch(podInterface); m != nil {
+		return "", fmt.Errorf("interface %q is ethernet%s on a freeRtr node", podInterface, m[1])
+	}
+	if podInterface == "ethernet0" || strings.HasPrefix(podInterface, "ethernet0.") {
+		return "", fmt.Errorf("interface %q is the pod's own, eth0 to the platform", podInterface)
+	}
+	return podInterface, nil
 }
 
 // Shells: the router's CLI on the local port the entrypoint opens for it.
@@ -135,26 +153,30 @@ func (FreeRtrRouterDriver) DeclinesAction(actionType string) string {
 
 // ─── Names and addresses ─────────────────────────────────────────────────────
 
-// freertrIface is the router's name for an interface: ethernet1 for eth1,
-// ethernet1.10 for its VLAN subinterface, loopback0 for lo and loopback1 on
-// for the loopbacks an action adds, dum0 the first.
+// freertrFirstLink is the link an action is planned on without the node.
+const freertrFirstLink = "ethernet1"
+
+// freertrIface is the router's name for an interface. A link's is the same
+// on both sides (ethernet1, ethernet1.10 its VLAN subinterface), the pod's
+// eth0 is ethernet0, lo is loopback0 and the loopbacks an action adds go
+// from loopback1, dum0 the first.
 func freertrIface(name string) string {
 	switch {
 	case name == "lo":
 		return "loopback0"
+	case name == "eth0":
+		return "ethernet0"
 	case capabilities.IsLoopbackName(name):
 		n, _ := strconv.Atoi(strings.TrimPrefix(name, "dum"))
 		return "loopback" + strconv.Itoa(n+1)
-	case strings.HasPrefix(name, "eth"):
-		return "ethernet" + strings.TrimPrefix(name, "eth")
 	}
 	return name
 }
 
 // freertrPodIface is the name the platform knows an interface of the router by.
 func freertrPodIface(name string) string {
-	if rest, ok := strings.CutPrefix(name, "ethernet"); ok {
-		return "eth" + rest
+	if name == "ethernet0" {
+		return "eth0"
 	}
 	if rest, ok := strings.CutPrefix(name, "loopback"); ok {
 		n, err := strconv.Atoi(rest)

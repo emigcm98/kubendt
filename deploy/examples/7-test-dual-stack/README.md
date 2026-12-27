@@ -37,7 +37,7 @@ Nodes deployed:
 | `printer` | `HostDriver` | `alpine:3.24.2` | 1 | Dual stack host on the branch LAN |
 | `office-router` | `FRRRouterDriver` | `quay.io/frrouting/frr:10.7.1` | 1 | Office gateway: OSPFv2 for IPv4 and OSPFv3 for IPv6 |
 | `lab-router` | `FRRRouterDriver` | `quay.io/frrouting/frr:10.7.1` | 1 | Lab gateway: OSPFv2 for IPv4 and OSPFv3 for IPv6 |
-| `branch-router` | `FreeRtrRouterDriver` | `ghcr.io/emigcm98/kubendt-freertr:26.12.18` | 1 | Branch gateway, a freeRtr: OSPFv2 and OSPFv3 with `office-router` |
+| `branch-router` | `FreeRtrRouterDriver` | `ghcr.io/emigcm98/kubendt-freertr:26.12.18-2` | 1 | Branch gateway, a freeRtr: OSPFv2 and OSPFv3 with `office-router` |
 | `office-sw`, `lab-sw` | `LinuxSwitchDriver` | `alpine:3.24.2` | 1 each | Linux bridge switches, one per LAN |
 
 Each node names its driver, which gives its type, and each host the icon the graph draws it with (`icon`, one of `GET /network/node-icons`).
@@ -49,8 +49,8 @@ Network segments:
 | Office LAN | `192.168.10.0/24` | `fd00:10::/64` | `laptop-0` (`.11`, `::11`) and `laptop-1` (`.12`, `::12`) behind `office-sw`; `office-router eth1` (`.1`, `::1`) is the gateway for both families |
 | Transit | `10.0.0.0/30` | `fd00:1::/64` | Point-to-point link between `office-router eth2` (`.1`, `::1`) and `lab-router eth2` (`.2`, `::2`) |
 | Lab LAN | `192.168.20.0/24` | `fd00:20::/64` | `web-0` (`.10`, `::10`) and `sensor-0` (`::50`, IPv6 only) behind `lab-sw`; `lab-router eth1` (`.1`, `::1`) is the gateway |
-| Branch transit | `10.0.0.4/30` | `fd00:2::/64` | Point-to-point link between `office-router eth3` (`.5`, `::1`) and `branch-router eth2` (`.6`, `::2`) |
-| Branch LAN | `192.168.30.0/24` | `fd00:30::/64` | `printer-0` (`.10`, `::10`) on a link of its own to `branch-router eth1` (`.1`, `::1`), its gateway |
+| Branch transit | `10.0.0.4/30` | `fd00:2::/64` | Point-to-point link between `office-router eth3` (`.5`, `::1`) and `branch-router ethernet2` (`.6`, `::2`) |
+| Branch LAN | `192.168.30.0/24` | `fd00:30::/64` | `printer-0` (`.10`, `::10`) on a link of its own to `branch-router ethernet1` (`.1`, `::1`), its gateway |
 
 ## Files In This Folder
 
@@ -67,7 +67,7 @@ Network segments:
 - `sensor` has an IPv6 address only. The two ends of a link must share at least one family, so its link to `lab-sw` carries no IPv4 at all, while `web` next to it is dual stack.
 - Routers forward both families out of the box: `net.ipv4.ip_forward` and `net.ipv6.conf.all.forwarding` are set on every router and switch pod. The cluster's kubelet must allow both sysctls, see the cluster guide.
 - IPv4 is routed by OSPFv2 and IPv6 by OSPFv3 between the two routers, both interface by interface (`ospf_add_interface` and `ospf6_add_interface`, an interface joins an area), each in its own FRR daemon (`ospfd` and `ospf6d`); the routers declare no startup command, the `FRRRouterDriver` enables the daemons behind its capabilities and creates the files vtysh expects when a node sets none, as the stock FRR image enables nothing. The LAN interfaces are passive in both (`ospf_passive_interface`, `ospf6_passive_interface`); the two processes share nothing but the router ID the configuration gives them. OSPFv2 also takes network statements (`ospf_add_network`, as in example 2), one of the two ways in a router.
-- `branch-router` is a freeRtr: a router process that keeps its own configuration and is told through its API, where the FRR ones are told through vtysh. It takes the same actions, `ospf_add_interface`, `ospf6_add_interface` and the passive ones, since by interface is the only way a freeRtr joins OSPF, and its two processes get a router ID that is none of its addresses. What it leaves out and how it differs is in [Troubleshooting](../../../doc/TROUBLESHOOTING.md#ospf-on-a-freertr-router).
+- `branch-router` is a freeRtr: a router process that keeps its own configuration and is told through its API, where the FRR ones are told through vtysh. It takes the same actions, `ospf_add_interface`, `ospf6_add_interface` and the passive ones, since by interface is the only way a freeRtr joins OSPF, and its two processes get a router ID that is none of its addresses. Its link ends carry the names the router gives them, `ethernet1` and `ethernet2`, in the topology and in every action. What it leaves out and how it differs is in [Troubleshooting](../../../doc/TROUBLESHOOTING.md#ospf-on-a-freertr-router).
 - A host's default routes are two `set_default_route` actions with a gateway of each family; `remove_default_route` takes `family` (`4` or `6`) to drop one of them.
 - Every link is set to the platform MTU (1450 by default), which is above the 1280 bytes IPv6 needs. A link that declares its own `mtu` below 1280 with an IPv6 address on it is refused.
 - The web server listens on both families, so `wget http://192.168.20.10` and `wget http://[fd00:20::10]` return the same page.
@@ -217,4 +217,4 @@ A host keeps the router for three intervals after its last advertisement, and th
 - If a router pod stays in `SysctlForbidden`, the kubelet does not allow `net.ipv6.conf.all.forwarding`; the cluster guide has the `allowedUnsafeSysctls` list.
 - If `wget http://[fd00:20::10]` fails while the ping works, make sure the mounted page is in place and that `web-0` has its IPv6 default route; the nginx image listens on `[::]:80` by default.
 
-> Last reviewed: 23 Dec 2026
+> Last reviewed: 27 Dec 2026

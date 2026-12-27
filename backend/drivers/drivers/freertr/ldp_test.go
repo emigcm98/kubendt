@@ -10,9 +10,9 @@ import (
 	"kubendt/types"
 )
 
-// A router with two links and a loopback, eth3 with no address. LDP and its
+// A router with two links and a loopback, ethernet3 with no address. LDP and its
 // label mode are put on by each case.
-func freertrLDPSample(vrf string, eth1, eth2 []string, top ...string) freertrConfig {
+func freertrLDPSample(vrf string, ethernet1, ethernet2 []string, top ...string) freertrConfig {
 	iface := func(name, address string, more []string) string {
 		lines := []string{"interface " + name, " vrf forwarding v1"}
 		if address != "" {
@@ -26,8 +26,8 @@ func freertrLDPSample(vrf string, eth1, eth2 []string, top ...string) freertrCon
 	text := "hostname r1\r\n!\r\nvrf definition v1\r\n rd 1:1\r\n" + vrf + " exit\r\n!\r\n" +
 		iface("loopback1", "10.86.0.2 255.255.255.255", nil) +
 		iface("ethernet0", "10.244.2.50 255.255.255.0", nil) +
-		iface("ethernet1", "10.86.1.2 255.255.255.252", eth1) +
-		iface("ethernet2", "10.86.2.1 255.255.255.252", eth2) +
+		iface("ethernet1", "10.86.1.2 255.255.255.252", ethernet1) +
+		iface("ethernet2", "10.86.2.1 255.255.255.252", ethernet2) +
 		iface("ethernet3", "", nil) +
 		strings.Join(top, "\r\n") + "\r\n!\r\nend\r\n"
 	return parseFreertrConfig(text)
@@ -43,31 +43,31 @@ func TestFreeRtrLDPFromItsConfig(t *testing.T) {
 		fail string
 	}{
 		"the first interface brings the label mode": {
-			freertrLDPSample("", nil, nil), types.ActionEntry{Type: "ldp_add_interface", Iface: "eth1"},
+			freertrLDPSample("", nil, nil), types.ActionEntry{Type: "ldp_add_interface", Iface: "ethernet1"},
 			"vrf definition v1 / label4mode host-route ; interface ethernet1 / mpls enable / mpls ldp4", ""},
 		"a second one, on a link that takes labels already": {
-			freertrLDPSample(mode, on, []string{"mpls enable"}), types.ActionEntry{Type: "ldp_add_interface", Iface: "eth2"},
+			freertrLDPSample(mode, on, []string{"mpls enable"}), types.ActionEntry{Type: "ldp_add_interface", Iface: "ethernet2"},
 			"interface ethernet2 / mpls ldp4", ""},
 		"one that is in already": {
-			freertrLDPSample(mode, on, nil), types.ActionEntry{Type: "ldp_add_interface", Iface: "eth1"}, "", ""},
+			freertrLDPSample(mode, on, nil), types.ActionEntry{Type: "ldp_add_interface", Iface: "ethernet1"}, "", ""},
 		"a source named by hand goes": {
-			freertrLDPSample(mode, []string{"mpls enable", "mpls ldp4 loopback1"}, nil), types.ActionEntry{Type: "ldp_add_interface", Iface: "eth1"},
+			freertrLDPSample(mode, []string{"mpls enable", "mpls ldp4 loopback1"}, nil), types.ActionEntry{Type: "ldp_add_interface", Iface: "ethernet1"},
 			"interface ethernet1 / mpls ldp4", ""},
 		"an interface with no address": {
-			freertrLDPSample("", nil, nil), types.ActionEntry{Type: "ldp_add_interface", Iface: "eth3"}, "", "eth3 has no IPv4 address, which LDP speaks from"},
+			freertrLDPSample("", nil, nil), types.ActionEntry{Type: "ldp_add_interface", Iface: "ethernet3"}, "", "ethernet3 has no IPv4 address, which LDP speaks from"},
 		"an interface the router does not have": {
-			freertrLDPSample("", nil, nil), types.ActionEntry{Type: "ldp_add_interface", Iface: "eth9"}, "", "the router has no interface eth9"},
+			freertrLDPSample("", nil, nil), types.ActionEntry{Type: "ldp_add_interface", Iface: "ethernet9"}, "", "the router has no interface ethernet9"},
 		"one of two leaves, the label mode stays": {
-			freertrLDPSample(mode, on, on), types.ActionEntry{Type: "ldp_remove_interface", Iface: "eth1"},
+			freertrLDPSample(mode, on, on), types.ActionEntry{Type: "ldp_remove_interface", Iface: "ethernet1"},
 			"interface ethernet1 / no mpls ldp4 / no mpls enable", ""},
 		"the last one takes the label mode": {
-			freertrLDPSample(mode, on, []string{"mpls enable"}), types.ActionEntry{Type: "ldp_remove_interface", Iface: "eth1"},
+			freertrLDPSample(mode, on, []string{"mpls enable"}), types.ActionEntry{Type: "ldp_remove_interface", Iface: "ethernet1"},
 			"interface ethernet1 / no mpls ldp4 / no mpls enable ; vrf definition v1 / no label4mode", ""},
 		"a link goes on taking labels while one is written by hand": {
-			freertrLDPSample(mode, on, nil, "mpls route 2003 ethernet1 10.86.1.1 2004"), types.ActionEntry{Type: "ldp_remove_interface", Iface: "eth1"},
+			freertrLDPSample(mode, on, nil, "mpls route 2003 ethernet1 10.86.1.1 2004"), types.ActionEntry{Type: "ldp_remove_interface", Iface: "ethernet1"},
 			"interface ethernet1 / no mpls ldp4 ; vrf definition v1 / no label4mode", ""},
 		"one that is not in": {
-			freertrLDPSample(mode, on, []string{"mpls enable"}), types.ActionEntry{Type: "ldp_remove_interface", Iface: "eth2"}, "", ""},
+			freertrLDPSample(mode, on, []string{"mpls enable"}), types.ActionEntry{Type: "ldp_remove_interface", Iface: "ethernet2"}, "", ""},
 		"stopping takes every interface out, and the label mode": {
 			freertrLDPSample(mode, on, []string{"mpls enable", "mpls ldp4 loopback1"}), types.ActionEntry{Type: "ldp_remove_router"},
 			"interface ethernet1 / no mpls ldp4 / no mpls enable ; interface ethernet2 / no mpls ldp4 / no mpls enable ; vrf definition v1 / no label4mode", ""},
@@ -98,18 +98,18 @@ func TestFreeRtrLDPDeclinesTheRouterID(t *testing.T) {
 		t.Errorf("ldp_set_router: %q", why)
 	}
 	for _, typ := range []string{"ldp_add_interface", "ldp_remove_interface", "ldp_remove_router"} {
-		if d.DeclinesAction(typ) != "" || !d.ReadsNode(types.ActionEntry{Type: typ, Iface: "eth1"}) {
+		if d.DeclinesAction(typ) != "" || !d.ReadsNode(types.ActionEntry{Type: typ, Iface: "ethernet1"}) {
 			t.Errorf("%s: declined %q, reads the node %v", typ, d.DeclinesAction(typ), d.ReadsNode(types.ActionEntry{Type: typ}))
 		}
 	}
 	want := [][]string{{"vrf definition v1 / label4mode host-route"}, {"interface ethernet1 / mpls enable / mpls ldp4"}}
-	if got := d.LDPAddInterface("eth1"); !reflect.DeepEqual(got, want) {
+	if got := d.LDPAddInterface("ethernet1"); !reflect.DeepEqual(got, want) {
 		t.Errorf("planned without the node: %q", got)
 	}
 }
 
-// What the router prints, taken from one between an FRR (10.86.0.1) on eth1
-// and a VyOS (10.86.0.3) on eth2. 10.86.9.1 knocks on a link that runs no
+// What the router prints, taken from one between an FRR (10.86.0.1) on ethernet1
+// and a VyOS (10.86.0.3) on ethernet2. 10.86.9.1 knocks on a link that runs no
 // LDP here, and the session with the VyOS is still opening in the second
 // summary.
 const (
@@ -150,8 +150,8 @@ func TestFreeRtrLDPNeighbors(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := capabilities.Rows{
-		{"neighbor": "10.86.0.1", "address": "10.86.0.1", "interface": "eth1", "state": "operational", "uptime": "00:00:46"},
-		{"neighbor": "10.86.0.3", "address": "10.86.0.3", "interface": "eth2", "state": "operational", "uptime": "00:00:45"},
+		{"neighbor": "10.86.0.1", "address": "10.86.0.1", "interface": "ethernet1", "state": "operational", "uptime": "00:00:46"},
+		{"neighbor": "10.86.0.3", "address": "10.86.0.3", "interface": "ethernet2", "state": "operational", "uptime": "00:00:45"},
 	}
 	if got := freertrLDPNeighborRows(peers); !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %v\nwant %v", got, want)

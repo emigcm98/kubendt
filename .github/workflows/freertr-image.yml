@@ -1,8 +1,9 @@
 name: freeRtr image
 
 # The freeRtr router node image: on every change to its folder on main it is
-# built and published under the freeRtr version the Dockerfile pins and
-# as :latest. Not tied to releases, the tag is freeRtr's version, not KubeNDT's.
+# built and published under the freeRtr version the Dockerfile pins with the
+# folder's revision, and as :latest. Not tied to releases, the tag is
+# freeRtr's version, not KubeNDT's.
 on:
   push:
     branches: ["main"]
@@ -22,9 +23,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Read the freeRtr version from the Dockerfile
+      - name: Read the freeRtr version and the revision from the Dockerfile
         id: freertr
-        run: echo "version=$(sed -n 's/^ARG FREERTR_VERSION=//p' deploy/custom_images/freertr/Dockerfile)" >> "$GITHUB_OUTPUT"
+        run: |
+          version=$(sed -n 's/^ARG FREERTR_VERSION=//p' deploy/custom_images/freertr/Dockerfile)
+          revision=$(sed -n 's/^LABEL org.kubendt.revision="\(.*\)"$/\1/p' deploy/custom_images/freertr/Dockerfile)
+          echo "tag=$version-$revision" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GHCR
         uses: docker/login-action@v3
@@ -42,5 +46,5 @@ jobs:
           context: ./deploy/custom_images/freertr
           push: true
           tags: |
-            ghcr.io/emigcm98/kubendt-freertr:${{ steps.freertr.outputs.version }}
+            ghcr.io/emigcm98/kubendt-freertr:${{ steps.freertr.outputs.tag }}
             ghcr.io/emigcm98/kubendt-freertr:latest

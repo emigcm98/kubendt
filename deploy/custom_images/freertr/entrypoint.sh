@@ -2,10 +2,11 @@
 # freeRtr forwards in its own process: each interface it has is a kernel
 # interface read by a pcapInt helper, and the kernel holds no address on it.
 # This hands the pod's interfaces to the router with the addresses they
-# carry, writes its first configuration and starts it.
+# carry, writes its first configuration and starts it. A link's interface is
+# named as the router names it, ethernet1 on, and eth0 is its ethernet0.
 #
 #   KUBENDT_LINK_MTU        the platform's link MTU, set on every data interface
-#   KUBENDT_LINK_ADDRESSES  "eth1=a,b;eth2=c", addresses beyond the ones the pod's interfaces carry
+#   KUBENDT_LINK_ADDRESSES  "ethernet1=a,b;ethernet2=c", addresses beyond the ones the pod's interfaces carry
 #   FREERTR_HEAP            the JVM's heap, 512m by default
 RUN=/rtr/run
 HW=$RUN/rtr-hw.txt
@@ -17,7 +18,7 @@ OFFLOADS="tso off gso off gro off tx off rx off sg off"
 log() { echo "[kubendt] $*"; }
 
 data_ifaces() {
-  ls /sys/class/net | sed -n 's/^eth\([0-9][0-9]*\)$/\1/p' | grep -vx 0 | sort -n | sed 's/^/eth/'
+  ls /sys/class/net | sed -n 's/^ethernet\([1-9][0-9]*\)$/\1/p' | sort -n | sed 's/^/ethernet/'
 }
 
 # The backend says how many data interfaces the pod will have, in a file
@@ -82,7 +83,7 @@ wrap() {
 iface() {
   name=$1
   shift
-  n=${name#eth}
+  n=${name##*[!0-9]}
   mac=$(cat "/sys/class/net/$name/address")
   ip addr flush dev "$name"
   sysctl -q -w "net.ipv6.conf.$name.disable_ipv6=1" 2>/dev/null

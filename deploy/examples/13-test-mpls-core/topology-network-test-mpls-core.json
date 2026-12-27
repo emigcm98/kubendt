@@ -24,7 +24,7 @@
     },
     {
       "name": "p2",
-      "image": "ghcr.io/emigcm98/kubendt-freertr:26.12.18",
+      "image": "ghcr.io/emigcm98/kubendt-freertr:26.12.18-2",
       "driver": "FreeRtrRouterDriver"
     },
     {
@@ -61,12 +61,12 @@
       "localIntf": "eth2",
       "localIp": "10.0.0.5/30",
       "peerNode": "p2",
-      "peerIntf": "eth1",
+      "peerIntf": "ethernet1",
       "peerIp": "10.0.0.6/30"
     },
     {
       "node": "p2",
-      "localIntf": "eth2",
+      "localIntf": "ethernet2",
       "localIp": "10.0.0.9/30",
       "peerNode": "pe2",
       "peerIntf": "eth2",
@@ -85,7 +85,7 @@
       "localIntf": "eth2",
       "localIp": "10.0.0.17/30",
       "peerNode": "p2",
-      "peerIntf": "eth3",
+      "peerIntf": "ethernet3",
       "peerIp": "10.0.0.18/30"
     },
     {

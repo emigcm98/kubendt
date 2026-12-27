@@ -43,7 +43,7 @@
     },
     {
       "name": "branch-router",
-      "image": "ghcr.io/emigcm98/kubendt-freertr:26.12.18",
+      "image": "ghcr.io/emigcm98/kubendt-freertr:26.12.18-2",
       "driver": "FreeRtrRouterDriver"
     },
     {
@@ -139,7 +139,7 @@
       "node": "office-router",
       "localIntf": "eth3",
       "peerNode": "branch-router",
-      "peerIntf": "eth2",
+      "peerIntf": "ethernet2",
       "localIp": [
         "10.0.0.5/30",
         "fd00:2::1/64"
@@ -153,7 +153,7 @@
       "node": "printer",
       "localIntf": "eth1",
       "peerNode": "branch-router",
-      "peerIntf": "eth1",
+      "peerIntf": "ethernet1",
       "localIp": [
         "192.168.30.10/24",
         "fd00:30::10/64"

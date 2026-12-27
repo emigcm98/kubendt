@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # EXOS switch pod: wires the pod's data interfaces to taps that QEMU hands
-# the guest as its ports, in the order of their names (eth1 is port 1), and
-# exposes the guest's HTTP API on loopback for the backend. The same tap and
+# the guest as its ports, each named after the port it is (port3 is port 3),
+# and exposes the guest's HTTP API on loopback for the backend. The same tap and
 # tc layout as the VyOS entrypoint, without the guest configuration: the
 # image boots ready and the driver configures the switch over the API.
 set -euo pipefail
@@ -22,9 +22,9 @@ API_USER="${API_USER:-admin}"
 API_PASSWORD="${API_PASSWORD:-}"
 STARTUP_TEMPLATE="${STARTUP_TEMPLATE:-/startup.xsf.tpl}"
 
-# What the driver reads to translate the pod's interfaces into the guest's
-# port numbers: the guest numbers its ports by NIC order, so eth3 is port 2
-# when eth2 does not exist, and only this file knows.
+# What the driver reads to know which ports of the guest have a link behind:
+# a NIC cannot be added to it afterwards, so a port missing here needs a
+# restart to get one.
 PORT_MAP="${PORT_MAP:-/run/kubendt/exos-ports}"
 
 # The platform's link MTU, handed over by the backend: set on the pod's
@@ -60,15 +60,14 @@ cleanup() {
 trap cleanup EXIT
 
 get_data_ifaces() {
-  # The pod's link ends and nothing else, in name order: eth1, eth2, eth10.
-  # A link end of this node is named eth<N>, and eth0 is the cluster's,
-  # which stays with the pod. A tunnel module loaded on the worker puts
-  # devices of the kernel's own in every pod (gre0, tunl0, sit0), which are
-  # no port of the switch's.
+  # The pod's link ends and nothing else, in port order: port1, port2,
+  # port10. The VM has twelve ports and eth0, the cluster's, stays with the
+  # pod. A tunnel module loaded on the worker puts devices of the kernel's
+  # own in every pod (gre0, tunl0, sit0), which are no port of the switch's.
   ip -o link show \
     | awk -F': ' '{print $2}' \
     | sed 's/@.*//' \
-    | { grep -E '^eth[1-9][0-9]*$' || true; } \
+    | { grep -E '^port([1-9]|1[0-2])$' || true; } \
     | sort -V
 }
 
@@ -228,9 +227,9 @@ done < <(get_data_ifaces)
 echo "[INFO] Found dataplane interfaces: ${DATA_IFACES[*]:-<none>}"
 echo "[INFO] Guest HTTP API will be forwarded on 127.0.0.1:${API_FORWARD_PORT}"
 
-# The guest numbers its ports by NIC order after the management one, so
-# the first data NIC is port 1 whatever its name; the port map tells the
-# driver which is which.
+# The guest numbers its ports by NIC order after the management one, so it
+# gets a NIC for every port up to the highest with a link: the ones between
+# have nothing behind, and portN is its port N.
 mkdir -p "$(dirname "${PORT_MAP}")"
 : > "${PORT_MAP}"
 QEMU_ARGS+=(
@@ -238,30 +237,42 @@ QEMU_ARGS+=(
   -device "${NIC_MODEL},netdev=mgmt0,mac=${MGMT_NIC_MAC},bus=pci.0,addr=0x5"
 )
 
+LAST_PORT=0
+for port_if in "${DATA_IFACES[@]}"; do
+  if (( ${port_if#port} > LAST_PORT )); then
+    LAST_PORT="${port_if#port}"
+  fi
+done
+
 REWIRE_PAIRS=""
-tap_idx=0
-for eth_if in "${DATA_IFACES[@]}"; do
-  tap_idx=$((tap_idx + 1))
-  tap_if="tap${eth_if#eth}"
-  guest_mac="$(get_iface_mac "${eth_if}")"
-  pci_addr="$(qemu_pci_addr_for_iface "${tap_idx}")"
+for (( port = 1; port <= LAST_PORT; port++ )); do
+  port_if="port${port}"
+  tap_if="tap${port}"
+  pci_addr="$(qemu_pci_addr_for_iface "${port}")"
 
-  echo "${eth_if}=${tap_idx}" >> "${PORT_MAP}"
-  echo "[INFO] Wiring ${eth_if} <-> ${tap_if} (guest port ${tap_idx}, MAC ${guest_mac}, PCI ${pci_addr})"
+  if [[ ! -e "/sys/class/net/${port_if}" ]]; then
+    echo "[INFO] No link on ${port_if}, guest port ${port} is a NIC with nothing behind (PCI ${pci_addr})"
+    QEMU_ARGS+=(-device "${NIC_MODEL},bus=pci.0,addr=${pci_addr}")
+    continue
+  fi
 
-  wire_iface_to_tap "${eth_if}" "${tap_if}"
+  guest_mac="$(get_iface_mac "${port_if}")"
+  echo "${port_if}=${port}" >> "${PORT_MAP}"
+  echo "[INFO] Wiring ${port_if} <-> ${tap_if} (guest port ${port}, MAC ${guest_mac}, PCI ${pci_addr})"
 
-  if [[ -n "${LINK_MTU}" ]] && ! is_uplink_iface "${eth_if}"; then
-    ip link set dev "${eth_if}" mtu "${LINK_MTU}" 2>/dev/null \
-      || echo "[WARN] ${eth_if} refused mtu ${LINK_MTU}, the backend's MTU pass will settle it"
+  wire_iface_to_tap "${port_if}" "${tap_if}"
+
+  if [[ -n "${LINK_MTU}" ]] && ! is_uplink_iface "${port_if}"; then
+    ip link set dev "${port_if}" mtu "${LINK_MTU}" 2>/dev/null \
+      || echo "[WARN] ${port_if} refused mtu ${LINK_MTU}, the backend's MTU pass will settle it"
     ip link set dev "${tap_if}" mtu "${LINK_MTU}" 2>/dev/null || true
   fi
 
-  REWIRE_PAIRS="${REWIRE_PAIRS}${eth_if}:${tap_if} "
+  REWIRE_PAIRS="${REWIRE_PAIRS}${port_if}:${tap_if} "
 
   QEMU_ARGS+=(
-    -netdev "tap,id=p${tap_idx},ifname=${tap_if},script=no,downscript=no"
-    -device "${NIC_MODEL},netdev=p${tap_idx},mac=${guest_mac},bus=pci.0,addr=${pci_addr}"
+    -netdev "tap,id=p${port},ifname=${tap_if},script=no,downscript=no"
+    -device "${NIC_MODEL},netdev=p${port},mac=${guest_mac},bus=pci.0,addr=${pci_addr}"
   )
 done
 
@@ -388,7 +399,7 @@ trap on_stop TERM INT
 boots=0
 while :; do
   boots=$((boots + 1))
-  echo "[INFO] Launching QEMU (${RAM_MB} MB, ${CPU_CORES} vCPU, ${#DATA_IFACES[@]} port(s)), boot ${boots}..."
+  echo "[INFO] Launching QEMU (${RAM_MB} MB, ${CPU_CORES} vCPU, ${LAST_PORT} port(s), ${#DATA_IFACES[@]} with a link), boot ${boots}..."
   status=0
   boot_guest || status=$?
   if [[ -f "${REBOOT_FLAG}" && ${STOPPING} -eq 0 && ${boots} -lt ${MAX_BOOTS} ]]; then

@@ -114,7 +114,7 @@ const frrPathdModule = `s/^pathd_options="\(.*\)"/pathd_options="\1 -M pathd_pce
 
 // StartupCommands prepares a stock FRR image: the daemons the capabilities
 // need, the two config files the image ships without, then the image's own
-// start. iptables is not installed here, NAT says so when it is missing.
+// start. The image has no iptables, NAT runs from the toolbox.
 func (FRRRouterDriver) StartupCommands() []string {
 	var sed []string
 	for _, d := range Daemons {
@@ -376,9 +376,10 @@ func (FRRRouterDriver) RemoveStaticRoute(dstCIDR, via, dev string) [][]string {
 // with mpls_router loaded, and a route carries a label with mpls_iptunnel.
 // The kernel's table holds no label until it is given a size, and takes a
 // labelled packet only on an interface told to. Both are set for every link
-// of the node, the label saying nothing of where it comes in.
+// of the node, the label saying nothing of where it comes in: every
+// interface but lo and the pod's eth0, since a link takes any name.
 const frrMPLSOn = `[ "$(cat /proc/sys/net/mpls/platform_labels)" -ge 1048575 ] || echo 1048575 > /proc/sys/net/mpls/platform_labels; ` +
-	`for f in /proc/sys/net/mpls/conf/eth[1-9]*/input; do [ ! -e "$f" ] || echo 1 > "$f"; done`
+	`for f in /proc/sys/net/mpls/conf/*/input; do case "$f" in */conf/lo/input | */conf/eth0/input) ;; *) [ ! -e "$f" ] || echo 1 > "$f" ;; esac; done`
 
 // frrMPLSReady passes when the pod's kernel has both and zebra uses them. It
 // looks for MPLS once, as it starts, so a node made before the modules were

@@ -598,7 +598,7 @@ The same value also propagates to the pod's `kubendt/runtime` label at StatefulS
 These constraints are enforced **at the API boundary** by both `DeployNetwork` and `ModifyNetwork`. A topology with `localIntf: "miau"` on a VyOS endpoint, or with `eth0` (which would clash with the cluster passthrough NIC), is rejected with `400 Bad Request` before any pods or topology CRDs are touched. Example error:
 
 ```
-link[3].localIntf on node "router-0": name "miau" does not match pattern ^eth\d+$ (e.g. eth1, eth10, eth42)
+link[3].localIntf on node "router-0": name "miau" is not how the node names its interfaces, ethN (e.g. eth1, eth10, eth42)
 link[5].peerIntf on node "router-1": name "eth0" is reserved by driver VyOSRouterDriver
 ```
 

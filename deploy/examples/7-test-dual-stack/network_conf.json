@@ -190,17 +190,17 @@
                 },
                 {
                     "type": "ospf_add_interface",
-                    "iface": "eth1",
+                    "iface": "ethernet1",
                     "ospf_area": "0"
                 },
                 {
                     "type": "ospf_add_interface",
-                    "iface": "eth2",
+                    "iface": "ethernet2",
                     "ospf_area": "0"
                 },
                 {
                     "type": "ospf_passive_interface",
-                    "iface": "eth1"
+                    "iface": "ethernet1"
                 },
                 {
                     "type": "ospf6_set_router_id",
@@ -208,17 +208,17 @@
                 },
                 {
                     "type": "ospf6_add_interface",
-                    "iface": "eth1",
+                    "iface": "ethernet1",
                     "ospf_area": "0"
                 },
                 {
                     "type": "ospf6_add_interface",
-                    "iface": "eth2",
+                    "iface": "ethernet2",
                     "ospf_area": "0"
                 },
                 {
                     "type": "ospf6_passive_interface",
-                    "iface": "eth1"
+                    "iface": "ethernet1"
                 }
             ]
         }

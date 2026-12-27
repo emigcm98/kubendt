@@ -28,6 +28,12 @@ eth3              10
 	if got := parseBridgeVLAN(old); !reflect.DeepEqual(got, want) {
 		t.Errorf("old format: got %v, want %v", got, want)
 	}
+	// A port may be named as the header's first word starts.
+	named := "port              vlan-id  \nport3             10 PVID Egress Untagged\n"
+	want = Rows{{"port": "port3", "mode": "access", "vlans": "10", "native": "10"}}
+	if got := parseBridgeVLAN(named); !reflect.DeepEqual(got, want) {
+		t.Errorf("a port named port3: got %v, want %v", got, want)
+	}
 }
 
 func TestVLANBaseCommands(t *testing.T) {

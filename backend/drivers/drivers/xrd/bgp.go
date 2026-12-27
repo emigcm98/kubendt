@@ -168,9 +168,12 @@ func xrdColorSetsLeft(cfg xrdConfig, gone []string, keep int) []string {
 	}
 	const set = " set extcommunity color "
 	for _, line := range cfg.lines {
-		policy, rest, ok := strings.Cut(strings.TrimPrefix(line, "route-policy "), set)
-		if ok && strings.HasPrefix(line, "route-policy ") && !slices.Contains(gone, policy) {
-			used[strings.TrimSpace(rest)] = true
+		body, rest, ok := strings.Cut(strings.TrimPrefix(line, "route-policy "), set)
+		// The policy's name comes first: a line of its body is read under the
+		// ones before it.
+		policy, _, _ := strings.Cut(body, " ")
+		if words := strings.Fields(rest); ok && len(words) > 0 && strings.HasPrefix(line, "route-policy ") && !slices.Contains(gone, policy) {
+			used[words[0]] = true
 		}
 	}
 	var lines []string
@@ -391,6 +394,13 @@ func xrdBGPFromConfig(d XRDRouterDriver, cfg xrdConfig, a types.ActionEntry) ([]
 			lines = append(lines, xrdColorSetsLeft(cfg, []string{name}, 0)...)
 		}
 	case "bgp_remove_router":
+		// IS-IS redistributes what BGP knows by the AS it runs in: left
+		// behind, the line would name a BGP that is gone.
+		for _, family := range xrdISISFamilies {
+			if len(cfg.under(xrdISISFamily(family)+" redistribute bgp")) > 0 {
+				return nil, fmt.Errorf("%s: IS-IS redistributes what BGP knows, isis_remove_redistribute bgp first", a.Type)
+			}
+		}
 		var gone []string
 		for _, line := range cfg.lines {
 			if name, ok := strings.CutPrefix(line, "route-policy "); ok && !strings.Contains(name, " ") &&
@@ -455,7 +465,7 @@ func xrdBGPRouteRows(shown, family string) capabilities.Rows {
 	var at struct{ network, nextHop, metric, locPrf, weight int }
 	table, prefix, status := false, "", ""
 	cut := func(line string, from, to int) string {
-		if from >= len(line) {
+		if from >= min(to, len(line)) {
 			return ""
 		}
 		return strings.TrimSpace(line[from:min(to, len(line))])

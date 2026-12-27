@@ -47,6 +47,23 @@ func VRRPInterfaceName(iface string, vrid int) string {
 	return fmt.Sprintf("%sv%dv4", iface, vrid)
 }
 
+// VRRPGroupKeeper is a router that answers for a group from the interface
+// itself, with none of the group's own in the pod, so the group's name has
+// no length to keep to.
+type VRRPGroupKeeper interface {
+	KeepsVRRPGroups() bool
+}
+
+func vrrpInterfaceFits(c VRRPCapable, a types.ActionEntry) error {
+	if k, ok := c.(VRRPGroupKeeper); ok && k.KeepsVRRPGroups() {
+		return nil
+	}
+	if name := VRRPInterfaceName(a.Iface, a.VRID); len(name) > maxIfaceName {
+		return fmt.Errorf("%s: the group answers from an interface of its own, %s, and a name takes %d characters at most", a.Type, name, maxIfaceName)
+	}
+	return nil
+}
+
 // VRRPVirtualMAC is the MAC every router of an IPv4 group answers with.
 func VRRPVirtualMAC(vrid int) string {
 	return fmt.Sprintf("00:00:5e:00:01:%02x", vrid)
@@ -62,9 +79,6 @@ func vrrpID(a types.ActionEntry) error {
 func vrrpGroup(a types.ActionEntry) (VRRPGroup, error) {
 	if err := vrrpID(a); err != nil {
 		return VRRPGroup{}, err
-	}
-	if name := VRRPInterfaceName(a.Iface, a.VRID); len(name) > maxIfaceName {
-		return VRRPGroup{}, fmt.Errorf("%s: the group answers from an interface of its own, %s, and a name takes %d characters at most", a.Type, name, maxIfaceName)
 	}
 	seen := map[string]bool{}
 	for _, addr := range a.Addresses {
@@ -100,6 +114,9 @@ func init() {
 			Run: func(c VRRPCapable, a types.ActionEntry) ([][]string, error) {
 				g, err := vrrpGroup(a)
 				if err != nil {
+					return nil, err
+				}
+				if err := vrrpInterfaceFits(c, a); err != nil {
 					return nil, err
 				}
 				return c.VRRPAddGroup(g), nil

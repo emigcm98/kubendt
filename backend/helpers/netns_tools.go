@@ -26,7 +26,7 @@ import (
 type toolClass string
 
 const (
-	toolNone      toolClass = ""          // files of the pod, vtysh, custom: the pod itself
+	toolNone      toolClass = ""          // files of the pod, vtysh, a custom command with none of the tools below: the pod itself
 	toolNetns     toolClass = "netns"     // ip, tc
 	toolBridge    toolClass = "bridge"    // bridge, ip with bridge options, and the ip calls of the same script
 	toolIptables  toolClass = "iptables"  // iptables, ip6tables

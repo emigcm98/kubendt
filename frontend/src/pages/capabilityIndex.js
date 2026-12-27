@@ -78,7 +78,6 @@ export const capabilityIndex = (drivers) => {
           action.bare.push(d.name);
           continue;
         }
-        if (!action.sample) action.sample = m.example.params || {};
         const commands = m.example.commands || [];
         const block = named(
           action.blocks,
@@ -87,6 +86,7 @@ export const capabilityIndex = (drivers) => {
             key: JSON.stringify(commands),
             drivers: [],
             commands,
+            params: m.example.params || {},
           })
         );
         block.drivers.push(d.name);
@@ -101,6 +101,19 @@ export const capabilityIndex = (drivers) => {
         read.drivers.push(d.name);
       }
     }
+  }
+  // A driver that names its interfaces its own way has its own sample: the
+  // action shows the one most drivers share, and a block says when its is another.
+  for (const action of caps.flatMap((c) => c.actions)) {
+    const count = (text) =>
+      action.blocks
+        .filter((b) => sampleText(b.params) === text)
+        .reduce((n, b) => n + b.drivers.length, 0);
+    const [most] = action.blocks
+      .slice()
+      .sort((x, y) => count(sampleText(y.params)) - count(sampleText(x.params)));
+    action.sample = most ? most.params : null;
+    for (const b of action.blocks) b.ownSample = sampleText(b.params) !== sampleText(action.sample);
   }
   return caps;
 };

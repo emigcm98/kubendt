@@ -70,7 +70,7 @@ func TestXRdISISNeighboursAsItShowsThem(t *testing.T) {
 
 func TestXRdISISReadsItsNode(t *testing.T) {
 	d := NewXRDRouterDriver()
-	for _, a := range []string{"isis_set_router", "isis_set_metric", "isis_remove_metric", "isis_redistribute", "isis_remove_redistribute", "isis_originate_default", "isis_remove_originate_default"} {
+	for _, a := range []string{"isis_set_router", "isis_remove_router", "isis_set_metric", "isis_remove_metric", "isis_redistribute", "isis_remove_redistribute", "isis_originate_default", "isis_remove_originate_default"} {
 		if !d.ReadsNode(types.ActionEntry{Type: a}) {
 			t.Errorf("%s depends on what the router holds", a)
 		}
@@ -121,6 +121,19 @@ func TestXRdISISAgainstTheNode(t *testing.T) {
 		if got := fromNode(t, cfg, c.a); got != c.want {
 			t.Errorf("%s:\n got %q\nwant %q", name, got, c.want)
 		}
+	}
+	// Stopped, the process takes the policy its default route named, and the
+	// block of labels it was given.
+	if got := fromNode(t, cfg, types.ActionEntry{Type: "isis_remove_router"}); got != "no router isis kubendt ; no route-policy kubendt-isis-default-ipv4" {
+		t.Errorf("IS-IS stopped: %q", got)
+	}
+	blocked := parseXRDConfig(sample(t, "running-config-routing.txt") + "segment-routing\n global-block 17000 17999\n!\n")
+	if got := fromNode(t, blocked, types.ActionEntry{Type: "isis_remove_router"}); !strings.Contains(got, "no router isis kubendt ; no segment-routing global-block ; ") {
+		t.Errorf("IS-IS stopped with a block of its own: %q", got)
+	}
+	// BGP does not stop while IS-IS redistributes what it knows, under its AS.
+	if _, err := xrdFromConfig(cfg, types.ActionEntry{Type: "bgp_remove_router"}); err == nil || !strings.Contains(err.Error(), "isis_remove_redistribute bgp first") {
+		t.Errorf("BGP stopped under IS-IS's redistribution of it: %v", err)
 	}
 	// Another NET takes the place of the one held.
 	got := fromNode(t, cfg, types.ActionEntry{Type: "isis_set_router", NET: "49.0002.0000.0000.0011.00"})

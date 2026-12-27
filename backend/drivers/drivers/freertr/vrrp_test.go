@@ -10,8 +10,8 @@ import (
 	"k8s.io/utils/ptr"
 )
 
-// eth1 runs group 10 at priority 200, eth2 has an IPv4 address and no group,
-// eth3 has an IPv6 address alone.
+// ethernet1 runs group 10 at priority 200, ethernet2 has an IPv4 address and no group,
+// ethernet3 has an IPv6 address alone.
 const freertrVRRPSample = "hostname r1\r\n!\r\n" +
 	"interface ethernet1\r\n vrf forwarding v1\r\n ipv4 address 10.0.1.1 255.255.255.0\r\n ipv4 vrrp address 10.0.1.254\r\n ipv4 vrrp group 10\r\n" +
 	" ipv4 vrrp mac-address 0000.5e00.010a\r\n ipv4 vrrp version 2\r\n ipv4 vrrp timer 2000 6000\r\n ipv4 vrrp priority 200\r\n no shutdown\r\n exit\r\n!\r\n" +
@@ -25,11 +25,11 @@ func TestFreeRtrVRRPPlannedRows(t *testing.T) {
 		got  [][]string
 		want string
 	}{
-		"a group with its values": {d.VRRPAddGroup(capabilities.VRRPGroup{Iface: "eth1", VRID: 10, Addresses: []string{"10.0.1.254"}, Priority: 200, Interval: 2}),
+		"a group with its values": {d.VRRPAddGroup(capabilities.VRRPGroup{Iface: "ethernet1", VRID: 10, Addresses: []string{"10.0.1.254"}, Priority: 200, Interval: 2}),
 			"interface ethernet1" + v + "address 10.0.1.254" + v + "group 10" + v + "version 2" + v + "timer 2000 6000" + v + "priority 200"},
-		"freeRtr's own by value": {d.VRRPAddGroup(capabilities.VRRPGroup{Iface: "eth1.20", VRID: 1, Addresses: []string{"10.0.20.254"}}),
+		"freeRtr's own by value": {d.VRRPAddGroup(capabilities.VRRPGroup{Iface: "ethernet1.20", VRID: 1, Addresses: []string{"10.0.20.254"}}),
 			"interface ethernet1.20" + v + "address 10.0.20.254" + v + "group 1" + v + "version 2" + v + "timer 1000 3000" + v + "priority 100"},
-		"no group": {d.VRRPRemoveGroup("eth1", 10), "interface ethernet1 / no ipv4 vrrp address"},
+		"no group": {d.VRRPRemoveGroup("ethernet1", 10), "interface ethernet1 / no ipv4 vrrp address"},
 	} {
 		var rows []string
 		for _, r := range c.got {
@@ -56,14 +56,14 @@ func TestFreeRtrVRRPAgainstTheNode(t *testing.T) {
 		action types.ActionEntry
 		want   string
 	}{
-		"a new group":                {group("eth2", 20, "10.0.2.254", nil), "interface ethernet2" + v + "address 10.0.2.254" + v + "group 20" + settings + "100"},
-		"new values for one there":   {group("eth1", 10, "10.0.1.254", ptr.To(150)), "interface ethernet1" + settings + "150"},
-		"another address for it":     {group("eth1", 10, "10.0.1.253", ptr.To(200)), "interface ethernet1" + v + "address 10.0.1.253" + settings + "200"},
-		"the group removed":          {gone("eth1", 10), "interface ethernet1 / no ipv4 vrrp address"},
-		"a group it does not run":    {gone("eth1", 20), ""},
-		"none on the interface":      {gone("eth2", 10), ""},
-		"an interface that is gone":  {gone("eth9", 10), ""},
-		"its address follows a mask": {types.ActionEntry{Type: "set_ip", Iface: "eth1", CIDR: "10.0.1.1/16"}, "interface ethernet1 / ipv4 address 10.0.1.1 255.255.0.0" + v + "address 10.0.1.254" + v + "group 10" + v + "mac-address 0000.5e00.010a" + v + "version 2" + v + "timer 2000 6000" + v + "priority 200"},
+		"a new group":                {group("ethernet2", 20, "10.0.2.254", nil), "interface ethernet2" + v + "address 10.0.2.254" + v + "group 20" + settings + "100"},
+		"new values for one there":   {group("ethernet1", 10, "10.0.1.254", ptr.To(150)), "interface ethernet1" + settings + "150"},
+		"another address for it":     {group("ethernet1", 10, "10.0.1.253", ptr.To(200)), "interface ethernet1" + v + "address 10.0.1.253" + settings + "200"},
+		"the group removed":          {gone("ethernet1", 10), "interface ethernet1 / no ipv4 vrrp address"},
+		"a group it does not run":    {gone("ethernet1", 20), ""},
+		"none on the interface":      {gone("ethernet2", 10), ""},
+		"an interface that is gone":  {gone("ethernet9", 10), ""},
+		"its address follows a mask": {types.ActionEntry{Type: "set_ip", Iface: "ethernet1", CIDR: "10.0.1.1/16"}, "interface ethernet1 / ipv4 address 10.0.1.1 255.255.0.0" + v + "address 10.0.1.254" + v + "group 10" + v + "mac-address 0000.5e00.010a" + v + "version 2" + v + "timer 2000 6000" + v + "priority 200"},
 	} {
 		if got := freertrISISRows(t, freertrVRRPSample, c.action); got != c.want {
 			t.Errorf("%s:\n got  %s\n want %s", name, got, c.want)
@@ -73,7 +73,7 @@ func TestFreeRtrVRRPAgainstTheNode(t *testing.T) {
 
 func TestFreeRtrVRRPRefuses(t *testing.T) {
 	d := NewFreeRtrRouterDriver()
-	group := types.ActionEntry{Type: "vrrp_add_group", Iface: "eth1", VRID: 20, Addresses: []string{"10.0.1.254"}}
+	group := types.ActionEntry{Type: "vrrp_add_group", Iface: "ethernet1", VRID: 20, Addresses: []string{"10.0.1.254"}}
 	on := func(iface string) types.ActionEntry {
 		g := group
 		g.Iface = iface
@@ -83,9 +83,9 @@ func TestFreeRtrVRRPRefuses(t *testing.T) {
 		action types.ActionEntry
 		want   string
 	}{
-		"a second group on an interface":    {group, "eth1 has group 10"},
-		"an interface with no IPv4 address": {on("eth3"), "eth3 has no IPv4 address"},
-		"an interface the router has not":   {on("eth9"), "no interface eth9"},
+		"a second group on an interface":    {group, "ethernet1 has group 10"},
+		"an interface with no IPv4 address": {on("ethernet3"), "ethernet3 has no IPv4 address"},
+		"an interface the router has not":   {on("ethernet9"), "no interface ethernet9"},
 	} {
 		if _, err := freertrFromConfig(parseFreertrConfig(freertrVRRPSample), c.action); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v", name, err)
@@ -108,7 +108,7 @@ func TestFreeRtrVRRPRefuses(t *testing.T) {
 }
 
 func TestFreeRtrVRRPRow(t *testing.T) {
-	block, _ := parseFreertrConfig(freertrVRRPSample).iface("eth1")
+	block, _ := parseFreertrConfig(freertrVRRPSample).iface("ethernet1")
 	shown := func(ready, more string) string {
 		return "category;value;;\r\nname;ethernet1;;\r\nready;" + ready + ";;\r\naddr;10.0.1.1;;\r\n" + more + "cntr;tx=1(1) rx=1(1) drp=0(0);;\r\n"
 	}
@@ -119,7 +119,7 @@ func TestFreeRtrVRRPRow(t *testing.T) {
 		"Down":   shown("false", holds),
 	} {
 		row := freertrVRRPRow("ethernet1", block, text)
-		want := capabilities.VRRPGroupRow("eth1", "10", state, "200", []string{"10.0.1.254"}, "2", true)
+		want := capabilities.VRRPGroupRow("ethernet1", "10", state, "200", []string{"10.0.1.254"}, "2", true)
 		for k, v := range want {
 			if row[k] != v {
 				t.Errorf("%s: %s is %q, want %q", state, k, row[k], v)

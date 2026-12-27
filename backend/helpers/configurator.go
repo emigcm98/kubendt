@@ -138,7 +138,9 @@ func ResolveDriverExecutionPlanForPod(namespace, podName string, driver interfac
 		action.FileContent = string(data)
 	}
 
-	if mapper, ok := driver.(drivers_meta.GuestInterfaceMapper); ok {
+	// What runs in the pod whatever the driver (tc, a custom command) names
+	// the pod's interfaces, not the guest's.
+	if mapper, ok := driver.(drivers_meta.GuestInterfaceMapper); ok && !desc.Universal {
 		mapped, err := desc.MapInterfaces(action, func(name string) (string, error) {
 			return mapper.GuestInterface(namespace, podName, name)
 		})

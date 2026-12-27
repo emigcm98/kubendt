@@ -56,8 +56,7 @@ func (FreeRtrRouterDriver) AddLabelledStaticRoute(dstCIDR, via, dev string, dist
 // the first link, and its removal names the label alone. The config tells
 // which link it is, and the line to take back, when the action's turn comes.
 func (FreeRtrRouterDriver) MPLSAddLabelSwap(s capabilities.LabelSwap) [][]string {
-	const first = "ethernet1"
-	return [][]string{freertrRow("interface "+first, freertrMPLSEnable), {freertrLabelEntry(s.Label, first, s.Gateway, s.OutLabel)}}
+	return [][]string{freertrRow("interface "+freertrFirstLink, freertrMPLSEnable), {freertrLabelEntry(s.Label, freertrFirstLink, s.Gateway, s.OutLabel)}}
 }
 
 func (FreeRtrRouterDriver) MPLSRemoveLabelSwap(label int) [][]string {

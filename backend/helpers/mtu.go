@@ -521,13 +521,16 @@ func parseSysfsMTUs(out string) map[string]int {
 	return res
 }
 
-// tapFor names the tap a VM pod's entrypoint pairs with a pod interface
-// (eth2 and tap2), "" for a name that has no tap.
+// tapFor names the tap a VM pod's entrypoint pairs with a pod interface, by
+// its number (eth2 and tap2, an EXOS port2 and tap2), "" for a name that has
+// no tap.
 func tapFor(iface string) string {
-	if !strings.HasPrefix(iface, "eth") || len(iface) == len("eth") {
-		return ""
+	for _, prefix := range []string{"eth", "port"} {
+		if n, ok := strings.CutPrefix(iface, prefix); ok && n != "" && strings.Trim(n, "0123456789") == "" {
+			return "tap" + n
+		}
 	}
-	return "tap" + strings.TrimPrefix(iface, "eth")
+	return ""
 }
 
 // setItem is one write of the per-pod script: the MTU of an interface, or

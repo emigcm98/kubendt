@@ -52,8 +52,24 @@ func TestFreeRtrIsAContainerWithItsOwnDataplane(t *testing.T) {
 		t.Errorf("guest %v, VM %v, links live %v", drivers_meta.IsGuest(d), drivers_meta.IsGuestVM(d), drivers_meta.TakesLinksLive(d))
 	}
 	c := d.InterfaceNameConstraints()
-	if !c.Pattern.MatchString("eth12") || c.Pattern.MatchString("net1") || len(c.Reserved) != 1 || c.Reserved[0] != "eth0" {
-		t.Errorf("interface names: %v, reserved %v", c.Pattern, c.Reserved)
+	if !c.Pattern.MatchString("ethernet12") || c.Pattern.MatchString("eth1") || c.Pattern.MatchString("ethernet0") || c.Template != "ethernet%d" || c.First != 1 {
+		t.Errorf("interface names: %v, template %s from %d", c.Pattern, c.Template, c.First)
+	}
+}
+
+// An action names a link as the topology does, and the old spelling is told
+// the new one instead of reaching the router.
+func TestFreeRtrActionsTakeOneSpelling(t *testing.T) {
+	d := NewFreeRtrRouterDriver()
+	for _, name := range []string{"ethernet1", "ethernet2.10", "eth0", "lo", "dum0"} {
+		if got, err := d.GuestInterface("ns", "r1", name); err != nil || got != name {
+			t.Errorf("%s: %q, %v", name, got, err)
+		}
+	}
+	for name, told := range map[string]string{"eth1": "ethernet1 on a freeRtr node", "eth2.10": "ethernet2.10 on a freeRtr node", "ethernet0": "the pod's own", "ethernet0.5": "the pod's own"} {
+		if _, err := d.GuestInterface("ns", "r1", name); err == nil || !strings.Contains(err.Error(), told) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
@@ -64,16 +80,17 @@ func TestFreeRtrImageFollowsTheDriver(t *testing.T) {
 		t.Fatal(err)
 	}
 	versions := regexp.MustCompile(`(?m)^ARG FREERTR_VERSION=(\S+)$`).FindAllStringSubmatch(string(raw), -1)
-	if len(versions) != 1 {
-		t.Fatalf("the Dockerfile pins %v, the image's workflow reads one version", versions)
+	revisions := regexp.MustCompile(`(?m)^LABEL org\.kubendt\.revision="(\d+)"$`).FindAllStringSubmatch(string(raw), -1)
+	if len(versions) != 1 || len(revisions) != 1 {
+		t.Fatalf("the Dockerfile pins %v at revision %v, the image's workflow reads one of each", versions, revisions)
 	}
-	if want := "ghcr.io/emigcm98/kubendt-freertr:" + versions[0][1]; NewFreeRtrRouterDriver().KnownImages()[0] != want {
+	if want := "ghcr.io/emigcm98/kubendt-freertr:" + versions[0][1] + "-" + revisions[0][1]; NewFreeRtrRouterDriver().KnownImages()[0] != want {
 		t.Errorf("the driver knows %s, the Dockerfile builds %s", NewFreeRtrRouterDriver().KnownImages()[0], want)
 	}
 }
 
 func TestFreeRtrInterfaceNames(t *testing.T) {
-	for pod, router := range map[string]string{"eth1": "ethernet1", "eth2.10": "ethernet2.10", "lo": "loopback0", "dum0": "loopback1", "dum7": "loopback8"} {
+	for pod, router := range map[string]string{"ethernet1": "ethernet1", "ethernet2.10": "ethernet2.10", "eth0": "ethernet0", "lo": "loopback0", "dum0": "loopback1", "dum7": "loopback8"} {
 		if got := freertrIface(pod); got != router {
 			t.Errorf("%s is %s on the router, want %s", pod, got, router)
 		}
@@ -91,26 +108,26 @@ func TestFreeRtrPlannedRows(t *testing.T) {
 		got  [][]string
 		want string
 	}{
-		"link down":      {d.LinkDown("eth1"), "interface ethernet1 / shutdown"},
-		"mac":            {d.SetMAC("eth1", "02:00:00:00:01:02"), "interface ethernet1 / macaddr 02:00:00:00:01:02"},
-		"mtu":            {d.GuestMTUCommands("eth1", 1400), "interface ethernet1 / mtu 1400"},
-		"address":        {d.SetIP("eth1", "10.0.1.1/24"), "interface ethernet1 / ipv4 address 10.0.1.1 255.255.255.0"},
+		"link down":      {d.LinkDown("ethernet1"), "interface ethernet1 / shutdown"},
+		"mac":            {d.SetMAC("ethernet1", "02:00:00:00:01:02"), "interface ethernet1 / macaddr 02:00:00:00:01:02"},
+		"mtu":            {d.GuestMTUCommands("ethernet1", 1400), "interface ethernet1 / mtu 1400"},
+		"address":        {d.SetIP("ethernet1", "10.0.1.1/24"), "interface ethernet1 / ipv4 address 10.0.1.1 255.255.255.0"},
 		"v6 address":     {d.SetIP("lo", "2001:db8::1/128"), "interface loopback0 / ipv6 address 2001:db8::1 ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"},
-		"bare address":   {d.SetIP("eth1", "10.0.1.1"), "interface ethernet1 / ipv4 address 10.0.1.1 255.255.255.255"},
+		"bare address":   {d.SetIP("ethernet1", "10.0.1.1"), "interface ethernet1 / ipv4 address 10.0.1.1 255.255.255.255"},
 		"default route":  {d.SetDefaultRoute("10.0.1.2"), "ipv4 route v1 0.0.0.0 0.0.0.0 10.0.1.2"},
 		"v6 default":     {d.SetDefaultRoute("2001:db8::2"), "ipv6 route v1 :: :: 2001:db8::2"},
 		"no default":     {d.RemoveDefaultRoute(), "no ipv4 route v1 0.0.0.0 0.0.0.0 0.0.0.0"},
 		"no v6 default":  {d.RemoveDefaultRoute6(), "no ipv6 route v1 :: :: ::"},
 		"route":          {d.AddStaticRoute("10.9.1.0/16", "10.0.1.2", "", 7), "ipv4 route v1 10.9.0.0 255.255.0.0 10.0.1.2 id 807089473 distance 7"},
-		"route by iface": {d.AddStaticRoute("2001:db8:9::/48", "2001:db8::2", "eth1.10", 0), "ipv6 route v1 2001:db8:9:: ffff:ffff:ffff:: 2001:db8::2 id 484000863 interface ethernet1.10"},
-		"neighbour":      {d.AddStaticNeighbor("eth1", "10.0.1.9", "02:00:00:00:01:09"), "interface ethernet1 / ipv4 host-static 10.0.1.9 02:00:00:00:01:09"},
-		"no neighbour":   {d.RemoveStaticNeighbor("eth1", "2001:db8::9"), "interface ethernet1 / no ipv6 host-static 2001:db8::9 0000.0000.0000"},
+		"route by iface": {d.AddStaticRoute("2001:db8:9::/48", "2001:db8::2", "ethernet1.10", 0), "ipv6 route v1 2001:db8:9:: ffff:ffff:ffff:: 2001:db8::2 id 286988875 interface ethernet1.10"},
+		"neighbour":      {d.AddStaticNeighbor("ethernet1", "10.0.1.9", "02:00:00:00:01:09"), "interface ethernet1 / ipv4 host-static 10.0.1.9 02:00:00:00:01:09"},
+		"no neighbour":   {d.RemoveStaticNeighbor("ethernet1", "2001:db8::9"), "interface ethernet1 / no ipv6 host-static 2001:db8::9 0000.0000.0000"},
 		"resolver":       {d.SetDNS([]string{"10.0.0.53", "10.0.0.54"}, []string{"lab.example"}), "client name-server 10.0.0.53 10.0.0.54 ; client domain-name lab.example"},
 		"no resolver":    {d.SetDNS(nil, nil), "no client name-server ; no client domain-name"},
 		"loopback":       {d.AddLoopback("dum0", ""), "interface loopback1 / vrf forwarding v1"},
 		"no loopback":    {d.RemoveLoopback("dum0"), "no interface loopback1"},
-		"subinterface":   {d.AddVLANSubinterface("eth2", 10, "10.0.10.1/24"), "interface ethernet2.10 / vrf forwarding v1 / ipv4 address 10.0.10.1 255.255.255.0"},
-		"no subiface":    {d.RemoveVLANSubinterface("eth2", 10), "no interface ethernet2.10"},
+		"subinterface":   {d.AddVLANSubinterface("ethernet2", 10, "10.0.10.1/24"), "interface ethernet2.10 / vrf forwarding v1 / ipv4 address 10.0.10.1 255.255.255.0"},
+		"no subiface":    {d.RemoveVLANSubinterface("ethernet2", 10), "no interface ethernet2.10"},
 	} {
 		var rows []string
 		for _, r := range c.got {
@@ -120,7 +137,7 @@ func TestFreeRtrPlannedRows(t *testing.T) {
 			t.Errorf("%s:\n got  %s\n want %s", name, got, c.want)
 		}
 	}
-	if d.SetIP("eth1", "not an address") != nil || d.AddStaticRoute("10.9.0.0/16", "nowhere", "", 0) != nil {
+	if d.SetIP("ethernet1", "not an address") != nil || d.AddStaticRoute("10.9.0.0/16", "nowhere", "", 0) != nil {
 		t.Error("an address that does not parse yields a row")
 	}
 }
@@ -135,35 +152,35 @@ func TestFreeRtrAddressesAgainstTheNode(t *testing.T) {
 		action types.ActionEntry
 		want   string
 	}{
-		"the first of an interface":     {ip("set_ip", "eth2", "10.0.2.1/24"), "interface ethernet2 / ipv4 address 10.0.2.1 255.255.255.0"},
-		"one more":                      {ip("set_ip", "eth1", "10.0.9.1/24"), "interface ethernet1 / ipv4 secondary-network 10.0.9.1 255.255.255.0"},
-		"its own again":                 {ip("set_ip", "eth1", "10.0.1.1/24"), ""},
-		"one it has again":              {ip("set_ip", "eth1", "10.0.8.1/24"), ""},
-		"the router's own v6 spelling":  {ip("set_ip", "eth1", "2001:db8:0:1:1:1:1:1/64"), ""},
-		"its own with another mask":     {ip("set_ip", "eth1", "10.0.1.1/16"), "interface ethernet1 / ipv4 address 10.0.1.1 255.255.0.0 / ipv4 secondary-network 10.0.7.1 255.255.255.0 / ipv4 secondary-network 10.0.8.1 255.255.255.0 / ipv4 host-static 10.0.1.9 0200.0000.0109 / router isis4 1 enable"},
-		"one it has with another mask":  {ip("set_ip", "eth1", "10.0.8.1/16"), "interface ethernet1 / no ipv4 secondary-network 10.0.8.1 255.255.255.0 / ipv4 secondary-network 10.0.8.1 255.255.0.0"},
-		"the first of the other family": {ip("set_ip", "eth2.10", "2001:db8:10::1/64"), "interface ethernet2.10 / ipv6 address 2001:db8:10::1 ffff:ffff:ffff:ffff::"},
+		"the first of an interface":     {ip("set_ip", "ethernet2", "10.0.2.1/24"), "interface ethernet2 / ipv4 address 10.0.2.1 255.255.255.0"},
+		"one more":                      {ip("set_ip", "ethernet1", "10.0.9.1/24"), "interface ethernet1 / ipv4 secondary-network 10.0.9.1 255.255.255.0"},
+		"its own again":                 {ip("set_ip", "ethernet1", "10.0.1.1/24"), ""},
+		"one it has again":              {ip("set_ip", "ethernet1", "10.0.8.1/24"), ""},
+		"the router's own v6 spelling":  {ip("set_ip", "ethernet1", "2001:db8:0:1:1:1:1:1/64"), ""},
+		"its own with another mask":     {ip("set_ip", "ethernet1", "10.0.1.1/16"), "interface ethernet1 / ipv4 address 10.0.1.1 255.255.0.0 / ipv4 secondary-network 10.0.7.1 255.255.255.0 / ipv4 secondary-network 10.0.8.1 255.255.255.0 / ipv4 host-static 10.0.1.9 0200.0000.0109 / router isis4 1 enable"},
+		"one it has with another mask":  {ip("set_ip", "ethernet1", "10.0.8.1/16"), "interface ethernet1 / no ipv4 secondary-network 10.0.8.1 255.255.255.0 / ipv4 secondary-network 10.0.8.1 255.255.0.0"},
+		"the first of the other family": {ip("set_ip", "ethernet2.10", "2001:db8:10::1/64"), "interface ethernet2.10 / ipv6 address 2001:db8:10::1 ffff:ffff:ffff:ffff::"},
 		"on lo":                         {ip("set_ip", "lo", "1.1.1.1/32"), "interface loopback0 / ipv4 address 1.1.1.1 255.255.255.255"},
-		"remove one that hangs":         {ip("remove_ip", "eth1", "10.0.7.1/24"), "interface ethernet1 / no ipv4 secondary-network 10.0.7.1 255.255.255.0"},
-		"remove its own, others stay":   {ip("remove_ip", "eth1", "10.0.1.1/24"), "interface ethernet1 / ipv4 address 10.0.7.1 255.255.255.0 / ipv4 secondary-network 10.0.8.1 255.255.255.0 / ipv4 host-static 10.0.1.9 0200.0000.0109 / router isis4 1 enable"},
-		"remove its only one":           {ip("remove_ip", "eth1", "2001:db8:0:1:1:1:1:1/64"), "interface ethernet1 / no ipv6 address 2001:db8::1:1:1:1:1 ffff:ffff:ffff:ffff:: / router isis4 1 enable"},
-		"remove one it has not":         {ip("remove_ip", "eth1", "10.0.5.1/24"), ""},
-		"remove on no interface":        {ip("remove_ip", "eth9", "10.0.5.1/24"), ""},
-		"replace all of them":           {ip("replace_ip", "eth1", "10.0.8.1/24"), "interface ethernet1 / ipv4 address 10.0.8.1 255.255.255.0 / ipv4 host-static 10.0.1.9 0200.0000.0109 / no ipv6 address 2001:db8::1:1:1:1:1 ffff:ffff:ffff:ffff:: / router isis4 1 enable"},
-		"replace by what it has alone":  {ip("replace_ip", "eth2.10", "10.0.10.1/24"), ""},
+		"remove one that hangs":         {ip("remove_ip", "ethernet1", "10.0.7.1/24"), "interface ethernet1 / no ipv4 secondary-network 10.0.7.1 255.255.255.0"},
+		"remove its own, others stay":   {ip("remove_ip", "ethernet1", "10.0.1.1/24"), "interface ethernet1 / ipv4 address 10.0.7.1 255.255.255.0 / ipv4 secondary-network 10.0.8.1 255.255.255.0 / ipv4 host-static 10.0.1.9 0200.0000.0109 / router isis4 1 enable"},
+		"remove its only one":           {ip("remove_ip", "ethernet1", "2001:db8:0:1:1:1:1:1/64"), "interface ethernet1 / no ipv6 address 2001:db8::1:1:1:1:1 ffff:ffff:ffff:ffff:: / router isis4 1 enable"},
+		"remove one it has not":         {ip("remove_ip", "ethernet1", "10.0.5.1/24"), ""},
+		"remove on no interface":        {ip("remove_ip", "ethernet9", "10.0.5.1/24"), ""},
+		"replace all of them":           {ip("replace_ip", "ethernet1", "10.0.8.1/24"), "interface ethernet1 / ipv4 address 10.0.8.1 255.255.255.0 / ipv4 host-static 10.0.1.9 0200.0000.0109 / no ipv6 address 2001:db8::1:1:1:1:1 ffff:ffff:ffff:ffff:: / router isis4 1 enable"},
+		"replace by what it has alone":  {ip("replace_ip", "ethernet2.10", "10.0.10.1/24"), ""},
 		"a loopback with one more":      {ip("add_loopback", "dum0", "3.3.3.4/32"), "interface loopback1 / vrf forwarding v1 / ipv4 secondary-network 3.3.3.4 255.255.255.255"},
 		"a new loopback":                {ip("add_loopback", "dum1", "4.4.4.4/32"), "interface loopback2 / vrf forwarding v1 / ipv4 address 4.4.4.4 255.255.255.255"},
-		"a new subinterface":            {types.ActionEntry{Type: "add_vlan_subinterface", Iface: "eth1", VLAN: 20, CIDR: "10.0.20.1/24"}, "interface ethernet1.20 / vrf forwarding v1 / ipv4 address 10.0.20.1 255.255.255.0"},
+		"a new subinterface":            {types.ActionEntry{Type: "add_vlan_subinterface", Iface: "ethernet1", VLAN: 20, CIDR: "10.0.20.1/24"}, "interface ethernet1.20 / vrf forwarding v1 / ipv4 address 10.0.20.1 255.255.255.0"},
 		// A new MAC is taken by what is made after it: each family is made again, with what it had,
 		// and IS-IS, which holds both, after them.
-		"a MAC on a busy interface": {types.ActionEntry{Type: "set_mac", Iface: "eth1", MAC: "02:00:00:00:01:11"}, "interface ethernet1 / macaddr 02:00:00:00:01:11 / ipv4 address 10.0.1.1 255.255.255.0 / ipv4 secondary-network 10.0.7.1 255.255.255.0 / ipv4 secondary-network 10.0.8.1 255.255.255.0 / ipv4 host-static 10.0.1.9 0200.0000.0109 / ipv6 address 2001:db8::1:1:1:1:1 ffff:ffff:ffff:ffff:: / router isis4 1 enable / router isis4 1 other-enable"},
-		"a MAC on an empty one":     {types.ActionEntry{Type: "set_mac", Iface: "eth2", MAC: "02:00:00:00:02:22"}, "interface ethernet2 / macaddr 02:00:00:00:02:22"},
+		"a MAC on a busy interface": {types.ActionEntry{Type: "set_mac", Iface: "ethernet1", MAC: "02:00:00:00:01:11"}, "interface ethernet1 / macaddr 02:00:00:00:01:11 / ipv4 address 10.0.1.1 255.255.255.0 / ipv4 secondary-network 10.0.7.1 255.255.255.0 / ipv4 secondary-network 10.0.8.1 255.255.255.0 / ipv4 host-static 10.0.1.9 0200.0000.0109 / ipv6 address 2001:db8::1:1:1:1:1 ffff:ffff:ffff:ffff:: / router isis4 1 enable / router isis4 1 other-enable"},
+		"a MAC on an empty one":     {types.ActionEntry{Type: "set_mac", Iface: "ethernet2", MAC: "02:00:00:00:02:22"}, "interface ethernet2 / macaddr 02:00:00:00:02:22"},
 	} {
 		if got := freertrRows(t, c.action); got != c.want {
 			t.Errorf("%s:\n got  %s\n want %s", name, got, c.want)
 		}
 	}
-	if _, err := freertrFromConfig(parseFreertrConfig(freertrSample), ip("set_ip", "eth9", "10.0.9.1/24")); err == nil || !strings.Contains(err.Error(), "no interface eth9") {
+	if _, err := freertrFromConfig(parseFreertrConfig(freertrSample), ip("set_ip", "ethernet9", "10.0.9.1/24")); err == nil || !strings.Contains(err.Error(), "no interface ethernet9") {
 		t.Errorf("an address on an interface the router has not: %v", err)
 	}
 }
@@ -184,7 +201,7 @@ func TestFreeRtrRoutesAgainstTheNode(t *testing.T) {
 		"at another distance":       {route("add_static_route", "10.9.0.0/16", "10.0.1.2", "", 9), "no ipv4 route v1 10.9.0.0 255.255.0.0 10.0.1.2 id 807089473 distance 7 ; ipv4 route v1 10.9.0.0 255.255.0.0 10.0.1.2 id 807089473 distance 9"},
 		"another gateway stands":    {route("add_static_route", "10.9.0.0/16", "10.0.1.3", "", 0), "ipv4 route v1 10.9.0.0 255.255.0.0 10.0.1.3 id 169392856"},
 		"remove at its distance":    {route("remove_static_route", "10.9.0.0/16", "10.0.1.2", "", 0), "no ipv4 route v1 10.9.0.0 255.255.0.0 10.0.1.2 id 807089473 distance 7"},
-		"remove one made by hand":   {route("remove_static_route", "10.8.0.0/16", "10.0.1.2", "eth1", 0), "no ipv4 route v1 10.8.0.0 255.255.0.0 10.0.1.2 id 5 interface ethernet1"},
+		"remove one made by hand":   {route("remove_static_route", "10.8.0.0/16", "10.0.1.2", "ethernet1", 0), "no ipv4 route v1 10.8.0.0 255.255.0.0 10.0.1.2 id 5 interface ethernet1"},
 		"remove one it has not":     {route("remove_static_route", "10.8.0.0/16", "10.0.1.2", "", 0), ""},
 		"remove a v6 one":           {route("remove_static_route", "2001:db8:50::/48", "2001:db8::2", "", 0), "no ipv6 route v1 2001:db8:50:: ffff:ffff:ffff:: 2001:db8::2"},
 		"the undo of a default set": {route("remove_static_route", "0.0.0.0/0", "10.244.1.1", "eth0", 0), "no ipv4 route v1 0.0.0.0 0.0.0.0 10.244.1.1 interface ethernet0"},
@@ -264,16 +281,16 @@ func TestFreeRtrInterfacesFromItsConfig(t *testing.T) {
 		names = append(names, e["interface"])
 		byName[e["interface"]] = e
 	}
-	if want := []string{"lo", "dum0", "eth1", "eth2", "eth2.10"}; !reflect.DeepEqual(names, want) {
+	if want := []string{"lo", "dum0", "ethernet1", "ethernet2", "ethernet2.10"}; !reflect.DeepEqual(names, want) {
 		t.Fatalf("interfaces %v, want %v", names, want)
 	}
-	eth1 := byName["eth1"]
-	if eth1["state"] != "up" || eth1["mtu"] != "1400" || eth1["mac"] != "02:00:00:00:01:02" || eth1["guestInterface"] != "ethernet1" ||
-		eth1["ipv4"] != "10.0.1.1/24" || eth1["ipv6"] != "2001:db8:0:1:1:1:1:1/64" || eth1["addresses"] != "10.0.1.1/24,10.0.7.1/24,10.0.8.1/24,2001:db8:0:1:1:1:1:1/64" {
-		t.Errorf("eth1: %v", eth1)
+	ethernet1 := byName["ethernet1"]
+	if ethernet1["state"] != "up" || ethernet1["mtu"] != "1400" || ethernet1["mac"] != "02:00:00:00:01:02" || ethernet1["guestInterface"] != "ethernet1" ||
+		ethernet1["ipv4"] != "10.0.1.1/24" || ethernet1["ipv6"] != "2001:db8:0:1:1:1:1:1/64" || ethernet1["addresses"] != "10.0.1.1/24,10.0.7.1/24,10.0.8.1/24,2001:db8:0:1:1:1:1:1/64" {
+		t.Errorf("ethernet1: %v", ethernet1)
 	}
-	if byName["eth2"]["state"] != "down" || byName["eth2"]["addresses"] != "" {
-		t.Errorf("eth2: %v", byName["eth2"])
+	if byName["ethernet2"]["state"] != "down" || byName["ethernet2"]["addresses"] != "" {
+		t.Errorf("ethernet2: %v", byName["ethernet2"])
 	}
 }
 
@@ -281,10 +298,10 @@ func TestFreeRtrTables(t *testing.T) {
 	routes := freertrRouteRows("typ;prefix;metric;iface;hop;time\r\nS;0.0.0.0/0;5/0;ethernet2;10.91.12.50;00:00:00\r\nC;3.3.3.3/32;0/0;loopback1;null;00:00:00\r\n"+
 		"LOC;10.91.1.11/32;0/1;ethernet1;null;00:00:00\r\nO E2;10.5.0.0/16;110/20;ethernet2.10;10.0.10.2;00:01:00\r\n\r\n", "4")
 	want := []map[string]string{
-		{"destination": "0.0.0.0/0", "family": "4", "protocol": "static", "gateway": "10.91.12.50", "interface": "eth2", "distance": "5", "metric": "0", "status": ""},
+		{"destination": "0.0.0.0/0", "family": "4", "protocol": "static", "gateway": "10.91.12.50", "interface": "ethernet2", "distance": "5", "metric": "0", "status": ""},
 		{"destination": "3.3.3.3/32", "family": "4", "protocol": "connected", "gateway": "", "interface": "dum0", "distance": "0", "metric": "0", "status": ""},
-		{"destination": "10.91.1.11/32", "family": "4", "protocol": "local", "gateway": "", "interface": "eth1", "distance": "0", "metric": "1", "status": ""},
-		{"destination": "10.5.0.0/16", "family": "4", "protocol": "ospf", "gateway": "10.0.10.2", "interface": "eth2.10", "distance": "110", "metric": "20", "status": ""},
+		{"destination": "10.91.1.11/32", "family": "4", "protocol": "local", "gateway": "", "interface": "ethernet1", "distance": "0", "metric": "1", "status": ""},
+		{"destination": "10.5.0.0/16", "family": "4", "protocol": "ospf", "gateway": "10.0.10.2", "interface": "ethernet2.10", "distance": "110", "metric": "20", "status": ""},
 	}
 	if !reflect.DeepEqual([]map[string]string(routes), want) {
 		t.Errorf("routes:\n got  %v\n want %v", routes, want)

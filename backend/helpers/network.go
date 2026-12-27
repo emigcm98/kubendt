@@ -336,7 +336,7 @@ func ValidateInterfaceNameForDriver(name, driverName string) error {
 		return nil
 	}
 	if c.Pattern != nil && !c.Pattern.MatchString(name) {
-		return fmt.Errorf("name %q does not match pattern %s", name, c.PatternHuman)
+		return fmt.Errorf("name %q is not how the node names its interfaces, %s", name, c.PatternHuman)
 	}
 	for _, r := range c.Reserved {
 		if name == r {

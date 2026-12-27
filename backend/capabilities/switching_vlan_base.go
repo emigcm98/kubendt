@@ -72,10 +72,11 @@ func parseBridgeVLAN(text string) Rows {
 	var ports []*portVLANs
 	var cur *portVLANs
 	for _, line := range strings.Split(text, "\n") {
-		if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "port") {
+		tokens := strings.Fields(line)
+		// The header, "port vlan-id", and not a port that is named port3.
+		if len(tokens) == 0 || (tokens[0] == "port" && len(tokens) > 1 && strings.HasPrefix(tokens[1], "vlan")) {
 			continue
 		}
-		tokens := strings.Fields(line)
 		if !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") {
 			cur = &portVLANs{name: tokens[0]}
 			ports = append(ports, cur)

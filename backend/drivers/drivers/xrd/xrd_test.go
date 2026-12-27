@@ -438,3 +438,21 @@ func TestXRdManagementIsThePodsEth0(t *testing.T) {
 		t.Errorf("the default route removed: %q", got)
 	}
 }
+
+// A loopback takes a second address beside the one it has, as the catalogue
+// says of the action, and the first one as its own.
+func TestXRdLoopbackTakesAnAddressMore(t *testing.T) {
+	first := types.ActionEntry{Type: "add_loopback", Iface: "dum0", CIDR: "10.9.0.1/32"}
+	if got := fromNode(t, parseXRDConfig(""), first); got != "interface Loopback1 ; interface Loopback1 ipv4 address 10.9.0.1 255.255.255.255" {
+		t.Errorf("a first address: %q", got)
+	}
+	held := parseXRDConfig("interface Loopback1\n ipv4 address 10.9.0.1 255.255.255.255\n!\n")
+	second := types.ActionEntry{Type: "add_loopback", Iface: "dum0", CIDR: "10.9.0.2/32"}
+	if got := fromNode(t, held, second); got != "interface Loopback1 ; interface Loopback1 ipv4 address 10.9.0.2 255.255.255.255 secondary" {
+		t.Errorf("a second address: %q", got)
+	}
+	d := NewXRDRouterDriver()
+	if !d.ReadsNode(second) || d.ReadsNode(types.ActionEntry{Type: "add_loopback", Iface: "dum0"}) {
+		t.Error("a loopback reads the router for its address, and not without one")
+	}
+}

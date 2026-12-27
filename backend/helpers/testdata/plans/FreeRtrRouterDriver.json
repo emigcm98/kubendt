@@ -24,7 +24,7 @@
   "add_qdisc": {
     "executor": "tc_universal",
     "commands": [
-      ["tc","qdisc","replace","dev","eth1","root","handle","7008:","netem","delay","50ms","5ms","loss","1%","rate","10mbit","limit","135"]
+      ["tc","qdisc","replace","dev","ethernet1","root","handle","7008:","netem","delay","50ms","5ms","loss","1%","rate","10mbit","limit","135"]
     ]
   },
   "add_static_neighbor": {
@@ -36,7 +36,7 @@
   "add_static_route": {
     "executor": "freertr_config",
     "commands": [
-      ["ipv4 route v1 10.1.0.0 255.255.0.0 10.0.0.254 id 103881913 interface ethernet1"]
+      ["ipv4 route v1 10.1.0.0 255.255.0.0 10.0.0.254 id 152459659 interface ethernet1"]
     ]
   },
   "add_vlan_subinterface": {
@@ -92,8 +92,8 @@
   "del_qdisc": {
     "executor": "tc_universal",
     "commands": [
-      ["tc","qdisc","replace","dev","eth1","root","noqueue"],
-      ["tc","qdisc","del","dev","eth1","root"]
+      ["tc","qdisc","replace","dev","ethernet1","root","noqueue"],
+      ["tc","qdisc","del","dev","ethernet1","root"]
     ]
   },
   "delete_flow": { "unsupported": true },
@@ -680,7 +680,7 @@
   "remove_static_route": {
     "executor": "freertr_config",
     "commands": [
-      ["no ipv4 route v1 10.1.0.0 255.255.0.0 10.0.0.254 id 103881913 interface ethernet1"]
+      ["no ipv4 route v1 10.1.0.0 255.255.0.0 10.0.0.254 id 152459659 interface ethernet1"]
     ]
   },
   "remove_vlan_subinterface": {

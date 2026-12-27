@@ -34,6 +34,12 @@ jobs:
             backend/go.sum
             .github/workflows/ci.yml
 
+      # Go drops what it has not used in five days, and the restored cache is
+      # as old as its key: untouched, the first command trims what the later
+      # ones need and the tests build every package again.
+      - name: Keep the restored build cache
+        run: find "$(go env GOCACHE)" -type f -exec touch {} + 2>/dev/null || true
+
       - name: Check gofmt
         run: |
           unformatted=$(gofmt -l .)

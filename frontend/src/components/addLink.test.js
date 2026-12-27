@@ -33,15 +33,28 @@ test('a node whose driver names its interfaces its own way is proposed and check
   expect(nextInterface(new Set(['eth0', 'Gi0-0-0-0', 'Gi0-0-0-1']), xrd)).toBe('Gi0-0-0-2');
   expect(ifaceProblem('Gi0-0-0-7', new Set(), xrd)).toBe('');
   expect(ifaceProblem('eth1', new Set(), xrd)).toMatch(/Gi0-0-0-N/);
+  // A name typed the router's own way is told the driver's form.
+  expect(ifaceProblem('Gi0/0/0/3', new Set(), xrd)).toMatch(/Gi0-0-0-N/);
   // A driver that only narrows ethN keeps the platform's proposal.
+  const vyos = { pattern: '^eth\\d+$', patternHuman: 'ethN', reserved: ['eth0'] };
+  expect(nextInterface(new Set(['eth1']), vyos)).toBe('eth2');
+  expect(ifaceProblem('eth0.5', new Set(), vyos)).toMatch(/ethN/);
+});
+
+test('a node with a last interface is proposed none past it', () => {
   const exos = {
-    pattern: '^eth([1-9]|1[0-2])$',
-    patternHuman: 'eth1 to eth12',
-    reserved: ['eth0'],
+    pattern: '^port([1-9]|1[0-2])$',
+    patternHuman: 'port1 to port12',
+    template: 'port%d',
+    first: 1,
   };
-  expect(nextInterface(new Set(['eth1']), exos)).toBe('eth2');
-  expect(ifaceProblem('eth13', new Set(), exos)).toMatch(/eth1 to eth12/);
-  expect(ifaceProblem('eth3', new Set(), exos)).toBe('');
+  expect(nextInterface(new Set(['port1']), exos)).toBe('port2');
+  expect(ifaceProblem('port13', new Set(), exos)).toMatch(/port1 to port12/);
+  expect(ifaceProblem('port3', new Set(), exos)).toBe('');
+  const full = new Set(Array.from({ length: 12 }, (_, i) => `port${i + 1}`));
+  expect(nextInterface(full, exos)).toBe('');
+  expect(ifaceProblem('', full, exos)).toMatch(/in use/);
+  expect(ifaceProblem('', new Set(), exos)).toMatch(/Name its interface/);
 });
 
 test('each end is checked as the backend would', () => {

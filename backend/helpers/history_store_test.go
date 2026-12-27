@@ -546,8 +546,12 @@ func TestHistoryKeepsAnISISInterfaceInPlace(t *testing.T) {
 	}
 	h.Save("frr", types.ActionEntry{Type: "isis_set_overload_bit"})
 	h.Save("frr", types.ActionEntry{Type: "isis_set_area_authentication", AuthType: "md5", AuthKey: "k"})
+	// What the process tells of its links goes with it, a link's second
+	// metric stays on the router.
+	h.Save("frr", types.ActionEntry{Type: "isis_set_traffic_engineering", RouterID: "10.255.0.1"})
+	h.Save("frr", types.ActionEntry{Type: "te_set_link_metric", Iface: "eth2", Cost: 50})
 	h.Save("frr", types.ActionEntry{Type: "isis_remove_router"})
-	if got := list(); len(got) != 0 {
+	if got := list(); !reflect.DeepEqual(got, []string{"te_set_link_metric eth2"}) {
 		t.Errorf("stopping IS-IS takes everything under it, left %q", got)
 	}
 }

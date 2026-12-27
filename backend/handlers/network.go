@@ -1051,7 +1051,7 @@ func DeployNetwork(c *gin.Context) {
 	}
 
 	// 4b. Validate interface names per link against the driver constraints of
-	// each endpoint (Linux kernel rules apply for all; VyOS adds ^eth\d+$ etc.).
+	// each endpoint (Linux kernel rules apply for all; a driver adds its own, ethN on VyOS, Gi0-0-0-N on XRd).
 	if err := helpers.ValidateLinkInterfaceNamesForDrivers(request.Links, request.Nodes); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return

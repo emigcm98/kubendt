@@ -76,7 +76,7 @@ func interfaceNaming(c *drivers_meta.InterfaceNameConstraints) *InterfaceNameCon
 		pattern = c.Pattern.String()
 	}
 	return &InterfaceNameConstraintsInfo{
-		Pattern: pattern, PatternHuman: c.PatternHuman, Reserved: append([]string(nil), c.Reserved...),
+		Pattern: pattern, PatternHuman: c.PatternHuman, Reserved: append([]string{}, c.Reserved...),
 		Template: c.Template, First: c.First,
 	}
 }

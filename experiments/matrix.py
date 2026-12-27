@@ -69,6 +69,10 @@ class Lab:
     def k(self, kind):
         return KINDS[kind]["id"]
 
+    def port(self, kind, n):
+        """The node under test's name for its nth link end: an EXOS switch names them after its ports."""
+        return f"port{n}" if kind == "exos" else f"eth{n}"
+
     def pod(self, kind, who=""):
         return f"{self.k(kind)}{who}-0"
 
@@ -92,7 +96,7 @@ class Lab:
         return f"08:00:00:{self.net(kind):02x}:00:{1 + 'abc'.index(who):02x}"
 
     def link(self, kind, who):
-        iface = f"eth{1 + 'abc'.index(who)}"
+        iface = self.port(kind, 1 + 'abc'.index(who))
         peer_ip = self.node_ip(kind, who)
         link = {"node": self.pod(kind, who), "localIntf": "eth1", "peerNode": self.pod(kind), "peerIntf": iface,
                 "localIp": f"{self.host_ip(kind, who)}/24", "peerIp": f"{peer_ip}/24" if peer_ip else ""}
@@ -101,7 +105,7 @@ class Lab:
         return link
 
     def ifaces(self, kind):
-        return ["eth1", "eth2"] + (["eth3"] if kind in self.linked else [])
+        return [self.port(kind, 1), self.port(kind, 2)] + ([self.port(kind, 3)] if kind in self.linked else [])
 
     # -- the lab ---------------------------------------------------------------
     def topology(self):
@@ -132,7 +136,7 @@ class Lab:
         """What the node under test carries from the start, so there is something to lose."""
         role, n = KINDS[kind]["role"], self.net(kind)
         if role == "l2":
-            return [{"type": "setup_bridge", "bridge": "br0", "ifaces": ["eth1", "eth2"]}]
+            return [{"type": "setup_bridge", "bridge": "br0", "ifaces": [self.port(kind, 1), self.port(kind, 2)]}]
         if role == "p4":
             return [{"type": "setup_bridge", "bridge": "sw", "ifaces": ["eth1", "eth2"]}, {"type": "load_program", "file": "basic.json"},
                     {"type": "table_set_default", "table": "MyIngress.ipv4_lpm", "action": "MyIngress.drop"}, self.p4_entry(kind, "a"), self.p4_entry(kind, "b")]
@@ -144,7 +148,7 @@ class Lab:
         """What makes the link to the third host carry traffic: on a switch the port has to be put in."""
         role = KINDS[kind]["role"]
         if role == "l2":
-            return [{"type": "add_interface_to_bridge", "bridge": "br0", "iface": "eth3"}]
+            return [{"type": "add_interface_to_bridge", "bridge": "br0", "iface": self.port(kind, 3)}]
         if role == "p4":
             return [{"type": "add_interface_to_bridge", "bridge": "sw", "iface": "eth3"}, self.p4_entry(kind, "c")]
         if kind in ("frr", "vyos"):
@@ -242,7 +246,7 @@ class Lab:
             mine = rows.get(self.pod(kind), {})
             indexes = self.indexes.get(self.pod(kind), (None, {}))[1]
             for who, transport in want.items():
-                iface = f"eth{1 + 'abc'.index(who)}"
+                iface = self.port(kind, 1 + 'abc'.index(who))
                 row = mine.get(iface)
                 if not row:
                     bad.append(f"no status row for {iface}")
@@ -267,7 +271,7 @@ class Lab:
         for who in ("", "a", "b", "c"):
             pod = self.pod(kind, who)
             uid = (pods.get(pod) or {}).get("metadata", {}).get("uid")
-            out = self.sh(pod, "for i in /sys/class/net/eth[1-9]*; do [ -e $i/ifindex ] && echo ${i##*/}=$(cat $i/ifindex); done")[1]
+            out = self.sh(pod, "for i in /sys/class/net/eth[1-9]* /sys/class/net/port[1-9]*; do [ -e $i/ifindex ] && echo ${i##*/}=$(cat $i/ifindex); done")[1]
             now = dict(l.split("=") for l in out.split() if "=" in l and "-" not in l)
             was_uid, was = self.indexes.get(pod, (None, {}))
             if uid == was_uid:
@@ -278,7 +282,7 @@ class Lab:
     def derived(self, kind, iface):
         """The interfaces a node makes of its own for one of its links."""
         if kind == "vyos" or kind == "exos":
-            return {f"tap{iface[3:]}"}
+            return {"tap" + re.sub(r"\D", "", iface)}
         if kind == "p4":
             return {f"{iface}-tc", f"{iface}-p4"}
         return set()
@@ -351,7 +355,7 @@ class Lab:
         for kind in self.kinds:
             for who in ("", "a", "b", "c"):
                 pod = self.pod(kind, who)
-                declared = {"eth1", "eth2"} if who == "" else ({"eth1"} if who in "ab" else set())
+                declared = {self.port(kind, 1), self.port(kind, 2)} if who == "" else ({"eth1"} if who in "ab" else set())
                 derived = set().union(*[self.derived(kind, i) for i in declared]) if who == "" else set()
                 self.extras[pod] = self.interfaces(pod) - declared - derived
         targets = []
@@ -364,7 +368,8 @@ class Lab:
         # A bridge and a switch make interfaces of their own when configured.
         for kind in self.kinds:
             pod = self.pod(kind)
-            self.extras[pod] = self.interfaces(pod) - {"eth1", "eth2"} - set().union(*[self.derived(kind, i) for i in ("eth1", "eth2")])
+            own = {self.port(kind, 1), self.port(kind, 2)}
+            self.extras[pod] = self.interfaces(pod) - own - set().union(*[self.derived(kind, i) for i in own])
         self.verify("deploy")
 
     def uid(self, kind):
@@ -424,13 +429,14 @@ class Lab:
     def shaping(self):
         """A delay on a running link, seen in the round trip, and gone again: on the host's end of
         each link, then on the node's own, where the del runs in a pod of every kind."""
-        for what, end in (("shaping", lambda kind: self.pod(kind, "a")), ("shaping the node's end", lambda kind: self.pod(kind))):
+        for what, end, iface in (("shaping", lambda kind: self.pod(kind, "a"), lambda kind: "eth1"),
+                                 ("shaping the node's end", lambda kind: self.pod(kind), lambda kind: self.port(kind, 1))):
             def trip(kind):
                 dst = self.node_ip(kind, "a") if KINDS[kind]["role"] == "end" else self.host_ip(kind, "b")
                 out = self.sh(self.pod(kind, "a"), f"ping -c 3 -W 2 {dst} | tail -1", 20)[1]
                 found = re.search(r"= *[\d.]+/([\d.]+)/", out)
                 return float(found.group(1)) if found else 0
-            targets = [{"pod": end(kind), "actions": [{"type": "add_qdisc", "iface": "eth1", "tcparams": {"delay": "40ms"}}]} for kind in self.kinds]
+            targets = [{"pod": end(kind), "actions": [{"type": "add_qdisc", "iface": iface(kind), "tcparams": {"delay": "40ms"}}]} for kind in self.kinds]
             ok, detail = self.configure(targets, what)
             for kind in self.kinds:
                 def slow():
@@ -439,7 +445,7 @@ class Lab:
                 good, det, _ = C.retry(slow, 30, every=3)
                 if not ok or not good:
                     self.fail("shaping", kind, f"{what}: {detail if not ok else ''} the delay does not show: {det}")
-            ok, detail = self.configure([{"pod": end(kind), "actions": [{"type": "del_qdisc", "iface": "eth1"}]} for kind in self.kinds], "un" + what)
+            ok, detail = self.configure([{"pod": end(kind), "actions": [{"type": "del_qdisc", "iface": iface(kind)}]} for kind in self.kinds], "un" + what)
             if not ok:
                 self.fail("shaping", "lab", detail)
             for kind in self.kinds:
@@ -454,7 +460,7 @@ class Lab:
     def attributes(self):
         """A running link given another MTU and one of its ends a second address, then both put back:
         the interfaces stay the ones they were."""
-        ends = {kind: [(self.pod(kind, "b"), "eth1"), (self.pod(kind), "eth2")] for kind in self.kinds}
+        ends = {kind: [(self.pod(kind, "b"), "eth1"), (self.pod(kind), self.port(kind, 2))] for kind in self.kinds}
         extra = {kind: f"10.{self.net(kind)}.9.10/24" for kind in self.kinds}
 
         def mtus(kind):
@@ -479,9 +485,9 @@ class Lab:
             ok, detail, _ = C.retry(applied, 20, every=2)
             if not ok:
                 self.fail("attributes", kind, detail)
-            row = rows.get(self.pod(kind), {}).get("eth2") or {}
+            row = rows.get(self.pod(kind), {}).get(self.port(kind, 2)) or {}
             if self.fork and row.get("mtu") not in (None, 1300):
-                self.fail("attributes", kind, f"the daemon says eth2 has MTU {row.get('mtu')}")
+                self.fail("attributes", kind, f"the daemon says {self.port(kind, 2)} has MTU {row.get('mtu')}")
         self.verify("attributes")
         send("attributes back", 0, "remove_ip")
         for kind in self.kinds:
@@ -615,7 +621,7 @@ class Lab:
         again at once, and what the node carried on it has to come back too."""
         before = {kind: self.uid(kind) for kind in self.kinds}
         for kind in self.kinds:
-            self.sh(self.pod(kind), "ip link del eth1")
+            self.sh(self.pod(kind), f"ip link del {self.port(kind, 1)}")
         # The backend has each node recreated and puts its configuration back.
         for kind in self.kinds:
             def back():

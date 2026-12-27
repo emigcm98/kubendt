@@ -50,7 +50,7 @@ const LinksTab = ({
               >
                 <div className="interface-name">
                   {intf.interface}
-                  {intf.guestInterface && (
+                  {intf.guestInterface && intf.guestInterface !== intf.interface && (
                     <span className="interface-guest-name"> → {intf.guestInterface}</span>
                   )}
                   {qdiscByIface[intf.interface]?.shaped && (

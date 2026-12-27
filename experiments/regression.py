@@ -1520,7 +1520,7 @@ def ex13():
         configure(ex, f"{d}/network_conf_ldp.json", label="configure (the path by hand out, LDP on the five)")
         ok, det, w = retry(inspect_row(ex.ns, "pe1-0", "ldp_neighbors", neighbor="10.255.0.2", interface="eth2", state="operational"), 120); ex.check("pe1 LDP session up with p1", ok, det, w)
         ok, det, w = retry(inspect_row(ex.ns, "p1-0", "ldp_neighbors", neighbor="10.0.0.6", interface="eth2", state="operational"), 120); ex.check("p1 LDP session up with the freeRtr, known by its link's address", ok, det, w)
-        ok, det, w = retry(inspect_row(ex.ns, "p2-0", "ldp_neighbors", neighbor="10.255.0.4", interface="eth2", state="operational"), 120); ex.check("the freeRtr LDP session up with pe2", ok, det, w)
+        ok, det, w = retry(inspect_row(ex.ns, "p2-0", "ldp_neighbors", neighbor="10.255.0.4", interface="ethernet2", state="operational"), 120); ex.check("the freeRtr LDP session up with pe2", ok, det, w)
         ok, det, w = retry(inspect_row(ex.ns, "pe1-0", "ldp_bindings", prefix="10.255.0.4/32", neighbor="10.255.0.2", in_use="yes"), 90); ex.check("pe1 learned a label for pe2's loopback from p1, in use", ok, det, w)
         ok, det, w = retry(ping(ex.ns, "site-a-0", B), 90); ex.check("site-a ping site-b over LDP's labels", ok, det, w)
         ok, det, w = retry(contains(ex.ns, "pe1-0", f"ip route get {B}", "encap mpls"), 30); ex.check("pe1 sends it with a label, BGP's route resolved over the labelled way to pe2", ok, det, w)
