@@ -34,6 +34,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A port named `port<N>` on a Linux switch was left out of its VLAN read.
 - An FRR router took labelled packets only on links named `ethN`.
 - TCP through an EXOS switch ran at a few Mbit/s for about half the address pairs.
+- A modify that added nodes and no links did not check them: a missing mount file, a bad env name or no image passed.
+- A link to a replica made by the same modify's scale-up lost its shaping, MTU, kind and extra addresses, and a scale-down left a removed replica's on the pod that stayed.
+- A deploy took a link to a node the topology does not have. It answers 400 now.
 
 ## [1.21.0] - 2026-12-23
 

@@ -493,6 +493,40 @@ func ValidateLinkName(name string, linkIndex int) error {
 	return nil
 }
 
+// ValidateLinkEnds refuses a deploy's link whose end names no node of the
+// topology: its Topology would wait for a pod that never comes. A node's
+// bare name stands for its first pod, as the deploy resolves it.
+func ValidateLinkEnds(links []types.LinkSpec, nodes []types.NodeSpec) error {
+	replicas := make(map[string]int, len(nodes))
+	for _, n := range nodes {
+		// Replicas are normalized after this runs: unset is one.
+		replicas[n.Name] = min(max(n.Replicas, 1), types.MaxReplicas)
+	}
+	for i, link := range links {
+		for _, end := range []struct{ field, name string }{{"node", link.Node}, {"peerNode", link.PeerNode}} {
+			name := strings.TrimSpace(end.name)
+			if name == "" {
+				return fmt.Errorf("link[%d]: 'node' and 'peerNode' are required", i)
+			}
+			if name == externalNodeName {
+				continue
+			}
+			if _, isNode := replicas[name]; isNode {
+				continue
+			}
+			base, idx, indexed := SplitIndexedPodName(name)
+			count, known := replicas[base]
+			if !indexed || !known {
+				return fmt.Errorf("link[%d].%s: node '%s' does not exist", i, end.field, name)
+			}
+			if idx < 0 || idx >= count {
+				return fmt.Errorf("link[%d].%s: pod '%s' is out of replicas range (%d)", i, end.field, name, count)
+			}
+		}
+	}
+	return nil
+}
+
 func ValidateLinksForModify(links []types.LinkSpec, allNodes []types.NodeSpec) error {
 	replicasByNode := make(map[string]int, len(allNodes))
 	for _, n := range allNodes {

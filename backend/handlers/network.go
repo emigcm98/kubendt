@@ -138,6 +138,19 @@ func ModifyNetwork(c *gin.Context) {
 	// here is a single StatefulSet List (cheap) and gets re-read after we hold
 	// the lock so race conditions don't matter.
 	var driverWarnings []types.Warning
+	// A node is checked whether it comes with links or alone.
+	if len(request.Add.Nodes) > 0 {
+		dw, derr := helpers.ResolveDriversForNodes(request.Add.Nodes)
+		if derr != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": derr.Error()})
+			return
+		}
+		driverWarnings = dw
+		if err := helpers.ValidateNodeInputs(namespace, request.Add.Nodes); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+	}
 	if hasAdd && len(request.Add.Links) > 0 {
 		preValStart := time.Now()
 		preExistingNodes, err := helpers.GetExistingNodes(namespace)
@@ -145,18 +158,6 @@ func ModifyNetwork(c *gin.Context) {
 			applog.Errorf("pre-validation: could not list existing nodes: %v", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not read existing nodes"})
 			return
-		}
-		if len(request.Add.Nodes) > 0 {
-			dw, derr := helpers.ResolveDriversForNodes(request.Add.Nodes)
-			if derr != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": derr.Error()})
-				return
-			}
-			driverWarnings = dw
-			if err := helpers.ValidateNodeInputs(namespace, request.Add.Nodes); err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-				return
-			}
 		}
 		if err := helpers.ValidateLinkIPs(request.Add.Links); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -352,6 +353,9 @@ func ModifyNetwork(c *gin.Context) {
 	// Phase 2b, Scale-up. Pre-prepare add-link UIDs so the Topology CRDs
 	// written here and the peer-side upsert in ApplyAdd share the same UID
 	// before Meshnet CNI ADD fires.
+	// preparedAddLinks stays every link the request adds. request.Add.Links
+	// loses below the ones the scale-up writes, which the add phase must not
+	// see again.
 	preparedAddLinks := request.Add.Links
 	if len(scaleUps) > 0 {
 		// Effective topology view = existing nodes (with scaled replicas) + add.nodes.
@@ -728,12 +732,12 @@ func ModifyNetwork(c *gin.Context) {
 	var declaredAdd []string
 	heal := !forkPath
 	if forkPath {
-		unsettled := helpers.AwaitForkLinks(namespace, helpers.ForkSettleSet(request.Add.Links, finalNodes,
+		unsettled := helpers.AwaitForkLinks(namespace, helpers.ForkSettleSet(preparedAddLinks, finalNodes,
 			[]map[string]struct{}{newPodsToWait, peersToRestartAlways, peersToRestartIfQemu},
 			[]map[string]struct{}{restartSet, podSet(scaledDownPods)}), false)
 		if len(unsettled) > 0 {
 			heal = helpers.NeedsHeal(unsettled)
-			warnings = append(warnings, types.Warning{Kind: "meshnet_links_unsettled", Detail: helpers.UnsettledDetail(unsettled, heal && hasAdd && len(request.Add.Links) > 0)})
+			warnings = append(warnings, types.Warning{Kind: "meshnet_links_unsettled", Detail: helpers.UnsettledDetail(unsettled, heal && len(preparedAddLinks) > 0)})
 		}
 		// The daemon has made the new interfaces. A running node with something
 		// to do for one, a guest VM a NIC, does it now, before anything is
@@ -749,22 +753,22 @@ func ModifyNetwork(c *gin.Context) {
 			warnings = append(warnings, helpers.AttachAddedInterfaces(namespace, addedEnds, started)...)
 		}
 	}
-	if hasAdd && len(request.Add.Links) > 0 {
+	if len(preparedAddLinks) > 0 {
 		currentNodes, nodesErr := helpers.GetExistingNodes(namespace)
 		if nodesErr != nil {
 			applog.Warnf("Modify heal: could not get current nodes: %v", nodesErr)
 		} else {
 			if heal {
-				applog.Infof("Modify: verifying %d new link(s)...", len(request.Add.Links))
+				applog.Infof("Modify: verifying %d new link(s)...", len(preparedAddLinks))
 				var healErr error
-				if healReads, healErr = helpers.HealMissingInterfaces(namespace, currentNodes, request.Add.Links, 2, forkPath); healErr != nil {
+				if healReads, healErr = helpers.HealMissingInterfaces(namespace, currentNodes, preparedAddLinks, 2, forkPath); healErr != nil {
 					// The change is in, but not every new link has its two
 					// ends: said, not only logged.
 					applog.Warnf("Modify heal: %v", healErr)
 					warnings = append(warnings, linksNotWired)
 				}
 			}
-			if err := helpers.SaveLinkAttributes(namespace, request.Add.Links, currentNodes); err != nil {
+			if err := helpers.SaveLinkAttributes(namespace, preparedAddLinks, currentNodes); err != nil {
 				applog.Warnf("Could not save link attributes in namespace '%s': %v", namespace, err)
 			}
 			// The new ends declare their MTU and their kind's speed first, so
@@ -775,7 +779,7 @@ func ModifyNetwork(c *gin.Context) {
 					applog.Warnf("Modify: %v", err)
 				}
 			}
-			warnings = append(warnings, helpers.ApplyLinkAttributes(namespace, request.Add.Links, currentNodes, helpers.DeclaredEndsOnPath(namespace, forkPath))...)
+			warnings = append(warnings, helpers.ApplyLinkAttributes(namespace, preparedAddLinks, currentNodes, helpers.DeclaredEndsOnPath(namespace, forkPath))...)
 		}
 	}
 
@@ -793,13 +797,13 @@ func ModifyNetwork(c *gin.Context) {
 	}
 	warnings = append(warnings, mtuPass.Warnings...)
 	// What the pass and the move declared is waited for in the daemon's status.
-	addsKinds := len(helpers.LinksWithKinds(request.Add.Links)) > 0
+	addsKinds := len(helpers.LinksWithKinds(preparedAddLinks)) > 0
 	if !addsKinds {
 		declaredAdd = nil
 	}
 	warnings = append(warnings, helpers.ShapingWarnings(awaitShaping(namespace, meshnet, movedShaping, mtuPass.Written, declaredAdd))...)
 	if meshnet.LinkKinds && addsKinds {
-		warnings = append(warnings, helpers.ShapingAboveLinks(namespace, helpers.LinkEnds(request.Add.Links, finalNodes))...)
+		warnings = append(warnings, helpers.ShapingAboveLinks(namespace, helpers.LinkEnds(preparedAddLinks, finalNodes))...)
 	}
 	mtuDur := time.Since(mtuAt)
 
@@ -869,7 +873,7 @@ func ModifyNetwork(c *gin.Context) {
 		"scaled_up_pods":   scaledUpPods,
 		"scaled_down_pods": scaledDownPods,
 		"add_nodes_count":  len(request.Add.Nodes),
-		"add_links_count":  len(request.Add.Links),
+		"add_links_count":  len(preparedAddLinks),
 		"del_nodes_count":  len(request.Delete.Nodes),
 		"del_links_count":  len(request.Delete.Links),
 		"scale_count":      len(request.Scale),
@@ -1040,6 +1044,10 @@ func DeployNetwork(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
+	}
+	if err := helpers.ValidateLinkEnds(request.Links, request.Nodes); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
 	}
 
 	// 4. Validate that all drivers specified in nodes are known and can be used

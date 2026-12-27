@@ -26,7 +26,7 @@ Each operation in the order it happens, one line a step. The sections below expl
 **Deploy** (`POST /network/deploy-network/{namespace}`) makes a lab in a namespace that has none.
 
 1. The namespace's lock is taken, a 409 while another operation holds it or when the namespace already has a topology. Without Meshnet in the cluster the answer is a 412.
-2. The whole topology is checked before anything is made: the nodes and their drivers, each link end's interface name against its driver's naming, the addresses, the link attributes and kinds, the files of the mounts, the placement, the account's quota and the links' uids.
+2. The whole topology is checked before anything is made: the nodes and their drivers, that each link end names a node of the topology and an interface its driver takes, the addresses, the link attributes and kinds, the files of the mounts, the placement, the account's quota and the links' uids.
 3. One Topology per pod, with the first address of each link end and, in an annotation, what the links declare beyond it. With KubeNDT Meshnet the MTU, the extra addresses and the speed of a link's kind are declared in the Topologies here, before any pod exists.
 4. One StatefulSet per node. The driver gives the startup command, the readiness probe, the devices and the rest of what its pod needs, and a mount is the file manager's own object.
 5. The backend waits for every pod to be Ready. If one never is, the deploy is rolled back and the answer carries the last lines of that pod's log.

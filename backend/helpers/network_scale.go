@@ -198,6 +198,12 @@ func ApplyScaleDowns(namespace string, plans []ScalePlan) (touchedPeers []string
 			orphanSet[pod] = struct{}{}
 		}
 
+		// 5) The pods that stay forget what their links to them declared, or
+		// the next link on that interface would take it.
+		if err := DeleteLinkAttributesForPods(namespace, toRemove); err != nil {
+			applog.Warnf("Could not drop the link attributes of scaled-down pods in %s: %v", namespace, err)
+		}
+
 		applog.Infof("Scaled '%s' from %d to %d (removed %d pods)", plan.Node.Name, plan.CurrentReplicas, plan.NewReplicas, plan.CurrentReplicas-plan.NewReplicas)
 	}
 

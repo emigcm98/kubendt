@@ -4,13 +4,15 @@
 Each example is deployed into the namespace its README uses, configured, checked
 (pings, OSPF adjacencies, DNS, HTTP, 5G registration, mounts), restarted through the
 API to exercise replay, and torn down. Results go to results/regression/<stamp>/
-with one row per check. The last block, `users`, signs in as two accounts it creates
+with one row per check. The `checks` block deploys and modifies a lab of two hosts
+of its own. The last block, `users`, signs in as two accounts it creates
 (the password policy, a quota, sharing by level) and needs the admin's password, not
 a token. It is the gate before tagging a release and it needs a cluster, so it is not
 part of CI.
 
-  python3 regression.py            # all of them, then the accounts
+  python3 regression.py            # all of them, then the checks and the accounts
   python3 regression.py 2 3        # a subset
+  python3 regression.py checks     # what a deploy and a modify refuse and what a scale keeps, on a lab of two hosts
   python3 regression.py users      # accounts, levels and quotas on a lab of two hosts
   KEEP=5 ...                       # leave example 5 deployed
   SKIP_RAW=1 ...                   # skip the raw kubectl delete of example 3 (a backend with KUBENDT_RECOVERY=off)
@@ -1632,6 +1634,67 @@ def ex14():
             ok, det, w = retry(line("pa-0", "pd-0", D, 8084), 60); ex.check("and a line over TCP still", ok, det, w)
     teardown(ex); return ex
 
+# ---------- what a deploy and a modify check ----------
+def checks():
+    """What a deploy and a modify refuse and what a scale keeps of a link, on a
+    lab of two hosts."""
+    ns = "checks-lab"; ex = Example("checks", ns)
+    setup(ex)
+    host = lambda name, **more: {"name": name, "image": "alpine:3.24.2", "type": "host", **more}
+    link = lambda node, intf, peer, peer_intf, net, **more: {"node": node, "localIntf": intf, "peerNode": peer, "peerIntf": peer_intf,
+                                                             "localIp": f"10.9.{net}.1/24", "peerIp": f"10.9.{net}.2/24", **more}
+    deploy_ = lambda body: api("POST", f"/network/deploy-network/{ns}", body=body)
+    modify_ = lambda body: api("POST", f"/network/modify-network/{ns}", body=body)
+    says = lambda r, word: isinstance(r, dict) and word in str(r.get("error"))
+    # The interfaces of a pod whose links declare something, as its Topology keeps them.
+    attrs = lambda pod: sorted(json.loads(C.kubectl(["-n", ns, "get", "topology", pod, "-o", "jsonpath={.metadata.annotations.kubendt/link-attrs}"], 30)[1] or "{}"))
+
+    def end(pod, intf, peer_ip, mtu, second, delayed):
+        """The MTU, the addresses and the delay a link end carries."""
+        def f():
+            rc, out = kexec(ns, pod, f"cat /sys/class/net/{intf}/mtu; ip -o -4 addr show dev {intf}; ping -c 3 -W 2 {peer_ip} | tail -1")
+            avg = float(m.group(1)) if (m := re.search(r"= [\d.]+/([\d.]+)/", out)) else -1
+            return out.split()[:1] == [str(mtu)] and (not second or second in out) and avg >= 0 and (avg >= 25) == delayed, out[-300:]
+        return f
+
+    st, r = deploy_({"nodes": [host("h1")], "links": [link("h1", "eth1", "ghost", "eth1", 1)]})
+    ex.check("a deploy with a link to a node it does not have is refused", st == 400 and says(r, "does not exist"), r)
+    st, r = deploy_({"nodes": [host("h1"), host("h2")], "links": [link("h1", "eth1", "h2-1", "eth1", 1)]})
+    ex.check("and one with a link to a replica its node does not have", st == 400 and says(r, "out of replicas range"), r)
+    st, r = deploy_({"nodes": [host("h1"), host("h2")], "links": [link("h1", "eth1", "h2", "eth1", 1)]})
+    ex.check("deploy", st == 200, r if st != 200 else "")
+    if st != 200:
+        teardown(ex); return ex
+
+    # A node added with no link is checked as one that comes with links.
+    for what, node, word in (("a mount whose file is missing", host("h3", mounts=[{"file": "nope.txt", "mountTo": "/etc/nope.txt"}]), "does not exist"),
+                             ("an env name that is none", host("h3", env={"1BAD-NAME": "x"}), "invalid environment variable name"),
+                             ("no image", {"name": "h3", "type": "host"}, "image is required")):
+        st, r = modify_({"add": {"nodes": [node]}})
+        ex.check(f"a node added alone with {what} is refused", st == 400 and says(r, word), r)
+    rc, out, _ = C.kubectl(["-n", ns, "get", "statefulsets,topologies", "-o", "name"], 30)
+    ex.check("and nothing of it was made", "h3" not in out, out)
+
+    # A link to a replica the same modify makes keeps what it declares.
+    declared = {"mtu": 1400, "delay": "30ms"}
+    up = link("h1", "eth2", "h2-1", "eth1", 2, **declared); up["localIp"] = ["10.9.2.1/24", "10.9.3.1/24"]
+    st, r = modify_({"scale": [{"name": "h2", "replicas": 2}], "add": {"links": [up]}})
+    ex.check("a scale-up with a link to the new replica", st == 200 and r.get("add_links_count") == 1, r)
+    if st == 200:
+        if r.get("warnings"): ex.note(f"scale-up warnings: {r['warnings']}")
+        ok, det, w = retry(end("h1-0", "eth2", "10.9.2.2", 1400, "10.9.3.1/24", True), 60); ex.check("the link has its MTU, its second address and its delay", ok, det, w)
+        ok, det, w = retry(contains(ns, "h2-1", "cat /sys/class/net/eth1/mtu", "1400"), 30); ex.check("on the new replica's end too", ok, det, w)
+        ex.check("h1-0 holds the link's attributes", attrs("h1-0") == ["eth2"], attrs("h1-0"))
+        # And a scale-down takes them from the pod that stays.
+        st, r = modify_({"scale": [{"name": "h2", "replicas": 1}]})
+        ex.check("the scale-down", st == 200, r if st != 200 else "")
+        ex.check("h1-0 keeps no attributes of the link that went", attrs("h1-0") == [], attrs("h1-0"))
+        st, r = modify_({"add": {"links": [link("h2-0", "eth2", "h1", "eth2", 4)]}})
+        ex.check("a plain link on the interface that was freed", st == 200, r if st != 200 else "")
+        ok, det, w = retry(end("h1-0", "eth2", "10.9.4.1", 1450, "", False), 60); ex.check("which carries nothing of the old one", ok and "10.9.3.1" not in str(det), det, w)
+    teardown(ex); return ex
+
+
 # ---------- accounts ----------
 def users():
     """Two accounts on one lab: the forced first change, the password policy, a
@@ -1760,7 +1823,7 @@ def users():
     ex.timing("total_s", round(time.time() - ex.t0, 1)); return ex
 
 
-ALL = {"1": ex1, "2": ex2, "3": ex3, "4": ex4, "5": ex5, "6": ex6, "7": ex7, "8": ex8, "9": ex9, "10": ex10, "11": ex11, "12": ex12, "13": ex13, "14": ex14, "users": users}
+ALL = {"1": ex1, "2": ex2, "3": ex3, "4": ex4, "5": ex5, "6": ex6, "7": ex7, "8": ex8, "9": ex9, "10": ex10, "11": ex11, "12": ex12, "13": ex13, "14": ex14, "checks": checks, "users": users}
 
 
 def main():
