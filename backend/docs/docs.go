@@ -6001,7 +6001,7 @@ const docTemplate = `{
                 },
                 "patternHuman": {
                     "type": "string",
-                    "example": "^eth\\d+$ (e.g. eth1, eth10, eth42)"
+                    "example": "ethN (e.g. eth1, eth10, eth42)"
                 },
                 "reserved": {
                     "type": "array",

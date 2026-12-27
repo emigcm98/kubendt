@@ -1490,7 +1490,7 @@ definitions:
         example: ^eth\d+$
         type: string
       patternHuman:
-        example: ^eth\d+$ (e.g. eth1, eth10, eth42)
+        example: ethN (e.g. eth1, eth10, eth42)
         type: string
       reserved:
         example:

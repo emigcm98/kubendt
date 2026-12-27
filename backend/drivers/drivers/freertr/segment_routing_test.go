@@ -13,7 +13,7 @@ import (
 // A router with two links, a loopback in IS-IS and one that is not, as its
 // running config reads. Each case puts on the process's lines, the first
 // loopback's and the links'.
-func freertrSRSample(process, loopback, eth1, eth2 []string, top ...string) freertrConfig {
+func freertrSRSample(process, loopback, ethernet1, ethernet2 []string, top ...string) freertrConfig {
 	block := func(head string, lines ...string) string {
 		out := []string{head}
 		for _, l := range lines {
@@ -33,8 +33,8 @@ func freertrSRSample(process, loopback, eth1, eth2 []string, top ...string) free
 		iface("loopback1", "10.90.0.2 255.255.255.255", append(in, loopback...)...) +
 		iface("loopback2", "10.90.0.12 255.255.255.255") +
 		iface("ethernet0", "10.244.1.131 255.255.255.0") +
-		iface("ethernet1", "10.90.1.2 255.255.255.252", eth1...) +
-		iface("ethernet2", "10.90.2.1 255.255.255.252", eth2...) +
+		iface("ethernet1", "10.90.1.2 255.255.255.252", ethernet1...) +
+		iface("ethernet2", "10.90.2.1 255.255.255.252", ethernet2...) +
 		strings.Join(top, "\r\n") + "\r\n!\r\nend\r\n")
 }
 
@@ -110,7 +110,7 @@ func TestFreeRtrSegmentRoutingFromItsConfig(t *testing.T) {
 		"IS-IS stopped with none: LDP's MPLS is not its own": {
 			freertrSRSample([]string{}, nil, ldp, nil), types.ActionEntry{Type: "isis_remove_router"}, "no router isis4 1", ""},
 		"LDP off a link beside it: MPLS stays": {
-			freertrSRSample(on, nil, ldp, mpls), types.ActionEntry{Type: "ldp_remove_interface", Iface: "eth1"}, "interface ethernet1 / no mpls ldp4", ""},
+			freertrSRSample(on, nil, ldp, mpls), types.ActionEntry{Type: "ldp_remove_interface", Iface: "ethernet1"}, "interface ethernet1 / no mpls ldp4", ""},
 	} {
 		if !(FreeRtrRouterDriver{}).ReadsNode(c.a) {
 			t.Errorf("%s: %s is not built from the node", name, c.a.Type)

@@ -11,6 +11,11 @@ import (
 
 var _ capabilities.VRRPCapable = (*FreeRtrRouterDriver)(nil)
 var _ capabilities.VRRPInspector = (*FreeRtrRouterDriver)(nil)
+var _ capabilities.VRRPGroupKeeper = (*FreeRtrRouterDriver)(nil)
+
+// KeepsVRRPGroups: the router answers for a group from the interface it is
+// on, and the pod gets no interface for it.
+func (FreeRtrRouterDriver) KeepsVRRPGroups() bool { return true }
 
 // freeRtr runs a VRRP group on the interface itself, one per interface, with
 // one address in it that the router of the highest priority always holds.

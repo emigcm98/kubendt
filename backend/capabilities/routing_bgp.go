@@ -185,7 +185,11 @@ func bgpTimers(a types.ActionEntry) error {
 
 func bgpPolicy(a types.ActionEntry, export bool) (BGPPolicy, error) {
 	if a.LocalPreference == nil && a.MED == nil && len(a.Prepend) == 0 && len(a.Permit)+len(a.Deny) == 0 && a.Color == 0 {
-		return BGPPolicy{}, fmt.Errorf("%s: needs one of local_preference, med, prepend, permit, deny, color", a.Type)
+		fields := "local_preference, med, prepend, permit, deny"
+		if !export {
+			fields += ", color"
+		}
+		return BGPPolicy{}, fmt.Errorf("%s: needs one of %s", a.Type, fields)
 	}
 	v6 := IsIPv6(a.Neighbor)
 	// A colour goes on what the router learns, and a path ends at an IPv4

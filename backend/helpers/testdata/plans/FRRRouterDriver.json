@@ -431,7 +431,7 @@
   "isis_set_segment_routing": {
     "executor": "kubectl",
     "commands": [
-      ["sh","-c","[ \"$(cat /proc/sys/net/mpls/platform_labels)\" -ge 1048575 ] || echo 1048575 \u003e /proc/sys/net/mpls/platform_labels; for f in /proc/sys/net/mpls/conf/eth[1-9]*/input; do [ ! -e \"$f\" ] || echo 1 \u003e \"$f\"; done"],
+      ["sh","-c","[ \"$(cat /proc/sys/net/mpls/platform_labels)\" -ge 1048575 ] || echo 1048575 \u003e /proc/sys/net/mpls/platform_labels; for f in /proc/sys/net/mpls/conf/*/input; do case \"$f\" in */conf/lo/input | */conf/eth0/input) ;; *) [ ! -e \"$f\" ] || echo 1 \u003e \"$f\" ;; esac; done"],
       ["vtysh","-c","configure terminal","-c","router isis kubendt","-c","segment-routing global-block 16000 23999","-c","segment-routing on"]
     ]
   },
@@ -451,7 +451,7 @@
   "ldp_add_interface": {
     "executor": "kubectl",
     "commands": [
-      ["sh","-c","[ \"$(cat /proc/sys/net/mpls/platform_labels)\" -ge 1048575 ] || echo 1048575 \u003e /proc/sys/net/mpls/platform_labels; for f in /proc/sys/net/mpls/conf/eth[1-9]*/input; do [ ! -e \"$f\" ] || echo 1 \u003e \"$f\"; done"],
+      ["sh","-c","[ \"$(cat /proc/sys/net/mpls/platform_labels)\" -ge 1048575 ] || echo 1048575 \u003e /proc/sys/net/mpls/platform_labels; for f in /proc/sys/net/mpls/conf/*/input; do case \"$f\" in */conf/lo/input | */conf/eth0/input) ;; *) [ ! -e \"$f\" ] || echo 1 \u003e \"$f\" ;; esac; done"],
       ["vtysh","-c","configure terminal","-c","mpls ldp","-c","address-family ipv4","-c","interface eth1"]
     ]
   },
@@ -470,7 +470,7 @@
   "ldp_set_router": {
     "executor": "kubectl",
     "commands": [
-      ["sh","-c","[ \"$(cat /proc/sys/net/mpls/platform_labels)\" -ge 1048575 ] || echo 1048575 \u003e /proc/sys/net/mpls/platform_labels; for f in /proc/sys/net/mpls/conf/eth[1-9]*/input; do [ ! -e \"$f\" ] || echo 1 \u003e \"$f\"; done"],
+      ["sh","-c","[ \"$(cat /proc/sys/net/mpls/platform_labels)\" -ge 1048575 ] || echo 1048575 \u003e /proc/sys/net/mpls/platform_labels; for f in /proc/sys/net/mpls/conf/*/input; do case \"$f\" in */conf/lo/input | */conf/eth0/input) ;; *) [ ! -e \"$f\" ] || echo 1 \u003e \"$f\" ;; esac; done"],
       ["vtysh","-c","configure terminal","-c","mpls ldp","-c","router-id 10.0.255.1","-c","address-family ipv4","-c","discovery transport-address 10.0.255.1","-c","label local allocate host-routes"]
     ]
   },
@@ -492,7 +492,7 @@
   "mpls_add_label_swap": {
     "executor": "kubectl",
     "commands": [
-      ["sh","-c","[ \"$(cat /proc/sys/net/mpls/platform_labels)\" -ge 1048575 ] || echo 1048575 \u003e /proc/sys/net/mpls/platform_labels; for f in /proc/sys/net/mpls/conf/eth[1-9]*/input; do [ ! -e \"$f\" ] || echo 1 \u003e \"$f\"; done"],
+      ["sh","-c","[ \"$(cat /proc/sys/net/mpls/platform_labels)\" -ge 1048575 ] || echo 1048575 \u003e /proc/sys/net/mpls/platform_labels; for f in /proc/sys/net/mpls/conf/*/input; do case \"$f\" in */conf/lo/input | */conf/eth0/input) ;; *) [ ! -e \"$f\" ] || echo 1 \u003e \"$f\" ;; esac; done"],
       ["sh","-c","vtysh -c 'configure terminal' -c 'no mpls lsp 2003' \u003e/dev/null 2\u003e\u00261; vtysh -c 'configure terminal' -c 'mpls lsp 2003 10.0.0.2 2004'"]
     ]
   },
@@ -1096,7 +1096,7 @@
   "srte_add_policy": {
     "executor": "kubectl",
     "commands": [
-      ["sh","-c","[ \"$(cat /proc/sys/net/mpls/platform_labels)\" -ge 1048575 ] || echo 1048575 \u003e /proc/sys/net/mpls/platform_labels; for f in /proc/sys/net/mpls/conf/eth[1-9]*/input; do [ ! -e \"$f\" ] || echo 1 \u003e \"$f\"; done"],
+      ["sh","-c","[ \"$(cat /proc/sys/net/mpls/platform_labels)\" -ge 1048575 ] || echo 1048575 \u003e /proc/sys/net/mpls/platform_labels; for f in /proc/sys/net/mpls/conf/*/input; do case \"$f\" in */conf/lo/input | */conf/eth0/input) ;; *) [ ! -e \"$f\" ] || echo 1 \u003e \"$f\" ;; esac; done"],
       ["sh","-c","cfg=$(vtysh -c 'show running-config'); b=$(printf '%s\\n' \"$cfg\" | awk -v p='  policy color 10 endpoint 10.0.255.4' '$0 == p { on = 1; next } on \u0026\u0026 $0 == \"  exit\" { on = 0 } on \u0026\u0026 $1 == \"binding-sid\" { print $2 }'); if [ -z \"$b\" ]; then b=1000000; while printf '%s\\n' \"$cfg\" | grep -q \"^ *binding-sid $b\\$\"; do b=$((b + 1)); done; fi; vtysh -c 'configure terminal' -c 'segment-routing' -c 'traffic-eng' -c 'policy color 10 endpoint 10.0.255.4' -c 'name kubendt-10-10.0.255.4' -c \"binding-sid $b\" -c 'candidate-path preference 100 name dynamic dynamic' -c 'no metric igp' -c 'no metric te' -c 'metric te 1'"]
     ]
   },
@@ -1115,7 +1115,7 @@
   "srte_set_pce": {
     "executor": "kubectl",
     "commands": [
-      ["sh","-c","[ \"$(cat /proc/sys/net/mpls/platform_labels)\" -ge 1048575 ] || echo 1048575 \u003e /proc/sys/net/mpls/platform_labels; for f in /proc/sys/net/mpls/conf/eth[1-9]*/input; do [ ! -e \"$f\" ] || echo 1 \u003e \"$f\"; done"],
+      ["sh","-c","[ \"$(cat /proc/sys/net/mpls/platform_labels)\" -ge 1048575 ] || echo 1048575 \u003e /proc/sys/net/mpls/platform_labels; for f in /proc/sys/net/mpls/conf/*/input; do case \"$f\" in */conf/lo/input | */conf/eth0/input) ;; *) [ ! -e \"$f\" ] || echo 1 \u003e \"$f\" ;; esac; done"],
       ["sh","-c","vtysh -c 'configure terminal' -c 'segment-routing' -c 'traffic-eng' -c 'mpls-te on' -c 'mpls-te import isis' -c 'pcep' -c 'pce kubendt' -c 'address ip 10.0.255.6' -c 'source-address ip 10.0.255.1' -c 'exit' -c 'pcc' -c 'peer kubendt precedence 10'"]
     ]
   },

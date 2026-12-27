@@ -68,6 +68,15 @@ func TestXRdPathsAgainstTheNode(t *testing.T) {
 			t.Errorf("%s with no IS-IS: %v", a.Type, err)
 		}
 	}
+	// IS-IS stops on a router that computes no path, and not under one that does.
+	stop := types.ActionEntry{Type: "isis_remove_router"}
+	if got := fromNode(t, cfg, stop); !strings.HasPrefix(got, "no router isis kubendt") {
+		t.Errorf("stopping IS-IS: %q", got)
+	}
+	computes := parseXRDConfig(sample(t, "running-config-labels.txt") + "pce\n address ipv4 10.95.0.11\n!\n")
+	if _, err := xrdFromConfig(computes, stop); err == nil || !strings.Contains(err.Error(), "pce_remove_server first") {
+		t.Errorf("stopping IS-IS under a PCE: %v", err)
+	}
 	d := NewXRDRouterDriver()
 	for a, reads := range map[string]bool{"isis_set_traffic_engineering": true, "isis_remove_traffic_engineering": true, "pce_set_server": true, "srte_set_pce": true,
 		"te_set_link_metric": false, "te_remove_link_metric": false, "pce_remove_server": false, "srte_remove_pce": false, "srte_add_policy": false, "srte_remove_policy": false} {

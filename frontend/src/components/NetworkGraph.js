@@ -52,7 +52,7 @@ import ErrorModal from './ErrorModal';
 import { API_BASE_URL } from '../config';
 import { iconOf, specType } from './nodeIcons';
 import AddLinkDialog from './AddLinkDialog';
-import { usedInterfaces } from './addLink';
+import { fitsNaming, namingText, usedInterfaces } from './addLink';
 
 Modal.setAppElement('#root');
 
@@ -337,6 +337,13 @@ const reservedOn = (endpoint, name) =>
   endpoint === 'external'
     ? name === 'lo'
     : RESERVED_IFACE_NAMES.has(name) || LOOPBACK_IFACE_RE.test(name);
+
+// The node a link's end names, by its name or by its pod's (r1 or r1-0).
+const specNamed = (nodes, endpoint) =>
+  (Array.isArray(nodes) ? nodes : []).find((n) => n?.name === endpoint) ||
+  (Array.isArray(nodes) ? nodes : []).find(
+    (n) => typeof endpoint === 'string' && n?.name === endpoint.replace(/-\d+$/, '')
+  );
 
 const resolvePodName = (name, nodes) => {
   const matchingNode = nodes.find((n) => n.name === name);
@@ -875,7 +882,9 @@ const NetworkGraph = ({
   }, []);
   // Each driver's type, read once: a node may name only its driver, and the
   // placeholders drawn while it deploys need the type the backend will give it.
+  // With it, how each names its interfaces, for the editors' checks.
   const driverTypesRef = useRef({});
+  const driverNamingRef = useRef({});
   useEffect(() => {
     let gone = false;
     fetch(`${API_BASE_URL}/drivers/`)
@@ -883,10 +892,15 @@ const NetworkGraph = ({
       .then((data) => {
         if (gone || !Array.isArray(data?.drivers)) return;
         const types = {};
+        const naming = {};
         for (const d of data.drivers) {
-          for (const name of [d.name, ...(d.aliases || [])]) types[name] = d.type;
+          for (const name of [d.name, ...(d.aliases || [])]) {
+            types[name] = d.type;
+            naming[name] = d.interfaceNameConstraints;
+          }
         }
         driverTypesRef.current = types;
+        driverNamingRef.current = naming;
       })
       .catch(() => {});
     return () => {
@@ -2570,7 +2584,7 @@ const NetworkGraph = ({
         if (!name) return;
         if (reservedOn(endpoint, name)) {
           throw new Error(
-            `link.${field} "${name}": reserved interface (primary CNI/management or loopback). Use eth1+ or another name.`
+            `link.${field} "${name}": reserved interface (primary CNI/management or loopback). A link takes another name.`
           );
         }
         if (name.length > 15) {
@@ -2581,6 +2595,12 @@ const NetworkGraph = ({
         if (/[/: \t\n]/.test(name)) {
           throw new Error(
             `link.${field} "${name}": invalid characters ('/', ':', whitespace). Use hyphens (e.g. Gi0-0-0-0).`
+          );
+        }
+        const naming = driverNamingRef.current[specNamed(json.nodes, endpoint)?.driver];
+        if (!fitsNaming(name, naming)) {
+          throw new Error(
+            `link.${field} "${name}": ${endpoint} names its interfaces ${namingText(naming)}.`
           );
         }
       };
@@ -3010,7 +3030,18 @@ const NetworkGraph = ({
           ]) {
             if (reservedOn(endpoint, l[f])) {
               throw new Error(
-                `add.links[${i}].${f} "${l[f]}": reserved interface (primary CNI/management or loopback). Use eth1+ or another name.`
+                `add.links[${i}].${f} "${l[f]}": reserved interface (primary CNI/management or loopback). A link takes another name.`
+              );
+            }
+            // A node the modify adds says its driver, one of the lab its pod's naming.
+            const added = specNamed(addObj.nodes, endpoint);
+            const naming = added
+              ? driverNamingRef.current[added.driver]
+              : (nodesRef.current || []).find((n) => n.id === endpoint || n.id === `${endpoint}-0`)
+                  ?.data?.fullInfo?.ifaceNames;
+            if (l[f] && !fitsNaming(l[f], naming)) {
+              throw new Error(
+                `add.links[${i}].${f} "${l[f]}": ${endpoint} names its interfaces ${namingText(naming)}.`
               );
             }
           }

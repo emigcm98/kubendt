@@ -536,7 +536,10 @@ func (XRDRouterDriver) ReadsNode(a types.ActionEntry) bool {
 		return true
 	case "add_static_neighbor", "remove_static_neighbor":
 		return capabilities.IsIPv6(a.Neighbor)
-	case "isis_set_router", "isis_set_metric", "isis_remove_metric", "isis_redistribute", "isis_remove_redistribute",
+	case "add_loopback":
+		// An address more on a loopback that has one is secondary to it.
+		return a.CIDR != ""
+	case "isis_set_router", "isis_remove_router", "isis_set_metric", "isis_remove_metric", "isis_redistribute", "isis_remove_redistribute",
 		"isis_originate_default", "isis_remove_originate_default":
 		return true
 	case "add_static_route":
@@ -598,6 +601,12 @@ func xrdFromConfig(cfg xrdConfig, a types.ActionEntry) ([][]string, error) {
 			return nil, fmt.Errorf("%s: %q is no address", a.Type, a.CIDR)
 		}
 		return xrdRows(xrdAddressLines(cfg.addrs(a.Iface), a.Type, a.Iface, p)...), nil
+	case "add_loopback":
+		p, ok := xrdParse(a.CIDR)
+		if !ok {
+			return nil, fmt.Errorf("%s: %q is no address", a.Type, a.CIDR)
+		}
+		return xrdRows(append([]string{"interface " + xrdIface(a.Iface)}, xrdAddressLines(cfg.addrs(a.Iface), "set_ip", a.Iface, p)...)...), nil
 	case "set_default_route":
 		gw, err := netip.ParseAddr(strings.TrimSpace(a.Gateway))
 		if err != nil {

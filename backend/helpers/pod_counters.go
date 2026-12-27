@@ -53,7 +53,7 @@ func uptimeMs(text string) int64 {
 // rx_bytes rx_packets rx_errs rx_drop fifo frame compressed multicast
 // tx_bytes tx_packets tx_errs tx_drop fifo colls carrier compressed".
 // Loopback and kernel pseudo-interfaces are left out, and so are the tap
-// devices of a QEMU pod, whose traffic shows on the ethN they are tied to.
+// devices of a QEMU pod, whose traffic shows on the interface they are tied to.
 func parseProcNetDev(text string) map[string]types.InterfaceCounters {
 	out := map[string]types.InterfaceCounters{}
 	for _, line := range strings.Split(text, "\n") {

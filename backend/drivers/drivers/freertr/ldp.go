@@ -48,7 +48,7 @@ func (FreeRtrRouterDriver) LDPRemoveInterface(iface string) [][]string {
 }
 
 func (FreeRtrRouterDriver) LDPRemoveRouter() [][]string {
-	return append(freertrIn("eth1", "no "+freertrLDP), freertrRow(freertrVRFBlock, freertrNoLabelMode))
+	return append(freertrIn(freertrFirstLink, "no "+freertrLDP), freertrRow(freertrVRFBlock, freertrNoLabelMode))
 }
 
 func freertrLDPReads(a types.ActionEntry) bool {

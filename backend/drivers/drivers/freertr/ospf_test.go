@@ -74,20 +74,20 @@ func TestFreeRtrOSPF6PlannedRows(t *testing.T) {
 	}{
 		"router id":         {d.OSPF6SetRouterID("1.1.1.1"), "router ospf6 1 / vrf v1 / router-id 1.1.1.1"},
 		"no router id":      {d.OSPF6RemoveRouterID(), "router ospf6 1 / vrf v1 / router-id 0.0.0.0"},
-		"an interface":      {d.OSPF6AddInterface("eth1", "0.0.0.5"), "router ospf6 1 / vrf v1 / area 5 enable ; interface ethernet1 / router ospf6 1 enable / router ospf6 1 area 5 / router ospf6 1 network broadcast / router ospf6 1 priority 1 / router ospf6 1 ttl-security 1"},
-		"it leaves":         {d.OSPF6RemoveInterface("eth1", "0"), "interface ethernet1 / no router ospf6 1 enable"},
-		"passive":           {d.OSPF6PassiveInterface("eth1"), "interface ethernet1 / router ospf6 1 passive"},
-		"active":            {d.OSPF6RemovePassiveInterface("eth1"), "interface ethernet1 / no router ospf6 1 passive"},
+		"an interface":      {d.OSPF6AddInterface("ethernet1", "0.0.0.5"), "router ospf6 1 / vrf v1 / area 5 enable ; interface ethernet1 / router ospf6 1 enable / router ospf6 1 area 5 / router ospf6 1 network broadcast / router ospf6 1 priority 1 / router ospf6 1 ttl-security 1"},
+		"it leaves":         {d.OSPF6RemoveInterface("ethernet1", "0"), "interface ethernet1 / no router ospf6 1 enable"},
+		"passive":           {d.OSPF6PassiveInterface("ethernet1"), "interface ethernet1 / router ospf6 1 passive"},
+		"active":            {d.OSPF6RemovePassiveInterface("ethernet1"), "interface ethernet1 / no router ospf6 1 passive"},
 		"redistribute":      {d.OSPF6Redistribute(capabilities.Redistribution{Source: "static", Metric: &metric}), freertrLabMapText + "router ospf6 1 / vrf v1 / redistribute static route-map kubendt-lab metric 50"},
 		"redistribute rip":  {d.OSPF6Redistribute(capabilities.Redistribution{Source: "ripng"}), "router ospf6 1 / vrf v1 / redistribute rip6 1"},
 		"no redistribution": {d.OSPF6RemoveRedistribute("bgp"), "router ospf6 1 / vrf v1 / no redistribute bgp6 1"},
-		"cost":              {d.OSPF6SetCost("eth1", 25), "interface ethernet1 / router ospf6 1 cost 25"},
-		"no cost":           {d.OSPF6RemoveCost("eth1"), "interface ethernet1 / no router ospf6 1 cost"},
-		"priority back":     {d.OSPF6RemovePriority("eth1"), "interface ethernet1 / router ospf6 1 priority 1"},
-		"timers":            {d.OSPF6SetTimers("eth1", 5, 20), "interface ethernet1 / router ospf6 1 hello-time 5000 / router ospf6 1 dead-time 20000"},
-		"timers back":       {d.OSPF6RemoveTimers("eth1"), "interface ethernet1 / router ospf6 1 hello-time 10000 / router ospf6 1 dead-time 40000"},
-		"point to point":    {d.OSPF6SetNetworkType("eth1", "point-to-point"), "interface ethernet1 / router ospf6 1 network point2point"},
-		"network type back": {d.OSPF6RemoveNetworkType("eth1"), "interface ethernet1 / router ospf6 1 network broadcast"},
+		"cost":              {d.OSPF6SetCost("ethernet1", 25), "interface ethernet1 / router ospf6 1 cost 25"},
+		"no cost":           {d.OSPF6RemoveCost("ethernet1"), "interface ethernet1 / no router ospf6 1 cost"},
+		"priority back":     {d.OSPF6RemovePriority("ethernet1"), "interface ethernet1 / router ospf6 1 priority 1"},
+		"timers":            {d.OSPF6SetTimers("ethernet1", 5, 20), "interface ethernet1 / router ospf6 1 hello-time 5000 / router ospf6 1 dead-time 20000"},
+		"timers back":       {d.OSPF6RemoveTimers("ethernet1"), "interface ethernet1 / router ospf6 1 hello-time 10000 / router ospf6 1 dead-time 40000"},
+		"point to point":    {d.OSPF6SetNetworkType("ethernet1", "point-to-point"), "interface ethernet1 / router ospf6 1 network point2point"},
+		"network type back": {d.OSPF6RemoveNetworkType("ethernet1"), "interface ethernet1 / router ospf6 1 network broadcast"},
 		"a stub area":       {d.OSPF6SetAreaType("1", "totally-stub"), "router ospf6 1 / vrf v1 / area 1 enable / area 1 stub"},
 		"a normal area":     {d.OSPF6RemoveAreaType("0.0.0.1", "totally-nssa"), "router ospf6 1 / vrf v1 / no area 1 nssa"},
 	} {
@@ -106,23 +106,23 @@ func TestFreeRtrOSPF6AgainstTheNode(t *testing.T) {
 		action types.ActionEntry
 		want   string
 	}{
-		"an interface joins an area that is there": {types.ActionEntry{Type: "ospf6_add_interface", Iface: "eth2", OSPFArea: "0"},
+		"an interface joins an area that is there": {types.ActionEntry{Type: "ospf6_add_interface", Iface: "ethernet2", OSPFArea: "0"},
 			"interface ethernet2 / router ospf6 1 enable / router ospf6 1 area 0 / router ospf6 1 network broadcast / router ospf6 1 priority 1 / router ospf6 1 ttl-security 1"},
-		"and one that is not": {types.ActionEntry{Type: "ospf6_add_interface", Iface: "eth2", OSPFArea: "0.0.0.7"},
+		"and one that is not": {types.ActionEntry{Type: "ospf6_add_interface", Iface: "ethernet2", OSPFArea: "0.0.0.7"},
 			"router ospf6 1 / vrf v1 / area 7 enable ; interface ethernet2 / router ospf6 1 enable / router ospf6 1 area 7 / router ospf6 1 network broadcast / router ospf6 1 priority 1 / router ospf6 1 ttl-security 1"},
-		"one that is in moves with its settings": {types.ActionEntry{Type: "ospf6_add_interface", Iface: "eth1", OSPFArea: "5"}, "interface ethernet1 / router ospf6 1 area 5"},
-		"one that is in its area":                {types.ActionEntry{Type: "ospf6_add_interface", Iface: "eth1", OSPFArea: "0"}, ""},
+		"one that is in moves with its settings": {types.ActionEntry{Type: "ospf6_add_interface", Iface: "ethernet1", OSPFArea: "5"}, "interface ethernet1 / router ospf6 1 area 5"},
+		"one that is in its area":                {types.ActionEntry{Type: "ospf6_add_interface", Iface: "ethernet1", OSPFArea: "0"}, ""},
 		"a default route in the areas without":   {types.ActionEntry{Type: "ospf6_originate_default"}, "router ospf6 1 / vrf v1 / area 0 default-originate"},
 		"and out of the ones with":               {types.ActionEntry{Type: "ospf6_remove_originate_default"}, "router ospf6 1 / vrf v1 / no area 5 default-originate"},
-		"a type change takes the timers along": {types.ActionEntry{Type: "ospf6_set_network_type", Iface: "eth1", NetworkType: "point-to-point"},
+		"a type change takes the timers along": {types.ActionEntry{Type: "ospf6_set_network_type", Iface: "ethernet1", NetworkType: "point-to-point"},
 			"interface ethernet1 / router ospf6 1 network point2point / router ospf6 1 hello-time 5000 / router ospf6 1 dead-time 20000"},
-		"an interface in it leaves":             {types.ActionEntry{Type: "ospf6_remove_interface", Iface: "eth1", OSPFArea: "0"}, "interface ethernet1 / no router ospf6 1 enable"},
-		"one that is not has nothing to leave":  {types.ActionEntry{Type: "ospf6_remove_interface", Iface: "eth2", OSPFArea: "0"}, ""},
-		"nor has OSPF for IPv4 on the same one": {types.ActionEntry{Type: "ospf_remove_interface", Iface: "eth1", OSPFArea: "0"}, ""},
-		"the type reset":                        {types.ActionEntry{Type: "ospf6_remove_network_type", Iface: "eth2"}, "interface ethernet2 / router ospf6 1 network broadcast"},
+		"an interface in it leaves":             {types.ActionEntry{Type: "ospf6_remove_interface", Iface: "ethernet1", OSPFArea: "0"}, "interface ethernet1 / no router ospf6 1 enable"},
+		"one that is not has nothing to leave":  {types.ActionEntry{Type: "ospf6_remove_interface", Iface: "ethernet2", OSPFArea: "0"}, ""},
+		"nor has OSPF for IPv4 on the same one": {types.ActionEntry{Type: "ospf_remove_interface", Iface: "ethernet1", OSPFArea: "0"}, ""},
+		"the type reset":                        {types.ActionEntry{Type: "ospf6_remove_network_type", Iface: "ethernet2"}, "interface ethernet2 / router ospf6 1 network broadcast"},
 		"an area that is there":                 {types.ActionEntry{Type: "ospf6_set_area_type", OSPFArea: "5", AreaType: "totally-stub"}, "router ospf6 1 / vrf v1 / area 5 stub"},
 		"an area that is not":                   {types.ActionEntry{Type: "ospf6_set_area_type", OSPFArea: "9", AreaType: "totally-nssa"}, "router ospf6 1 / vrf v1 / area 9 enable / area 9 nssa"},
-		"its address with a new mask puts OSPFv3 back": {types.ActionEntry{Type: "set_ip", Iface: "eth1", CIDR: "fd00:1::1/48"},
+		"its address with a new mask puts OSPFv3 back": {types.ActionEntry{Type: "set_ip", Iface: "ethernet1", CIDR: "fd00:1::1/48"},
 			"interface ethernet1 / ipv6 address fd00:1::1 ffff:ffff:ffff:: / ipv6 host-static fd00:1::9 0200.0000.0109 / router ospf6 1 enable / router ospf6 1 area 0 / router ospf6 1 passive / router ospf6 1 network broadcast / router ospf6 1 cost 25 / router ospf6 1 priority 1 / router ospf6 1 ttl-security 1 / router ospf6 1 hello-time 5000 / router ospf6 1 dead-time 20000"},
 	} {
 		if got := freertrOSPFRows(t, freertrOSPFSample, c.action); got != c.want {
@@ -135,8 +135,8 @@ func TestFreeRtrOSPF6AgainstTheNode(t *testing.T) {
 		action types.ActionEntry
 		want   string
 	}{
-		"an interface with no IPv6 address": {cfg, types.ActionEntry{Type: "ospf6_add_interface", Iface: "eth3", OSPFArea: "0"}, "no IPv6 address"},
-		"an interface it has not":           {cfg, types.ActionEntry{Type: "ospf6_add_interface", Iface: "eth9", OSPFArea: "0"}, "no interface eth9"},
+		"an interface with no IPv6 address": {cfg, types.ActionEntry{Type: "ospf6_add_interface", Iface: "ethernet3", OSPFArea: "0"}, "no IPv6 address"},
+		"an interface it has not":           {cfg, types.ActionEntry{Type: "ospf6_add_interface", Iface: "ethernet9", OSPFArea: "0"}, "no interface ethernet9"},
 		"a default route with no area":      {parseFreertrConfig("router ospf6 1\r\n vrf v1\r\n router-id 1.1.1.1\r\n exit\r\n"), types.ActionEntry{Type: "ospf6_originate_default"}, "no OSPFv3 area yet"},
 	} {
 		if _, err := freertrFromConfig(c.cfg, c.action); err == nil || !strings.Contains(err.Error(), c.want) {
@@ -164,7 +164,7 @@ func TestFreeRtrOSPF6RefusesAndDeclines(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if d.ReadsNode(types.ActionEntry{Type: "ospf6_redistribute", Redistribute: "static", MetricType: 1}) || d.ReadsNode(types.ActionEntry{Type: "ospf6_set_cost", Iface: "eth1"}) {
+	if d.ReadsNode(types.ActionEntry{Type: "ospf6_redistribute", Redistribute: "static", MetricType: 1}) || d.ReadsNode(types.ActionEntry{Type: "ospf6_set_cost", Iface: "ethernet1"}) {
 		t.Error("an action that needs no read is held back")
 	}
 	offered := map[string]bool{}
@@ -185,7 +185,7 @@ func TestFreeRtrOSPF6RefusesAndDeclines(t *testing.T) {
 
 func TestFreeRtrOSPF6Interfaces(t *testing.T) {
 	got := freertrOSPF3.ifaces(parseFreertrConfig(freertrOSPFSample))
-	want := []map[string]string{{"interface": "eth1", "address": "fd00:1::1/64", "area": "0", "state": "", "cost": "25", "priority": "1", "hello": "5", "dead": "20", "passive": "yes", "network_type": "broadcast"}}
+	want := []map[string]string{{"interface": "ethernet1", "address": "fd00:1::1/64", "area": "0", "state": "", "cost": "25", "priority": "1", "hello": "5", "dead": "20", "passive": "yes", "network_type": "broadcast"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v\nwant %v", got, want)
 	}
@@ -198,13 +198,13 @@ func TestFreeRtrOSPF6Interfaces(t *testing.T) {
 // first interface to join brings the process one, as other routers choose
 // theirs.
 func TestFreeRtrPicksARouterID(t *testing.T) {
-	join := types.ActionEntry{Type: "ospf6_add_interface", Iface: "eth1", OSPFArea: "0"}
+	join := types.ActionEntry{Type: "ospf6_add_interface", Iface: "ethernet1", OSPFArea: "0"}
 	joined := " / vrf v1 / router-id %s / area 0 enable ; interface ethernet1 / router ospf6 1 enable / router ospf6 1 area 0 / router ospf6 1 network broadcast / router ospf6 1 priority 1 / router ospf6 1 ttl-security 1"
-	eth1 := "interface ethernet1\r\n macaddr 0200.0a0b.0c0d\r\n vrf forwarding v1\r\n ipv4 address 10.0.1.1 255.255.255.0\r\n ipv4 secondary-network 10.0.9.1 255.255.255.0\r\n ipv6 address fd00:1::1 ffff:ffff:ffff:ffff::\r\n exit\r\n"
+	ethernet1 := "interface ethernet1\r\n macaddr 0200.0a0b.0c0d\r\n vrf forwarding v1\r\n ipv4 address 10.0.1.1 255.255.255.0\r\n ipv4 secondary-network 10.0.9.1 255.255.255.0\r\n ipv6 address fd00:1::1 ffff:ffff:ffff:ffff::\r\n exit\r\n"
 	for name, c := range map[string]struct{ config, id string }{
-		"a loopback's address before any other": {eth1 + "interface loopback0\r\n vrf forwarding v1\r\n ipv4 address 1.1.1.1 255.255.255.255\r\n exit\r\ninterface loopback1\r\n ipv4 address 1.1.1.9 255.255.255.255\r\n exit\r\n", "1.1.1.9"},
-		"the interface's MAC with no loopback":  {eth1, "10.11.12.13"},
-		"a process whose id is zeros":           {eth1 + "router ospf6 1\r\n vrf v1\r\n router-id 0.0.0.0\r\n exit\r\n", "10.11.12.13"},
+		"a loopback's address before any other": {ethernet1 + "interface loopback0\r\n vrf forwarding v1\r\n ipv4 address 1.1.1.1 255.255.255.255\r\n exit\r\ninterface loopback1\r\n ipv4 address 1.1.1.9 255.255.255.255\r\n exit\r\n", "1.1.1.9"},
+		"the interface's MAC with no loopback":  {ethernet1, "10.11.12.13"},
+		"a process whose id is zeros":           {ethernet1 + "router ospf6 1\r\n vrf v1\r\n router-id 0.0.0.0\r\n exit\r\n", "10.11.12.13"},
 		"the interface's MAC with no IPv4":      {"interface ethernet0\r\n macaddr 0200.0000.0001\r\n ipv4 address 10.244.1.7 255.255.255.0\r\n exit\r\ninterface ethernet1\r\n macaddr 0200.0a0b.0c0d\r\n ipv6 address fd00:1::1 ffff:ffff:ffff:ffff::\r\n exit\r\n", "10.11.12.13"},
 	} {
 		if got, want := freertrOSPFRows(t, c.config, join), "router ospf6 1"+strings.Replace(joined, "%s", c.id, 1); got != want {
@@ -212,7 +212,7 @@ func TestFreeRtrPicksARouterID(t *testing.T) {
 		}
 	}
 	// One that was set stays, and taking it away goes back to the picked one.
-	if got := freertrOSPFRows(t, freertrOSPFSample, types.ActionEntry{Type: "ospf6_add_interface", Iface: "eth2", OSPFArea: "0"}); strings.Contains(got, "router-id") {
+	if got := freertrOSPFRows(t, freertrOSPFSample, types.ActionEntry{Type: "ospf6_add_interface", Iface: "ethernet2", OSPFArea: "0"}); strings.Contains(got, "router-id") {
 		t.Errorf("a process with a router id got another: %s", got)
 	}
 	if got := freertrOSPFRows(t, freertrOSPFSample, types.ActionEntry{Type: "ospf6_remove_router_id"}); got != "router ospf6 1 / vrf v1 / router-id 1.1.1.1" {
@@ -243,17 +243,17 @@ func TestFreeRtrOSPFPlannedRows(t *testing.T) {
 		got  [][]string
 		want string
 	}{
-		"an interface":     {d.OSPFAddInterface("eth1", "0.0.0.5"), "router ospf4 1 / vrf v1 / area 5 enable ; interface ethernet1 / router ospf4 1 enable / router ospf4 1 area 5 / router ospf4 1 network broadcast / router ospf4 1 priority 1 / router ospf4 1 ttl-security 1"},
-		"it leaves":        {d.OSPFRemoveInterface("eth1", "0"), "interface ethernet1 / no router ospf4 1 enable"},
-		"passive":          {d.OSPFPassiveInterface("eth1"), "interface ethernet1 / router ospf4 1 passive"},
-		"active":           {d.OSPFRemovePassiveInterface("eth1"), "interface ethernet1 / no router ospf4 1 passive"},
+		"an interface":     {d.OSPFAddInterface("ethernet1", "0.0.0.5"), "router ospf4 1 / vrf v1 / area 5 enable ; interface ethernet1 / router ospf4 1 enable / router ospf4 1 area 5 / router ospf4 1 network broadcast / router ospf4 1 priority 1 / router ospf4 1 ttl-security 1"},
+		"it leaves":        {d.OSPFRemoveInterface("ethernet1", "0"), "interface ethernet1 / no router ospf4 1 enable"},
+		"passive":          {d.OSPFPassiveInterface("ethernet1"), "interface ethernet1 / router ospf4 1 passive"},
+		"active":           {d.OSPFRemovePassiveInterface("ethernet1"), "interface ethernet1 / no router ospf4 1 passive"},
 		"router id":        {d.OSPFSetRouterID("1.1.1.1"), "router ospf4 1 / vrf v1 / router-id 1.1.1.1"},
 		"redistribute rip": {d.OSPFRedistribute(capabilities.Redistribution{Source: "rip"}), "router ospf4 1 / vrf v1 / redistribute rip4 1"},
-		"no multi access":  {d.OSPFSetNetworkType("eth1", "non-broadcast"), "interface ethernet1 / router ospf4 1 network nonbroadcast"},
+		"no multi access":  {d.OSPFSetNetworkType("ethernet1", "non-broadcast"), "interface ethernet1 / router ospf4 1 network nonbroadcast"},
 		"a stub area":      {d.OSPFSetAreaType("1", "totally-stub"), "router ospf4 1 / vrf v1 / area 1 enable / area 1 stub"},
-		"a plain key":      {d.OSPFSetAuthentication("eth1", "plain", "secret", 1), "interface ethernet1 / router ospf4 1 authen-type clear / no router ospf4 1 authen-id / router ospf4 1 password secret"},
-		"an md5 key":       {d.OSPFSetAuthentication("eth1", "md5", "secret", 5), "interface ethernet1 / router ospf4 1 authen-type md5 / router ospf4 1 authen-id 5 / router ospf4 1 password secret"},
-		"no key":           {d.OSPFRemoveAuthentication("eth1", "md5", 5), "interface ethernet1 / no router ospf4 1 authen-type / no router ospf4 1 authen-id / no router ospf4 1 password"},
+		"a plain key":      {d.OSPFSetAuthentication("ethernet1", "plain", "secret", 1), "interface ethernet1 / router ospf4 1 authen-type clear / no router ospf4 1 authen-id / router ospf4 1 password secret"},
+		"an md5 key":       {d.OSPFSetAuthentication("ethernet1", "md5", "secret", 5), "interface ethernet1 / router ospf4 1 authen-type md5 / router ospf4 1 authen-id 5 / router ospf4 1 password secret"},
+		"no key":           {d.OSPFRemoveAuthentication("ethernet1", "md5", 5), "interface ethernet1 / no router ospf4 1 authen-type / no router ospf4 1 authen-id / no router ospf4 1 password"},
 	} {
 		var rows []string
 		for _, r := range c.got {
@@ -270,13 +270,13 @@ func TestFreeRtrOSPFAgainstTheNode(t *testing.T) {
 		action types.ActionEntry
 		want   string
 	}{
-		"an interface joins an area that is there": {types.ActionEntry{Type: "ospf_add_interface", Iface: "eth2", OSPFArea: "0"},
+		"an interface joins an area that is there": {types.ActionEntry{Type: "ospf_add_interface", Iface: "ethernet2", OSPFArea: "0"},
 			"interface ethernet2 / router ospf4 1 enable / router ospf4 1 area 0 / router ospf4 1 network broadcast / router ospf4 1 priority 1 / router ospf4 1 ttl-security 1"},
-		"and a new one": {types.ActionEntry{Type: "ospf_add_interface", Iface: "eth2", OSPFArea: "3"},
+		"and a new one": {types.ActionEntry{Type: "ospf_add_interface", Iface: "ethernet2", OSPFArea: "3"},
 			"router ospf4 1 / vrf v1 / area 3 enable ; interface ethernet2 / router ospf4 1 enable / router ospf4 1 area 3 / router ospf4 1 network broadcast / router ospf4 1 priority 1 / router ospf4 1 ttl-security 1"},
-		"timers reset on a network with no broadcast": {types.ActionEntry{Type: "ospf_remove_timers", Iface: "eth1"}, "interface ethernet1 / router ospf4 1 hello-time 30000 / router ospf4 1 dead-time 120000"},
-		"and on a broadcast one":                      {types.ActionEntry{Type: "ospf_remove_timers", Iface: "eth2"}, "interface ethernet2 / router ospf4 1 hello-time 10000 / router ospf4 1 dead-time 40000"},
-		"a type change takes the timers along": {types.ActionEntry{Type: "ospf_set_network_type", Iface: "eth1", NetworkType: "point-to-point"},
+		"timers reset on a network with no broadcast": {types.ActionEntry{Type: "ospf_remove_timers", Iface: "ethernet1"}, "interface ethernet1 / router ospf4 1 hello-time 30000 / router ospf4 1 dead-time 120000"},
+		"and on a broadcast one":                      {types.ActionEntry{Type: "ospf_remove_timers", Iface: "ethernet2"}, "interface ethernet2 / router ospf4 1 hello-time 10000 / router ospf4 1 dead-time 40000"},
+		"a type change takes the timers along": {types.ActionEntry{Type: "ospf_set_network_type", Iface: "ethernet1", NetworkType: "point-to-point"},
 			"interface ethernet1 / router ospf4 1 network point2point / router ospf4 1 hello-time 7000 / router ospf4 1 dead-time 120000"},
 		"a default route in its one area": {types.ActionEntry{Type: "ospf_originate_default"}, "router ospf4 1 / vrf v1 / area 0 default-originate"},
 	} {
@@ -284,13 +284,13 @@ func TestFreeRtrOSPFAgainstTheNode(t *testing.T) {
 			t.Errorf("%s:\n got  %s\n want %s", name, got, c.want)
 		}
 	}
-	if _, err := freertrFromConfig(parseFreertrConfig(freertrOSPF2Sample), types.ActionEntry{Type: "ospf_add_interface", Iface: "eth3", OSPFArea: "0"}); err == nil || !strings.Contains(err.Error(), "no IPv4 address, which OSPF runs on") {
+	if _, err := freertrFromConfig(parseFreertrConfig(freertrOSPF2Sample), types.ActionEntry{Type: "ospf_add_interface", Iface: "ethernet3", OSPFArea: "0"}); err == nil || !strings.Contains(err.Error(), "no IPv4 address, which OSPF runs on") {
 		t.Errorf("an interface with no IPv4 address: %v", err)
 	}
 	// With no process yet the first interface brings the router id and the area.
 	fresh := "interface loopback0\r\n ipv4 address 1.1.1.1 255.255.255.255\r\n exit\r\ninterface ethernet1\r\n ipv4 address 10.0.1.1 255.255.255.0\r\n exit\r\n"
 	want := "router ospf4 1 / vrf v1 / router-id 1.1.1.1 / area 0 enable ; interface ethernet1 / router ospf4 1 enable / router ospf4 1 area 0 / router ospf4 1 network broadcast / router ospf4 1 priority 1 / router ospf4 1 ttl-security 1"
-	if got := freertrOSPFRows(t, fresh, types.ActionEntry{Type: "ospf_add_interface", Iface: "eth1", OSPFArea: "0.0.0.0"}); got != want {
+	if got := freertrOSPFRows(t, fresh, types.ActionEntry{Type: "ospf_add_interface", Iface: "ethernet1", OSPFArea: "0.0.0.0"}); got != want {
 		t.Errorf("the first interface:\n got  %s\n want %s", got, want)
 	}
 }
@@ -316,7 +316,7 @@ func TestFreeRtrOSPFDeclinesTheProcessRules(t *testing.T) {
 			t.Errorf("%s is not offered", in)
 		}
 	}
-	if !d.ReadsNode(types.ActionEntry{Type: "ospf_remove_timers", Iface: "eth1"}) || d.ReadsNode(types.ActionEntry{Type: "ospf6_remove_timers", Iface: "eth1"}) {
+	if !d.ReadsNode(types.ActionEntry{Type: "ospf_remove_timers", Iface: "ethernet1"}) || d.ReadsNode(types.ActionEntry{Type: "ospf6_remove_timers", Iface: "ethernet1"}) {
 		t.Error("only OSPF for IPv4 reads the router to reset its timers")
 	}
 	if _, err := d.CommandsFromNode("ns", "pod", types.ActionEntry{Type: "ospf_redistribute", Redistribute: "kernel"}); err == nil || !strings.Contains(err.Error(), "no kernel routes") {
@@ -326,7 +326,7 @@ func TestFreeRtrOSPFDeclinesTheProcessRules(t *testing.T) {
 
 func TestFreeRtrOSPFInterfaces(t *testing.T) {
 	got := freertrOSPF2.ifaces(parseFreertrConfig(freertrOSPF2Sample))
-	want := []map[string]string{{"interface": "eth1", "address": "10.0.1.1/24", "area": "0", "state": "", "cost": "10", "priority": "1", "hello": "7", "dead": "120", "passive": "", "network_type": "non-broadcast"}}
+	want := []map[string]string{{"interface": "ethernet1", "address": "10.0.1.1/24", "area": "0", "state": "", "cost": "10", "priority": "1", "hello": "7", "dead": "120", "passive": "", "network_type": "non-broadcast"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v\nwant %v", got, want)
 	}

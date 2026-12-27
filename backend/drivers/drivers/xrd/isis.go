@@ -61,7 +61,7 @@ func (XRDRouterDriver) ISISSetRouter(net, level string) [][]string {
 	return xrdRows(xrdISISProcess(net, level)...)
 }
 
-// The policies the process's lines name go with it.
+// Planned without the node. With it, what its lines named outside it goes too.
 func (XRDRouterDriver) ISISRemoveRouter() [][]string {
 	return xrdRows("no " + xrdISIS)
 }
@@ -395,6 +395,22 @@ func (XRDRouterDriver) ISISRemoveAreaAuthentication(level string) [][]string {
 // router holds.
 func xrdISISFromConfig(cfg xrdConfig, a types.ActionEntry) ([][]string, error) {
 	switch a.Type {
+	case "isis_remove_router":
+		// The router that computes paths draws its map from IS-IS.
+		if len(cfg.under(xrdPCE)) > 0 {
+			return nil, fmt.Errorf("%s: the router computes paths from IS-IS, pce_remove_server first", a.Type)
+		}
+		// What the process's lines named outside it goes with it.
+		lines := []string{"no " + xrdISIS}
+		if len(cfg.under(xrdSRBlock)) > 0 {
+			lines = append(lines, "no "+xrdSRBlock)
+		}
+		for _, v6 := range []bool{false, true} {
+			if policy := "route-policy " + xrdISISDefaultPolicy(v6); cfg.has(policy) {
+				lines = append(lines, "no "+policy)
+			}
+		}
+		return xrdRows(lines...), nil
 	case "isis_set_router":
 		lines := []string{}
 		for _, held := range cfg.under(xrdISIS + " net") {

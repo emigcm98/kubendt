@@ -239,7 +239,7 @@ var vyosIfaceNameRe = regexp.MustCompile(`^eth\d+$`)
 func (VyOSRouterDriver) InterfaceNameConstraints() drivers_meta.InterfaceNameConstraints {
 	return drivers_meta.InterfaceNameConstraints{
 		Pattern:      vyosIfaceNameRe,
-		PatternHuman: `^eth\d+$ (e.g. eth1, eth10, eth42)`,
+		PatternHuman: "ethN (e.g. eth1, eth10, eth42)",
 		Reserved:     []string{"eth0"},
 	}
 }

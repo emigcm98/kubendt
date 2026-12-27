@@ -103,7 +103,7 @@ const InterfaceContextMenu = ({
           </span>
         ) : ifaceInfo ? (
           <>
-            {ifaceInfo.guestInterface && (
+            {ifaceInfo.guestInterface && ifaceInfo.guestInterface !== iface && (
               <div className="intf-info-row">
                 <span className="intf-info-key">guest</span>
                 <span className="intf-info-val intf-info-italic">{ifaceInfo.guestInterface}</span>

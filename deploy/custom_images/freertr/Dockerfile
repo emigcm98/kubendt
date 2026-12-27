@@ -4,9 +4,10 @@
 # interfaces. Packaging only, no patches: upstream publishes its router as a
 # jar and its only container image is containerlab's, with no versioned tag.
 #
-# Published as ghcr.io/emigcm98/kubendt-freertr:<freeRtr version> and :latest
-# by freertr-image.yml on every change to this folder on main. The tag is
-# freeRtr's version, not KubeNDT's: the backend only talks to its HTTP API.
+# Published as ghcr.io/emigcm98/kubendt-freertr:<freeRtr version>-<revision>
+# and :latest by freertr-image.yml on every change to this folder on main.
+# The tag is freeRtr's version, not KubeNDT's: the backend only talks to its
+# HTTP API.
 
 # The version in the tag, a tag of mc36/freeRtr without its "v". freeRtr tags
 # one a day.
@@ -43,6 +44,10 @@ RUN printf '%s\n' \
       "License: Creative Commons Attribution-ShareAlike 4.0, http://creativecommons.org/licenses/by-sa/4.0/" \
       "Built from that tag with no changes. The entrypoint and the rewire script next to it are KubeNDT's (AGPL-3.0-or-later)." \
       > /usr/share/doc/freertr/NOTICE
+
+# The revision of what this folder adds. The image's tag is freeRtr's
+# version and this one, 26.12.18-2, and the driver knows exactly that image.
+LABEL org.kubendt.revision="2"
 
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY kubendt-rewire-tc /usr/local/bin/kubendt-rewire-tc

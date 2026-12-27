@@ -225,6 +225,9 @@ const ActionCard = ({ action, capability, showCommands }) => (
                     <DriverLinks names={b.drivers} capId={capability.id} />
                   </div>
                 )}
+                {b.ownSample && (
+                  <div className="drivers-example-params">with {sampleText(b.params)}</div>
+                )}
                 {b.commands.map((c, i) => (
                   <code key={i} className="drivers-example-cmd">
                     {c}

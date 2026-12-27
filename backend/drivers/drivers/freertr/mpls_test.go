@@ -9,7 +9,7 @@ import (
 	"kubendt/types"
 )
 
-// eth1 takes labels already and eth2 does not, eth0 is the pod's own. One
+// ethernet1 takes labels already and ethernet2 does not, eth0 is the pod's own. One
 // route to 10.0.0.9 carries a label and one entry takes 2003 in.
 const freertrMPLSSample = "hostname r1\r\n!\r\n" +
 	"interface ethernet0\r\n vrf forwarding v1\r\n ipv4 address 10.244.1.7 255.255.255.0\r\n no shutdown\r\n exit\r\n!\r\n" +
@@ -101,9 +101,9 @@ func TestFreeRtrLabelTable(t *testing.T) {
 		"16006;null;null;null;unlabelled;;0\r\n"
 	rows := freertrLabelRows(out)
 	want := []map[string]string{
-		{"label": "2003", "out_label": "2004", "gateway": "10.81.2.2", "interface": "eth2"},
-		{"label": "4003", "out_label": "none", "gateway": "10.81.1.1", "interface": "eth1"},
-		{"label": "92519", "out_label": "none", "gateway": "10.81.2.2", "interface": "eth2"},
+		{"label": "2003", "out_label": "2004", "gateway": "10.81.2.2", "interface": "ethernet2"},
+		{"label": "4003", "out_label": "none", "gateway": "10.81.1.1", "interface": "ethernet1"},
+		{"label": "92519", "out_label": "none", "gateway": "10.81.2.2", "interface": "ethernet2"},
 	}
 	if len(rows) != len(want) {
 		t.Fatalf("rows: %v", rows)

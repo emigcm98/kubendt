@@ -14,7 +14,7 @@
   "add_qdisc": {
     "executor": "tc_universal",
     "commands": [
-      ["tc","qdisc","replace","dev","1","root","handle","7008:","netem","delay","50ms","5ms","loss","1%","rate","10mbit","limit","135"]
+      ["tc","qdisc","replace","dev","port1","root","handle","7008:","netem","delay","50ms","5ms","loss","1%","rate","10mbit","limit","135"]
     ]
   },
   "add_static_neighbor": { "unsupported": true },
@@ -51,8 +51,8 @@
   "del_qdisc": {
     "executor": "tc_universal",
     "commands": [
-      ["tc","qdisc","replace","dev","1","root","noqueue"],
-      ["tc","qdisc","del","dev","1","root"]
+      ["tc","qdisc","replace","dev","port1","root","noqueue"],
+      ["tc","qdisc","del","dev","port1","root"]
     ]
   },
   "delete_flow": { "unsupported": true },

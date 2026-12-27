@@ -51,7 +51,7 @@ const EndsTab = ({ ends, loading, error, onStartCapture, onStartTC }) => {
                 <span className="link-detail-val">{end.worker}</span>
               </div>
             )}
-            {end.info?.guestInterface && (
+            {end.info?.guestInterface && end.info.guestInterface !== end.iface && (
               <div className="link-endpoint-detail">
                 <span className="link-detail-key">guest</span>
                 <span className="link-detail-val link-detail-italic">

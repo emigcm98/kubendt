@@ -21,11 +21,12 @@ import (
 
 // EXOSSwitchDriver runs Extreme's Switch Engine (EXOS) VM as a QEMU guest in
 // the pod, the vendor switch next to VyOS as the vendor router: a simple
-// lab switch, VLANs and spanning tree, no OpenFlow or LACP in the VM. The
-// guest numbers its ports by NIC order and the pod's entrypoint writes
-// which interface became which port; a VLAN is its bridging domain, so a
-// bridge is a VLAN with untagged ports. Everything goes through the guest's
-// JSON-RPC API over the exos_api wrapper, the serial console is the shell.
+// lab switch, VLANs and spanning tree, no OpenFlow or LACP in the VM. A link
+// end carries the guest's port in its name, port3 for port 3, and the pod's
+// entrypoint writes which ports have a link behind; a VLAN is its bridging
+// domain, so a bridge is a VLAN with untagged ports. Everything goes through
+// the guest's JSON-RPC API over the exos_api wrapper, the serial console is
+// the shell.
 type EXOSSwitchDriver struct {
 	drivers_meta.Meta
 	executor.ExecutorMeta
@@ -60,20 +61,21 @@ func (EXOSSwitchDriver) Runtime() string { return drivers_meta.RuntimeQEMU }
 
 func (EXOSSwitchDriver) Devices() []string { return []string{"/dev/kvm"} }
 
-// The VM takes twelve ports; the names keep the platform's ethN form, the
-// port each one gets comes from the pod's map.
-var exosIfaceNameRe = regexp.MustCompile(`^eth([1-9]|1[0-2])$`)
+// The VM takes twelve ports, and a link end is named after the one it is.
+var exosIfaceNameRe = regexp.MustCompile(`^port([1-9]|1[0-2])$`)
 
 func (EXOSSwitchDriver) InterfaceNameConstraints() drivers_meta.InterfaceNameConstraints {
 	return drivers_meta.InterfaceNameConstraints{
 		Pattern:      exosIfaceNameRe,
-		PatternHuman: `^eth([1-9]|1[0-2])$ (eth1 to eth12, the VM has twelve ports)`,
-		Reserved:     []string{"eth0"},
+		PatternHuman: "port1 to port12, the switch's twelve ports",
+		Template:     "port%d",
+		First:        1,
 	}
 }
 
 // exosPortMap is what the entrypoint wrote at /run/kubendt/exos-ports, the
-// pod interface each guest port came from, read once per pod incarnation.
+// guest ports that had a link when the VM booted, read once per pod
+// incarnation.
 type exosPortMap struct {
 	uid     k8stypes.UID
 	byIface map[string]string
@@ -86,7 +88,7 @@ var exosIdentityPortMap = func() *exosPortMap {
 	m := &exosPortMap{byIface: map[string]string{}, byPort: map[string]string{}}
 	for i := 1; i <= 12; i++ {
 		n := strconv.Itoa(i)
-		m.byIface["eth"+n], m.byPort[n] = n, "eth"+n
+		m.byIface["port"+n], m.byPort[n] = n, "port"+n
 	}
 	return m
 }()
@@ -108,7 +110,7 @@ func parseExosPortMap(text string) *exosPortMap {
 
 func exosPortMapFor(namespace, pod string) (*exosPortMap, error) {
 	if kubeclient.Clientset == nil {
-		// No cluster, as the golden plan tests run: ethN is port N.
+		// No cluster, as the golden plan tests run: every port is there.
 		return exosIdentityPortMap, nil
 	}
 	p, err := kubeclient.Clientset.CoreV1().Pods(namespace).Get(context.TODO(), pod, metav1.GetOptions{})
@@ -132,7 +134,7 @@ func exosPortMapFor(namespace, pod string) (*exosPortMap, error) {
 // GuestInterface is the guest port of a pod interface, from the pod's map.
 func (EXOSSwitchDriver) GuestInterface(namespace, podName, podInterface string) (string, error) {
 	if !exosIfaceNameRe.MatchString(podInterface) {
-		return "", fmt.Errorf("interface %q is not a port of the switch (eth1 to eth12)", podInterface)
+		return "", fmt.Errorf("interface %q is not a port of the switch (port1 to port12)", podInterface)
 	}
 	m, err := exosPortMapFor(namespace, podName)
 	if err != nil {

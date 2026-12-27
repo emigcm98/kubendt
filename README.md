@@ -8,7 +8,7 @@
    <a href="https://doi.org/10.5281/zenodo.21276320"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.21276320.svg" alt="DOI" /></a>
 </p>
 
-> Last reviewed: 26 Dec 2026
+> Last reviewed: 27 Dec 2026
 
 **KubeNDT** is a platform for deploying and operating virtual network topologies on Kubernetes.
 
@@ -61,7 +61,7 @@ KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRI
 - **Multicast**: PIM in sparse mode with a rendezvous point, and IGMP, on FRR, VyOS and OpenWrt routers, over whatever routes the unicast protocols brought, and hosts that join a group with a receiver that counts what each stream brings
 - **Traffic control (QoS)**: Rate limiting, traffic shaping, netem (network emulation)
 - **OpenWrt routers**: OpenWrt in a container as a router node, with its own init and web interface, its interfaces, their addresses, its bridges and its VLAN subinterfaces kept in its own configuration (UCI), its firewall rules, source NAT and port forwards kept in its own firewall (nftables), its DHCP and DNS servers its own dnsmasq, WireGuard tunnels as interfaces of that configuration, and FRR from its packages behind the same routing actions as an FRR router. A VLAN on it is a subinterface: its bridges take no VLAN filtering or spanning tree
-- **freeRtr routers**: freeRtr in a container as a router node, a router process that forwards for itself and keeps its own configuration, told through its own API: its interfaces, their addresses, static routes, loopbacks, VLAN subinterfaces, OSPF, OSPFv3, IS-IS, RIP, BFD, VRRP, MPLS labels, LDP and segment routing as actions, its CLI as a shell, and any other line of its configuration as a `custom` action with `"executor": "freertr_config"`
+- **freeRtr routers**: freeRtr in a container as a router node, a router process that forwards for itself and keeps its own configuration, told through its own API. Its link ends carry the router's own interface names (`ethernetN`), and its addresses, static routes, loopbacks, VLAN subinterfaces, OSPF, OSPFv3, IS-IS, RIP, BFD, VRRP, MPLS labels, LDP and segment routing as actions, its CLI as a shell, and any other line of its configuration as a `custom` action with `"executor": "freertr_config"`
 - **Cisco XRd routers**: Cisco's XRd control plane, IOS XR in a container, as a router node on an image each site builds on the one it has from Cisco. Its link ends carry the router's own interface names (`Gi0-0-0-N`), and its addresses, static routes, static neighbours, resolver, loopbacks, IS-IS, BGP, LDP, segment routing, label entries and paths from a PCE are actions committed to its configuration over gNMI, each commit whole or not at all. Its console and its CLI are shells of the node, and the pod's network is its management interface, with SSH and gNMI on it
 - **OpenFlow and SDN**: an Open vSwitch under a controller (`set_controller`, fail mode, datapath id, static flows) and a Faucet controller as a node, its configuration applied from the file manager and reloaded live
 - **P4 switches**: BMv2's `simple_switch` as a switch node, the compiled program loaded from the file manager and swapped live, its table entries, defaults and multicast groups as actions kept in the history and replayed after a restart
@@ -200,7 +200,7 @@ The full technical details were moved out of this top-level README to keep first
 
 ## Use Cases & Examples
 
-KubeNDT ships **13 reference deployments** in `deploy/examples/`, numbered in the order worth trying them. Each one has a README with the steps and the checks, and the regression in [experiments/](experiments/) runs them all end to end, with a restart in each to exercise the replay.
+KubeNDT ships **14 reference deployments** in `deploy/examples/`, numbered in the order worth trying them. Each one has a README with the steps and the checks, and the regression in [experiments/](experiments/) runs them all end to end, with a restart in each to exercise the replay.
 
 | Example | Guide | What it exercises | Needs beyond the cluster | Complexity |
 | --- | --- | --- | --- | --- |
@@ -253,8 +253,8 @@ KubeNDT is actively developed. The following limitations are known:
 
 ### Virtual Machine Drivers
 
-- **Status**: Two QEMU guests have drivers, **VyOS** as a router (L2, L3, bridges, NAT and the routing protocols) and **Extreme EXOS** as a simple lab switch (L2, bridging, VLANs and spanning tree). Other virtual platforms (Cisco CSR1000v, Juniper vMX, etc.) are not supported.
-- **Path Forward**: If you want to try a QEMU-based image, follow the [VyOS QEMU image guide](deploy/custom_images/vyos/README-vyos.md) to create images and drivers for other platforms; the [EXOS guide](deploy/custom_images/qemu/exos-switch/README-exos.md) is the shorter second example.
+- **Status**: Two QEMU guests have drivers, **VyOS** as a router (L2, L3, bridges, NAT and the routing protocols) and **Extreme EXOS** as a simple lab switch (L2, bridging, VLANs and spanning tree), its link ends named after its twelve ports (`port1` to `port12`). Other virtual platforms (Cisco CSR1000v, Juniper vMX, etc.) are not supported.
+- **Path Forward**: If you want to try a QEMU-based image, follow the [VyOS QEMU image guide](deploy/custom_images/vyos/README-vyos.md) to create images and drivers for other platforms; the [EXOS guide](deploy/custom_images/exos/README-exos.md) is the shorter second example.
 
 ### Stateful Pod Configuration
 

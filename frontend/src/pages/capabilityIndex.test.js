@@ -98,6 +98,28 @@ describe('capabilityIndex', () => {
     expect(action.drivers).toHaveLength(5);
   });
 
+  test('a driver with names of its own says its sample in its block', () => {
+    const own = {
+      ...setIP(['interface ethernet1']),
+      example: { params: { iface: 'ethernet1', cidr: '10.0.0.1/24' }, commands: ['ethernet1'] },
+    };
+    const freertr = {
+      name: 'FreeRtrRouterDriver',
+      type: 'router',
+      capabilities: [{ ...l3(null), methods: [own] }],
+    };
+    // It sorts before FRR, and still the sample most drivers share heads the action.
+    const [action] = capabilityIndex([...drivers, freertr]).find(
+      (c) => c.id === 'L3Capable'
+    ).actions;
+    expect(action.sample).toEqual({ iface: 'eth1', cidr: '10.0.0.1/24' });
+    expect(action.blocks.map((b) => [b.drivers, b.ownSample])).toEqual([
+      [['LinuxRouterDriver', 'FRRRouterDriver', 'HostDriver'], false],
+      [['FreeRtrRouterDriver'], true],
+      [['VyOSRouterDriver'], false],
+    ]);
+  });
+
   test('a read names the drivers that offer it', () => {
     expect(byId('L3Capable').reads).toEqual([
       {

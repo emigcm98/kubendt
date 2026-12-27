@@ -20,12 +20,12 @@ func TestEXOSImageTakesLinkEndsAlone(t *testing.T) {
 	}
 	takes := regexp.MustCompile(string(m[1]))
 	names := NewEXOSSwitchDriver().InterfaceNameConstraints().Pattern
-	for _, name := range []string{"eth1", "eth2", "eth12"} {
+	for _, name := range []string{"port1", "port2", "port12"} {
 		if !names.MatchString(name) || !takes.MatchString(name) {
 			t.Errorf("%s is a link end the image leaves out", name)
 		}
 	}
-	for _, name := range []string{"eth0", "lo", "gre0", "gretap0", "erspan0", "tunl0", "sit0", "ip6tnl0", "tap1"} {
+	for _, name := range []string{"eth0", "eth1", "port0", "port13", "lo", "gre0", "gretap0", "erspan0", "tunl0", "sit0", "ip6tnl0", "tap1"} {
 		if takes.MatchString(name) {
 			t.Errorf("the image would give the switch %s", name)
 		}

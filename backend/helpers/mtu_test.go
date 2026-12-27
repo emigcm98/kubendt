@@ -76,7 +76,7 @@ func TestParseSysfsMTUs(t *testing.T) {
 }
 
 func TestTapFor(t *testing.T) {
-	cases := map[string]string{"eth1": "tap1", "eth923": "tap923", "eth": "", "ens3": "", "net1": ""}
+	cases := map[string]string{"eth1": "tap1", "eth923": "tap923", "port12": "tap12", "eth": "", "ens3": "", "net1": "", "ethernet1": "", "Gi0-0-0-1": ""}
 	for iface, want := range cases {
 		if got := tapFor(iface); got != want {
 			t.Fatalf("%s: got %q, want %q", iface, got, want)

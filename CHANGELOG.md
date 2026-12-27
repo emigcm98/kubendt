@@ -22,6 +22,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The VyOS and EXOS image folders are `deploy/custom_images/vyos` and `deploy/custom_images/exos`.
 - An image each site builds is known by its name and tag in any registry, so one kept in a private registry no longer warns `image_untested`.
 - An FRR router starts `pathd`, with its PCEP module.
+- A freeRtr node's link ends carry the router's own names, `ethernet1` on, and `eth1` is refused in a topology and in an action. Its image is `kubendt-freertr:26.12.18-2`.
+- An EXOS node's link ends are `port1` to `port12`, each the switch's port of that number. Its image is built again for it.
+
+### Fixed
+
+- Traffic control on a link of an EXOS node ran on the switch's port number, not on the pod's interface.
+- The add link dialog proposed a thirteenth interface on a full EXOS switch, and the JSON editors did not check a link end against its driver's names.
+- The capabilities page showed one driver's sample parameters above every driver's commands.
+- A port named `port<N>` on a Linux switch was left out of its VLAN read.
+- An FRR router took labelled packets only on links named `ethN`.
 
 ## [1.21.0] - 2026-12-23
 

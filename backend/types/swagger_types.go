@@ -523,7 +523,7 @@ type RenameFileRequest struct {
 // constraints beyond the Linux kernel ones.
 type InterfaceNameConstraintsDoc struct {
 	Pattern      string   `json:"pattern" example:"^eth\\d+$"`
-	PatternHuman string   `json:"patternHuman" example:"^eth\\d+$ (e.g. eth1, eth10, eth42)"`
+	PatternHuman string   `json:"patternHuman" example:"ethN (e.g. eth1, eth10, eth42)"`
 	Reserved     []string `json:"reserved" example:"eth0"`
 	// Template is how the driver names its Nth interface when that is not
 	// ethN, with First the lowest N.

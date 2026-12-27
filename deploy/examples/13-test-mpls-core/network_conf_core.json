@@ -123,29 +123,29 @@
         },
         {
           "type": "isis_add_interface",
-          "iface": "eth1"
+          "iface": "ethernet1"
         },
         {
           "type": "isis_set_network_type",
-          "iface": "eth1",
+          "iface": "ethernet1",
           "network_type": "point-to-point"
         },
         {
           "type": "isis_add_interface",
-          "iface": "eth2"
+          "iface": "ethernet2"
         },
         {
           "type": "isis_set_network_type",
-          "iface": "eth2",
+          "iface": "ethernet2",
           "network_type": "point-to-point"
         },
         {
           "type": "isis_add_interface",
-          "iface": "eth3"
+          "iface": "ethernet3"
         },
         {
           "type": "isis_set_network_type",
-          "iface": "eth3",
+          "iface": "ethernet3",
           "network_type": "point-to-point"
         }
       ]

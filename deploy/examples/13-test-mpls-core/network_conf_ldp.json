@@ -60,15 +60,15 @@
         },
         {
           "type": "ldp_add_interface",
-          "iface": "eth1"
+          "iface": "ethernet1"
         },
         {
           "type": "ldp_add_interface",
-          "iface": "eth2"
+          "iface": "ethernet2"
         },
         {
           "type": "ldp_add_interface",
-          "iface": "eth3"
+          "iface": "ethernet3"
         }
       ]
     },

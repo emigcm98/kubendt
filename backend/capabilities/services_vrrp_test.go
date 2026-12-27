@@ -20,6 +20,11 @@ func (*fakeVRRP) VRRPRemoveGroup(iface string, vrid int) [][]string {
 	return [][]string{{"remove", iface, VRRPInterfaceName(iface, vrid)}}
 }
 
+// keeperVRRP is a router that answers for a group from the interface itself.
+type keeperVRRP struct{ fakeVRRP }
+
+func (*keeperVRRP) KeepsVRRPGroups() bool { return true }
+
 func TestVRRPAction(t *testing.T) {
 	d, ok := actions.Lookup("vrrp_add_group")
 	if !ok {
@@ -72,6 +77,10 @@ func TestVRRPAction(t *testing.T) {
 		if _, err := add(c.a); err == nil || !strings.Contains(err.Error(), c.word) {
 			t.Errorf("%+v should fail with %q, got %v", c.a, c.word, err)
 		}
+	}
+	// A router that makes no interface for the group takes a name of any length.
+	if _, err := d.Run(&keeperVRRP{}, types.ActionEntry{Type: "vrrp_add_group", Iface: "ethernet10.1000", VRID: 255, Addresses: one}); err != nil {
+		t.Errorf("a group on a router that keeps it in itself: %v", err)
 	}
 	if err := d.Validate(types.ActionEntry{Type: "vrrp_add_group", Iface: "eth0", VRID: 1, Addresses: one}); err == nil {
 		t.Error("vrrp_add_group took eth0")

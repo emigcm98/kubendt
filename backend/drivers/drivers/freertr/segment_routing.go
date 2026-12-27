@@ -38,11 +38,11 @@ func freertrSRBlock(first, last int) string {
 // the first loopback the one that holds the address. The config tells what
 // is there when the action's turn comes.
 func (FreeRtrRouterDriver) ISISSetSegmentRouting(first, last int) [][]string {
-	return append(freertrIn("eth1", freertrMPLSEnable), freertrInProcess(freertrISIS, freertrSRBlock(first, last), freertrSRLevels))
+	return append(freertrIn(freertrFirstLink, freertrMPLSEnable), freertrInProcess(freertrISIS, freertrSRBlock(first, last), freertrSRLevels))
 }
 
 func (FreeRtrRouterDriver) ISISRemoveSegmentRouting() [][]string {
-	return append([][]string{freertrRow(freertrISIS, "no "+freertrSRLevels, "no "+freertrSR)}, freertrIn("eth1", "no "+freertrMPLSEnable)...)
+	return append([][]string{freertrRow(freertrISIS, "no "+freertrSRLevels, "no "+freertrSR)}, freertrIn(freertrFirstLink, "no "+freertrMPLSEnable)...)
 }
 
 func (FreeRtrRouterDriver) ISISSetNodeIndex(prefix string, index int) [][]string {
