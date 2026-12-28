@@ -83,6 +83,7 @@ const NODE_SPEC_FIELDS = new Set([
   'expose',
 ]);
 const EXPOSE_SPEC_FIELDS = new Set(['port', 'protocol']);
+const UPDATE_FIELDS = new Set(['nodes', 'links']);
 const LINK_SPEC_FIELDS = new Set([
   'localIntf',
   'node',
@@ -238,11 +239,13 @@ const validateNodeSpecFields = (node, label, changes = false) => {
   }
 };
 
-// Type-strict validation of a LinkSpec's fields, shared by import and modify.add.
-const validateLinkSpecFields = (link, label) => {
+// Type-strict validation of a LinkSpec's fields, shared by import and modify's
+// add. An update names one end of the link, the other if it wants.
+const validateLinkSpecFields = (link, label, isUpdate = false) => {
   if (!isPlainObject(link)) throw new Error(`${label}: must be an object.`);
   ensureAllowedFields(link, LINK_SPEC_FIELDS, label);
-  for (const f of ['localIntf', 'node', 'peerNode', 'peerIntf']) {
+  for (const f of ['node', 'localIntf', 'peerNode', 'peerIntf']) {
+    if (isUpdate && f.startsWith('peer') && link[f] === undefined) continue;
     if (!isNonEmptyString(link[f])) throw new Error(`${label}: '${f}' must be a non-empty string.`);
   }
   if (link.uid !== undefined && link.uid !== null && !Number.isInteger(link.uid)) {
@@ -3039,7 +3042,7 @@ const NetworkGraph = ({
             // A node the modify adds, or gives another driver, says its
             // driver, one of the lab its pod's naming.
             const added =
-              specNamed(addObj.nodes, endpoint) || specNamed(json.update || [], endpoint);
+              specNamed(addObj.nodes, endpoint) || specNamed(json.update?.nodes || [], endpoint);
             const naming = added?.driver
               ? driverNamingRef.current[added.driver]
               : (nodesRef.current || []).find((n) => n.id === endpoint || n.id === `${endpoint}-0`)
@@ -3103,23 +3106,34 @@ const NetworkGraph = ({
       }
     };
 
-    const validateUpdate = (updates) => {
-      if (!Array.isArray(updates)) {
-        throw new Error("'update' must be an array of objects.");
+    const validateUpdate = (update) => {
+      if (!isPlainObject(update)) {
+        throw new Error("'update' must be an object with 'nodes' and/or 'links'.");
+      }
+      ensureAllowedFields(update, UPDATE_FIELDS, "'update'");
+      for (const f of UPDATE_FIELDS) {
+        if (update[f] !== undefined && !Array.isArray(update[f])) {
+          throw new Error(`'update.${f}' must be an array.`);
+        }
       }
       const seen = new Set();
-      updates.forEach((entry, i) => {
-        const label = isNonEmptyString(entry?.name) ? `update['${entry.name}']` : `update[${i}]`;
+      (update.nodes || []).forEach((entry, i) => {
+        const label = isNonEmptyString(entry?.name)
+          ? `update.nodes['${entry.name}']`
+          : `update.nodes[${i}]`;
         validateNodeSpecFields(entry, label, true);
         if (seen.has(entry.name)) {
-          throw new Error(`update: duplicate entry for node '${entry.name}'.`);
+          throw new Error(`update.nodes: duplicate entry for node '${entry.name}'.`);
         }
         seen.add(entry.name);
         if ((json.delete?.nodes || []).includes(entry.name)) {
           throw new Error(
-            `update: node '${entry.name}' is also in delete.nodes; use one or the other.`
+            `update.nodes: node '${entry.name}' is also in delete.nodes; use one or the other.`
           );
         }
+      });
+      (update.links || []).forEach((l, i) => {
+        validateLinkSpecFields(l, `update.links[${i}]`, true);
       });
     };
 
@@ -3136,7 +3150,9 @@ const NetworkGraph = ({
         if (typeof entry.name !== 'string' || !entry.name.trim()) {
           throw new Error(`scale[${i}]: 'name' is required and must be a non-empty string.`);
         }
-        if (/-\d+$/.test(entry.name)) {
+        // A node's own name may end in a number too.
+        const isNode = (nodesRef.current || []).some((n) => n.id === `${entry.name}-0`);
+        if (/-\d+$/.test(entry.name) && !isNode) {
           throw new Error(
             `scale[${i}]: 'name' must be a node base name (e.g. 'host'), not an indexed pod ('${entry.name}').`
           );
@@ -4931,12 +4947,15 @@ const NetworkGraph = ({
         description="Paste a JSON with what to add, delete, update or scale in the current topology."
         confirmLabel="Apply changes"
         placeholder={
-          '{\n  "scale": [ ... ],\n  "update": [ ... ],\n  "add": { "nodes": [ ... ], "links": [ ... ] },\n  "delete": { "nodes": [ ... ], "links": [ ... ] }\n}'
+          '{\n  "scale": [ ... ],\n  "update": { "nodes": [ ... ], "links": [ ... ] },\n  "add": { "nodes": [ ... ], "links": [ ... ] },\n  "delete": { "nodes": [ ... ], "links": [ ... ] }\n}'
         }
         sampleSnippet={JSON.stringify(
           {
             scale: [{ name: 'host', replicas: 3 }],
-            update: [{ name: 'router1', image: 'quay.io/frrouting/frr:10.7.1' }],
+            update: {
+              nodes: [{ name: 'router1', image: 'quay.io/frrouting/frr:10.7.1' }],
+              links: [{ node: 'router1', localIntf: 'eth1', delay: '20ms' }],
+            },
             add: {
               nodes: [
                 {

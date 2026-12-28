@@ -1,9 +1,7 @@
 package helpers
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -22,49 +20,26 @@ import (
 	"k8s.io/client-go/util/retry"
 )
 
-// NodeUpdate is an entry of a modify's update: a node by its name and the
-// fields to change. A field left out stays as it is, and one given replaces
-// the whole of what it was, so an empty one clears it.
+// NodeUpdate is an entry of a modify's update.nodes: a node by its name and
+// the fields to change. A field left out stays as it is, and one given
+// replaces the whole of what it was, so an empty one clears it.
 type NodeUpdate struct {
 	types.NodeSpec
-	given []string
+	given givenFields
 }
 
-func (u *NodeUpdate) UnmarshalJSON(data []byte) error {
-	strict := json.NewDecoder(bytes.NewReader(data))
-	strict.DisallowUnknownFields()
-	if err := strict.Decode(&u.NodeSpec); err != nil {
-		return err
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
-		return err
-	}
-	u.given = nil
-	for name := range fields {
-		u.given = append(u.given, name)
-	}
-	return nil
+func (u *NodeUpdate) UnmarshalJSON(data []byte) (err error) {
+	u.given, err = decodeGiven(data, &u.NodeSpec)
+	return err
 }
 
-func (u NodeUpdate) names(field string) bool {
-	return slices.ContainsFunc(u.given, func(g string) bool { return strings.EqualFold(g, field) })
-}
-
-// on is the node with the fields the update gives.
-func (u NodeUpdate) on(node types.NodeSpec) types.NodeSpec {
-	from, to := reflect.ValueOf(u.NodeSpec), reflect.ValueOf(&node).Elem()
-	for i := range from.NumField() {
-		if name, _, _ := strings.Cut(from.Type().Field(i).Tag.Get("json"), ","); name != "-" && u.names(name) {
-			to.Field(i).Set(from.Field(i))
-		}
-	}
-	return node
-}
+func (u NodeUpdate) MarshalJSON() ([]byte, error) { return encodeGiven(u.NodeSpec, u.given) }
 
 // NodeChange is a node a modify updates, as it is and as it is to be.
 type NodeChange struct {
 	Before, After types.NodeSpec
+	// Changed is the fields that differ, as the node's JSON calls them.
+	Changed []string
 	// Recreate says its pods have to be made again. An icon or a port to
 	// open is not in them.
 	Recreate bool
@@ -82,6 +57,14 @@ type NodeChange struct {
 func (c *NodeChange) NewDriver() bool {
 	was, _ := drivers_registry.Canonical(c.Before.Driver)
 	return was != c.After.Driver
+}
+
+// why says what makes the node's pods be made again.
+func (c *NodeChange) why() string {
+	if len(c.Changed) == 0 {
+		return "a change of the node was left half done"
+	}
+	return "the node changes: " + strings.Join(c.Changed, ", ")
 }
 
 // Pods is the node's pods, nodes giving its replicas.
@@ -121,26 +104,26 @@ func PlanNodeUpdates(namespace string, updates []NodeUpdate, scale []types.Scale
 		_, goes := deleted[u.Name]
 		switch {
 		case strings.TrimSpace(u.Name) == "":
-			return nil, nil, fmt.Errorf("VALIDATION:update[%d]: missing 'name'", i)
+			return nil, nil, fmt.Errorf("VALIDATION:update.nodes[%d]: missing 'name'", i)
 		case !ok:
-			return nil, nil, fmt.Errorf("VALIDATION:update: node '%s' does not exist in the namespace", u.Name)
+			return nil, nil, fmt.Errorf("VALIDATION:update.nodes: node '%s' does not exist in the namespace", u.Name)
 		case seen[u.Name]:
-			return nil, nil, fmt.Errorf("VALIDATION:update: duplicate entry for node '%s'", u.Name)
+			return nil, nil, fmt.Errorf("VALIDATION:update.nodes: duplicate entry for node '%s'", u.Name)
 		case goes:
-			return nil, nil, fmt.Errorf("VALIDATION:update: node '%s' is also in delete.nodes; use one or the other", u.Name)
+			return nil, nil, fmt.Errorf("VALIDATION:update.nodes: node '%s' is also in delete.nodes; use one or the other", u.Name)
 		}
 		seen[u.Name] = true
 
-		node := u.on(before)
+		node := overlay(before, u.NodeSpec, u.given)
 		count := before.Replicas
 		if n, scaled := replicas[u.Name]; scaled {
 			count = n
 		}
-		if u.names("replicas") && u.Replicas != count {
-			return nil, nil, fmt.Errorf("VALIDATION:update: node '%s' has %d replica(s); 'scale' changes how many", u.Name, before.Replicas)
+		if u.given.names("replicas") && u.Replicas != count {
+			return nil, nil, fmt.Errorf("VALIDATION:update.nodes: node '%s' has %d replica(s); 'scale' changes how many", u.Name, before.Replicas)
 		}
 		node.Replicas = before.Replicas
-		if u.names("driver") && !u.names("type") {
+		if u.given.names("driver") && !u.given.names("type") {
 			node.Type = ""
 		}
 		if err := NormalizeTerminationGracePeriod(&node); err != nil {
@@ -168,21 +151,31 @@ func PlanNodeUpdates(namespace string, updates []NodeUpdate, scale []types.Scale
 		return nil, nil, err
 	}
 	for _, node := range after {
-		c := &NodeChange{Before: byName[node.Name], After: node}
-		c.Recreate = outdated[node.Name] || !samePods(namespace, c.Before, c.After)
-		if c.Recreate || c.Before.Icon != node.Icon || !slices.Equal(c.Before.Expose, node.Expose) {
+		c := &NodeChange{Before: byName[node.Name], After: node, Changed: changedFields(namespace, byName[node.Name], node)}
+		c.Recreate = outdated[node.Name] || slices.ContainsFunc(c.Changed, func(field string) bool { return field != "icon" && field != "expose" })
+		if c.Recreate || len(c.Changed) > 0 {
 			changes = append(changes, c)
 		}
 	}
 	return changes, warnings, nil
 }
 
-// samePods says whether two versions of a node make the same pods.
-func samePods(namespace string, a, b types.NodeSpec) bool {
+// changedFields names what differs between two versions of a node, as its JSON
+// calls it. Two ways of saying the same are no difference, and the replicas
+// are not looked at: they are scale's.
+func changedFields(namespace string, a, b types.NodeSpec) []string {
 	plain := func(n types.NodeSpec) types.NodeSpec {
 		_ = NormalizeTerminationGracePeriod(&n)
 		n.Driver, _ = drivers_registry.Canonical(n.Driver)
-		n.Icon, n.Expose, n.Replicas = "", nil, 0
+		// What a node gets anyway, whether its topology says so or not.
+		n.ShellMode = nodeShellMode(n)
+		n.Privileged = n.Privileged || runsPrivileged(n, len(ResolveEffectiveDevicesForNode(n)))
+		n.Devices = slices.DeleteFunc(slices.Clone(n.Devices), func(d types.DeviceSpec) bool { return slices.Contains(DriverDevices(n.Driver), d.Path) })
+		// The driver says the type.
+		n.Type, n.Replicas = "", 0
+		if expose, err := NormalizeExpose(n.Expose); err == nil {
+			n.Expose = expose
+		}
 		// A file marked as sensitive stays so whoever mounts it.
 		mounts := make([]types.MountSpec, 0, len(n.Mounts))
 		for _, m := range n.Mounts {
@@ -190,16 +183,24 @@ func samePods(namespace string, a, b types.NodeSpec) bool {
 			mounts = append(mounts, types.MountSpec{File: m.File, MountTo: m.MountTo, Sensitive: m.Sensitive || meta.Sensitive})
 		}
 		n.Mounts = mounts
-		// Empty and not given are the same.
-		v := reflect.ValueOf(&n).Elem()
-		for i := range v.NumField() {
-			if f := v.Field(i); (f.Kind() == reflect.Map || f.Kind() == reflect.Slice) && f.Len() == 0 {
-				f.SetZero()
-			}
-		}
 		return n
 	}
-	return reflect.DeepEqual(plain(a), plain(b))
+	x, y := reflect.ValueOf(plain(a)), reflect.ValueOf(plain(b))
+	var changed []string
+	for i := range x.NumField() {
+		name, p, q := jsonName(x.Type().Field(i)), x.Field(i), y.Field(i)
+		if name == "" || name == "name" {
+			continue
+		}
+		// Empty and not given are the same.
+		if (p.Kind() == reflect.Map || p.Kind() == reflect.Slice) && p.Len() == 0 && q.Len() == 0 {
+			continue
+		}
+		if !reflect.DeepEqual(p.Interface(), q.Interface()) {
+			changed = append(changed, name)
+		}
+	}
+	return changed
 }
 
 // outdatedNodes names the nodes with a pod that is not of its StatefulSet's
@@ -517,15 +518,23 @@ func dropConfiguration(namespace, pod string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	dropped := 0
-	for _, op := range h.Operations() {
-		if a := opAction(op); isQdiscAction(a.Type) && ends[a.Iface] {
-			continue
-		}
+	dropped := configurationOf(h.Operations(), ends)
+	for _, op := range dropped {
 		h.Delete(op.ID)
-		dropped++
 	}
-	return dropped, h.Commit()
+	return len(dropped), h.Commit()
+}
+
+// configurationOf is the operations of a history that are of the node and its
+// driver: all but the shaping of its links, whose interfaces are ends.
+func configurationOf(ops []PersistedDriverOperation, ends map[string]bool) []PersistedDriverOperation {
+	var out []PersistedDriverOperation
+	for _, op := range ops {
+		if a := opAction(op); !isQdiscAction(a.Type) || !ends[a.Iface] {
+			out = append(out, op)
+		}
+	}
+	return out
 }
 
 // SettleNodeUpdates finishes the updates that hold: the ports they add are

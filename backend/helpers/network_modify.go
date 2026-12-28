@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,12 +26,15 @@ import (
 // handled by the modify handler in a single unified phase after all
 // modify phases have published their changes (see ModifyNetwork).
 //
+// written is the links of the request the scale-up declared already, which the
+// new nodes at their other end still have to be given.
+//
 // Returns the list of new indexed pod names (so the handler can wait for
 // them alongside restarted peers), the list of touched peer pods (existing
 // pods whose Topology CRDs were augmented with new links), and any
 // non-fatal warnings (e.g. mount file missing in the namespace file
 // manager so the ConfigMap was skipped).
-func ApplyAddToExistingTopology(namespace string, request types.DeployRequest, existingNodes []types.NodeSpec) ([]string, []string, []types.Warning, error) {
+func ApplyAddToExistingTopology(namespace string, request types.DeployRequest, written []types.LinkSpec, existingNodes []types.NodeSpec) ([]string, []string, []types.Warning, error) {
 	warnings := make([]types.Warning, 0)
 	if err := prepareAddedNodes(request.Nodes, existingNodes); err != nil {
 		return nil, nil, nil, err
@@ -77,8 +81,9 @@ func ApplyAddToExistingTopology(namespace string, request types.DeployRequest, e
 	// Topology CRDs BEFORE StatefulSets, Meshnet's CNI ADD needs them to
 	// exist when the pod sandbox is created, otherwise interfaces fall through
 	// to a post-hoc heal pass.
+	links := slices.Concat(written, request.Links)
 	for _, node := range request.Nodes {
-		if err := CreateTopologyObject(namespace, node, request.Links, allNodes); err != nil {
+		if err := CreateTopologyObject(namespace, node, links, allNodes); err != nil {
 			return nil, nil, nil, fmt.Errorf("error creating topology for %s: %w", node.Name, err)
 		}
 	}
@@ -118,7 +123,7 @@ func ApplyAddToExistingTopology(namespace string, request types.DeployRequest, e
 
 	for _, node := range request.Nodes {
 		mounts := validMountsMap[node.Name]
-		err := CreateNetworkStatefulSet(namespace, node, mounts, request.Links)
+		err := CreateNetworkStatefulSet(namespace, node, mounts, links)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("error creating StatefulSet %s: %w", node.Name, err)
 		}
@@ -299,10 +304,10 @@ func nodesToDelete(names []string, existingNodes []types.NodeSpec) (map[string]s
 		if name == "" {
 			return nil, fmt.Errorf("VALIDATION:delete.nodes contains empty name")
 		}
-		if _, _, ok := SplitIndexedPodName(name); ok {
-			return nil, fmt.Errorf("VALIDATION:delete.nodes must use node name (e.g.: 'host3'), not indexed pod ('%s')", name)
-		}
 		if _, ok := existing[name]; !ok {
+			if _, _, pod := SplitIndexedPodName(name); pod {
+				return nil, fmt.Errorf("VALIDATION:delete.nodes must use node name (e.g.: 'host3'), not indexed pod ('%s')", name)
+			}
 			return nil, fmt.Errorf("VALIDATION:node '%s' does not exist and cannot be deleted", name)
 		}
 		out[name] = struct{}{}
@@ -328,20 +333,16 @@ func GetExistingNodes(namespace string) ([]types.NodeSpec, error) {
 	return nodes, nil
 }
 
-// ValidateInterfaceConflicts rejects new links whose interfaces are already
+// validateInterfaceConflicts rejects new links whose interfaces are already
 // occupied. It checks each incoming link against:
 //   - the namespace's existing Topology CRDs (state already on the cluster),
 //   - earlier links in the SAME request (in-payload duplicates and chains
 //     that would oversubscribe the same iface).
 //
 // The "external" side is not tracked as a conflict source: multiple pods
-// can legitimately attach to the same host iface (broadcast domain).
-func ValidateInterfaceConflicts(namespace string, links []types.LinkSpec, allNodes []types.NodeSpec) error {
-	return validateInterfaceConflicts(namespace, links, allNodes, nil)
-}
-
-// validateInterfaceConflicts is the same check not counting the interfaces in
-// ignore (pod, then interface), the stale ends of links about to be redone.
+// can legitimately attach to the same host iface (broadcast domain). The
+// interfaces in ignore (pod, then interface) do not count, the stale ends of
+// links about to be redone.
 func validateInterfaceConflicts(namespace string, links []types.LinkSpec, allNodes []types.NodeSpec, ignore map[string]map[string]bool) error {
 	podSet := make(map[string]struct{})
 	for _, link := range links {
@@ -395,7 +396,7 @@ func claimedInterfaces(items []unstructured.Unstructured, podSet map[string]stru
 }
 
 // checkInterfaceConflicts is the cluster-independent half of
-// ValidateInterfaceConflicts. podUsed[pod][intf] means the iface is claimed,
+// validateInterfaceConflicts. podUsed[pod][intf] means the iface is claimed,
 // by existing state or by an earlier link in this request once we get there.
 func checkInterfaceConflicts(links []types.LinkSpec, allNodes []types.NodeSpec, podUsed map[string]map[string]struct{}) error {
 	// Helper to claim an iface for a pod (creates the inner map if needed).
@@ -527,7 +528,9 @@ func ValidateLinkEndpoint(endpoint string, replicasByNode map[string]int, linkIn
 		return nil
 	}
 
-	if base, idx, ok := SplitIndexedPodName(endpoint); ok {
+	// A node's own name first, which may end in a number like a pod's.
+	replicas, exists := replicasByNode[endpoint]
+	if base, idx, ok := SplitIndexedPodName(endpoint); ok && !exists {
 		replicas, exists := replicasByNode[base]
 		if !exists {
 			return fmt.Errorf("link[%d].%s: node '%s' does not exist", linkIndex, field, endpoint)
@@ -538,7 +541,6 @@ func ValidateLinkEndpoint(endpoint string, replicasByNode map[string]int, linkIn
 		return nil
 	}
 
-	replicas, exists := replicasByNode[endpoint]
 	if !exists {
 		return fmt.Errorf("link[%d].%s: node '%s' does not exist", linkIndex, field, endpoint)
 	}
@@ -913,7 +915,7 @@ func upsertAppendLinksInTopologies(namespace string, links []types.LinkSpec, all
 
 	links = SanitizeLinksForQemuNodes(links, allNodes)
 
-	podLinks := make(map[string][]map[string]interface{})
+	podLinks := make(map[string][]interface{})
 	// A link's name and an uplink's label go where a deploy keeps them, on
 	// each end's Topology by uid.
 	namesByPod := make(map[string]map[string]string)
@@ -995,7 +997,7 @@ func upsertAppendLinksInTopologies(namespace string, links []types.LinkSpec, all
 
 			added := false
 			for _, link := range addedLinks {
-				key := topologyLinkKey(link)
+				key := topologyLinkKey(link.(map[string]interface{}))
 				if _, exists := existingKeys[key]; exists {
 					continue
 				}

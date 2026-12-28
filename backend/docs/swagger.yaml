@@ -1181,6 +1181,28 @@ definitions:
         example: /dev/net/tun
         type: string
     type: object
+  types.DiffNetworkResponse:
+    properties:
+      modify:
+        allOf:
+        - $ref: '#/definitions/types.NetworkModifyRequestDoc'
+        description: The request that takes the lab there, for POST /network/modify-network.
+      pods:
+        description: |-
+          The pods that request makes, makes again or takes away, and the ones that
+          lose configuration.
+        items:
+          $ref: '#/definitions/types.PodEffect'
+        type: array
+      same:
+        description: The lab already is the topology sent.
+        example: false
+        type: boolean
+      warnings:
+        items:
+          $ref: '#/definitions/types.WarningDoc'
+        type: array
+    type: object
   types.DriverInfo:
     properties:
       aliases:
@@ -2154,6 +2176,12 @@ definitions:
         $ref: '#/definitions/types.OperationTimeline'
       took_time:
         $ref: '#/definitions/types.ModifyTimingResponse'
+      updated_links:
+        example:
+        - router1-0:eth1 - host1-0:eth1
+        items:
+          type: string
+        type: array
       updated_nodes:
         items:
           type: string
@@ -2617,16 +2645,7 @@ definitions:
           $ref: '#/definitions/types.ScaleSpec'
         type: array
       update:
-        description: |-
-          Update changes existing nodes in place, each entry a node by name with
-          the fields to change. One left out stays as it is, and one given
-          replaces the whole of what it was ({} or [] clears it). The node's pods
-          are recreated with their configuration replayed, unless only its icon
-          or its exposed ports change. Another driver drops that configuration.
-          Replicas are scale's.
-        items:
-          $ref: '#/definitions/types.NodeSpec'
-        type: array
+        $ref: '#/definitions/types.NetworkUpdateSpecDoc'
     type: object
   types.NetworkTopologyResponse:
     properties:
@@ -2646,6 +2665,28 @@ definitions:
         description: The placement the namespace was deployed with, when any.
         example: pack
         type: string
+    type: object
+  types.NetworkUpdateSpecDoc:
+    properties:
+      links:
+        description: |-
+          Each entry is a link by one of its ends (node and localIntf) with any of
+          name, delay, jitter, loss, bandwidth, mtu and kind. No pod is recreated
+          and no configuration is lost. Naming any of the shaping puts on both ends
+          what the link declares, over what a configure had there. For another
+          address or end, delete the link and add it.
+        items:
+          $ref: '#/definitions/types.LinkSpec'
+        type: array
+      nodes:
+        description: |-
+          Each entry is a node by name with the fields to change. Its pods are
+          recreated with their configuration replayed, unless only its icon or its
+          exposed ports change. Another driver drops that configuration. Replicas
+          are scale's.
+        items:
+          $ref: '#/definitions/types.NodeSpec'
+        type: array
     type: object
   types.NodeAddressDoc:
     properties:
@@ -3038,6 +3079,33 @@ definitions:
         type: array
       pod:
         example: router1-0
+        type: string
+    type: object
+  types.PodEffect:
+    properties:
+      change:
+        description: kept is a pod that goes on running and loses configuration.
+        enum:
+        - created
+        - recreated
+        - deleted
+        - kept
+        example: recreated
+        type: string
+      forgets:
+        description: |-
+          The operations of its configuration that go. The rest stay, and are
+          applied again on a recreated pod.
+        example:
+        - ospf_set_cost on eth1
+        items:
+          type: string
+        type: array
+      pod:
+        example: router1-0
+        type: string
+      why:
+        example: 'the node changes: image'
         type: string
     type: object
   types.PodInfo:
@@ -5826,6 +5894,57 @@ paths:
       summary: Deploy network topology
       tags:
       - network
+  /network/diff-network/{namespace}:
+    post:
+      consumes:
+      - application/json
+      description: Takes a topology as the deploy does and answers the modify request
+        that turns the lab into it, with what that request does to each pod. Nothing
+        is changed. A topology the modify would refuse is refused with the same error,
+        and a namespace with an operation in progress returns 409. The graph's layout
+        is compared only when the topology carries one.
+      parameters:
+      - description: Namespace name
+        in: path
+        name: namespace
+        required: true
+        type: string
+      - description: The topology wanted
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/types.DeployRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/types.DiffNetworkResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/types.NamespaceOperationConflictResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+      summary: Compare the lab with a topology
+      tags:
+      - network
   /network/export-conf/{namespace}:
     get:
       description: Returns the operations persisted for the pods of a namespace as
@@ -5991,10 +6110,10 @@ paths:
       consumes:
       - application/json
       description: Adds or removes nodes, links and graph annotations in an existing
-        topology, changes nodes in place (update) and places them with positions merged
-        per pod. Any change (add, delete, update or scale) returns 412 when the Meshnet
-        CNI is not detected, since it restarts or creates pods that need rewiring.
-        Bypass with force=true. Only clearing a topology is exempt.
+        topology, changes nodes and links in place (update) and places nodes with
+        positions merged per pod. Any change (add, delete, update or scale) returns
+        412 when the Meshnet CNI is not detected, since it restarts or creates pods
+        that need rewiring. Bypass with force=true. Only clearing a topology is exempt.
       parameters:
       - description: Namespace name
         in: path

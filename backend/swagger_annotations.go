@@ -308,7 +308,7 @@ func swaggerClearTopology() {}
 // swaggerModifyNetwork godoc
 //
 //	@Summary      Modify network topology
-//	@Description  Adds or removes nodes, links and graph annotations in an existing topology, changes nodes in place (update) and places them with positions merged per pod. Any change (add, delete, update or scale) returns 412 when the Meshnet CNI is not detected, since it restarts or creates pods that need rewiring. Bypass with force=true. Only clearing a topology is exempt.
+//	@Description  Adds or removes nodes, links and graph annotations in an existing topology, changes nodes and links in place (update) and places nodes with positions merged per pod. Any change (add, delete, update or scale) returns 412 when the Meshnet CNI is not detected, since it restarts or creates pods that need rewiring. Bypass with force=true. Only clearing a topology is exempt.
 //	@Tags         network
 //	@Accept       json
 //	@Produce      json
@@ -324,6 +324,24 @@ func swaggerClearTopology() {}
 //	@Failure      500        {object}  types.ModifyFailedResponse
 //	@Router       /network/modify-network/{namespace} [post]
 func swaggerModifyNetwork() {}
+
+// swaggerDiffNetwork godoc
+//
+//	@Summary      Compare the lab with a topology
+//	@Description  Takes a topology as the deploy does and answers the modify request that turns the lab into it, with what that request does to each pod. Nothing is changed. A topology the modify would refuse is refused with the same error, and a namespace with an operation in progress returns 409. The graph's layout is compared only when the topology carries one.
+//	@Tags         network
+//	@Accept       json
+//	@Produce      json
+//	@Param        namespace  path      string               true  "Namespace name"
+//	@Param        body       body      types.DeployRequest  true  "The topology wanted"
+//	@Success      200        {object}  types.DiffNetworkResponse
+//	@Failure      400        {object}  types.ErrorResponse
+//	@Failure      403        {object}  types.ErrorResponse
+//	@Failure      404        {object}  types.ErrorResponse
+//	@Failure      409        {object}  types.NamespaceOperationConflictResponse
+//	@Failure      500        {object}  types.ErrorResponse
+//	@Router       /network/diff-network/{namespace} [post]
+func swaggerDiffNetwork() {}
 
 // swaggerGetLinks godoc
 //

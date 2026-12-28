@@ -9,7 +9,7 @@ End-to-end scenario that exercises the full topology lifecycle of KubeNDT on a h
 - Deletion of the added node
 - A link added to the running VyOS router, and a gateway address the two routers then share over VRRP
 - Replay-based recovery after a forced pod restart
-- Another image for a running router, changed in place with its configuration kept
+- Another image for a running router and a delay on its transit link, changed in place with the configuration kept
 
 This is the reference scenario used in the KubeNDT paper for the dynamic-modification use case. It also demonstrates **driver heterogeneity**: the FRR router and the VyOS router implement the _same_ `OSPFCapable` capability interface through two completely different driver implementations (`FRRRouterDriver` via `vtysh`/`kubectl exec`, `VyOSRouterDriver` through the HTTP API of the QEMU guest), yet are configured through the identical `ospf_*` action set. See the VyOS driver details in the implementation section of the paper.
 
@@ -217,10 +217,10 @@ vtysh -c "show vrrp"               # the group of phase 6 is back, Master
 
 No manual reconfiguration is required in either case. The switch ports facing the restarted router are re-attached to their bridges as part of the same replay, and cross-LAN reachability between hosts on LAN A and LAN B is restored as soon as the OSPF adjacency comes back up.
 
-### 9. Phase 8: another image for the FRR router
+### 9. Phase 8: another image and a slower transit link
 
-- Click `Modify topology` and select `modify-phase8-update.json`. It names `frr-router` and the one field to change, its image, now FRR 10.6.1. Every field it leaves out stays as it is.
-- The router's pod is made again on the new image and its operation history is replayed on it, so the addresses, OSPF and the VRRP group are back with no configuration file. No other node is recreated.
+- Click `Modify topology` and select `modify-phase8-update.json`. Under `update` it names `frr-router` with its new image, FRR 10.6.1, and the transit link with a delay of 20 ms. Every field it leaves out stays as it is.
+- The router's pod is made again on the new image and its operation history is replayed on it, so the addresses, OSPF and the VRRP group are back with no configuration file. No other node is recreated, and the link keeps its interfaces and addresses.
 
 The answer warns `image_untested`: KubeNDT's FRR driver was tried with the image of the topology, not with this one. If the new image did not start, the router would go back to the one it had and the answer would say why.
 
@@ -229,9 +229,14 @@ The answer warns `image_untested`: KubeNDT's FRR driver was tried with the image
 vtysh -c "show version"            # FRRouting 10.6.1
 vtysh -c "show ip ospf neighbor"   # vyos-router must be Full again
 vtysh -c "show vrrp"               # the group of phase 6 is back, Master
+ping -c 3 10.0.254.2               # about 40 ms, the delay is on each end of the link
 ```
 
-An `update` entry takes the same fields a node of the topology has (`env`, `mounts`, `commands`, `driver` and the rest), except the number of replicas, which is `scale`'s. A field it gives replaces the whole of what the node had, so an `env` carries every variable the node is to keep. A node that gets another driver starts with no configuration, since what was sent to the old one was made for it.
+An entry of `update.nodes` takes the same fields a node of the topology has (`env`, `mounts`, `commands`, `driver` and the rest), except the number of replicas, which is `scale`'s. A field it gives replaces the whole of what the node had, so an `env` carries every variable the node is to keep. A node that gets another driver starts with no configuration, since what was sent to the old one was made for it.
+
+An entry of `update.links` names a link by one of its ends and takes the fields that can change on it: `name`, `mtu`, `kind` and the shaping (`delay`, `jitter`, `loss`, `bandwidth`). For other interfaces or addresses, delete the link and add it as it should be.
+
+Instead of writing this file by hand, `POST /network/diff-network/{namespace}` takes the topology you want, whole, and answers the modify that leads to it and the pods it would recreate. It changes nothing.
 
 ## Troubleshooting
 

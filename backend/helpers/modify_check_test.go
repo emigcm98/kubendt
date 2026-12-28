@@ -1,12 +1,19 @@
 package helpers
 
 import (
+	"context"
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
 	drivers_base "kubendt/drivers"
+	"kubendt/kubeclient"
 	"kubendt/types"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/client-go/dynamic"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 )
 
@@ -136,8 +143,79 @@ func TestCheckModifyTakesARetry(t *testing.T) {
 		t.Errorf("a scale-up that left both ends: %v", err)
 	}
 
+	fakeTopologies(t, topologyCR("lab", "h1-0", crLink(1000001, "eth1", "n-0", "eth1")), topologyCR("lab", "n-0", crLink(1000001, "eth1", "h1-0", "eth1")))
+	if err := CheckModify("lab", ModifyChange{AddNodes: []types.NodeSpec{{Name: "n", Image: "img", Driver: "HostDriver"}},
+		AddLinks: []types.LinkSpec{hostLink("h1", "eth1", "n", "eth1")}}, nodes); err != nil {
+		t.Errorf("a node whose StatefulSet was never made: %v", err)
+	}
+
 	fakeTopologies(t, topologyCR("lab", "h1-0", crLink(1000001, "eth1", "sw-0", "eth1")), topologyCR("lab", "sw-0"))
 	if err := CheckModify("lab", ModifyChange{AddLinks: []types.LinkSpec{hostLink("h1", "eth1", "sw", "eth1")}}, nodes); err != nil {
 		t.Errorf("a link left at one end: %v", err)
 	}
+}
+
+func TestDropLeftovers(t *testing.T) {
+	dyn := fakeTopologies(t, topologyCR("lab", "h1-0", crLink(1, "eth1", "sw-1", "eth1"), crLink(2, "eth2", "sw-0", "eth1"), crLink(3, "eth3", "n-0", "eth1")),
+		topologyCR("lab", "sw-0", crLink(2, "eth1", "h1-0", "eth2")), topologyCR("lab", "sw-1", crLink(1, "eth1", "h1-0", "eth1")),
+		topologyCR("lab", "n-0", crLink(3, "eth1", "h1-0", "eth3")))
+	prev := kubeclient.DynamicClient
+	kubeclient.DynamicClient = dyn
+	t.Cleanup(func() { kubeclient.DynamicClient = prev })
+
+	plans := []ScalePlan{{Node: types.NodeSpec{Name: "sw"}, CurrentReplicas: 1, NewReplicas: 2}}
+	if err := DropLeftovers("lab", plans, []types.NodeSpec{{Name: "n", Replicas: 1}, {Name: "m", Replicas: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := wiredTo(t, dyn); !reflect.DeepEqual(got, map[string][]string{"h1-0": {"eth2 sw-0"}, "sw-0": {"eth1 h1-0"}}) {
+		t.Errorf("left: %v", got)
+	}
+}
+
+// The scale-up declares both ends of a new replica's link, and the pod at the
+// other one may be of the same request, with more links of its own.
+func TestATopologyMadeByItsPeerGetsAllItsLinks(t *testing.T) {
+	dyn := fakeTopologies(t, topologyCR("lab", "h-0"), topologyCR("lab", "h-1"))
+	prev := kubeclient.DynamicClient
+	kubeclient.DynamicClient = dyn
+	t.Cleanup(func() { kubeclient.DynamicClient = prev })
+	uids := []int{7, 8}
+	first, second := hostLink("n", "eth1", "h-1", "eth1"), hostLink("n", "eth2", "h-0", "eth1")
+	first.UID, first.Name, second.UID = &uids[0], "LAN", &uids[1]
+	nodes := []types.NodeSpec{{Name: "h", Replicas: 2}, {Name: "n", Replicas: 1}}
+
+	if _, err := upsertAppendLinksInTopologies("lab", []types.LinkSpec{first}, nodes); err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateTopologyObject("lab", nodes[1], []types.LinkSpec{first, second}, nodes); err != nil {
+		t.Fatal(err)
+	}
+	if got := wiredTo(t, dyn)["n-0"]; !reflect.DeepEqual(got, []string{"eth1 h-1", "eth2 h-0"}) {
+		t.Errorf("n-0 has %v", got)
+	}
+	obj, err := dyn.Resource(TopologyGVR).Namespace("lab").Get(context.Background(), "n-0", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names := linkTexts(obj, linkNamesAnnotation); names["7"] != "LAN" {
+		t.Errorf("the link's name: %v", names)
+	}
+}
+
+// wiredTo is the links of each Topology of the lab, as "interface peer".
+func wiredTo(t *testing.T, dyn dynamic.Interface) map[string][]string {
+	t.Helper()
+	list, err := dyn.Resource(TopologyGVR).Namespace("lab").List(context.Background(), metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string][]string{}
+	for i := range list.Items {
+		links, _, _ := unstructured.NestedSlice(list.Items[i].Object, "spec", "links")
+		for _, l := range links {
+			link := l.(map[string]interface{})
+			out[list.Items[i].GetName()] = append(out[list.Items[i].GetName()], fmt.Sprintf("%v %v", link["local_intf"], link["peer_pod"]))
+		}
+	}
+	return out
 }

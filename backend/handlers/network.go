@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -27,33 +28,28 @@ func writeOperationLockConflict(c *gin.Context, namespace string, lock *helpers.
 	c.JSON(http.StatusConflict, payload)
 }
 
-// NetworkAddSpec is a modify's add: nodes and links as the deploy takes
-// them, and annotations drawn on the graph, replacing one with the same id.
-type NetworkAddSpec struct {
-	Nodes       []types.NodeSpec   `json:"nodes"`
-	Links       []types.LinkSpec   `json:"links"`
-	Annotations []types.Annotation `json:"annotations"`
-}
-
-type NetworkDeleteSpec struct {
-	Nodes       []string         `json:"nodes"`
-	Links       []types.LinkSpec `json:"links"`
-	Annotations []string         `json:"annotations"`
-}
-
-// Update changes nodes in place, see helpers.NodeUpdate. Positions are merged
-// per pod, which is how a new node gets its spot.
-type NetworkModifyRequest struct {
-	Add       NetworkAddSpec                `json:"add"`
-	Delete    NetworkDeleteSpec             `json:"delete"`
-	Update    []helpers.NodeUpdate          `json:"update"`
-	Scale     []types.ScaleSpec             `json:"scale"`
-	Positions map[string]types.NodePosition `json:"positions"`
+// namespaceRefused answers a request for a namespace that is not there or is
+// not KubeNDT's.
+func namespaceRefused(c *gin.Context, namespace string) bool {
+	err := helpers.ValidateNamespaceEnabled(namespace)
+	if err == nil {
+		return false
+	}
+	applog.Errorf("Invalid namespace: %v", err)
+	status := http.StatusInternalServerError
+	switch {
+	case strings.Contains(err.Error(), "does not exist"):
+		status = http.StatusNotFound
+	case strings.Contains(err.Error(), "is not enabled for KubeNDT"):
+		status = http.StatusForbidden
+	}
+	c.JSON(status, gin.H{"error": err.Error()})
+	return true
 }
 
 func ModifyNetwork(c *gin.Context) {
 	startedAt := time.Now()
-	var request NetworkModifyRequest
+	var request helpers.ModifyRequest
 	namespace := c.Param("namespace")
 
 	// Strict JSON decoding: reject unknown fields so typos surface immediately.
@@ -64,12 +60,9 @@ func ModifyNetwork(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	hasAdd := len(request.Add.Nodes) > 0 || len(request.Add.Links) > 0
-	hasDelete := len(request.Delete.Nodes) > 0 || len(request.Delete.Links) > 0
-	hasScale := len(request.Scale) > 0
-	hasUpdate := len(request.Update) > 0
-	hasLayout := len(request.Add.Annotations) > 0 || len(request.Delete.Annotations) > 0 || len(request.Positions) > 0
-	if !hasAdd && !hasDelete && !hasUpdate && !hasScale && !hasLayout {
+	hasAdd, hasDelete := request.HasAdd(), request.HasDelete()
+	hasScale, hasLayout := len(request.Scale) > 0, request.ChangesLayout()
+	if request.Empty() {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "network-modify requires 'add', 'delete', 'update', 'scale' and/or 'positions' with content"})
 		return
 	}
@@ -84,16 +77,7 @@ func ModifyNetwork(c *gin.Context) {
 		}
 	}
 
-	if err := helpers.ValidateNamespaceEnabled(namespace); err != nil {
-		applog.Errorf("Invalid namespace: %v", err)
-		switch {
-		case strings.Contains(err.Error(), "does not exist"):
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-		case strings.Contains(err.Error(), "is not enabled for KubeNDT"):
-			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		}
+	if namespaceRefused(c, namespace) {
 		return
 	}
 
@@ -106,7 +90,7 @@ func ModifyNetwork(c *gin.Context) {
 	var meshnetWarning *types.Warning
 	meshnetPath := helpers.MeshnetPathStock
 	var meshnet MeshnetStatus
-	if hasAdd || hasDelete || hasUpdate || hasScale {
+	if request.ChangesLab() {
 		m, _ := fullMeshnetStatus(c.Request.Context())
 		meshnet = m
 		meshnetPath = m.Path
@@ -122,58 +106,11 @@ func ModifyNetwork(c *gin.Context) {
 		}
 	}
 	forkPath := meshnetPath == helpers.MeshnetPathFork
-	if linkKindsRefused(c, meshnet, request.Add.Links) {
+	// What needs nothing of the lab is checked before the lock, so a malformed
+	// request waits for nobody.
+	driverWarnings, ok := checkModifyAdd(c, namespace, meshnet, &request)
+	if !ok {
 		return
-	}
-	if !normalizeExpose(c, request.Add.Nodes) {
-		return
-	}
-
-	// Driver-aware interface-name validation runs BEFORE we grab the operation
-	// lock or sync namespace state. A request whose payload is malformed
-	// shouldn't pay the cost of lock contention, ConfigMap reads or any other
-	// "we own this namespace now" bookkeeping, those calls can take seconds
-	// when the API server or SQLite is under pressure. Fetching existingNodes
-	// here is a single StatefulSet List (cheap) and gets re-read after we hold
-	// the lock so race conditions don't matter.
-	var driverWarnings []types.Warning
-	// A node is checked whether it comes with links or alone.
-	if len(request.Add.Nodes) > 0 {
-		dw, derr := helpers.ResolveDriversForNodes(request.Add.Nodes)
-		if derr != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": derr.Error()})
-			return
-		}
-		driverWarnings = dw
-		if err := helpers.ValidateNodeInputs(namespace, request.Add.Nodes); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-	}
-	if hasAdd && len(request.Add.Links) > 0 {
-		preValStart := time.Now()
-		preExistingNodes, err := helpers.GetExistingNodes(namespace)
-		if err != nil {
-			applog.Errorf("pre-validation: could not list existing nodes: %v", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not read existing nodes"})
-			return
-		}
-		if err := helpers.ValidateLinkIPs(request.Add.Links); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		if err := helpers.ValidateLinkAttributes(request.Add.Links); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		validationNodes := make([]types.NodeSpec, 0, len(preExistingNodes)+len(request.Add.Nodes))
-		validationNodes = append(validationNodes, preExistingNodes...)
-		validationNodes = append(validationNodes, request.Add.Nodes...)
-		if err := helpers.ValidateLinkInterfaceNamesForDrivers(request.Add.Links, validationNodes); err != nil {
-			applog.Infof("modify pre-validation rejected request after %s: %v", time.Since(preValStart), err)
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
 	}
 
 	lock, acquired, err := helpers.AcquireNamespaceOperationLock(namespace, "modify-network")
@@ -213,14 +150,10 @@ func ModifyNetwork(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "No previous topology exists in the namespace"})
 		return
 	}
-	// Track peer-restart pressure split by source phase: delete/scale-down need
-	// every touched peer restarted (CNI DEL/ADD does VXLAN cleanup), while
-	// add/scale-up only restart QEMU peers here (their NICs are fixed at launch).
-	// That is the stock path; on the fork's only the QEMU ones are restarted.
-	// A link between two pods that already exist is handled below, one
-	// endpoint per link, once the QEMU restarts are known.
-	peersToRestartAlways := make(map[string]struct{})
-	peersToRestartIfQemu := make(map[string]struct{})
+	// The running pods that lose a link and the ones that get one, which
+	// ModifyRestarts reads to pick the ones to recreate.
+	unlinkedPods := make(map[string]struct{})
+	linkedPods := make(map[string]struct{})
 	// Pods created during this modify (scale-up + add.nodes). The unified
 	// wait phase blocks on these alongside the restarted peers, so all the
 	// k8s pod operations happen in parallel.
@@ -237,56 +170,16 @@ func ModifyNetwork(c *gin.Context) {
 		warnings = append(warnings, *meshnetWarning)
 	}
 
-	// Validate scale cross-section BEFORE touching anything, so user input
-	// errors (overlap with add/delete, unknown nodes, etc.) surface fast.
-	addNodeNames := make(map[string]struct{}, len(request.Add.Nodes))
-	for _, n := range request.Add.Nodes {
-		addNodeNames[n.Name] = struct{}{}
-	}
-	deleteNodeNames := make(map[string]struct{}, len(request.Delete.Nodes))
-	for _, n := range request.Delete.Nodes {
-		deleteNodeNames[n] = struct{}{}
-	}
-	updates, updateWarnings, err := helpers.PlanNodeUpdates(namespace, request.Update, request.Scale, deleteNodeNames)
-	if err != nil {
-		refused(c, err)
+	// The last checks, against the lab as this request leaves it. Nothing is
+	// written before them, so a request they refuse changes nothing.
+	plan, ok := planModify(c, namespace, meshnet, request, existingNodes)
+	if !ok {
 		return
 	}
-	warnings = append(warnings, updateWarnings...)
-	// A replica the same request adds is one of the updated node.
-	scalePlans, err := helpers.BuildScalePlans(request.Scale, helpers.NodesAfterUpdates(existingNodes, updates), addNodeNames, deleteNodeNames)
-	if err == nil && quotaExceeded(c, namespace, helpers.PodsAfterModify(existingNodes, deleteNodeNames, scalePlans, request.Add.Nodes)) {
-		return
-	}
-	if err != nil {
-		refused(c, err)
-		return
-	}
-	// A new node's ports and the ones a new replica inherits are opened by
-	// this request, so its account answers for them.
-	opened := helpers.DeclaredPorts(request.Add.Nodes)
-	for _, plan := range scalePlans {
-		if grown := plan.NewReplicas - plan.CurrentReplicas; grown > 0 {
-			opened += grown * len(plan.Node.Expose)
-		}
-	}
-	for _, u := range updates {
-		opened += u.Before.Replicas * len(u.OpenedPorts())
-	}
-	if exposeRefused(c, namespace, opened) {
-		return
-	}
-	// The last check, against the lab as this request leaves it. Nothing is
-	// written before it, so a request it refuses changes nothing.
-	if err := helpers.CheckModify(namespace, helpers.ModifyChange{
-		DeleteNodes: request.Delete.Nodes, DeleteLinks: request.Delete.Links, Update: updates, Scale: scalePlans,
-		AddNodes: request.Add.Nodes, AddLinks: request.Add.Links,
-	}, existingNodes); err != nil {
-		refused(c, err)
-		return
-	}
+	updates, scalePlans := plan.change.Update, plan.change.Scale
+	warnings = append(warnings, plan.warnings...)
 	var movedShaping []string
-	if hasAdd || hasDelete || hasUpdate || hasScale {
+	if request.ChangesLab() {
 		var err error
 		if movedShaping, err = placeShaping(namespace, meshnet, nil); err != nil {
 			applog.Warnf("Modify: %v", err)
@@ -319,7 +212,7 @@ func ModifyNetwork(c *gin.Context) {
 			return
 		}
 		for _, p := range touchedPeers {
-			peersToRestartAlways[p] = struct{}{}
+			unlinkedPods[p] = struct{}{}
 		}
 		deletedNodes = deleted
 
@@ -338,7 +231,7 @@ func ModifyNetwork(c *gin.Context) {
 			return
 		}
 		for _, p := range touched {
-			peersToRestartAlways[p] = struct{}{}
+			unlinkedPods[p] = struct{}{}
 		}
 		scaledDownPods = orphans
 
@@ -379,13 +272,19 @@ func ModifyNetwork(c *gin.Context) {
 		}
 	}
 
+	if err := helpers.DropLeftovers(namespace, scaleUps, request.Add.Nodes); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
 	// Phase 2c, Scale-up. Pre-prepare add-link UIDs so the Topology CRDs
 	// written here and the peer-side upsert in ApplyAdd share the same UID
 	// before Meshnet CNI ADD fires.
 	// preparedAddLinks stays every link the request adds. request.Add.Links
 	// loses below the ones the scale-up writes, which the add phase must not
-	// see again.
+	// declare again and are only the new nodes' to know.
 	preparedAddLinks := request.Add.Links
+	var scaledLinks []types.LinkSpec
 	if len(scaleUps) > 0 {
 		// Effective topology view = existing nodes (with scaled replicas) + add.nodes.
 		afterScale := helpers.ApplyEffectiveReplicasToNodes(existingNodes, scaleUps)
@@ -413,7 +312,7 @@ func ModifyNetwork(c *gin.Context) {
 			newPodsToWait[p] = struct{}{}
 		}
 		for _, p := range touchedPeers {
-			peersToRestartIfQemu[p] = struct{}{}
+			linkedPods[p] = struct{}{}
 		}
 
 		// Drop links scale-up already wrote, otherwise the add-phase
@@ -423,6 +322,7 @@ func ModifyNetwork(c *gin.Context) {
 			for _, link := range request.Add.Links {
 				if link.UID != nil {
 					if _, consumed := consumedUIDs[*link.UID]; consumed {
+						scaledLinks = append(scaledLinks, link)
 						continue
 					}
 				}
@@ -439,7 +339,7 @@ func ModifyNetwork(c *gin.Context) {
 	}
 
 	if hasAdd {
-		newAddPods, touchedPeers, addWarnings, err := helpers.ApplyAddToExistingTopology(namespace, types.DeployRequest{Nodes: request.Add.Nodes, Links: request.Add.Links}, existingNodes)
+		newAddPods, touchedPeers, addWarnings, err := helpers.ApplyAddToExistingTopology(namespace, types.DeployRequest{Nodes: request.Add.Nodes, Links: request.Add.Links}, scaledLinks, existingNodes)
 		if err != nil {
 			refused(c, err)
 			return
@@ -449,7 +349,7 @@ func ModifyNetwork(c *gin.Context) {
 			newPodsToWait[p] = struct{}{}
 		}
 		for _, p := range touchedPeers {
-			peersToRestartIfQemu[p] = struct{}{}
+			linkedPods[p] = struct{}{}
 		}
 	}
 
@@ -504,102 +404,18 @@ func ModifyNetwork(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not re-read nodes before final restart phase"})
 		return
 	}
-	isGuestByBase := make(map[string]bool, len(finalNodes))
-	liveByBase := make(map[string]bool, len(finalNodes))
-	for _, n := range finalNodes {
-		isGuestByBase[n.Name] = n.IsGuest()
-		liveByBase[n.Name] = helpers.DriverTakesLinksLive(n.Driver, n.IsGuest())
-	}
-	baseOf := func(podName string) string {
-		if base, _, ok := helpers.SplitIndexedPodName(podName); ok {
-			return base
-		}
-		return podName
-	}
-	isGuest := func(podName string) bool { return isGuestByBase[baseOf(podName)] }
-	// On the fork's path the daemon redraws a running pod's links, so only a
-	// node that binds its interfaces when it starts, as a guest does with
-	// the ones it reads, is recreated. On the stock path a touched guest is.
-	bindsAtStart := isGuest
-	if forkPath {
-		// A guest takes links live only on an image that can, which is
-		// asked of the pod itself, once.
-		liveByPod := map[string]bool{}
-		bindsAtStart = func(podName string) bool {
-			live, known := liveByBase[baseOf(podName)]
-			if !known || !live {
-				return known
-			}
-			if !isGuest(podName) {
-				return false
-			}
-			if _, asked := liveByPod[podName]; !asked {
-				liveByPod[podName] = helpers.PodNameTakesLinksLive(namespace, podName)
-			}
-			return !liveByPod[podName]
-		}
-	}
-
-	// Build the effective restart set:
-	//   - peersToRestartAlways → restart on the stock path, on the fork's
-	//     only a node that binds its interfaces at start.
-	//   - peersToRestartIfQemu → restart only a node that binds them at start.
-	// "Always" wins on conflict.
 	restartSet := make(map[string]struct{})
-	for p := range peersToRestartAlways {
-		if forkPath && !bindsAtStart(p) {
-			continue
-		}
+	for p, why := range (helpers.ModifyRestarts{Nodes: finalNodes, AddLinks: preparedAddLinks, Updates: updates,
+		Unlinked: unlinkedPods, Linked: linkedPods, New: newPodsToWait, Gone: podSet(scaledDownPods), ForkPath: forkPath}).Pods(namespace) {
 		restartSet[p] = struct{}{}
+		applog.Infof("Modify: recreating %s: %s", p, why)
 	}
-	for p := range peersToRestartIfQemu {
-		if _, already := restartSet[p]; already {
-			continue
-		}
-		if bindsAtStart(p) {
-			restartSet[p] = struct{}{}
-		}
-	}
-	// Don't restart pods that we just created (they're already coming up
-	// fresh) or pods that were just deleted/scaled-down.
-	for p := range newPodsToWait {
-		delete(restartSet, p)
-	}
-	for _, p := range scaledDownPods {
-		delete(restartSet, p)
-	}
-	// Every pod of an updated node, but for the replicas made just now.
 	updatedPods := map[string]bool{}
 	for _, u := range updates {
-		if !u.Recreate {
-			continue
-		}
-		for _, p := range u.Pods(finalNodes) {
-			updatedPods[p] = true
-			if _, made := newPodsToWait[p]; !made {
-				restartSet[p] = struct{}{}
+		if u.Recreate {
+			for _, p := range u.Pods(finalNodes) {
+				updatedPods[p] = true
 			}
-		}
-	}
-	// Meshnet wires a link only on a CNI ADD, so a link added between two pods
-	// that already run never shows up by itself. Recreate one endpoint per such
-	// link here, in the same restart phase as everything else, so the caller
-	// sees it in restarted_pods and the timeline and the heal pass has nothing
-	// left to do but verify.
-	if hasAdd && len(request.Add.Links) > 0 {
-		var endpoints []string
-		if forkPath {
-			endpoints = helpers.StartBoundEndpointsForNewLinks(request.Add.Links, finalNodes, newPodsToWait, restartSet, bindsAtStart)
-		} else {
-			alive, err := helpers.MeshnetAlive(namespace)
-			if err != nil {
-				applog.Warnf("Modify: could not read which pods Meshnet holds as alive: %v", err)
-			}
-			endpoints = helpers.EndpointsToRestartForNewLinks(request.Add.Links, finalNodes, newPodsToWait, restartSet, alive)
-		}
-		for _, p := range endpoints {
-			restartSet[p] = struct{}{}
-			applog.Infof("Modify: recreating %s to give it its new link(s)", p)
 		}
 	}
 	if forkPath && len(removedEnds) > 0 {
@@ -784,7 +600,7 @@ func ModifyNetwork(c *gin.Context) {
 	heal := !forkPath
 	if forkPath {
 		unsettled := helpers.AwaitForkLinks(namespace, helpers.ForkSettleSet(preparedAddLinks, finalNodes,
-			[]map[string]struct{}{newPodsToWait, peersToRestartAlways, peersToRestartIfQemu},
+			[]map[string]struct{}{newPodsToWait, unlinkedPods, linkedPods},
 			[]map[string]struct{}{restartSet, podSet(scaledDownPods)}), false)
 		if len(unsettled) > 0 {
 			heal = helpers.NeedsHeal(unsettled)
@@ -834,6 +650,12 @@ func ModifyNetwork(c *gin.Context) {
 		}
 	}
 
+	// The links changed in place, now that every pod of theirs runs. The pass
+	// below gives them their MTU and their kind's speed.
+	if len(plan.links) > 0 {
+		warnings = append(warnings, helpers.ApplyLinkUpdates(namespace, plan.links, helpers.DeclaredEndsOnPath(namespace, forkPath))...)
+	}
+
 	healDur := time.Since(healAt)
 	mtuAt := time.Now()
 
@@ -853,8 +675,8 @@ func ModifyNetwork(c *gin.Context) {
 		declaredAdd = nil
 	}
 	warnings = append(warnings, helpers.ShapingWarnings(awaitShaping(namespace, meshnet, movedShaping, mtuPass.Written, declaredAdd))...)
-	if meshnet.LinkKinds && addsKinds {
-		warnings = append(warnings, helpers.ShapingAboveLinks(namespace, helpers.LinkEnds(preparedAddLinks, finalNodes))...)
+	if shown := append(slices.Clone(preparedAddLinks), helpers.LinksAfter(plan.links)...); meshnet.LinkKinds && len(helpers.LinksWithKinds(shown)) > 0 {
+		warnings = append(warnings, helpers.ShapingAboveLinks(namespace, helpers.LinkEnds(shown, finalNodes))...)
 	}
 	mtuDur := time.Since(mtuAt)
 
@@ -916,6 +738,10 @@ func ModifyNetwork(c *gin.Context) {
 	for _, u := range updates {
 		updatedNodes = append(updatedNodes, u.After.Name)
 	}
+	updatedLinks := make([]string, 0, len(plan.links))
+	for _, l := range plan.links {
+		updatedLinks = append(updatedLinks, l.String())
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"message": "network-modify applied successfully",
 		"took_time": gin.H{
@@ -937,6 +763,7 @@ func ModifyNetwork(c *gin.Context) {
 		"meshnet_path":     meshnetPath,
 		"deleted_nodes":    deletedNodes,
 		"updated_nodes":    updatedNodes,
+		"updated_links":    updatedLinks,
 		"restarted_pods":   restartedPods,
 		"scaled_up_pods":   scaledUpPods,
 		"scaled_down_pods": scaledDownPods,
@@ -1017,31 +844,8 @@ func DeployNetwork(c *gin.Context) {
 		return
 	}
 
-	if len(request.Nodes) < 1 {
-		applog.Errorf("Invalid JSON: 'nodes' must have at least 1 entry.")
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "'nodes' must have at least 1 entry.",
-		})
-		return
-	}
-	if request.Layout != nil {
-		if err := helpers.ValidateLayout(request.Layout); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "layout: " + err.Error()})
-			return
-		}
-	}
-
 	// 2. Validate namespace
-	if err := helpers.ValidateNamespaceEnabled(namespace); err != nil {
-		applog.Errorf("Invalid namespace: %v", err)
-		switch {
-		case strings.Contains(err.Error(), "does not exist"):
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-		case strings.Contains(err.Error(), "is not enabled for KubeNDT"):
-			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		}
+	if namespaceRefused(c, namespace) {
 		return
 	}
 
@@ -1108,138 +912,11 @@ func DeployNetwork(c *gin.Context) {
 	// nothing in it for the recovery to adopt.
 	helpers.EnsureRecoveryAdopted(namespace)
 
-	// 3. Validate node basics: non-empty name, no duplicates within the
-	// payload, valid type. Without the duplicate check, two nodes sharing
-	// a name would both try to create the same Topology CRD / StatefulSet
-	// and fail later with a confusing K8s "AlreadyExists" 500.
-	seenNodeNames := make(map[string]struct{}, len(request.Nodes))
-	for i, node := range request.Nodes {
-		if strings.TrimSpace(node.Name) == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("nodes[%d]: name is required", i)})
-			return
-		}
-		if _, dup := seenNodeNames[node.Name]; dup {
-			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("nodes[%d]: duplicate node name '%s' in payload", i, node.Name)})
-			return
-		}
-		seenNodeNames[node.Name] = struct{}{}
-
-		if err := helpers.FillNodeType(&request.Nodes[i]); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-	}
-
-	// 4a. Validate semantic constraints in links (the per-name validation is
-	// done after driver resolution so driver-specific rules can layer in).
-	for i, link := range request.Links {
-		// Both endpoints cannot be "external", at least one must be a real pod
-		if link.Node == "external" && link.PeerNode == "external" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("link[%d]: both 'node' and 'peerNode' cannot be 'external'; at least one must be a real pod", i)})
-			return
-		}
-		// Validate optional link name
-		if err := helpers.ValidateLinkName(link.Name, i); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-	}
-	if err := helpers.ValidateLinkEnds(request.Links, request.Nodes); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	// 4. Validate that all drivers specified in nodes are known and can be used
-	driverWarnings, err := helpers.ResolveDriversForNodes(request.Nodes)
+	// 3. The topology's own checks, before anything exists. There is nothing
+	// in the namespace for it to clash with.
+	driverWarnings, err := helpers.CheckTopology(namespace, &request)
 	if err != nil {
-		applog.Errorf("Driver resolution: %v", err)
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	// 4b. Validate interface names per link against the driver constraints of
-	// each endpoint (Linux kernel rules apply for all; a driver adds its own, ethN on VyOS, Gi0-0-0-N on XRd).
-	if err := helpers.ValidateLinkInterfaceNamesForDrivers(request.Links, request.Nodes); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	// 4c. Validate that peerLabel ↔ peerIntf is a 1:1 mapping for any link
-	// touching "external". Without this, two pods on the same host iface
-	// could be labelled differently (visually two networks, technically one
-	// broadcast domain) or two host ifaces could share a label (visually
-	// one network, technically two). The rule is checked against the live
-	// namespace state plus the incoming payload together.
-	if err := helpers.ValidateExternalLabelConsistency(namespace, request.Links); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	// 4d. Validate that no two links in the request claim the same pod
-	// interface. Without this, an accidentally duplicated link entry
-	// silently slips through (the CRD's spec.links is a flat list and the
-	// second write either dedupes by upsert key or piles up an unusable
-	// duplicate); either way the user is not told the payload was wrong.
-	if err := helpers.ValidateInterfaceConflicts(namespace, request.Links, request.Nodes); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	// 4e. The platform MTU is a cluster setting; an unusable one would only
-	// surface after the pods are Ready, so it is checked before anything exists.
-	if _, _, err := helpers.PlatformLinkMTU(); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	// 4f. Validate static node inputs (image present, env var names, mount
-	// targets + file existence, device paths) and link L3 addresses before
-	// creating any Kubernetes object.
-	if err := helpers.ValidateNodeInputs(namespace, request.Nodes); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	if err := helpers.ValidateLinkIPs(request.Links); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	if err := helpers.ValidateLinkAttributes(request.Links); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	// 5. Normalize the Replicas field
-	for i, node := range request.Nodes {
-		switch {
-		case node.Replicas == 0:
-			applog.Infof("Node '%s': 'replicas' not specified, defaulting to 1.", node.Name)
-			request.Nodes[i].Replicas = 1
-		case node.Replicas < 0:
-			applog.Errorf("Node '%s': invalid replicas count (%d).", node.Name, node.Replicas)
-			c.JSON(http.StatusBadRequest, gin.H{
-				"error": fmt.Sprintf("Node '%s' has invalid replicas count (%d). Must be >= 1.", node.Name, node.Replicas),
-			})
-			return
-		case node.Replicas > types.MaxReplicas:
-			applog.Warnf("Node '%s': replicas %d exceed maximum (%d). Forcing to %d.", node.Name, node.Replicas, types.MaxReplicas, types.MaxReplicas)
-			request.Nodes[i].Replicas = types.MaxReplicas
-		}
-		if err := helpers.NormalizeTerminationGracePeriod(&request.Nodes[i]); err != nil {
-			applog.Errorf("%v", err)
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-	}
-	if !normalizeExpose(c, request.Nodes) {
-		return
-	}
-
-	// 5a. Placement constraints are checked against the cluster now. A bad
-	// nodeName or selector would otherwise leave pods Pending until the
-	// readiness wait times out and rolls everything back.
-	if err := helpers.ValidateNodePlacement(request.Nodes); err != nil {
-		applog.Errorf("%v", err)
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		refused(c, err)
 		return
 	}
 	if quotaExceeded(c, namespace, helpers.PodsAfterModify(nil, nil, nil, request.Nodes)) {
@@ -1488,16 +1165,7 @@ func ClearTopology(c *gin.Context) {
 	startedAt := time.Now()
 	namespace := c.Param("namespace")
 
-	if err := helpers.ValidateNamespaceEnabled(namespace); err != nil {
-		applog.Errorf("Invalid namespace: %v", err)
-		switch {
-		case strings.Contains(err.Error(), "does not exist"):
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-		case strings.Contains(err.Error(), "is not enabled for KubeNDT"):
-			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		}
+	if namespaceRefused(c, namespace) {
 		return
 	}
 
@@ -1548,16 +1216,7 @@ func GetNetwork(c *gin.Context) {
 	namespace := c.Param("namespace")
 
 	// Validate namespace
-	if err := helpers.ValidateNamespaceEnabled(namespace); err != nil {
-		applog.Errorf("Invalid namespace: %v", err)
-		switch {
-		case strings.Contains(err.Error(), "does not exist"):
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-		case strings.Contains(err.Error(), "is not enabled for KubeNDT"):
-			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		}
+	if namespaceRefused(c, namespace) {
 		return
 	}
 
@@ -1608,20 +1267,6 @@ func ExportNetworkConf(c *gin.Context) {
 
 // quotaExceeded answers the request when the namespace's owner has no room
 // for the pods planned, and says so.
-// normalizeExpose checks the ports the nodes declare and fills in their
-// protocol, answering 400 for a bad one.
-func normalizeExpose(c *gin.Context, nodes []types.NodeSpec) bool {
-	for i := range nodes {
-		specs, err := helpers.NormalizeExpose(nodes[i].Expose)
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("node '%s': %v", nodes[i].Name, err)})
-			return false
-		}
-		nodes[i].Expose = specs
-	}
-	return true
-}
-
 // mayExpose says whether the request's account may open a port: whoever
 // reaches the route may edit the namespace, the setting decides the rest.
 func mayExpose(c *gin.Context) error {

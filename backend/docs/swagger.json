@@ -2273,6 +2273,77 @@
                 }
             }
         },
+        "/network/diff-network/{namespace}": {
+            "post": {
+                "description": "Takes a topology as the deploy does and answers the modify request that turns the lab into it, with what that request does to each pod. Nothing is changed. A topology the modify would refuse is refused with the same error, and a namespace with an operation in progress returns 409. The graph's layout is compared only when the topology carries one.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "Compare the lab with a topology",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Namespace name",
+                        "name": "namespace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The topology wanted",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.DeployRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.DiffNetworkResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/types.NamespaceOperationConflictResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/network/export-conf/{namespace}": {
             "get": {
                 "description": "Returns the operations persisted for the pods of a namespace as a configure request (one target per pod, actions in the order they were applied), ready to be loaded again with POST /network/configure. An account that may only view the lab gets the actions' secrets masked.",
@@ -2492,7 +2563,7 @@
         },
         "/network/modify-network/{namespace}": {
             "post": {
-                "description": "Adds or removes nodes, links and graph annotations in an existing topology, changes nodes in place (update) and places them with positions merged per pod. Any change (add, delete, update or scale) returns 412 when the Meshnet CNI is not detected, since it restarts or creates pods that need rewiring. Bypass with force=true. Only clearing a topology is exempt.",
+                "description": "Adds or removes nodes, links and graph annotations in an existing topology, changes nodes and links in place (update) and places nodes with positions merged per pod. Any change (add, delete, update or scale) returns 412 when the Meshnet CNI is not detected, since it restarts or creates pods that need rewiring. Bypass with force=true. Only clearing a topology is exempt.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5552,6 +5623,37 @@
                 }
             }
         },
+        "types.DiffNetworkResponse": {
+            "type": "object",
+            "properties": {
+                "modify": {
+                    "description": "The request that takes the lab there, for POST /network/modify-network.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.NetworkModifyRequestDoc"
+                        }
+                    ]
+                },
+                "pods": {
+                    "description": "The pods that request makes, makes again or takes away, and the ones that\nlose configuration.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.PodEffect"
+                    }
+                },
+                "same": {
+                    "description": "The lab already is the topology sent.",
+                    "type": "boolean",
+                    "example": false
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.WarningDoc"
+                    }
+                }
+            }
+        },
         "types.DriverInfo": {
             "type": "object",
             "properties": {
@@ -6838,6 +6940,15 @@
                 "took_time": {
                     "$ref": "#/definitions/types.ModifyTimingResponse"
                 },
+                "updated_links": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "router1-0:eth1 - host1-0:eth1"
+                    ]
+                },
                 "updated_nodes": {
                     "type": "array",
                     "items": {
@@ -7476,11 +7587,7 @@
                     }
                 },
                 "update": {
-                    "description": "Update changes existing nodes in place, each entry a node by name with\nthe fields to change. One left out stays as it is, and one given\nreplaces the whole of what it was ({} or [] clears it). The node's pods\nare recreated with their configuration replayed, unless only its icon\nor its exposed ports change. Another driver drops that configuration.\nReplicas are scale's.",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/types.NodeSpec"
-                    }
+                    "$ref": "#/definitions/types.NetworkUpdateSpecDoc"
                 }
             }
         },
@@ -7511,6 +7618,25 @@
                     "description": "The placement the namespace was deployed with, when any.",
                     "type": "string",
                     "example": "pack"
+                }
+            }
+        },
+        "types.NetworkUpdateSpecDoc": {
+            "type": "object",
+            "properties": {
+                "links": {
+                    "description": "Each entry is a link by one of its ends (node and localIntf) with any of\nname, delay, jitter, loss, bandwidth, mtu and kind. No pod is recreated\nand no configuration is lost. Naming any of the shaping puts on both ends\nwhat the link declares, over what a configure had there. For another\naddress or end, delete the link and add it.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.LinkSpec"
+                    }
+                },
+                "nodes": {
+                    "description": "Each entry is a node by name with the fields to change. Its pods are\nrecreated with their configuration replayed, unless only its icon or its\nexposed ports change. Another driver drops that configuration. Replicas\nare scale's.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.NodeSpec"
+                    }
                 }
             }
         },
@@ -8023,6 +8149,40 @@
                 "pod": {
                     "type": "string",
                     "example": "router1-0"
+                }
+            }
+        },
+        "types.PodEffect": {
+            "type": "object",
+            "properties": {
+                "change": {
+                    "description": "kept is a pod that goes on running and loses configuration.",
+                    "type": "string",
+                    "enum": [
+                        "created",
+                        "recreated",
+                        "deleted",
+                        "kept"
+                    ],
+                    "example": "recreated"
+                },
+                "forgets": {
+                    "description": "The operations of its configuration that go. The rest stay, and are\napplied again on a recreated pod.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "ospf_set_cost on eth1"
+                    ]
+                },
+                "pod": {
+                    "type": "string",
+                    "example": "router1-0"
+                },
+                "why": {
+                    "type": "string",
+                    "example": "the node changes: image"
                 }
             }
         },

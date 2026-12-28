@@ -2,7 +2,6 @@ package helpers
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"math/rand"
 	"regexp"
@@ -17,6 +16,7 @@ import (
 	"kubendt/types"
 
 	v1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
@@ -157,11 +157,13 @@ func resolveLinkUIDs(links []types.LinkSpec) []int {
 	return resolvedUIDs
 }
 
-// createTopologyForPod builds and POSTs the Topology CRD for one pod.
-// Shared by the per-replica loop and the single-pod (scale-up) path.
+// createTopologyForPod writes the Topology CRD of a pod about to be made.
+// Shared by the per-replica loop and the single-pod (scale-up) path. One that
+// is there already, made for the other end of a link by the scale-up of the
+// same request, gets these links in place of its own.
 func createTopologyForPod(namespace, podName string, links []types.LinkSpec, resolvedUIDs []int, allNodes []types.NodeSpec) error {
 	linkNames, uplinkLabels := map[string]string{}, map[string]string{} // by uid
-	var podLinks []map[string]interface{}
+	podLinks := []interface{}{}
 
 	for linkIdx, link := range links {
 		resolvedNode := ResolvePodNameFromLink(link.Node, allNodes)
@@ -208,31 +210,23 @@ func createTopologyForPod(namespace, podName string, links []types.LinkSpec, res
 		})
 	}
 
-	metadata := map[string]interface{}{
-		"name":      podName,
-		"namespace": namespace,
+	write := func(obj *unstructured.Unstructured) (bool, error) {
+		setLinkTexts(obj, linkNamesAnnotation, linkNames)
+		setLinkTexts(obj, uplinkLabelsAnnotation, uplinkLabels)
+		return true, unstructured.SetNestedSlice(obj.Object, podLinks, "spec", "links")
 	}
-
-	topology := map[string]interface{}{
+	obj := &unstructured.Unstructured{Object: map[string]interface{}{
 		"apiVersion": "networkop.co.uk/v1beta1",
 		"kind":       "Topology",
-		"metadata":   metadata,
-		"spec": map[string]interface{}{
-			"links": podLinks,
-		},
+		"metadata":   map[string]interface{}{"name": podName, "namespace": namespace},
+	}}
+	_, err := write(obj)
+	if err == nil {
+		_, err = kubeclient.DynamicClient.Resource(TopologyGVR).Namespace(namespace).Create(context.TODO(), obj, metav1.CreateOptions{})
 	}
-
-	obj := &unstructured.Unstructured{Object: topology}
-	setLinkTexts(obj, linkNamesAnnotation, linkNames)
-	setLinkTexts(obj, uplinkLabelsAnnotation, uplinkLabels)
-
-	topologyJSON, _ := json.Marshal(topology)
-	err := kubeclient.Clientset.RESTClient().
-		Post().
-		AbsPath("/apis/networkop.co.uk/v1beta1/namespaces/" + namespace + "/topologies").
-		Body(topologyJSON).
-		Do(context.TODO()).
-		Error()
+	if apierrors.IsAlreadyExists(err) {
+		_, err = updateTopology(namespace, podName, write)
+	}
 	if err != nil {
 		return fmt.Errorf("error creating topology for %s: %w", podName, err)
 	}
@@ -453,8 +447,8 @@ func externalLabelMaps(items []unstructured.Unstructured) (labelByIntf, intfByLa
 	return labelByIntf, intfByLabel
 }
 
-// ValidateExternalLabelConsistency enforces a 1:1 mapping between peerLabel
-// and peerIntf within a namespace for links touching "external":
+// checkExternalLabels enforces a 1:1 mapping between peerLabel and peerIntf
+// within a namespace for links touching "external":
 //   - A given peerIntf must always carry the same peerLabel.
 //   - A given peerLabel must always refer to the same peerIntf.
 //
@@ -462,19 +456,8 @@ func externalLabelMaps(items []unstructured.Unstructured) (labelByIntf, intfByLa
 // the iface already carries (or get a default at write time). Links that
 // don't involve "external" are ignored.
 //
-// The validation considers both the live state of the namespace AND the
-// incoming links together, so it catches conflicts that span existing state
-// vs new payload and conflicts within the same request.
-func ValidateExternalLabelConsistency(namespace string, links []types.LinkSpec) error {
-	topologies, err := kubeclient.DynamicClient.Resource(TopologyGVR).Namespace(namespace).List(context.TODO(), metav1.ListOptions{})
-	if err != nil {
-		return fmt.Errorf("could not list topologies for external-label validation: %w", err)
-	}
-	return checkExternalLabels(topologies.Items, links)
-}
-
-// checkExternalLabels is the cluster-independent half of
-// ValidateExternalLabelConsistency.
+// items are the Topologies the links are added to, none for a deploy, so it
+// catches a conflict with them and one within the links.
 func checkExternalLabels(items []unstructured.Unstructured, links []types.LinkSpec) error {
 	labelByIntf, intfByLabel := externalLabelMaps(items)
 
