@@ -732,6 +732,22 @@ definitions:
         example: 5300
         type: integer
     type: object
+  types.BeingEditedResponse:
+    properties:
+      code:
+        example: BEING_EDITED
+        type: string
+      edited_by:
+        example: alice
+        type: string
+      error:
+        example: '''alice'' is editing this lab, what changes it waits until the edit
+          ends'
+        type: string
+      started_at:
+        example: "2026-12-28T10:32:00Z"
+        type: string
+    type: object
   types.CapabilityEntry:
     properties:
       description:
@@ -1344,6 +1360,33 @@ definitions:
         items:
           $ref: '#/definitions/types.CapabilityFamilyEntry'
         type: array
+    type: object
+  types.EditEndedResponse:
+    properties:
+      ended:
+        example: true
+        type: boolean
+    type: object
+  types.EditKeptResponse:
+    properties:
+      expires_in_seconds:
+        example: 180
+        type: integer
+    type: object
+  types.EditOpenedResponse:
+    properties:
+      by:
+        example: alice
+        type: string
+      expires_in_seconds:
+        example: 180
+        type: integer
+      id:
+        example: 9f1c2ab04e7d4b1c8a53e60d7f21c94b
+        type: string
+      started_at:
+        example: "2026-12-28T10:32:00Z"
+        type: string
     type: object
   types.ErrorResponse:
     properties:
@@ -2279,6 +2322,19 @@ definitions:
           $ref: '#/definitions/types.DriverOperationHistoryEntryDoc'
         type: array
     type: object
+  types.NamespaceEditInfo:
+    properties:
+      by:
+        example: alice
+        type: string
+      may_end:
+        description: MayEnd says whether the caller may end it without its id.
+        example: false
+        type: boolean
+      started_at:
+        example: "2026-12-28T10:32:00Z"
+        type: string
+    type: object
   types.NamespaceInfo:
     properties:
       created:
@@ -2384,6 +2440,8 @@ definitions:
     type: object
   types.NamespaceOperationResponse:
     properties:
+      edit_lock:
+        $ref: '#/definitions/types.NamespaceEditInfo'
       operation_lock:
         $ref: '#/definitions/types.NamespaceOperationLockInfo'
     type: object
@@ -5633,6 +5691,119 @@ paths:
       summary: Set who may do what in a namespace
       tags:
       - namespaces
+  /namespaces/edit/{namespace}:
+    delete:
+      description: With the X-Kubendt-Edit header, ends that edit and no other. Without
+        it, ends whichever is in course, for who opened it, the namespace's owner
+        or an admin.
+      parameters:
+      - description: Namespace name
+        in: path
+        name: namespace
+        required: true
+        type: string
+      - description: Id of the edit
+        in: header
+        name: X-Kubendt-Edit
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/types.EditEndedResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+      summary: End an edit
+      tags:
+      - namespaces
+    post:
+      description: 'While an edit is in course, what others send to change the lab
+        is refused with 409 and the code BEING_EDITED: deploy, modify, configure,
+        clear, restart, traffic control, exposed ports, files, layout, history and
+        the deletion of the namespace. Reading, shells, captures, traces and throughput
+        tests go on. The answer''s id goes in the X-Kubendt-Edit header of the edit''s
+        own requests. An edit that is not kept for three minutes is over.'
+      parameters:
+      - description: Namespace name
+        in: path
+        name: namespace
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/types.EditOpenedResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/types.BeingEditedResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+      summary: Start editing the lab
+      tags:
+      - namespaces
+    put:
+      description: Gives the edit three more minutes. An edit that is over, because
+        it lapsed or someone ended it, returns 409 with the code EDIT_LOST, as any
+        request that carries its id does.
+      parameters:
+      - description: Namespace name
+        in: path
+        name: namespace
+        required: true
+        type: string
+      - description: Id of the edit
+        in: header
+        name: X-Kubendt-Edit
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/types.EditKeptResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/types.BeingEditedResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+      summary: Keep an edit going
+      tags:
+      - namespaces
   /namespaces/ips/{namespace}:
     get:
       description: Returns IP, MAC, and NAT configuration for every pod in the namespace.
@@ -5686,9 +5857,9 @@ paths:
       - namespaces
   /namespaces/operation/{namespace}:
     get:
-      description: Returns the active operation lock (deploy/modify/clear) for the
-        namespace, or null when idle. Cheap DB read; polled by the UI to reflect a
-        running operation after a reload or navigation.
+      description: Returns the active operation lock (deploy/modify/clear) of the
+        namespace and who is editing the lab, each null when there is none. Polled
+        by the UI to reflect a running operation after a reload or navigation.
       parameters:
       - description: Namespace name
         in: path

@@ -15,6 +15,7 @@ What KubeNDT survives, what it loses, and what you have to fix by hand. The shor
 | `sensitive` flag of files | the kind of the file's object, a Secret | yes | yes |
 | Link uids | read from the Topology objects of every namespace when a deploy needs one | nothing kept | nothing to lose |
 | Operation locks | a `kubendt-internal-lock` Lease in the namespace, renewed while the operation runs | yes | taken over by the next operation once it expires, a minute at most |
+| Who is editing a lab | a `kubendt-internal-edit` Lease in the namespace, renewed by the browser that edits | yes | yes, the edit goes on if the browser keeps it within three minutes |
 | Pod claims | a `kubendt-internal-recovery-<pod>` Lease in the namespace while a Restart or the recovery puts that pod's configuration back | yes | taken over once it expires, a minute at most |
 | Whether a pod carries its configuration | the `kubendt/applied` annotation on the pod, with `kubendt/applied-sandbox` next to it, written when a deploy, a modify or a Restart leaves it configured; a pod Kubernetes makes anew has none | yes | yes, it is in the cluster |
 | The speed a router was told for its links | the `kubendt/link-bandwidth` annotation on the pod, written by the link pass; it goes with the pod, as what the router was told does | yes | yes, it is in the cluster |

@@ -115,13 +115,58 @@ func swaggerGetNamespaceSummary() {}
 // swaggerGetNamespaceOperation godoc
 //
 //	@Summary      Get in-progress operation
-//	@Description  Returns the active operation lock (deploy/modify/clear) for the namespace, or null when idle. Cheap DB read; polled by the UI to reflect a running operation after a reload or navigation.
+//	@Description  Returns the active operation lock (deploy/modify/clear) of the namespace and who is editing the lab, each null when there is none. Polled by the UI to reflect a running operation after a reload or navigation.
 //	@Tags         namespaces
 //	@Produce      json
 //	@Param        namespace  path      string  true  "Namespace name"
 //	@Success      200        {object}  types.NamespaceOperationResponse
 //	@Router       /namespaces/operation/{namespace} [get]
 func swaggerGetNamespaceOperation() {}
+
+// swaggerOpenEdit godoc
+//
+//	@Summary      Start editing the lab
+//	@Description  While an edit is in course, what others send to change the lab is refused with 409 and the code BEING_EDITED: deploy, modify, configure, clear, restart, traffic control, exposed ports, files, layout, history and the deletion of the namespace. Reading, shells, captures, traces and throughput tests go on. The answer's id goes in the X-Kubendt-Edit header of the edit's own requests. An edit that is not kept for three minutes is over.
+//	@Tags         namespaces
+//	@Produce      json
+//	@Param        namespace  path      string  true  "Namespace name"
+//	@Success      200        {object}  types.EditOpenedResponse
+//	@Failure      403        {object}  types.ErrorResponse
+//	@Failure      404        {object}  types.ErrorResponse
+//	@Failure      409        {object}  types.BeingEditedResponse
+//	@Failure      500        {object}  types.ErrorResponse
+//	@Router       /namespaces/edit/{namespace} [post]
+func swaggerOpenEdit() {}
+
+// swaggerKeepEdit godoc
+//
+//	@Summary      Keep an edit going
+//	@Description  Gives the edit three more minutes. An edit that is over, because it lapsed or someone ended it, returns 409 with the code EDIT_LOST, as any request that carries its id does.
+//	@Tags         namespaces
+//	@Produce      json
+//	@Param        namespace       path      string  true  "Namespace name"
+//	@Param        X-Kubendt-Edit  header    string  true  "Id of the edit"
+//	@Success      200             {object}  types.EditKeptResponse
+//	@Failure      400             {object}  types.ErrorResponse
+//	@Failure      403             {object}  types.ErrorResponse
+//	@Failure      409             {object}  types.BeingEditedResponse
+//	@Failure      500             {object}  types.ErrorResponse
+//	@Router       /namespaces/edit/{namespace} [put]
+func swaggerKeepEdit() {}
+
+// swaggerEndEdit godoc
+//
+//	@Summary      End an edit
+//	@Description  With the X-Kubendt-Edit header, ends that edit and no other. Without it, ends whichever is in course, for who opened it, the namespace's owner or an admin.
+//	@Tags         namespaces
+//	@Produce      json
+//	@Param        namespace       path      string  true   "Namespace name"
+//	@Param        X-Kubendt-Edit  header    string  false  "Id of the edit"
+//	@Success      200             {object}  types.EditEndedResponse
+//	@Failure      403             {object}  types.ErrorResponse
+//	@Failure      500             {object}  types.ErrorResponse
+//	@Router       /namespaces/edit/{namespace} [delete]
+func swaggerEndEdit() {}
 
 // ─── Pods ─────────────────────────────────────────────────────────────────────
 
@@ -1291,6 +1336,7 @@ var _ = types.CreateFolderRequest{}
 var _ = types.RenameFileRequest{}
 var _ = types.NamespaceSummaryResponse{}
 var _ = types.NamespaceOperationResponse{}
+var _ = types.EditOpenedResponse{}
 var _ = types.PodMetricsResponse{}
 var _ = types.PodMetricsUnavailableResponse{}
 

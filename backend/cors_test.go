@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"kubendt/handlers"
+
 	"github.com/gin-gonic/gin"
 )
 
@@ -50,5 +52,23 @@ func TestAnotherSitesPageOpensNoSocket(t *testing.T) {
 	}
 	if sockets != 5 {
 		t.Errorf("expected the five sockets, found %d: a new one has to be in this test's net", sockets)
+	}
+}
+
+// The browser asks before it sends the edit's header from another origin, as
+// the dev frontend's is.
+func TestTheEditsHeaderIsAllowedAcrossOrigins(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	useCORS(router)
+	SetupRoutes(router)
+	req := httptest.NewRequest(http.MethodOptions, "/namespaces/edit/lab", nil)
+	req.Header.Set("Origin", defaultOrigin)
+	req.Header.Set("Access-Control-Request-Method", http.MethodPut)
+	req.Header.Set("Access-Control-Request-Headers", strings.ToLower(handlers.EditHeader))
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	if !strings.Contains(strings.ToLower(w.Header().Get("Access-Control-Allow-Headers")), strings.ToLower(handlers.EditHeader)) {
+		t.Errorf("allowed headers: %q", w.Header().Get("Access-Control-Allow-Headers"))
 	}
 }

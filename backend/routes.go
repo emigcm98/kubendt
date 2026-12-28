@@ -17,6 +17,7 @@ func SetupRoutes(router *gin.Engine) {
 	router.Use(handlers.RequireAuth())
 	router.Use(handlers.RequireKubeconfig())
 	router.Use(handlers.RequireAccess())
+	router.Use(handlers.RequireNoOtherEdit())
 
 	router.GET("/healthz", handlers.Healthz)
 	router.GET("/readyz", handlers.Readyz)
@@ -135,6 +136,10 @@ func SetupRoutes(router *gin.Engine) {
 		nsGroup.GET("/summary/:namespace", handlers.GetNamespaceSummary)
 		// In-progress operation lock (cheap DB read; polled by the UI)
 		nsGroup.GET("/operation/:namespace", handlers.GetNamespaceOperation)
+		// Someone's edit of the lab: opened, kept by the browser, ended
+		nsGroup.POST("/edit/:namespace", handlers.OpenEdit)
+		nsGroup.PUT("/edit/:namespace", handlers.KeepEdit)
+		nsGroup.DELETE("/edit/:namespace", handlers.EndEdit)
 		// Namespace CPU/RAM metrics (per-pod + aggregated, requires metrics-server)
 		nsGroup.GET("/metrics/:namespace", handlers.GetNamespaceMetrics)
 		// 2. Create namespace

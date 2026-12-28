@@ -91,6 +91,8 @@ func stateFixture(t *testing.T) {
 		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "default-token", Namespace: "lab"}, Type: corev1.SecretTypeServiceAccountToken},
 		&coordinationv1.Lease{ObjectMeta: metav1.ObjectMeta{Name: LockLeaseName, Namespace: "lab", Labels: internalLabels("lock"), Annotations: map[string]string{lockOperationAnnotation: "deploy"}},
 			Spec: coordinationv1.LeaseSpec{HolderIdentity: ptr.To("backend-a"), RenewTime: &metav1.MicroTime{Time: now.Time}, LeaseDurationSeconds: ptr.To(int32(60))}},
+		&coordinationv1.Lease{ObjectMeta: metav1.ObjectMeta{Name: EditLeaseName, Namespace: "lab", Labels: internalLabels("edit"), Annotations: map[string]string{editedByAnnotation: "ana"}},
+			Spec: coordinationv1.LeaseSpec{HolderIdentity: ptr.To("an-id"), RenewTime: &metav1.MicroTime{Time: now.Add(-time.Hour)}, LeaseDurationSeconds: ptr.To(EditLeaseSeconds)}},
 		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "kubendt-user-admin", Namespace: "kubendt-system", Labels: labelled("user", map[string]string{"kubendt/user": "admin"})}, Data: map[string][]byte{"password_hash": []byte("$2a$10$hash")}},
 		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "kubendt-token-1", Namespace: "kubendt-system", Labels: internalLabels("token")}, Data: map[string][]byte{"name": []byte("ci"), "hash": []byte("h")}},
 		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "kubendt-internal-session-key", Namespace: "kubendt-system", Labels: internalLabels("session-key")}, Data: map[string][]byte{"key": []byte("0123456789abcdef0123456789abcdef")}},
@@ -121,7 +123,7 @@ func TestStateBrowserTellsEveryObjectForWhatItIs(t *testing.T) {
 		order = append(order, r.Role+":"+r.Name)
 	}
 	want := []string{"namespace:lab", "node:r1", "pod:r1-0", "topology:r1-0", "env:r1-env", "file:kubendt-file-test-sh", "file:kubendt-secret-file-secret-env",
-		"history:kubendt-internal-history-r1-0", "layout:kubendt-internal-layout", "lock:" + LockLeaseName, "iface-counts:" + IfaceCountsConfigMapName}
+		"history:kubendt-internal-history-r1-0", "layout:kubendt-internal-layout", "edit:" + EditLeaseName, "lock:" + LockLeaseName, "iface-counts:" + IfaceCountsConfigMapName}
 	if strings.Join(order, " ") != strings.Join(want, " ") {
 		t.Fatalf("lab rows:\n got %v\nwant %v", order, want)
 	}
@@ -130,6 +132,7 @@ func TestStateBrowserTellsEveryObjectForWhatItIs(t *testing.T) {
 		"StatefulSet/r1":                          "router FRRRouterDriver, 2 replicas",
 		"Pod/r1-0":                                "Running on worker1",
 		"Topology/r1-0":                           "2 links",
+		"Lease/" + EditLeaseName:                  "expired, was held by ana",
 		"ConfigMap/r1-env":                        "2 variables",
 		"ConfigMap/kubendt-file-test-sh":          "test.sh, 7 bytes",
 		"Secret/kubendt-secret-file-secret-env":   "secret.env, 9 bytes, sensitive",

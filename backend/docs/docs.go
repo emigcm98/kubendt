@@ -1877,6 +1877,162 @@ const docTemplate = `{
                 }
             }
         },
+        "/namespaces/edit/{namespace}": {
+            "put": {
+                "description": "Gives the edit three more minutes. An edit that is over, because it lapsed or someone ended it, returns 409 with the code EDIT_LOST, as any request that carries its id does.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "namespaces"
+                ],
+                "summary": "Keep an edit going",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Namespace name",
+                        "name": "namespace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Id of the edit",
+                        "name": "X-Kubendt-Edit",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.EditKeptResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/types.BeingEditedResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "While an edit is in course, what others send to change the lab is refused with 409 and the code BEING_EDITED: deploy, modify, configure, clear, restart, traffic control, exposed ports, files, layout, history and the deletion of the namespace. Reading, shells, captures, traces and throughput tests go on. The answer's id goes in the X-Kubendt-Edit header of the edit's own requests. An edit that is not kept for three minutes is over.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "namespaces"
+                ],
+                "summary": "Start editing the lab",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Namespace name",
+                        "name": "namespace",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.EditOpenedResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/types.BeingEditedResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "With the X-Kubendt-Edit header, ends that edit and no other. Without it, ends whichever is in course, for who opened it, the namespace's owner or an admin.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "namespaces"
+                ],
+                "summary": "End an edit",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Namespace name",
+                        "name": "namespace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Id of the edit",
+                        "name": "X-Kubendt-Edit",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.EditEndedResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/namespaces/ips/{namespace}": {
             "get": {
                 "description": "Returns IP, MAC, and NAT configuration for every pod in the namespace.",
@@ -1952,7 +2108,7 @@ const docTemplate = `{
         },
         "/namespaces/operation/{namespace}": {
             "get": {
-                "description": "Returns the active operation lock (deploy/modify/clear) for the namespace, or null when idle. Cheap DB read; polled by the UI to reflect a running operation after a reload or navigation.",
+                "description": "Returns the active operation lock (deploy/modify/clear) of the namespace and who is editing the lab, each null when there is none. Polled by the UI to reflect a running operation after a reload or navigation.",
                 "produces": [
                     "application/json"
                 ],
@@ -5020,6 +5176,27 @@ const docTemplate = `{
                 }
             }
         },
+        "types.BeingEditedResponse": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "example": "BEING_EDITED"
+                },
+                "edited_by": {
+                    "type": "string",
+                    "example": "alice"
+                },
+                "error": {
+                    "type": "string",
+                    "example": "'alice' is editing this lab, what changes it waits until the edit ends"
+                },
+                "started_at": {
+                    "type": "string",
+                    "example": "2026-12-28T10:32:00Z"
+                }
+            }
+        },
         "types.CapabilityEntry": {
             "type": "object",
             "properties": {
@@ -5864,6 +6041,45 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/types.CapabilityFamilyEntry"
                     }
+                }
+            }
+        },
+        "types.EditEndedResponse": {
+            "type": "object",
+            "properties": {
+                "ended": {
+                    "type": "boolean",
+                    "example": true
+                }
+            }
+        },
+        "types.EditKeptResponse": {
+            "type": "object",
+            "properties": {
+                "expires_in_seconds": {
+                    "type": "integer",
+                    "example": 180
+                }
+            }
+        },
+        "types.EditOpenedResponse": {
+            "type": "object",
+            "properties": {
+                "by": {
+                    "type": "string",
+                    "example": "alice"
+                },
+                "expires_in_seconds": {
+                    "type": "integer",
+                    "example": 180
+                },
+                "id": {
+                    "type": "string",
+                    "example": "9f1c2ab04e7d4b1c8a53e60d7f21c94b"
+                },
+                "started_at": {
+                    "type": "string",
+                    "example": "2026-12-28T10:32:00Z"
                 }
             }
         },
@@ -7091,6 +7307,24 @@ const docTemplate = `{
                 }
             }
         },
+        "types.NamespaceEditInfo": {
+            "type": "object",
+            "properties": {
+                "by": {
+                    "type": "string",
+                    "example": "alice"
+                },
+                "may_end": {
+                    "description": "MayEnd says whether the caller may end it without its id.",
+                    "type": "boolean",
+                    "example": false
+                },
+                "started_at": {
+                    "type": "string",
+                    "example": "2026-12-28T10:32:00Z"
+                }
+            }
+        },
         "types.NamespaceInfo": {
             "type": "object",
             "properties": {
@@ -7224,6 +7458,9 @@ const docTemplate = `{
         "types.NamespaceOperationResponse": {
             "type": "object",
             "properties": {
+                "edit_lock": {
+                    "$ref": "#/definitions/types.NamespaceEditInfo"
+                },
                 "operation_lock": {
                     "$ref": "#/definitions/types.NamespaceOperationLockInfo"
                 }

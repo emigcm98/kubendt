@@ -91,55 +91,67 @@ func acquireLease(namespace, name, kind, operationType string) (*NamespaceOperat
 	if operationType == "" {
 		operationType = "unknown"
 	}
-	ctx := context.TODO()
+	lease, taken, err := takeLease(newLease(namespace, name, kind, lockHolder, lockLeaseSeconds, map[string]string{lockOperationAnnotation: operationType}))
+	if err != nil {
+		return nil, false, err
+	}
+	if taken {
+		startRenewer(namespace, name)
+	}
+	return lockOf(lease), taken, nil
+}
+
+// newLease is a Lease held from now on, for the seconds its holder may go
+// without renewing it.
+func newLease(namespace, name, kind, holder string, seconds int32, annotations map[string]string) *coordinationv1.Lease {
 	now := lockNow().UTC()
-	spec := coordinationv1.LeaseSpec{
-		HolderIdentity:       ptr.To(lockHolder),
-		LeaseDurationSeconds: ptr.To(lockLeaseSeconds),
-		AcquireTime:          &metav1.MicroTime{Time: now},
-		RenewTime:            &metav1.MicroTime{Time: now},
-	}
-	annotations := map[string]string{
-		lockOperationAnnotation: operationType,
-		lockStartedAnnotation:   now.Format(time.RFC3339),
-	}
-	lease := &coordinationv1.Lease{
+	annotations[lockStartedAnnotation] = now.Format(time.RFC3339)
+	return &coordinationv1.Lease{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Labels: internalLabels(kind), Annotations: annotations},
-		Spec:       spec,
+		Spec: coordinationv1.LeaseSpec{
+			HolderIdentity:       ptr.To(holder),
+			LeaseDurationSeconds: ptr.To(seconds),
+			AcquireTime:          &metav1.MicroTime{Time: now},
+			RenewTime:            &metav1.MicroTime{Time: now},
+		},
 	}
+}
+
+// takeLease creates a Lease, or takes over the one there when its holder let it
+// expire. One in force comes back as it is, with taken false.
+func takeLease(lease *coordinationv1.Lease) (held *coordinationv1.Lease, taken bool, err error) {
+	ctx, namespace, name := context.TODO(), lease.Namespace, lease.Name
 	created, err := leases(namespace).Create(ctx, lease, metav1.CreateOptions{})
 	if err == nil {
-		startRenewer(namespace, name)
-		return lockOf(created), true, nil
+		return created, true, nil
 	}
 	if !apierrors.IsAlreadyExists(err) {
 		return nil, false, fmt.Errorf("could not acquire %s of %s: %w", name, namespace, err)
 	}
 	current, err := leases(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
-		return nil, false, fmt.Errorf("namespace %s has an operation in progress and %s could not be read: %w", namespace, name, err)
+		return nil, false, fmt.Errorf("%s of %s is taken and could not be read: %w", name, namespace, err)
 	}
-	if !leaseExpired(current, now) {
-		return lockOf(current), false, nil
+	if !leaseExpired(current, lockNow().UTC()) {
+		return current, false, nil
 	}
 	// Whoever held it is gone: the lease is ours to take, unless someone else
 	// takes it in the same instant, which the resourceVersion tells.
 	previous := ptr.Deref(current.Spec.HolderIdentity, "")
-	current.Spec = spec
+	current.Spec = lease.Spec
 	current.Labels = lease.Labels
-	current.Annotations = annotations
-	taken, err := leases(namespace).Update(ctx, current, metav1.UpdateOptions{})
+	current.Annotations = lease.Annotations
+	ours, err := leases(namespace).Update(ctx, current, metav1.UpdateOptions{})
 	if err != nil {
 		if apierrors.IsConflict(err) {
 			if again, getErr := leases(namespace).Get(ctx, name, metav1.GetOptions{}); getErr == nil {
-				return lockOf(again), false, nil
+				return again, false, nil
 			}
 		}
 		return nil, false, fmt.Errorf("could not take over the expired %s of %s: %w", name, namespace, err)
 	}
 	applog.Infof("Took over the expired %s of '%s' (%s held it)", name, namespace, previous)
-	startRenewer(namespace, name)
-	return lockOf(taken), true, nil
+	return ours, true, nil
 }
 
 // ReleaseNamespaceOperationLock drops the lock when this backend holds it. A

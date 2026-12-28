@@ -107,6 +107,11 @@ var routePermissions = []routeRule{
 	{"POST", "/network/deploy-network/:namespace", auth.PermEdit},
 	{"POST", "/network/modify-network/:namespace", auth.PermEdit},
 	{"POST", "/network/diff-network/:namespace", auth.PermEdit},
+	// The edit of a lab, which holds back what else changes it. The handler
+	// says who may end one from outside.
+	{"POST", "/namespaces/edit/:namespace", auth.PermEdit},
+	{"PUT", "/namespaces/edit/:namespace", auth.PermEdit},
+	{"DELETE", "/namespaces/edit/:namespace", auth.PermEdit},
 	{"POST", "/network/positions/:namespace", auth.PermEdit},
 	{"PUT", "/network/layout/:namespace", auth.PermEdit},
 	{"PUT", "/network/node-icon/:namespace/:node", auth.PermEdit},

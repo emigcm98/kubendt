@@ -277,7 +277,7 @@ const LinkInfoPanel = ({
               <button
                 className="delete-btn"
                 onClick={() => onDeleteLink(link)}
-                title={isBusy ? 'Operation in progress…' : 'Delete link (remove from topology)'}
+                title={isBusy ? 'The lab is being changed…' : 'Delete link (remove from topology)'}
                 disabled={isBusy}
               >
                 <TrashIcon className="app-icon" />

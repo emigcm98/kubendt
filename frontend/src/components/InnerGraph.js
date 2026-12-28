@@ -1467,24 +1467,16 @@ const InnerGraph = ({
           onStartCapture={
             onStartCapture ? (iface) => onStartCapture(contextMenu.nodeId, iface) : null
           }
-          onRestartPod={
-            isBusy
-              ? null
-              : () => {
-                  if (onRestartPod) {
-                    onRestartPod(contextMenu.nodeId);
-                  }
-                }
-          }
+          onRestartPod={isBusy || !onRestartPod ? null : () => onRestartPod(contextMenu.nodeId)}
           onDelete={
-            !isBusy
+            !isBusy && onDeleteNode
               ? () => {
                   const info = nodes.find((n) => n.id === contextMenu.nodeId)?.data?.fullInfo;
                   if (!info) return;
                   if (info.type === 'external') {
                     if (onDeleteExternal) onDeleteExternal(info);
                   } else {
-                    if (onDeleteNode) onDeleteNode(info);
+                    onDeleteNode(info);
                   }
                 }
               : null

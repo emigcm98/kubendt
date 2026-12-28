@@ -41,7 +41,7 @@ const ExternalNodeInfoPanel = ({
                 onClick={() => onDeleteExternal(node)}
                 title={
                   isBusy
-                    ? 'Operation in progress…'
+                    ? 'The lab is being changed…'
                     : 'Delete external network (remove all links to it)'
                 }
                 disabled={isBusy}

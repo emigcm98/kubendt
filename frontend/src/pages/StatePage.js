@@ -31,6 +31,7 @@ const ROLE_LABELS = {
   'layout-attic': 'Layout kept',
   lock: 'Lock',
   claim: 'Pod claim',
+  edit: 'Edit',
   'iface-counts': 'Interface counts',
   user: 'User',
   token: 'API token',
