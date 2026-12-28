@@ -156,6 +156,8 @@ func SetupRoutes(router *gin.Engine) {
 		netGroup.DELETE("/clear-topology/:namespace", handlers.ClearTopology)
 		// Modify Network (add/delete)
 		netGroup.POST("/modify-network/:namespace", handlers.ModifyNetwork)
+		// The modify that turns the lab into another topology, not applied
+		netGroup.POST("/diff-network/:namespace", handlers.DiffNetwork)
 		// Get Network deployment
 		netGroup.GET("/get-network/:namespace", handlers.GetNetwork)
 		// Links as realized on the cluster (veth / vxlan / external)

@@ -8,7 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- `update` in a modify changes a node in place and keeps its links, and its configuration unless the driver changes. A node that does not come up goes back to what it was.
+- `update` in a modify changes nodes in place and keeps their links, and their configuration unless the driver changes. A node that does not come up goes back to what it was.
+- `update` changes a running link too: its name, MTU, kind and shaping, with no pod recreated.
+- `POST /network/diff-network/{namespace}` takes a topology and answers the modify that turns the lab into it, with the pods it would recreate. It changes nothing.
 
 ### Fixed
 
@@ -19,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A link made again under the same uid no longer takes the name of the old one.
 - A slow node, an XRd or an EXOS, always gets its driver's time to become Ready. It could get three minutes only.
 - The UI's proxy waits for a deploy or a modify longer than five minutes. It cut them and the answer was lost.
+- A node whose name ends in a number, such as `pe-1`, can be linked, deleted and scaled in a modify.
+- One modify can make a replica and link it to a node or another replica it makes too. It stopped half way.
+- A modify that stopped while it made nodes or replicas can be sent again. It was refused for what it had left.
 
 ## [1.22.0] - 2026-12-27
 

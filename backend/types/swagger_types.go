@@ -360,6 +360,23 @@ type NetworkDeleteSpecDoc struct {
 	Annotations []string `json:"annotations,omitempty"`
 }
 
+// NetworkUpdateSpecDoc is the update portion of the modify-network payload:
+// what changes where it is. A field left out stays as it is, and one given
+// replaces the whole of what it was, so an empty one clears it.
+type NetworkUpdateSpecDoc struct {
+	// Each entry is a node by name with the fields to change. Its pods are
+	// recreated with their configuration replayed, unless only its icon or its
+	// exposed ports change. Another driver drops that configuration. Replicas
+	// are scale's.
+	Nodes []NodeSpec `json:"nodes,omitempty"`
+	// Each entry is a link by one of its ends (node and localIntf) with any of
+	// name, delay, jitter, loss, bandwidth, mtu and kind. No pod is recreated
+	// and no configuration is lost. Naming any of the shaping puts on both ends
+	// what the link declares, over what a configure had there. For another
+	// address or end, delete the link and add it.
+	Links []LinkSpec `json:"links,omitempty"`
+}
+
 // NetworkModifyRequestDoc is the request body for POST /network/modify-network/:ns.
 // Every section is optional, but the request must include at least one of them
 // with content. Execution order inside a single request is:
@@ -367,13 +384,7 @@ type NetworkDeleteSpecDoc struct {
 type NetworkModifyRequestDoc struct {
 	Add    NetworkAddSpecDoc    `json:"add"`
 	Delete NetworkDeleteSpecDoc `json:"delete"`
-	// Update changes existing nodes in place, each entry a node by name with
-	// the fields to change. One left out stays as it is, and one given
-	// replaces the whole of what it was ({} or [] clears it). The node's pods
-	// are recreated with their configuration replayed, unless only its icon
-	// or its exposed ports change. Another driver drops that configuration.
-	// Replicas are scale's.
-	Update []NodeSpec `json:"update"`
+	Update NetworkUpdateSpecDoc `json:"update"`
 	// Scale changes the replica count of existing nodes. Each entry takes
 	// the absolute number of replicas the node should end with. Replicas
 	// must be >= 1 (to remove a node entirely use delete.nodes).
@@ -402,6 +413,7 @@ type ModifyNetworkResponse struct {
 	MeshnetPath    string       `json:"meshnet_path" example:"fork"`
 	DeletedNodes   []string     `json:"deleted_nodes"`
 	UpdatedNodes   []string     `json:"updated_nodes"`
+	UpdatedLinks   []string     `json:"updated_links" example:"router1-0:eth1 - host1-0:eth1"`
 	RestartedPods  []string     `json:"restarted_pods"`
 	ScaledUpPods   []string     `json:"scaled_up_pods"`
 	ScaledDownPods []string     `json:"scaled_down_pods"`
@@ -411,6 +423,18 @@ type ModifyNetworkResponse struct {
 	DelLinksCount  int          `json:"del_links_count" example:"0"`
 	ScaleCount     int          `json:"scale_count" example:"1"`
 	Warnings       []WarningDoc `json:"warnings"`
+}
+
+// DiffNetworkResponse is returned by POST /network/diff-network/:ns.
+type DiffNetworkResponse struct {
+	// The lab already is the topology sent.
+	Same bool `json:"same" example:"false"`
+	// The request that takes the lab there, for POST /network/modify-network.
+	Modify NetworkModifyRequestDoc `json:"modify"`
+	// The pods that request makes, makes again or takes away, and the ones that
+	// lose configuration.
+	Pods     []PodEffect  `json:"pods"`
+	Warnings []WarningDoc `json:"warnings"`
 }
 
 // ModifyFailedResponse is the 500 of a modify. A node that did not come up as

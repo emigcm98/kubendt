@@ -29,6 +29,17 @@ type Warning struct {
 	Detail string `json:"detail" example:"File not found in namespace file manager. Mount skipped, the pod will start without it."`
 }
 
+// PodEffect is what a modify does to one of the pods it touches.
+type PodEffect struct {
+	Pod string `json:"pod" example:"router1-0"`
+	// kept is a pod that goes on running and loses configuration.
+	Change string `json:"change" example:"recreated" enums:"created,recreated,deleted,kept"`
+	Why    string `json:"why,omitempty" example:"the node changes: image"`
+	// The operations of its configuration that go. The rest stay, and are
+	// applied again on a recreated pod.
+	Forgets []string `json:"forgets,omitempty" example:"ospf_set_cost on eth1"`
+}
+
 // PodLogTail is the end of the log of a pod a deploy gave up on, kept in the
 // error response since the rollback deletes the pod.
 type PodLogTail struct {

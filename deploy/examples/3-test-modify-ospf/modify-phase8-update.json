@@ -1,8 +1,19 @@
 {
-  "update": [
-    {
-      "name": "frr-router",
-      "image": "quay.io/frrouting/frr:10.6.1"
-    }
-  ]
+  "update": {
+    "nodes": [
+      {
+        "name": "frr-router",
+        "image": "quay.io/frrouting/frr:10.6.1"
+      }
+    ],
+    "links": [
+      {
+        "node": "frr-router",
+        "localIntf": "eth2",
+        "peerNode": "vyos-router",
+        "peerIntf": "eth2",
+        "delay": "20ms"
+      }
+    ]
+  }
 }

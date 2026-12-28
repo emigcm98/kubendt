@@ -56,7 +56,8 @@ func updateLab(t *testing.T) *fake.Clientset {
 
 func TestNodeUpdateChangesOnlyWhatItGives(t *testing.T) {
 	node := types.NodeSpec{Name: "r1", Image: "frr:1", Env: map[string]string{"A": "1", "B": "2"}, Commands: []string{"run", "it"}, Replicas: 3, Qemu: true}
-	got := nodeUpdates(t, `[{"name":"r1","image":"frr:2","env":{"C":"3"},"commands":[]}]`)[0].on(node)
+	u := nodeUpdates(t, `[{"name":"r1","image":"frr:2","env":{"C":"3"},"commands":[]}]`)[0]
+	got := overlay(node, u.NodeSpec, u.given)
 	want := types.NodeSpec{Name: "r1", Image: "frr:2", Env: map[string]string{"C": "3"}, Commands: []string{}, Replicas: 3, Qemu: true}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v\nwant %+v", got, want)
@@ -64,7 +65,9 @@ func TestNodeUpdateChangesOnlyWhatItGives(t *testing.T) {
 	if node.Env["C"] != "" || len(node.Commands) != 2 {
 		t.Errorf("the node itself was changed: %+v", node)
 	}
-	var u NodeUpdate
+	if raw, err := json.Marshal(u); err != nil || string(raw) != `{"name":"r1","image":"frr:2","commands":[],"env":{"C":"3"}}` {
+		t.Errorf("written back: %s, %v", raw, err)
+	}
 	if err := json.Unmarshal([]byte(`{"name":"r1","imagee":"x"}`), &u); err == nil || !strings.Contains(err.Error(), "imagee") {
 		t.Errorf("an unknown field: %v", err)
 	}
@@ -97,12 +100,14 @@ func TestPlanNodeUpdates(t *testing.T) {
 		`[{"name":"r1"}]`: {},
 		`[{"name":"r1","image":"frr:1","env":{"A":"1","B":"2"},"mounts":[]}]`:                  {},
 		`[{"name":"h","terminationGracePeriodSeconds":0,"expose":[{"port":80}],"replicas":2}]`: {},
-		`[{"name":"r1","icon":""}]`:                   {changes: true},
-		`[{"name":"h","expose":[]}]`:                  {changes: true},
-		`[{"name":"r1","image":"frr:2"}]`:             {changes: true, recreate: true},
-		`[{"name":"r1","env":{"A":"1"}}]`:             {changes: true, recreate: true},
-		`[{"name":"h","commands":[]}]`:                {changes: true, recreate: true},
-		`[{"name":"h","driver":"LinuxRouterDriver"}]`: {changes: true, recreate: true, newDriver: true},
+		// What the node gets anyway is no change.
+		`[{"name":"r1","privileged":true,"shellMode":"sh"}]`: {},
+		`[{"name":"r1","icon":""}]`:                          {changes: true},
+		`[{"name":"h","expose":[]}]`:                         {changes: true},
+		`[{"name":"r1","image":"frr:2"}]`:                    {changes: true, recreate: true},
+		`[{"name":"r1","env":{"A":"1"}}]`:                    {changes: true, recreate: true},
+		`[{"name":"h","commands":[]}]`:                       {changes: true, recreate: true},
+		`[{"name":"h","driver":"LinuxRouterDriver"}]`:        {changes: true, recreate: true, newDriver: true},
 	} {
 		changes, _, err := PlanNodeUpdates("lab", nodeUpdates(t, raw), nil, nil)
 		if err != nil {

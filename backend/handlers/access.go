@@ -106,6 +106,7 @@ var routePermissions = []routeRule{
 	{"DELETE", "/pods/expose/:namespace/:podName/:port", auth.PermEdit},
 	{"POST", "/network/deploy-network/:namespace", auth.PermEdit},
 	{"POST", "/network/modify-network/:namespace", auth.PermEdit},
+	{"POST", "/network/diff-network/:namespace", auth.PermEdit},
 	{"POST", "/network/positions/:namespace", auth.PermEdit},
 	{"PUT", "/network/layout/:namespace", auth.PermEdit},
 	{"PUT", "/network/node-icon/:namespace/:node", auth.PermEdit},

@@ -64,7 +64,8 @@ func BuildScalePlans(
 		if name == "" {
 			return nil, fmt.Errorf("VALIDATION:scale[%d]: missing 'name'", i)
 		}
-		if _, _, ok := SplitIndexedPodName(name); ok {
+		existing, ok := byName[name]
+		if _, _, pod := SplitIndexedPodName(name); pod && !ok {
 			return nil, fmt.Errorf("VALIDATION:scale[%d]: 'name' must be a node base name (e.g. 'host'), not an indexed pod ('%s')", i, name)
 		}
 		if _, dup := seen[name]; dup {
@@ -72,7 +73,6 @@ func BuildScalePlans(
 		}
 		seen[name] = struct{}{}
 
-		existing, ok := byName[name]
 		if !ok {
 			return nil, fmt.Errorf("VALIDATION:scale: node '%s' does not exist in the namespace", name)
 		}

@@ -3,10 +3,14 @@ package helpers
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
+	"kubendt/applog"
+	"kubendt/kubeclient"
 	"kubendt/types"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
@@ -34,12 +38,7 @@ func CheckModify(namespace string, change ModifyChange, existing []types.NodeSpe
 		return fmt.Errorf("VALIDATION:%s", err.Error())
 	}
 
-	kept := make([]types.NodeSpec, 0, len(existing))
-	for _, n := range ApplyEffectiveReplicasToNodes(NodesAfterUpdates(existing, change.Update), change.Scale) {
-		if _, gone := deleted[n.Name]; !gone {
-			kept = append(kept, n)
-		}
-	}
+	kept := change.keptNodes(existing, deleted)
 	if err := prepareAddedNodes(change.AddNodes, kept); err != nil {
 		return err
 	}
@@ -72,7 +71,7 @@ func CheckModify(namespace string, change ModifyChange, existing []types.NodeSpe
 		return fmt.Errorf("VALIDATION:%s", err.Error())
 	}
 
-	here = topologiesAfter(here, change.DeleteLinks, podsWithoutTopology(existing, deleted, change.Scale), existing)
+	here = topologiesAfter(here, change.DeleteLinks, podsWithoutTopology(existing, deleted, change), existing)
 	for _, c := range change.Update {
 		if err := linksFitDriver(here, c.After); err != nil && c.NewDriver() {
 			return fmt.Errorf("VALIDATION:%w; delete the link and add it with a name of %s in the same request", err, c.After.Driver)
@@ -119,25 +118,87 @@ func linksFitDriver(items []unstructured.Unstructured, node types.NodeSpec) erro
 	return nil
 }
 
-// podsWithoutTopology is the pods whose Topology does not count for the add:
-// the ones that go, and the replicas about to be made, where one could only be
-// what a scale-up that stopped halfway left and the next writes again.
-func podsWithoutTopology(existing []types.NodeSpec, deleted map[string]struct{}, scale []ScalePlan) map[string]struct{} {
-	out := map[string]struct{}{}
-	add := func(name string, from, to int) {
-		for i := from; i < to; i++ {
-			out[fmt.Sprintf("%s-%d", name, i)] = struct{}{}
+// keptNodes is the nodes the lab had as the delete, the update and the scale
+// leave them.
+func (m ModifyChange) keptNodes(existing []types.NodeSpec, deleted map[string]struct{}) []types.NodeSpec {
+	kept := make([]types.NodeSpec, 0, len(existing))
+	for _, n := range ApplyEffectiveReplicasToNodes(NodesAfterUpdates(existing, m.Update), m.Scale) {
+		if _, gone := deleted[n.Name]; !gone {
+			kept = append(kept, n)
 		}
 	}
+	return kept
+}
+
+// podsWithoutTopology is the pods whose Topology does not count for the add:
+// the ones that go, and the ones about to be made, where one could only be
+// what a modify that stopped halfway left (see DropLeftovers).
+func podsWithoutTopology(existing []types.NodeSpec, deleted map[string]struct{}, change ModifyChange) map[string]struct{} {
+	out := podsGoing(existing, deleted, change.Scale)
+	maps.Copy(out, podsToMake(change.Scale, change.AddNodes))
+	return out
+}
+
+// podsToMake is the replicas a scale brings and the pods of the added nodes.
+func podsToMake(scale []ScalePlan, added []types.NodeSpec) map[string]struct{} {
+	out := map[string]struct{}{}
+	for _, p := range scale {
+		addPods(out, p.Node.Name, p.CurrentReplicas, p.NewReplicas)
+	}
+	for _, n := range added {
+		addPods(out, n.Name, 0, max(n.Replicas, 1))
+	}
+	return out
+}
+
+// DropLeftovers takes away what a modify that stopped halfway left of the pods
+// this one makes: their Topologies and the other end of their links, whose uid
+// is not the one they get now.
+func DropLeftovers(namespace string, scale []ScalePlan, added []types.NodeSpec) error {
+	pods := podsToMake(scale, added)
+	if len(pods) == 0 {
+		return nil
+	}
+	if _, err := RemoveLinksReferencingDeletedPods(namespace, pods); err != nil {
+		return err
+	}
+	topologies := kubeclient.DynamicClient.Resource(TopologyGVR).Namespace(namespace)
+	list, err := topologies.List(context.TODO(), metav1.ListOptions{})
+	if err != nil {
+		return fmt.Errorf("error listing topologies: %w", err)
+	}
+	for i := range list.Items {
+		name := list.Items[i].GetName()
+		if _, stale := pods[name]; !stale {
+			continue
+		}
+		applog.Infof("Modify in %s: the Topology of %s was left by a modify that did not finish", namespace, name)
+		if err := topologies.Delete(context.TODO(), name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("error deleting the Topology of %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// podsGoing is the pods of the deleted nodes and the replicas a scale takes.
+func podsGoing(existing []types.NodeSpec, deleted map[string]struct{}, scale []ScalePlan) map[string]struct{} {
+	out := map[string]struct{}{}
 	for _, n := range existing {
 		if _, gone := deleted[n.Name]; gone {
-			add(n.Name, 0, max(n.Replicas, 1))
+			addPods(out, n.Name, 0, max(n.Replicas, 1))
 		}
 	}
 	for _, p := range scale {
-		add(p.Node.Name, min(p.CurrentReplicas, p.NewReplicas), max(p.CurrentReplicas, p.NewReplicas))
+		addPods(out, p.Node.Name, p.NewReplicas, p.CurrentReplicas)
 	}
 	return out
+}
+
+// addPods puts in the set the pods of a node from one ordinal to before another.
+func addPods(set map[string]struct{}, node string, from, to int) {
+	for i := from; i < to; i++ {
+		set[fmt.Sprintf("%s-%d", node, i)] = struct{}{}
+	}
 }
 
 // topologiesAfter is a copy of a namespace's Topologies without the deleted

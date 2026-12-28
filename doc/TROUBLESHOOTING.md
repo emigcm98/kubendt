@@ -283,13 +283,17 @@ Not a failure. A pod had operations configured on a link the modify removed (an 
 
 ## A modify answers `did not come up as updated`
 
-A node of its `update` did not become Ready with what the request gave it, so it is back as it was, with its configuration, and the rest of the request is applied (`not_updated` names the node). The message says why: an image the workers cannot pull, a command that ended, or a probe that did not pass in the driver's time. `pod_logs` has the end of what the node printed. Send the `update` again with the cause fixed, the other sections are already in.
+A node of its `update.nodes` did not become Ready with what the request gave it, so it is back as it was, with its configuration, and the rest of the request is applied (`not_updated` names the node). The message says why: an image the workers cannot pull, a command that ended, or a probe that did not pass in the driver's time. `pod_logs` has the end of what the node printed. Send the `update` again with the cause fixed, the other sections are already in.
 
 ## A modify warns `configuration_dropped`, `configuration_not_dropped` or `configuration_incomplete`
 
 `configuration_dropped` is not a failure: the node has another driver, and what was configured with the old one went with it. The shaping of its links stays. Send the new driver's configuration. With `configuration_not_dropped` the cluster did not let the history go, so the operations of the old driver are still in it and fail at the next Restart, which drops them.
 
 `configuration_incomplete` names an operation that worked before the `update` and fails after it, usually something the new image does not have. The rest of the configuration is on the node and the operation stays in its history, so going back to the image it had restores it. A Restart of the node drops it.
+
+## A lab routes nothing for a while after a link's MTU changed
+
+FRR starts an OSPF adjacency again when the MTU of its interface changes, so after a modify or a configure that changes it the routes through that link are gone until both ends are `Full` again, up to about 40 seconds. Nothing has to be sent again. A delay, a loss or a bandwidth changes no adjacency.
 
 ## A node shows a red dot though its pod runs, or an operation answers 409 naming a recovery
 
@@ -330,6 +334,12 @@ go run github.com/swaggo/swag/cmd/swag@v1.16.6 init -g main.go
 ## The UI says KubeNDT or the cluster is not answering
 
 "KubeNDT is not answering" is the UI not getting an answer from the backend: its container or pod is stopped or starting, or `BACKEND_HOST` names nothing the UI's DNS server knows (`/api/healthz` then answers 502 from nginx). "The cluster is not answering" is the backend up and the Kubernetes API silent: `/api/readyz` says `checks.kubernetes: unreachable` and the backend's log has the error of its last try, as a rule a kubeconfig whose server address the backend's container cannot reach. Both pages ask again by themselves. While the backend waits for a cluster that has not answered since it started nobody can sign in, the accounts live there.
+
+## A deploy or a modify answers 504, `Backend error (504)` in the UI
+
+A proxy between the browser and the backend gave up before the operation ended. A deploy, a modify and a Restart answer when their pods are Ready, which takes minutes with VMs or with images still to be pulled. The operation goes on in the backend and only its answer is lost: the pods show how it goes, and another deploy or modify of that namespace is a 409 until it ends.
+
+Give your proxy a read timeout longer than your slowest lab, `proxy_read_timeout 1800s;` in nginx, whose own default is 60 seconds. The nginx of the UI's image waits that long since 1.23.0 and five minutes before it.
 
 ## The admin password from the environment is refused
 
