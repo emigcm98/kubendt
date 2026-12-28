@@ -45,6 +45,12 @@ func TestCheckModify(t *testing.T) {
 	labelled := func(label string) types.LinkSpec {
 		return types.LinkSpec{Node: "h1", LocalIntf: "eth5", PeerNode: "external", PeerIntf: "ens19", PeerLabel: label}
 	}
+	router := func(driver string) []*NodeChange {
+		was := types.NodeSpec{Name: "r1", Type: "router", Driver: "FRRRouterDriver", Replicas: 1}
+		is := was
+		is.Driver = driver
+		return []*NodeChange{{Before: was, After: is, Recreate: true}}
+	}
 	host := func(name string) types.NodeSpec {
 		return types.NodeSpec{Name: name, Image: "alpine", Driver: "HostDriver"}
 	}
@@ -72,7 +78,15 @@ func TestCheckModify(t *testing.T) {
 		{name: "a link to a replica about to be made", scale: 3, change: ModifyChange{AddLinks: []types.LinkSpec{hostLink("sw-2", "eth1", "r1", "eth5")}}},
 		{name: "an uplink relabelled once the old one goes", change: ModifyChange{
 			DeleteLinks: []types.LinkSpec{hostLink("r1", "eth4", "external", "ens19")}, AddLinks: []types.LinkSpec{labelled("Lab")}}},
+		{name: "another driver that takes the links' names", change: ModifyChange{Update: router("VyOSRouterDriver")}},
+		{name: "a node whose links are renamed for its new driver", change: ModifyChange{Update: router("FreeRtrRouterDriver"),
+			DeleteLinks: []types.LinkSpec{hostLink("h1", "eth1", "r1", "eth1"), hostLink("h2", "eth1", "r1", "eth2"), hostLink("sw-1", "eth1", "r1", "eth3"), hostLink("r1", "eth4", "external", "ens19")},
+			AddLinks:    []types.LinkSpec{hostLink("h1", "eth1", "r1", "ethernet1")}}},
 
+		{name: "a driver that names its interfaces another way", want: "in the same request", change: ModifyChange{Update: router("FreeRtrRouterDriver")}},
+		{name: "a link named as the old driver did", want: "eth5", change: ModifyChange{Update: router("FreeRtrRouterDriver"),
+			DeleteNodes: []string{"h1", "h2", "sw"}, DeleteLinks: []types.LinkSpec{hostLink("r1", "eth4", "external", "ens19")},
+			AddNodes: []types.NodeSpec{host("h4")}, AddLinks: []types.LinkSpec{hostLink("h4", "eth1", "r1", "eth5")}}},
 		{name: "an interface in use", want: "interface 'eth1' is already in use on pod 'r1-0'", change: ModifyChange{
 			DeleteNodes: []string{"h2"}, AddNodes: []types.NodeSpec{host("h4")}, AddLinks: []types.LinkSpec{hostLink("h4", "eth1", "r1", "eth1")}}},
 		{name: "an interface in use, from a replica about to be made", scale: 3, want: "interface 'eth1' is already in use on pod 'r1-0'",

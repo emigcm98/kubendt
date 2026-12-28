@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `update` in a modify changes a node in place and keeps its links, and its configuration unless the driver changes. A node that does not come up goes back to what it was.
+
 ### Fixed
 
 - A modify checks the whole request before it writes anything. One refused for its `add` had already applied its `delete` and its `scale`.
@@ -13,6 +17,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A topology read back or exported is the one deployed. It lacked `readiness` and `devices`, and gave the start command and the privileges of the driver as the node's own.
 - Each uplink of a node keeps its own label. All of them came back with the last one.
 - A link made again under the same uid no longer takes the name of the old one.
+- A slow node, an XRd or an EXOS, always gets its driver's time to become Ready. It could get three minutes only.
+- The UI's proxy waits for a deploy or a modify longer than five minutes. It cut them and the answer was lost.
 
 ## [1.22.0] - 2026-12-27
 

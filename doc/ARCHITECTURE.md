@@ -37,17 +37,17 @@ Each operation in the order it happens, one line a step. The sections below expl
 
 **Modify** (`POST /network/modify-network/{namespace}`) changes a running lab.
 
-1. The lock, as in a deploy, on a namespace that has a topology, and every check of the request, the add against the lab as the delete and the scale leave it. A refused modify changes nothing.
-2. Its sections write their objects in a fixed order whatever the JSON's: delete, scale down, scale up, add. Topologies are edited, StatefulSets made, scaled or deleted, and a pod that goes takes its history.
+1. The lock, as in a deploy, on a namespace that has a topology, and every check of the request, the add against the lab as the delete, the update and the scale leave it. A refused modify changes nothing.
+2. Its sections write their objects in a fixed order whatever the JSON's: delete, scale down, update, scale up, add. An update writes the node's StatefulSet and its `env`, only with the fields it gives, and recreates nothing yet. Topologies are edited, StatefulSets made, scaled or deleted, and a pod that goes takes its history.
 3. A pod that stays forgets what it held on a link end that went, the operations on that interface and the routes through it, named in an `operations_forgotten` warning.
-4. The pods to recreate are chosen. With KubeNDT Meshnet links come and go on running pods, so only a node that binds its interfaces when it starts is recreated. On the stock Meshnet so are the neighbours of what was deleted and one end of each link added between running pods.
+4. The pods to recreate are chosen. With KubeNDT Meshnet links come and go on running pods, so only an updated node and one that binds its interfaces when it starts are recreated. An icon or an exposed port recreates nothing. On the stock Meshnet so are the neighbours of what was deleted and one end of each link added between running pods.
 5. With KubeNDT Meshnet a running pod that lost a link end lets go of what its driver held on it.
-6. Those pods are deleted, and the backend waits for them and for the new ones to be Ready.
-7. Each recreated pod gets the link pass and the replay of its history, and on the stock Meshnet its neighbours get back what they held on the interface made anew.
+6. Those pods are deleted, and the backend waits for them and for the new ones to be Ready. An updated node that does not come up gets its StatefulSet and its `env` back and its pods made once more.
+7. A node with another driver loses its history, except the shaping of its links. Each recreated pod gets the link pass and the replay of its history, where an operation that fails on an updated node stays in it with a warning, and on the stock Meshnet its neighbours get back what they held on the interface made anew.
 8. The new and the recreated pods are stamped.
 9. The links are checked as in a deploy, and with KubeNDT Meshnet a driver with something to do for an interface that appeared on a running pod does it.
 10. The added links' attributes are saved and their shaping applied, and the link pass runs over the namespace.
-11. Nothing is rolled back: a modify that fails half way leaves what it changed, and can be sent again.
+11. Nothing else is rolled back: a modify that fails half way leaves what it changed, and can be sent again. One whose updated node went back answers a 500 that names it in `not_updated`, with the rest of the request applied.
 
 **Configure** (`POST /network/configure/{namespace}`) applies actions to running pods. It takes no lock of the namespace.
 

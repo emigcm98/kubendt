@@ -308,20 +308,20 @@ func swaggerClearTopology() {}
 // swaggerModifyNetwork godoc
 //
 //	@Summary      Modify network topology
-//	@Description  Adds or removes nodes, links and graph annotations in an existing topology, and places nodes with positions merged per pod. Any change (add, delete or scale) returns 412 when the Meshnet CNI is not detected, since it restarts or creates pods that need rewiring. Bypass with force=true. Only clearing a topology is exempt.
+//	@Description  Adds or removes nodes, links and graph annotations in an existing topology, changes nodes in place (update) and places them with positions merged per pod. Any change (add, delete, update or scale) returns 412 when the Meshnet CNI is not detected, since it restarts or creates pods that need rewiring. Bypass with force=true. Only clearing a topology is exempt.
 //	@Tags         network
 //	@Accept       json
 //	@Produce      json
 //	@Param        namespace  path      string                true   "Namespace name"
 //	@Param        force      query     bool                  false  "Apply the change even if the Meshnet CNI is not detected."
-//	@Param        body       body      types.NetworkModifyRequestDoc   true  "Delta topology (add/delete)"
+//	@Param        body       body      types.NetworkModifyRequestDoc   true  "What to add, delete, update and scale"
 //	@Success      200        {object}  types.ModifyNetworkResponse
 //	@Failure      400        {object}  types.ErrorResponse
 //	@Failure      403        {object}  types.ErrorResponse
 //	@Failure      404        {object}  types.ErrorResponse
 //	@Failure      409        {object}  types.NamespaceOperationConflictResponse
 //	@Failure      412        {object}  types.MeshnetGateResponse
-//	@Failure      500        {object}  types.ErrorResponse
+//	@Failure      500        {object}  types.ModifyFailedResponse
 //	@Router       /network/modify-network/{namespace} [post]
 func swaggerModifyNetwork() {}
 

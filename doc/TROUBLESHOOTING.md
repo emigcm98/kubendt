@@ -51,6 +51,10 @@ A process that exits with an error instead is a `node_crashed` warning in the re
 
 The deploy fails with the cluster's own words, `error creating StatefulSet <node>: ... is forbidden: exceeded quota ...` for a ResourceQuota of the namespace, and `rolledBack: true`. An admission policy or a missing permission of the backend read the same way. What the deploy had made by then is taken back, so the namespace is empty again and the same topology can be sent once the cause is gone.
 
+## OSPF routes go missing after a router is recreated a second time
+
+The router has no router id of its own, so FRR takes one of its addresses, the pod's, and that is another one each time the pod is made. The neighbor keeps the network the old router announced for up to an hour next to the new one's, and may route by it. Give every OSPF router its id with `ospf_set_router_id`, as the examples do.
+
 ## An OSPF area range on FRR shows an odd Link State ID
 
 `show ip ospf database summary` on FRR routers lists the summary of an `ospf_add_area_range` with the last address of the block as Link State ID (`172.22.16.127` for `172.22.16.64/26`), while `show running-config` shows the range as written. The driver sets the range with its host bits on purpose: ospfd crashes when a range summary takes the Link State ID of a more specific summary the router already announced (RFC 2328 E.3, FRR 9.1 to 10.7.1), and an ID with the host bits set is what appendix E assigns to a colliding summary anyway. Receivers mask it, so the route is the block itself. The host bits protect the ABR that sets the range, not another ABR that already announced the covered subnets and has to re-summarize them when the aggregate arrives, so on FRR set the ranges in the same configuration as the network statements and never on a converged network with several ABRs.
@@ -277,6 +281,16 @@ On a cluster running KubeNDT Meshnet the shaping of a link end goes into its Top
 
 Not a failure. A pod had operations configured on a link the modify removed (an address, a bridge port, a route through one of its subnets or that named its interface) and they went with the interface, so they are out of its history too. A router that holds its routes beyond the kernel, FRR in staticd and VyOS in its config, is told to let those go as well when it keeps running. A link added back, even with the same name, is a new interface: send the configure again for what is still wanted.
 
+## A modify answers `did not come up as updated`
+
+A node of its `update` did not become Ready with what the request gave it, so it is back as it was, with its configuration, and the rest of the request is applied (`not_updated` names the node). The message says why: an image the workers cannot pull, a command that ended, or a probe that did not pass in the driver's time. `pod_logs` has the end of what the node printed. Send the `update` again with the cause fixed, the other sections are already in.
+
+## A modify warns `configuration_dropped`, `configuration_not_dropped` or `configuration_incomplete`
+
+`configuration_dropped` is not a failure: the node has another driver, and what was configured with the old one went with it. The shaping of its links stays. Send the new driver's configuration. With `configuration_not_dropped` the cluster did not let the history go, so the operations of the old driver are still in it and fail at the next Restart, which drops them.
+
+`configuration_incomplete` names an operation that worked before the `update` and fails after it, usually something the new image does not have. The rest of the configuration is on the node and the operation stays in its history, so going back to the image it had restores it. A Restart of the node drops it.
+
 ## A node shows a red dot though its pod runs, or an operation answers 409 naming a recovery
 
 The pod was recreated by Kubernetes on its own and KubeNDT is putting its configuration back, or could not. While it does, a deploy, a modify or a clear of the namespace and a configure or a Restart of that pod answer 409 with `current_operation: recovery`; it ends in seconds, a VM node takes as long as its replay. A pod is also recreated when its container restarted in place and lost what it was told (FRR, Open vSwitch, a P4 switch, a VM), or when one of its interfaces was deleted inside it and made again by KubeNDT Meshnet, bare (its events say `its interface eth1 was made anew`), and after three such recreations in ten minutes it is left failed with `its container keeps restarting` or `its interfaces keep being made anew`: the node's logs say why the process dies. A red dot with `recovery failed` in the node's Status otherwise means it gave up after three tries: the tooltip, `recoveryError` in `GET /pods/{namespace}` and the pod's `RecoveryFailed` event say which operation could not be applied on a new pod, usually one that depended on something done in the pod by hand. A Restart of the node tries again and drops what still cannot be applied. `doc/FAILURE_MODEL.md` has the whole behaviour.
@@ -295,9 +309,9 @@ The interface is up. An interface set down loses its IPv6 addresses, its static 
 
 The cluster runs a Meshnet this KubeNDT was not made for: KubeNDT Meshnet older than 1.0.0, a newer major of it, or an image that is neither the stock Meshnet (`networkop/meshnet`) nor KubeNDT Meshnet (`emigcm98/meshnet`). The deploy goes on. The cluster page names what runs. A mirror keeps its name as long as the image keeps the repository's path.
 
-## A deploy warns `image_untested`
+## A deploy or a modify warns `image_untested`
 
-The node's image is not one its driver was tried with (`GET /drivers` lists them as `knownImages`). The deploy goes on: the warning says the platform checked nothing on that image, not that it fails. Use the image the driver names, or try the node and, if it works, add the reference to the driver's list in `backend/drivers/drivers/`. An image each site builds (VyOS, EXOS, XRd, listed under `localhost/`) is known by its last name and its tag, so it may sit in a registry of your own.
+The node's image is not one its driver was tried with (`GET /drivers` lists them as `knownImages`). The operation goes on: the warning says the platform checked nothing on that image, not that it fails. Use the image the driver names, or try the node and, if it works, add the reference to the driver's list in `backend/drivers/drivers/`. An image each site builds (VyOS, EXOS, XRd, listed under `localhost/`) is known by its last name and its tag, so it may sit in a registry of your own.
 
 ## Reading the backend's log
 

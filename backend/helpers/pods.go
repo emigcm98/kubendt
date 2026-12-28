@@ -237,15 +237,15 @@ func CreateEnvConfigMapFromNode(namespace string, node types.NodeSpec) error {
 		Data: envVars,
 	}
 
-	_, err := kubeclient.Clientset.CoreV1().ConfigMaps(namespace).Create(context.TODO(), configMap, metav1.CreateOptions{})
+	_, err := stateConfigMaps(namespace).Create(context.TODO(), configMap, metav1.CreateOptions{})
 	if err != nil {
 		if apierrors.IsAlreadyExists(err) {
-			current, getErr := kubeclient.Clientset.CoreV1().ConfigMaps(namespace).Get(context.TODO(), configMapName, metav1.GetOptions{})
+			current, getErr := stateConfigMaps(namespace).Get(context.TODO(), configMapName, metav1.GetOptions{})
 			if getErr != nil {
 				return fmt.Errorf("error fetching existing ConfigMap %s: %w", configMapName, getErr)
 			}
 			current.Data = envVars
-			if _, updateErr := kubeclient.Clientset.CoreV1().ConfigMaps(namespace).Update(context.TODO(), current, metav1.UpdateOptions{}); updateErr != nil {
+			if _, updateErr := stateConfigMaps(namespace).Update(context.TODO(), current, metav1.UpdateOptions{}); updateErr != nil {
 				return fmt.Errorf("error updating ConfigMap %s: %w", configMapName, updateErr)
 			}
 			return nil
@@ -680,6 +680,41 @@ func CreateMountResourceForFile(namespace, fileName string) (name string, isSecr
 		return "", false, fmt.Errorf("%s: %w", fileName, ErrFileMissing)
 	}
 	return f.Name, f.Sensitive, nil
+}
+
+// PrepareMounts finds the object behind every file the nodes mount, marking
+// the ones a node calls sensitive: a topology can mark a file and never
+// unmark it (see MountSpec.Sensitive). A file the namespace does not hold is
+// left out of its node's mounts, with a warning.
+func PrepareMounts(namespace string, nodes []types.NodeSpec) (map[string][]types.MountSpec, []types.Warning, error) {
+	for _, node := range nodes {
+		for _, mount := range node.Mounts {
+			if !mount.Sensitive {
+				continue
+			}
+			if err := SetFileSensitive(namespace, mount.File, true); err != nil {
+				applog.Warnf("Could not mark file %q as sensitive: %v", mount.File, err)
+			}
+		}
+	}
+	mounts := make(map[string][]types.MountSpec)
+	var warnings []types.Warning
+	for _, node := range nodes {
+		for _, mount := range node.Mounts {
+			_, _, err := CreateMountResourceForFile(namespace, mount.File)
+			switch {
+			case errors.Is(err, ErrFileMissing):
+				applog.Warnf("File %s of node %s does not exist, its mount is skipped: %v", mount.File, node.Name, err)
+				warnings = append(warnings, types.Warning{Node: node.Name, Kind: "mount_file_missing", File: mount.File,
+					Detail: fmt.Sprintf("File %q not found in namespace file manager. Mount skipped, the pod will start without it.", mount.File)})
+			case err != nil:
+				return nil, nil, fmt.Errorf("could not prepare file %s for node %s: %w", mount.File, node.Name, err)
+			default:
+				mounts[node.Name] = append(mounts[node.Name], mount)
+			}
+		}
+	}
+	return mounts, warnings, nil
 }
 
 // What a restart is refused for, told apart by the handler without reading

@@ -2085,6 +2085,27 @@ definitions:
         example: ok
         type: string
     type: object
+  types.ModifyFailedResponse:
+    properties:
+      error:
+        example: 'node ''router1'' did not come up as updated: pod ''router1-0'' cannot
+          start due to an image error (ErrImagePull)'
+        type: string
+      not_updated:
+        example:
+        - router1
+        items:
+          type: string
+        type: array
+      pod_logs:
+        items:
+          $ref: '#/definitions/types.PodLogTail'
+        type: array
+      warnings:
+        items:
+          $ref: '#/definitions/types.WarningDoc'
+        type: array
+    type: object
   types.ModifyNetworkResponse:
     properties:
       add_links_count:
@@ -2133,6 +2154,10 @@ definitions:
         $ref: '#/definitions/types.OperationTimeline'
       took_time:
         $ref: '#/definitions/types.ModifyTimingResponse'
+      updated_nodes:
+        items:
+          type: string
+        type: array
       warnings:
         items:
           $ref: '#/definitions/types.WarningDoc'
@@ -2590,6 +2615,17 @@ definitions:
           must be >= 1 (to remove a node entirely use delete.nodes).
         items:
           $ref: '#/definitions/types.ScaleSpec'
+        type: array
+      update:
+        description: |-
+          Update changes existing nodes in place, each entry a node by name with
+          the fields to change. One left out stays as it is, and one given
+          replaces the whole of what it was ({} or [] clears it). The node's pods
+          are recreated with their configuration replayed, unless only its icon
+          or its exposed ports change. Another driver drops that configuration.
+          Replicas are scale's.
+        items:
+          $ref: '#/definitions/types.NodeSpec'
         type: array
     type: object
   types.NetworkTopologyResponse:
@@ -5955,10 +5991,10 @@ paths:
       consumes:
       - application/json
       description: Adds or removes nodes, links and graph annotations in an existing
-        topology, and places nodes with positions merged per pod. Any change (add,
-        delete or scale) returns 412 when the Meshnet CNI is not detected, since it
-        restarts or creates pods that need rewiring. Bypass with force=true. Only
-        clearing a topology is exempt.
+        topology, changes nodes in place (update) and places them with positions merged
+        per pod. Any change (add, delete, update or scale) returns 412 when the Meshnet
+        CNI is not detected, since it restarts or creates pods that need rewiring.
+        Bypass with force=true. Only clearing a topology is exempt.
       parameters:
       - description: Namespace name
         in: path
@@ -5969,7 +6005,7 @@ paths:
         in: query
         name: force
         type: boolean
-      - description: Delta topology (add/delete)
+      - description: What to add, delete, update and scale
         in: body
         name: body
         required: true
@@ -6005,7 +6041,7 @@ paths:
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/types.ErrorResponse'
+            $ref: '#/definitions/types.ModifyFailedResponse'
       summary: Modify network topology
       tags:
       - network

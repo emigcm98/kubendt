@@ -105,7 +105,7 @@ func UnreadyPodLogs(namespace string, podNames []string) []types.PodLogTail {
 			TailLines: ptr.To(int64(podLogTailLines)),
 		}).DoRaw(ctx)
 		// The kubelet answers a log it no longer has with a sentence of its own.
-		if err != nil || strings.HasPrefix(string(raw), "unable to retrieve container logs") {
+		if err != nil || strings.HasPrefix(string(raw), "unable to retrieve container logs") || strings.HasPrefix(string(raw), "failed to try resolving symlinks") {
 			return ""
 		}
 		return logTail(string(raw))

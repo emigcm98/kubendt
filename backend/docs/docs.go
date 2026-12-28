@@ -2499,7 +2499,7 @@ const docTemplate = `{
         },
         "/network/modify-network/{namespace}": {
             "post": {
-                "description": "Adds or removes nodes, links and graph annotations in an existing topology, and places nodes with positions merged per pod. Any change (add, delete or scale) returns 412 when the Meshnet CNI is not detected, since it restarts or creates pods that need rewiring. Bypass with force=true. Only clearing a topology is exempt.",
+                "description": "Adds or removes nodes, links and graph annotations in an existing topology, changes nodes in place (update) and places them with positions merged per pod. Any change (add, delete, update or scale) returns 412 when the Meshnet CNI is not detected, since it restarts or creates pods that need rewiring. Bypass with force=true. Only clearing a topology is exempt.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2525,7 +2525,7 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
-                        "description": "Delta topology (add/delete)",
+                        "description": "What to add, delete, update and scale",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -2574,7 +2574,7 @@ const docTemplate = `{
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/types.ErrorResponse"
+                            "$ref": "#/definitions/types.ModifyFailedResponse"
                         }
                     }
                 }
@@ -6750,6 +6750,36 @@ const docTemplate = `{
                 }
             }
         },
+        "types.ModifyFailedResponse": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string",
+                    "example": "node 'router1' did not come up as updated: pod 'router1-0' cannot start due to an image error (ErrImagePull)"
+                },
+                "not_updated": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "router1"
+                    ]
+                },
+                "pod_logs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.PodLogTail"
+                    }
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.WarningDoc"
+                    }
+                }
+            }
+        },
         "types.ModifyNetworkResponse": {
             "type": "object",
             "properties": {
@@ -6814,6 +6844,12 @@ const docTemplate = `{
                 },
                 "took_time": {
                     "$ref": "#/definitions/types.ModifyTimingResponse"
+                },
+                "updated_nodes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "warnings": {
                     "type": "array",
@@ -7444,6 +7480,13 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/types.ScaleSpec"
+                    }
+                },
+                "update": {
+                    "description": "Update changes existing nodes in place, each entry a node by name with\nthe fields to change. One left out stays as it is, and one given\nreplaces the whole of what it was ({} or [] clears it). The node's pods\nare recreated with their configuration replayed, unless only its icon\nor its exposed ports change. Another driver drops that configuration.\nReplicas are scale's.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.NodeSpec"
                     }
                 }
             }

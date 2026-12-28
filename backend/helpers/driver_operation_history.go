@@ -452,50 +452,56 @@ func replayPodHistory(namespace, podName string, declared map[string]bool, keep 
 // ReplayDriverOperationsForPods replays several pods at once, declared being
 // DeclaredEnds on KubeNDT Meshnet's path and nil on the stock one.
 func ReplayDriverOperationsForPods(namespace string, podNames []string, declared map[string]map[string]bool) error {
-	if len(podNames) == 0 {
-		return nil
+	failed := replayPods(namespace, podNames, declared, false)
+	errs := make([]string, 0, len(failed))
+	for _, pod := range podNames {
+		if err := failed[pod]; err != nil {
+			errs = append(errs, err.Error())
+		}
 	}
-
-	poolSize := runtime.NumCPU()
-	if poolSize > len(podNames) {
-		poolSize = len(podNames)
-	}
-	if poolSize < 1 {
-		poolSize = 1
-	}
-
-	jobs := make(chan string, len(podNames))
-	errChan := make(chan string, len(podNames))
-
-	var wg sync.WaitGroup
-	for i := 0; i < poolSize; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for podName := range jobs {
-				if _, err := ReplayDriverOperationsForPodWithStats(namespace, podName, declared[podName]); err != nil {
-					errChan <- err.Error()
-				}
-			}
-		}()
-	}
-
-	for _, podName := range podNames {
-		jobs <- podName
-	}
-	close(jobs)
-
-	wg.Wait()
-	close(errChan)
-
-	errs := make([]string, 0)
-	for errText := range errChan {
-		errs = append(errs, errText)
-	}
-
 	if len(errs) > 0 {
 		return errors.New(strings.Join(errs, " | "))
 	}
-
 	return nil
+}
+
+// ReplayUpdatedPods replays the pods of nodes a modify updated. What a node no
+// longer takes stays in its history and is a warning: it may well take it
+// again with the next image.
+func ReplayUpdatedPods(namespace string, podNames []string, declared map[string]map[string]bool) []types.Warning {
+	failed := replayPods(namespace, podNames, declared, true)
+	var warnings []types.Warning
+	for _, pod := range podNames {
+		if err := failed[pod]; err != nil {
+			warnings = append(warnings, types.Warning{Node: pod, Kind: "configuration_incomplete",
+				Detail: fmt.Sprintf("part of its configuration did not go back on it and stays in its history: %v", err)})
+		}
+	}
+	return warnings
+}
+
+func replayPods(namespace string, podNames []string, declared map[string]map[string]bool, keep bool) map[string]error {
+	var (
+		mu sync.Mutex
+		wg sync.WaitGroup
+	)
+	failed := map[string]error{}
+	jobs := make(chan string, len(podNames))
+	for range min(runtime.NumCPU(), len(podNames)) {
+		wg.Go(func() {
+			for pod := range jobs {
+				if _, err := stampedReplay(namespace, pod, declared[pod], keep); err != nil {
+					mu.Lock()
+					failed[pod] = err
+					mu.Unlock()
+				}
+			}
+		})
+	}
+	for _, pod := range podNames {
+		jobs <- pod
+	}
+	close(jobs)
+	wg.Wait()
+	return failed
 }

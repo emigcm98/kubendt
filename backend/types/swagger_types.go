@@ -361,12 +361,19 @@ type NetworkDeleteSpecDoc struct {
 }
 
 // NetworkModifyRequestDoc is the request body for POST /network/modify-network/:ns.
-// All three sections are optional, but the request must include at least one
-// of them with content. Execution order inside a single request is:
-// delete → scale-down → scale-up → add.
+// Every section is optional, but the request must include at least one of them
+// with content. Execution order inside a single request is:
+// delete → scale-down → update → scale-up → add.
 type NetworkModifyRequestDoc struct {
 	Add    NetworkAddSpecDoc    `json:"add"`
 	Delete NetworkDeleteSpecDoc `json:"delete"`
+	// Update changes existing nodes in place, each entry a node by name with
+	// the fields to change. One left out stays as it is, and one given
+	// replaces the whole of what it was ({} or [] clears it). The node's pods
+	// are recreated with their configuration replayed, unless only its icon
+	// or its exposed ports change. Another driver drops that configuration.
+	// Replicas are scale's.
+	Update []NodeSpec `json:"update"`
 	// Scale changes the replica count of existing nodes. Each entry takes
 	// the absolute number of replicas the node should end with. Replicas
 	// must be >= 1 (to remove a node entirely use delete.nodes).
@@ -394,6 +401,7 @@ type ModifyNetworkResponse struct {
 	// when KubeNDT's own passes did.
 	MeshnetPath    string       `json:"meshnet_path" example:"fork"`
 	DeletedNodes   []string     `json:"deleted_nodes"`
+	UpdatedNodes   []string     `json:"updated_nodes"`
 	RestartedPods  []string     `json:"restarted_pods"`
 	ScaledUpPods   []string     `json:"scaled_up_pods"`
 	ScaledDownPods []string     `json:"scaled_down_pods"`
@@ -403,6 +411,16 @@ type ModifyNetworkResponse struct {
 	DelLinksCount  int          `json:"del_links_count" example:"0"`
 	ScaleCount     int          `json:"scale_count" example:"1"`
 	Warnings       []WarningDoc `json:"warnings"`
+}
+
+// ModifyFailedResponse is the 500 of a modify. A node that did not come up as
+// updated goes back to what it was and is named in not_updated, with the end
+// of its pods' logs. The rest of the request is applied.
+type ModifyFailedResponse struct {
+	Error      string       `json:"error" example:"node 'router1' did not come up as updated: pod 'router1-0' cannot start due to an image error (ErrImagePull)"`
+	NotUpdated []string     `json:"not_updated,omitempty" example:"router1"`
+	PodLogs    []PodLogTail `json:"pod_logs,omitempty"`
+	Warnings   []WarningDoc `json:"warnings,omitempty"`
 }
 
 // ConfigureTimingResponse breaks down configure duration.

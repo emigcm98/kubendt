@@ -2,7 +2,6 @@ package helpers
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math/rand"
 	"sort"
@@ -13,6 +12,7 @@ import (
 	"kubendt/kubeclient"
 	"kubendt/types"
 
+	v1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -68,39 +68,11 @@ func ApplyAddToExistingTopology(namespace string, request types.DeployRequest, e
 		return nil, nil, nil, err
 	}
 
-	// Pre-pass: any mount declaring sensitive=true upgrades the file flag in
-	// namespace_file_meta. JSON can only mark sensitive, never unmark (see
-	// MountSpec.Sensitive).
-	for _, node := range request.Nodes {
-		for _, mount := range node.Mounts {
-			if mount.Sensitive {
-				if err := SetFileSensitive(namespace, mount.File, true); err != nil {
-					applog.Warnf("Could not mark file %q as sensitive: %v", mount.File, err)
-				}
-			}
-		}
+	validMountsMap, mountWarnings, err := PrepareMounts(namespace, request.Nodes)
+	if err != nil {
+		return nil, nil, nil, err
 	}
-
-	validMountsMap := make(map[string][]types.MountSpec)
-	for _, node := range request.Nodes {
-		for _, mount := range node.Mounts {
-			_, _, err := CreateMountResourceForFile(namespace, mount.File)
-			if err != nil {
-				if errors.Is(err, ErrFileMissing) {
-					applog.Warnf("File %s does not exist. Skipping ConfigMap creation: %v", mount.File, err)
-					warnings = append(warnings, types.Warning{
-						Node:   node.Name,
-						Kind:   "mount_file_missing",
-						File:   mount.File,
-						Detail: fmt.Sprintf("File %q not found in namespace file manager. Mount skipped, the pod will start without it.", mount.File),
-					})
-					continue
-				}
-				return nil, nil, nil, fmt.Errorf("error creating ConfigMap for file %s on node %s: %w", mount.File, node.Name, err)
-			}
-			validMountsMap[node.Name] = append(validMountsMap[node.Name], mount)
-		}
-	}
+	warnings = append(warnings, mountWarnings...)
 
 	// Topology CRDs BEFORE StatefulSets, Meshnet's CNI ADD needs them to
 	// exist when the pod sandbox is created, otherwise interfaces fall through
@@ -840,27 +812,17 @@ func BuildLinksFromTopologyCRDs(namespace string) ([]types.LinkSpec, error) {
 func DeleteNodeStatefulSetAndTopologies(namespace string, node types.NodeSpec) error {
 	ctx := context.TODO()
 
-	// Inspect the StatefulSet BEFORE deleting it so we can recover the
-	// names of ConfigMaps / Secrets it references (env + mount-file).
-	// Without this any per-node env ConfigMap or orphaned mount resource
-	// would linger in the namespace forever.
+	// Read before it goes: it names the env ConfigMap and the mounts to
+	// collect after it.
 	var envCMs []string
-	var mountCMs []string
-	var mountSecrets []string
+	var spec v1.PodSpec
 	if sts, err := kubeclient.Clientset.AppsV1().StatefulSets(namespace).Get(ctx, node.Name, metav1.GetOptions{}); err == nil {
-		for _, container := range sts.Spec.Template.Spec.Containers {
+		spec = sts.Spec.Template.Spec
+		for _, container := range spec.Containers {
 			for _, envFrom := range container.EnvFrom {
 				if envFrom.ConfigMapRef != nil && envFrom.ConfigMapRef.Name != "" {
 					envCMs = append(envCMs, envFrom.ConfigMapRef.Name)
 				}
-			}
-		}
-		for _, volume := range sts.Spec.Template.Spec.Volumes {
-			if volume.ConfigMap != nil && volume.ConfigMap.Name != "" {
-				mountCMs = append(mountCMs, volume.ConfigMap.Name)
-			}
-			if volume.Secret != nil && volume.Secret.SecretName != "" {
-				mountSecrets = append(mountSecrets, volume.Secret.SecretName)
 			}
 		}
 	}
@@ -884,59 +846,64 @@ func DeleteNodeStatefulSetAndTopologies(namespace string, node types.NodeSpec) e
 		}
 	}
 
-	// Mount resources (ConfigMaps or Secrets) are shared across every pod
-	// that mounts the same file in the namespace. We can only delete one
-	// if no other live StatefulSet still references it. Rebuild the
-	// in-use sets from the remaining StatefulSets and skip names still
-	// in use.
-	if len(mountCMs) > 0 || len(mountSecrets) > 0 {
-		cmInUse := make(map[string]struct{})
-		secretInUse := make(map[string]struct{})
-		if remaining, err := kubeclient.Clientset.AppsV1().StatefulSets(namespace).List(ctx, metav1.ListOptions{}); err == nil {
-			for _, sts := range remaining.Items {
-				for _, volume := range sts.Spec.Template.Spec.Volumes {
-					if volume.ConfigMap != nil && volume.ConfigMap.Name != "" {
-						cmInUse[volume.ConfigMap.Name] = struct{}{}
-					}
-					if volume.Secret != nil && volume.Secret.SecretName != "" {
-						secretInUse[volume.Secret.SecretName] = struct{}{}
-					}
-				}
-			}
+	dropLeftMounts(namespace, spec)
+	return nil
+}
+
+// dropLeftMounts collects, once a node goes or is made of other mounts, the
+// objects its old pods mounted that nothing else does. A file of the manager
+// stays whatever mounts it: what goes is what a deleted or renamed file left
+// behind for the pods. The interface counts have a life of their own.
+func dropLeftMounts(namespace string, old v1.PodSpec) {
+	configMaps, secrets := mountedObjects(old)
+	if len(configMaps) == 0 && len(secrets) == 0 {
+		return
+	}
+	ctx := context.TODO()
+	list, err := nodeStatefulSets(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		applog.Warnf("Could not tell which mounts of %s are still in use, they stay: %v", namespace, err)
+		return
+	}
+	for i := range list.Items {
+		cms, scs := mountedObjects(list.Items[i].Spec.Template.Spec)
+		for name := range cms {
+			delete(configMaps, name)
 		}
-		// Iface-counts ConfigMap is also managed by us but lives on a
-		// different lifecycle (rebuilt on every topology mutation). Never
-		// GC it here.
-		// A file of the manager stays whatever mounts it; what goes is the
-		// mount a deleted or renamed file left behind for the pods.
-		for _, name := range mountCMs {
-			if name == IfaceCountsConfigMapName {
-				continue
-			}
-			if _, stillUsed := cmInUse[name]; stillUsed {
-				continue
-			}
-			if cm, err := kubeclient.Clientset.CoreV1().ConfigMaps(namespace).Get(ctx, name, metav1.GetOptions{}); err != nil || IsFileObject(cm.Labels) {
-				continue
-			}
-			if err := kubeclient.Clientset.CoreV1().ConfigMaps(namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-				applog.Warnf("delete-node: could not delete mount ConfigMap %s: %v", name, err)
-			}
-		}
-		for _, name := range mountSecrets {
-			if _, stillUsed := secretInUse[name]; stillUsed {
-				continue
-			}
-			if s, err := kubeclient.Clientset.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{}); err != nil || IsFileObject(s.Labels) {
-				continue
-			}
-			if err := kubeclient.Clientset.CoreV1().Secrets(namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-				applog.Warnf("delete-node: could not delete mount Secret %s: %v", name, err)
-			}
+		for name := range scs {
+			delete(secrets, name)
 		}
 	}
+	for name := range configMaps {
+		if cm, err := stateConfigMaps(namespace).Get(ctx, name, metav1.GetOptions{}); err != nil || IsFileObject(cm.Labels) {
+			continue
+		}
+		if err := stateConfigMaps(namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			applog.Warnf("Could not delete the mount ConfigMap %s/%s: %v", namespace, name, err)
+		}
+	}
+	for name := range secrets {
+		if s, err := stateSecrets(namespace).Get(ctx, name, metav1.GetOptions{}); err != nil || IsFileObject(s.Labels) {
+			continue
+		}
+		if err := stateSecrets(namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			applog.Warnf("Could not delete the mount Secret %s/%s: %v", namespace, name, err)
+		}
+	}
+}
 
-	return nil
+// mountedObjects names the ConfigMaps and the Secrets a pod mounts files from.
+func mountedObjects(spec v1.PodSpec) (configMaps, secrets map[string]bool) {
+	configMaps, secrets = map[string]bool{}, map[string]bool{}
+	for _, volume := range spec.Volumes {
+		if volume.ConfigMap != nil && volume.ConfigMap.Name != "" && volume.ConfigMap.Name != IfaceCountsConfigMapName {
+			configMaps[volume.ConfigMap.Name] = true
+		}
+		if volume.Secret != nil && volume.Secret.SecretName != "" {
+			secrets[volume.Secret.SecretName] = true
+		}
+	}
+	return configMaps, secrets
 }
 
 func upsertAppendLinksInTopologies(namespace string, links []types.LinkSpec, allNodes []types.NodeSpec) ([]string, error) {

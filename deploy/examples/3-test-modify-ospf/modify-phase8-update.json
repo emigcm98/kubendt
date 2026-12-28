@@ -1,0 +1,8 @@
+{
+  "update": [
+    {
+      "name": "frr-router",
+      "image": "quay.io/frrouting/frr:10.6.1"
+    }
+  ]
+}

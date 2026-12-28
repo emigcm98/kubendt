@@ -26,17 +26,23 @@ const podReadyTimeout = 180 * time.Second
 
 func readyTimeoutFor(namespace string, podNames []string) time.Duration {
 	timeout := podReadyTimeout
+	// By the node and not by the pod, which may be the one about to go, of
+	// another driver, or not made yet.
+	nodes, err := GetExistingNodes(namespace)
+	if err != nil {
+		applog.Warnf("Could not read the nodes of %s, their pods get %s to be Ready: %v", namespace, timeout, err)
+	}
+	waited := make(map[string]bool, len(podNames))
 	for _, name := range podNames {
-		drv, err := GetDriverForPod(namespace, name)
-		if err != nil {
-			continue
+		if base, _, ok := SplitIndexedPodName(name); ok {
+			waited[base] = true
 		}
-		if p, ok := drv.(drivers_meta.ReadinessProbeProvider); ok {
+	}
+	for _, node := range nodes {
+		if p, ok := resolveDriverForProbe(node.Driver).(drivers_meta.ReadinessProbeProvider); ok && waited[node.Name] {
 			spec := p.ReadinessProbeCommands()
 			budget := time.Duration(spec.InitialDelaySeconds+spec.PeriodSeconds*spec.FailureThreshold)*time.Second + 30*time.Second
-			if budget > timeout {
-				timeout = budget
-			}
+			timeout = max(timeout, budget)
 		}
 	}
 	return timeout

@@ -132,15 +132,17 @@ const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isNonEmptyString = (v) => typeof v === 'string' && v.trim().length > 0;
 
 // Type-strict validation of a NodeSpec, shared by import and modify.add.
-const validateNodeSpecFields = (node, label) => {
+// With changes the node is an entry of a modify's 'update', which names only
+// what it changes.
+const validateNodeSpecFields = (node, label, changes = false) => {
   if (!isPlainObject(node)) throw new Error(`${label}: must be an object.`);
   ensureAllowedFields(node, NODE_SPEC_FIELDS, label);
 
-  for (const f of ['name', 'image']) {
+  for (const f of changes && node.image === undefined ? ['name'] : ['name', 'image']) {
     if (!isNonEmptyString(node[f])) throw new Error(`${label}: '${f}' must be a non-empty string.`);
   }
   // A node names its type, its driver or both; the driver gives the type.
-  if (node.type === undefined && !isNonEmptyString(node.driver)) {
+  if (!changes && node.type === undefined && !isNonEmptyString(node.driver)) {
     throw new Error(`${label}: name its 'type' or its 'driver'.`);
   }
   if (node.type !== undefined && !['host', 'router', 'switch'].includes(node.type)) {
@@ -2962,22 +2964,23 @@ const NetworkGraph = ({
     }
 
     const keys = Object.keys(json);
-    const allowedKeys = new Set(['add', 'delete', 'scale', 'positions']);
+    const allowedKeys = new Set(['add', 'delete', 'update', 'scale', 'positions']);
     for (const key of keys) {
       if (!allowedKeys.has(key)) {
         throw new Error(
-          `Unrecognized root-level field: '${key}'. Only 'add', 'delete', 'scale' and 'positions' are allowed.`
+          `Unrecognized root-level field: '${key}'. Only 'add', 'delete', 'update', 'scale' and 'positions' are allowed.`
         );
       }
     }
 
     const hasAdd = Object.prototype.hasOwnProperty.call(json, 'add');
     const hasDelete = Object.prototype.hasOwnProperty.call(json, 'delete');
+    const hasUpdate = Object.prototype.hasOwnProperty.call(json, 'update');
     const hasScale = Object.prototype.hasOwnProperty.call(json, 'scale');
     const hasPositions = Object.prototype.hasOwnProperty.call(json, 'positions');
-    if (!hasAdd && !hasDelete && !hasScale && !hasPositions) {
+    if (!hasAdd && !hasDelete && !hasUpdate && !hasScale && !hasPositions) {
       throw new Error(
-        "Modify topology JSON must include 'add', 'delete', 'scale' and/or 'positions'."
+        "Modify topology JSON must include 'add', 'delete', 'update', 'scale' and/or 'positions'."
       );
     }
     if (
@@ -3033,9 +3036,11 @@ const NetworkGraph = ({
                 `add.links[${i}].${f} "${l[f]}": reserved interface (primary CNI/management or loopback). A link takes another name.`
               );
             }
-            // A node the modify adds says its driver, one of the lab its pod's naming.
-            const added = specNamed(addObj.nodes, endpoint);
-            const naming = added
+            // A node the modify adds, or gives another driver, says its
+            // driver, one of the lab its pod's naming.
+            const added =
+              specNamed(addObj.nodes, endpoint) || specNamed(json.update || [], endpoint);
+            const naming = added?.driver
               ? driverNamingRef.current[added.driver]
               : (nodesRef.current || []).find((n) => n.id === endpoint || n.id === `${endpoint}-0`)
                   ?.data?.fullInfo?.ifaceNames;
@@ -3096,6 +3101,26 @@ const NetworkGraph = ({
           ensureAllowedFields(l, LINK_SPEC_FIELDS, `delete.links[${i}]`);
         });
       }
+    };
+
+    const validateUpdate = (updates) => {
+      if (!Array.isArray(updates)) {
+        throw new Error("'update' must be an array of objects.");
+      }
+      const seen = new Set();
+      updates.forEach((entry, i) => {
+        const label = isNonEmptyString(entry?.name) ? `update['${entry.name}']` : `update[${i}]`;
+        validateNodeSpecFields(entry, label, true);
+        if (seen.has(entry.name)) {
+          throw new Error(`update: duplicate entry for node '${entry.name}'.`);
+        }
+        seen.add(entry.name);
+        if ((json.delete?.nodes || []).includes(entry.name)) {
+          throw new Error(
+            `update: node '${entry.name}' is also in delete.nodes; use one or the other.`
+          );
+        }
+      });
     };
 
     const validateScale = (scaleArr) => {
@@ -3159,6 +3184,7 @@ const NetworkGraph = ({
 
     if (hasAdd) validateAdd(json.add);
     if (hasDelete) validateDelete(json.delete);
+    if (hasUpdate) validateUpdate(json.update);
     if (hasScale) validateScale(json.scale);
   };
 
@@ -3759,6 +3785,12 @@ const NetworkGraph = ({
       if (!res.ok) {
         const payload = await res.json().catch(() => null);
         rollbackOptimistic();
+        if (payload?.not_updated) {
+          // The rest of the request is in, so the lab is read again.
+          await fetchTopology(true);
+          showError('Node not updated', payload.error, podLogTailsText(payload.pod_logs));
+          return;
+        }
         throw new Error(payload?.error || `Backend error (${res.status})`);
       }
 
@@ -4896,14 +4928,15 @@ const NetworkGraph = ({
         onClose={() => setTopologyInputKind(null)}
         title="Modify topology"
         icon={EditIcon}
-        description="Paste a JSON with 'add' and/or 'delete' sections (nodes and/or links) to modify the current topology."
+        description="Paste a JSON with what to add, delete, update or scale in the current topology."
         confirmLabel="Apply changes"
         placeholder={
-          '{\n  "scale": [ ... ],\n  "add": { "nodes": [ ... ], "links": [ ... ] },\n  "delete": { "nodes": [ ... ], "links": [ ... ] }\n}'
+          '{\n  "scale": [ ... ],\n  "update": [ ... ],\n  "add": { "nodes": [ ... ], "links": [ ... ] },\n  "delete": { "nodes": [ ... ], "links": [ ... ] }\n}'
         }
         sampleSnippet={JSON.stringify(
           {
             scale: [{ name: 'host', replicas: 3 }],
+            update: [{ name: 'router1', image: 'quay.io/frrouting/frr:10.7.1' }],
             add: {
               nodes: [
                 {
