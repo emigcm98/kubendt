@@ -602,7 +602,7 @@ const PodInfoPanel = ({
               <button
                 className="delete-btn"
                 onClick={() => onDeletePod(pod)}
-                title={isBusy ? 'Operation in progress…' : 'Delete pod (remove from topology)'}
+                title={isBusy ? 'The lab is being changed…' : 'Delete pod (remove from topology)'}
                 disabled={isBusy}
               >
                 <TrashIcon className="app-icon" />
@@ -611,7 +611,7 @@ const PodInfoPanel = ({
             <button
               className="restart-btn"
               onClick={handleRestart}
-              title={isBusy ? 'Operation in progress…' : 'Restart pod (Reboot)'}
+              title={isBusy ? 'The lab is being changed…' : 'Restart pod (Reboot)'}
               disabled={restartElapsed !== null || isBusy}
             >
               {restartElapsed !== null ? (

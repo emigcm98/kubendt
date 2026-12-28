@@ -3,6 +3,8 @@ import { useTheme } from '../theme';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import NamespaceFilesNavbar from '../components/NamespaceFilesNavbar';
 import FileSidebar from '../components/FileSidebar';
+import EditNotice from '../components/EditNotice';
+import { useEditLock } from '../components/useEditLock';
 import AlertModal from '../components/AlertModal';
 import '../components/Dialog.css';
 import './NamespaceFilesPage.css';
@@ -874,6 +876,8 @@ function NamespaceFilesPage() {
     showOverwriteModal,
   ]);
 
+  const [edit, readEdit] = useEditLock(namespace);
+
   const extractStatus = (msg) => {
     const match = msg.match(/Error (\d+):/);
     return match ? parseInt(match[1], 10) : 500;
@@ -886,6 +890,7 @@ function NamespaceFilesPage() {
   return (
     <div className="files-page-root">
       <NamespaceFilesNavbar namespace={namespace} onBack={() => navigate(`/${namespace}`)} />
+      <EditNotice namespace={namespace} edit={edit} onEnded={readEdit} />
       <div className="files-page">
         <FileSidebar
           namespace={namespace}

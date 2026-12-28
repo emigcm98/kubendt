@@ -182,19 +182,18 @@ func GetInterfacesInNamespace(c *gin.Context) {
 	c.JSON(http.StatusOK, interfaces)
 }
 
-// GetNamespaceOperation returns the in-progress operation lock for a namespace,
-// or null when idle. It is a single DB read (no cluster calls), so the UI can
-// poll it cheaply to reflect a running deploy/modify/clear after a reload or
-// navigation without hitting the heavy topology endpoints.
+// GetNamespaceOperation returns the in-progress operation lock of a namespace
+// and who is editing it, each null when there is none. It reads two Leases, so
+// the UI can poll it to reflect a running deploy/modify/clear or another's edit
+// without hitting the heavy topology endpoints.
 func GetNamespaceOperation(c *gin.Context) {
 	namespace := c.Param("namespace")
 	lock, err := helpers.GetNamespaceOperationLock(namespace)
 	if err != nil {
 		applog.Warnf("Could not read operation lock for '%s': %v", namespace, err)
-		c.JSON(http.StatusOK, gin.H{"operation_lock": nil})
-		return
+		lock = nil
 	}
-	c.JSON(http.StatusOK, gin.H{"operation_lock": lock})
+	c.JSON(http.StatusOK, gin.H{"operation_lock": lock, "edit_lock": editShown(c, namespace)})
 }
 
 func GetNamespaceSummary(c *gin.Context) {

@@ -936,9 +936,49 @@ type NamespaceOperationLockInfo struct {
 }
 
 // NamespaceOperationResponse is returned by GET /namespaces/operation/{namespace}.
-// operation_lock is null when no operation is running.
+// operation_lock is null when no operation is running, edit_lock when nobody
+// is editing the lab.
 type NamespaceOperationResponse struct {
 	OperationLock *NamespaceOperationLockInfo `json:"operation_lock"`
+	EditLock      *NamespaceEditInfo          `json:"edit_lock"`
+}
+
+// NamespaceEditInfo says who is editing a lab. By is empty when nobody signs in.
+type NamespaceEditInfo struct {
+	By        string `json:"by" example:"alice"`
+	StartedAt string `json:"started_at" example:"2026-12-28T10:32:00Z"`
+	// MayEnd says whether the caller may end it without its id.
+	MayEnd bool `json:"may_end" example:"false"`
+}
+
+// EditOpenedResponse is returned by POST /namespaces/edit/{namespace}. The id
+// goes in the X-Kubendt-Edit header of what the edit changes.
+type EditOpenedResponse struct {
+	ID               string `json:"id" example:"9f1c2ab04e7d4b1c8a53e60d7f21c94b"`
+	By               string `json:"by" example:"alice"`
+	StartedAt        string `json:"started_at" example:"2026-12-28T10:32:00Z"`
+	ExpiresInSeconds int    `json:"expires_in_seconds" example:"180"`
+}
+
+// EditKeptResponse is returned by PUT /namespaces/edit/{namespace}.
+type EditKeptResponse struct {
+	ExpiresInSeconds int `json:"expires_in_seconds" example:"180"`
+}
+
+// EditEndedResponse is returned by DELETE /namespaces/edit/{namespace}. Ended
+// is false when there was no such edit in course.
+type EditEndedResponse struct {
+	Ended bool `json:"ended" example:"true"`
+}
+
+// BeingEditedResponse is the 409 of a request that would change a lab someone
+// else is editing. A request of an edit that is over gets the code EDIT_LOST,
+// with neither name nor time.
+type BeingEditedResponse struct {
+	Error     string `json:"error" example:"'alice' is editing this lab, what changes it waits until the edit ends"`
+	Code      string `json:"code" example:"BEING_EDITED"`
+	EditedBy  string `json:"edited_by" example:"alice"`
+	StartedAt string `json:"started_at" example:"2026-12-28T10:32:00Z"`
 }
 
 // SetContextRequest is the body for POST /kube/context.

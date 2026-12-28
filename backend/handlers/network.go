@@ -28,6 +28,32 @@ func writeOperationLockConflict(c *gin.Context, namespace string, lock *helpers.
 	c.JSON(http.StatusConflict, payload)
 }
 
+// takeOperationLock takes the namespace's lock for a request that changes the
+// lab, and answers it when another operation or someone's edit is in the way.
+func takeOperationLock(c *gin.Context, namespace, operation string) (release func(), ok bool) {
+	lock, acquired, err := helpers.AcquireNamespaceOperationLock(namespace, operation)
+	if err != nil {
+		applog.Errorf("Error acquiring lock for namespace '%s': %v", namespace, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not acquire operation lock"})
+		return nil, false
+	}
+	if !acquired {
+		writeOperationLockConflict(c, namespace, lock)
+		return nil, false
+	}
+	release = func() {
+		if err := helpers.ReleaseNamespaceOperationLock(namespace); err != nil {
+			applog.Warnf("Could not release lock for namespace '%s': %v", namespace, err)
+		}
+	}
+	// Again with the lock in hand, for an edit that began since the request came in.
+	if editRefused(c, namespace) {
+		release()
+		return nil, false
+	}
+	return release, true
+}
+
 // namespaceRefused answers a request for a namespace that is not there or is
 // not KubeNDT's.
 func namespaceRefused(c *gin.Context, namespace string) bool {
@@ -113,21 +139,11 @@ func ModifyNetwork(c *gin.Context) {
 		return
 	}
 
-	lock, acquired, err := helpers.AcquireNamespaceOperationLock(namespace, "modify-network")
-	if err != nil {
-		applog.Errorf("Error acquiring lock for namespace '%s': %v", namespace, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not acquire operation lock"})
+	release, ok := takeOperationLock(c, namespace, "modify-network")
+	if !ok {
 		return
 	}
-	if !acquired {
-		writeOperationLockConflict(c, namespace, lock)
-		return
-	}
-	defer func() {
-		if err := helpers.ReleaseNamespaceOperationLock(namespace); err != nil {
-			applog.Warnf("Could not release lock for namespace '%s': %v", namespace, err)
-		}
-	}()
+	defer release()
 
 	hasTopology, err := helpers.NamespaceHasTopology(namespace)
 	if err != nil {
@@ -882,21 +898,11 @@ func DeployNetwork(c *gin.Context) {
 		return
 	}
 
-	lock, acquired, err := helpers.AcquireNamespaceOperationLock(namespace, "deploy-network")
-	if err != nil {
-		applog.Errorf("Error acquiring lock for namespace '%s': %v", namespace, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not acquire operation lock"})
+	release, ok := takeOperationLock(c, namespace, "deploy-network")
+	if !ok {
 		return
 	}
-	if !acquired {
-		writeOperationLockConflict(c, namespace, lock)
-		return
-	}
-	defer func() {
-		if err := helpers.ReleaseNamespaceOperationLock(namespace); err != nil {
-			applog.Warnf("Could not release lock for namespace '%s': %v", namespace, err)
-		}
-	}()
+	defer release()
 
 	hasTopology, err := helpers.NamespaceHasTopology(namespace)
 	if err != nil {
@@ -1169,21 +1175,11 @@ func ClearTopology(c *gin.Context) {
 		return
 	}
 
-	lock, acquired, err := helpers.AcquireNamespaceOperationLock(namespace, "clear-topology")
-	if err != nil {
-		applog.Errorf("Error acquiring lock for namespace '%s': %v", namespace, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not acquire operation lock"})
+	release, ok := takeOperationLock(c, namespace, "clear-topology")
+	if !ok {
 		return
 	}
-	if !acquired {
-		writeOperationLockConflict(c, namespace, lock)
-		return
-	}
-	defer func() {
-		if err := helpers.ReleaseNamespaceOperationLock(namespace); err != nil {
-			applog.Warnf("Could not release lock for namespace '%s': %v", namespace, err)
-		}
-	}()
+	defer release()
 
 	deletePositions := c.Query("deletePositions") == "true"
 	deleteFiles := c.Query("deleteFiles") == "true"

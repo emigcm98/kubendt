@@ -89,6 +89,8 @@ class Client:
     def __init__(self, base=None, password=None, token=None, username=None):
         self.base = (base or os.environ.get("KUBENDT_URL", "http://localhost:8080")).rstrip("/")
         self.cookie = None
+        # The id of an edit of a lab this client has open.
+        self.edit = None
         # A named account signs in with its own password, never with the environment's token.
         self.token = token or (None if username else os.environ.get("KUBENDT_TOKEN"))
         password = password or (None if username else os.environ.get("KUBENDT_PASSWORD"))
@@ -114,6 +116,8 @@ class Client:
             req.add_header("Cookie", self.cookie)
         if self.token:
             req.add_header("Authorization", "Bearer " + self.token)
+        if self.edit:
+            req.add_header("X-Kubendt-Edit", self.edit)
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 txt = r.read().decode()

@@ -87,7 +87,7 @@ var (
 var roleRank = map[string]int{
 	"namespace": 0, "node": 1, "pod": 2, "topology": 3, "exposed-port": 4, "env": 5,
 	"file": 6, "folder": 7, "mount": 8, "history": 9, "layout": 10, "layout-attic": 11,
-	"lock": 12, "claim": 12, "iface-counts": 13, "limits": 14, "user": 15, "token": 16, "session-key": 17,
+	"lock": 12, "claim": 12, "edit": 12, "iface-counts": 13, "limits": 14, "user": 15, "token": 16, "session-key": 17,
 }
 
 func rankOf(role string) int {
@@ -553,10 +553,10 @@ func leaseRow(l *coordinationv1.Lease, now time.Time) StateObject {
 		Kind: "Lease", Name: l.Name, Namespace: l.Namespace, Size: jsonSize(l),
 		CreatedAt: stamp(l.CreationTimestamp), ResourceVersion: l.ResourceVersion, Labels: l.Labels,
 	}
-	// The operation lock, or the claim on one pod while its configuration
-	// is put back.
+	// The operation lock, the claim on one pod while its configuration is put
+	// back, or someone's edit of the lab.
 	kind := l.Labels["kubendt/kind"]
-	if kind != "lock" && kind != "claim" {
+	if kind != "lock" && kind != "claim" && kind != "edit" {
 		row.Role = "other"
 		return row
 	}
@@ -564,6 +564,13 @@ func leaseRow(l *coordinationv1.Lease, now time.Time) StateObject {
 	holder := ""
 	if l.Spec.HolderIdentity != nil {
 		holder = *l.Spec.HolderIdentity
+	}
+	if kind == "edit" {
+		// The Lease holds an id, the person is beside it.
+		holder = l.Annotations[editedByAnnotation]
+		if holder == "" {
+			holder = "someone"
+		}
 	}
 	// Expired as the lock itself reckons it, so the two never disagree.
 	expired := leaseExpired(l, now)

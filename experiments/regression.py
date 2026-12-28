@@ -1911,6 +1911,36 @@ def users():
         st, r = b.api("GET", f"/pods/{ns}"); seen = next((p.get("exposed") for p in (r.get("pods") or []) if p["name"] == "pc-0"), None) if st == 200 else None
         ex.check("which the editor sees", bool(seen) and seen[0]["port"] == 80, seen)
         st, r = b.api("DELETE", f"/pods/expose/{ns}/pc-0/80"); ex.check("and may close", st == 200, r)
+
+        # Bob edits the lab: what the others send to change it waits, what does not change it goes on.
+        lock = lambda c: (c.api("GET", f"/namespaces/operation/{ns}")[1] or {}).get("edit_lock")
+        scale = {"scale": [{"name": "pc", "replicas": 2}]}
+        ex.check("nobody edits the lab", lock(a) is None, lock(a))
+        st, r = b.api("POST", f"/namespaces/edit/{ns}"); first_edit = r.get("id") if isinstance(r, dict) else None
+        ex.check("an editor starts an edit", st == 200 and bool(first_edit) and r.get("by") == bob, r)
+        ex.check("the owner sees whose it is and may end it", (lock(a) or {}).get("by") == bob and lock(a).get("may_end") is True and "id" not in lock(a), lock(a))
+        st, r = a.api("POST", f"/namespaces/edit/{ns}"); ex.check("a second edit is refused with the first's name", st == 409 and code(r) == "BEING_EDITED" and r.get("edited_by") == bob, r)
+        waits = {"a modify": ("POST", f"/network/modify-network/{ns}", scale), "a configure": ("POST", f"/network/configure/{ns}", conf),
+                 "a restart": ("PATCH", f"/pods/restart/{ns}/pc-0", None), "a folder": ("POST", f"/file-ops/{ns}/folder", {"path": "late"}),
+                 "a clear": ("DELETE", f"/network/clear-topology/{ns}", None), "the namespace's deletion": ("DELETE", f"/namespaces/{ns}", None)}
+        got = {k: a.api(m, p, body=body) for k, (m, p, body) in waits.items()}
+        ex.check("what the owner sends to change the lab waits", all(st == 409 and code(r) == "BEING_EDITED" for st, r in got.values()), {k: (st, code(r)) for k, (st, r) in got.items() if st != 409})
+        st, r = b.api("POST", f"/network/modify-network/{ns}", body=scale); ex.check("so does what the editor sends outside the edit", st == 409 and code(r) == "BEING_EDITED", r)
+        st, net = a.api("GET", f"/network/get-network/{ns}"); st2, r = a.api("POST", f"/network/diff-network/{ns}", body=net)
+        ex.check("the lab is read and compared meanwhile", st == 200 and st2 == 200, r if st2 != 200 else "")
+        st, r = a.api("GET", f"/trace/run/{ns}/pc-0?dest=10.9.0.2", timeout=180); ex.check("and traced", st == 200, r if st != 200 else "")
+        b.edit = first_edit
+        st, r = b.api("PUT", f"/namespaces/edit/{ns}"); ex.check("the edit is kept", st == 200 and r.get("expires_in_seconds", 0) > 60, r)
+        st, r = b.api("POST", f"/network/configure/{ns}", body=conf); ex.check("the edit's own configure goes through", st == 200 and r.get("failures") == 0, r if st != 200 else "")
+        st, r = b.api("POST", f"/network/modify-network/{ns}", body=scale); ex.check("and its own modify", st == 200, r if st != 200 else "")
+        st, r = a.api("DELETE", f"/namespaces/edit/{ns}"); ex.check("the owner ends it", st == 200 and r.get("ended") is True and lock(b) is None, r)
+        st, r = b.api("PUT", f"/namespaces/edit/{ns}"); ex.check("which the editor's window is told", st == 409 and code(r) == "EDIT_LOST", r)
+        st, r = b.api("POST", f"/network/modify-network/{ns}", body=scale); ex.check("and it changes nothing with an edit that is over", st == 409 and code(r) == "EDIT_LOST", r)
+        b.edit = None
+        st, r = a.api("POST", f"/namespaces/edit/{ns}"); a_edit = r.get("id") if isinstance(r, dict) else None; ex.check("the owner starts one", st == 200 and bool(a_edit), r)
+        st, r = b.api("DELETE", f"/namespaces/edit/{ns}"); ex.check("which an editor may not end", st == 403 and (lock(b) or {}).get("may_end") is False, r)
+        a.edit = a_edit; st, r = a.api("DELETE", f"/namespaces/edit/{ns}"); a.edit = None
+        ex.check("she ends hers", st == 200 and r.get("ended") is True and lock(a) is None, r)
         st, r = b.api("PUT", f"/namespaces/access/{ns}", body={"owner": bob, "guests": {}}); ex.check("an editor does not share or take the namespace", st == 403, r)
         st, r = b.api("DELETE", f"/namespaces/{ns}"); ex.check("nor deletes it", st == 403, r)
         st, r = b.api("GET", f"/state/{ns}"); ex.check("nor opens its state", st == 403, r)

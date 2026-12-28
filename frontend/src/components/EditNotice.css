@@ -1,0 +1,35 @@
+.edit-notice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  font-size: 13px;
+  color: var(--text-body);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.edit-notice .app-icon {
+  flex: none;
+}
+
+.edit-notice-error {
+  color: var(--danger);
+}
+
+.edit-notice > button {
+  margin-left: auto;
+  flex: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: var(--primary);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.edit-notice > button:hover {
+  color: var(--primary-hover);
+}

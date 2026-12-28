@@ -850,10 +850,11 @@ const NetworkGraph = ({
   refreshTrigger = 0,
   onTopologyStats,
   level,
+  beingEdited = false,
 }) => {
-  // What the account may do in this namespace: below editor the lab is
-  // read and worked on, never changed from here.
-  const canEdit = !level || level === 'editor' || level === 'owner';
+  // What the account may do in this namespace: below editor, or while someone
+  // else edits it, the lab is read and worked on, never changed from here.
+  const canEdit = !beingEdited && (!level || level === 'editor' || level === 'owner');
   const [nodes, setNodes, onNodesChange] = useNodesState([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState([]);
   const {
@@ -2414,7 +2415,7 @@ const NetworkGraph = ({
     const onKey = (e) => {
       if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 's') return;
       e.preventDefault();
-      if ((positionsDirty || annotationsDirty) && !isBusy) handleSaveLayout();
+      if ((positionsDirty || annotationsDirty) && !isBusy && !beingEdited) handleSaveLayout();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -4165,7 +4166,7 @@ const NetworkGraph = ({
             onClosePanel={() => setSelectedNodeInfo(null)}
             onDeleteExternal={handleDeleteExternal}
             closeSignal={closeSignal}
-            isBusy={isBusy}
+            isBusy={isBusy || beingEdited}
           />
         ) : (
           <PodInfoPanel
@@ -4176,7 +4177,7 @@ const NetworkGraph = ({
             onRestartPod={handleRestartPod}
             onDeletePod={handleDeleteNode}
             onSetIcon={canEdit ? setNodeIcon : null}
-            isBusy={isBusy}
+            isBusy={isBusy || beingEdited}
             showInteractiveShell={openShells.length > 0}
             onClosePanel={() => setSelectedNodeInfo(null)}
             closeSignal={closeSignal}
@@ -4198,7 +4199,7 @@ const NetworkGraph = ({
           onStartCapture={openCapture}
           onStartTC={openTC}
           closeSignal={closeSignal}
-          isBusy={isBusy}
+          isBusy={isBusy || beingEdited}
           linkKinds={linkKinds}
           onSetKind={canEdit ? setLinkKind : null}
         />
@@ -4489,7 +4490,9 @@ const NetworkGraph = ({
               type="button"
               className="topbar-btn"
               onClick={!isBusy ? handleSaveLayout : undefined}
-              disabled={(nodes.length === 0 && annotationNodes.length === 0) || isBusy}
+              disabled={
+                (nodes.length === 0 && annotationNodes.length === 0) || isBusy || beingEdited
+              }
               title="Save the layout: node positions and annotations"
             >
               <SaveIcon className="app-icon" aria-hidden="true" />
@@ -4605,10 +4608,10 @@ const NetworkGraph = ({
             onUpdateInterface={updateInterfaceStatus}
             onOpenInteractiveShell={openInteractiveShell}
             onOpenLogs={openPodLogs}
-            onRestartPod={handleRestartPod}
-            onDeleteNode={handleDeleteNode}
-            onDeleteLink={handleDeleteLink}
-            onDeleteExternal={handleDeleteExternal}
+            onRestartPod={beingEdited ? null : handleRestartPod}
+            onDeleteNode={beingEdited ? null : handleDeleteNode}
+            onDeleteLink={beingEdited ? null : handleDeleteLink}
+            onDeleteExternal={beingEdited ? null : handleDeleteExternal}
             onShowError={(msg) => showError('Operation failed', msg)}
             searchQuery={graphSearchQuery}
             isBusy={isBusy}

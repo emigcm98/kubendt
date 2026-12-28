@@ -37,7 +37,7 @@ func useCORS(router *gin.Engine) {
 	router.Use(cors.New(cors.Config{
 		AllowOrigins:     origins,
 		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"},
-		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", handlers.EditHeader},
 		AllowCredentials: true,
 		MaxAge:           12 * time.Hour,
 	}))

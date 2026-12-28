@@ -130,7 +130,7 @@ Kubernetes 1.25 or newer, 1.30 recommended. What sets the floor, by API, with th
 | Ephemeral containers (`pods/ephemeralcontainers`) | 1.25 (beta on by default since 1.23) | the toolbox injected for captures, traceroute, traffic control, throughput tests and the actions an image lacks a binary for |
 | Pod exec over WebSocket | 1.30 (beta on by default), 1.31 | every exec; an older API server falls back to SPDY with `KUBENDT_EXEC_TRANSPORT=spdy` |
 | CustomResourceDefinitions `apiextensions.k8s.io/v1` | 1.16 | Meshnet's `Topology` objects and the network attachment definition |
-| Leases `coordination.k8s.io/v1` | 1.14 | the operation lock of a namespace, `kubendt-internal-lock` |
+| Leases `coordination.k8s.io/v1` | 1.14 | the operation lock of a namespace, `kubendt-internal-lock`, and who is editing it, `kubendt-internal-edit` |
 | Pod sysctls with the kubelet's `allowedUnsafeSysctls` | 1.11 | forwarding on router and switch pods |
 | StatefulSets `apps/v1` | 1.9 | every node |
 | Pod affinity and anti-affinity | 1.6 | the `placement` of a topology |

@@ -26,6 +26,7 @@ function NamespaceNavbar({
   level,
   onRefresh,
   disabled = false,
+  beingEdited = false,
   stats = null,
 }) {
   const navigate = useNavigate();
@@ -277,7 +278,7 @@ function NamespaceNavbar({
                     type="button"
                     className="navbar-menu-item"
                     role="menuitem"
-                    disabled={disabled || !onDeleteHistory}
+                    disabled={disabled || beingEdited || !onDeleteHistory}
                     onClick={() => {
                       setMenuOpen(false);
                       setShowDeleteHistoryConfirmModal(true);
@@ -293,7 +294,7 @@ function NamespaceNavbar({
                     type="button"
                     className="navbar-menu-item navbar-menu-item-danger"
                     role="menuitem"
-                    disabled={disabled}
+                    disabled={disabled || beingEdited}
                     onClick={handleDelete}
                   >
                     <TrashIcon className="app-icon" aria-hidden="true" />

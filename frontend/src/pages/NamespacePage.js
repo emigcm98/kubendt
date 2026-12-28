@@ -3,6 +3,8 @@ import { useParams, useNavigate } from 'react-router-dom';
 import Modal from 'react-modal';
 import NetworkGraph from '../components/NetworkGraph';
 import NamespaceNavbar from '../components/NamespaceNavbar';
+import EditNotice from '../components/EditNotice';
+import { useEditLock } from '../components/useEditLock';
 import ErrorPage from './ErrorPage';
 import { ReactComponent as SuccessIcon } from '../assets/images/icons/success.svg';
 import { ReactComponent as ErrorIcon } from '../assets/images/icons/error.svg';
@@ -123,6 +125,8 @@ function NamespacePage() {
     };
   }, [namespace]);
 
+  const [edit, readEdit] = useEditLock(namespace);
+
   const resultTitle = (RESULT_TITLES[deleteResult.action] || ['Done', 'Failed'])[
     deleteResult.success ? 0 : 1
   ];
@@ -143,8 +147,10 @@ function NamespacePage() {
           setRefreshTrigger((prev) => prev + 1);
         }}
         disabled={isImporting}
+        beingEdited={!!edit}
         stats={topologyStats}
       />
+      <EditNotice namespace={namespace} edit={edit} onEnded={readEdit} />
       <NetworkGraph
         namespace={namespace}
         level={level}
@@ -152,6 +158,7 @@ function NamespacePage() {
         onImportingChange={setIsImporting}
         refreshTrigger={refreshTrigger}
         onTopologyStats={setTopologyStats}
+        beingEdited={!!edit}
       />
 
       {/* Deletion result modal */}

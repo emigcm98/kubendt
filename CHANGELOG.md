@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `update` in a modify changes nodes in place and keeps their links, and their configuration unless the driver changes. A node that does not come up goes back to what it was.
 - `update` changes a running link too: its name, MTU, kind and shaping, with no pod recreated.
 - `POST /network/diff-network/{namespace}` takes a topology and answers the modify that turns the lab into it, with the pods it would recreate. It changes nothing.
+- `POST /namespaces/edit/{namespace}` keeps a lab for one person while they change it. What others send to change it gets a 409 with who is editing, and the UI says so.
 
 ### Fixed
 
