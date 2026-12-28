@@ -205,8 +205,11 @@ type NodeSpec struct {
 	// GuestDataplane is derived from the driver too: a container node whose
 	// dataplane is its own. A VM is a guest with or without it, see IsGuest.
 	GuestDataplane bool `json:"-"`
-	Privileged     bool `json:"privileged,omitempty" example:"true"`
-	Replicas       int  `json:"replicas,omitempty" example:"1"`
+	// PullSecret is the Secret of the namespace the image is pulled with, the
+	// one of its private registry.
+	PullSecret string `json:"-"`
+	Privileged bool   `json:"privileged,omitempty" example:"true"`
+	Replicas   int    `json:"replicas,omitempty" example:"1"`
 	// Commands replaces the image's entrypoint and then has to keep running
 	// itself (`sh -c "... && sleep infinity"`). Without it the image runs as
 	// it is, with a tty and stdin open so a shell entrypoint stays up.

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import AppHeader from '../components/AppHeader';
+import RegistriesCard from '../components/RegistriesCard';
 import { useAuth } from '../auth/AuthContext';
 import { API_BASE_URL } from '../config';
 import { ReactComponent as SlidersIcon } from '../assets/images/icons/sliders.svg';
@@ -215,13 +216,13 @@ const SettingsPage = () => {
         title={{
           icon: SlidersIcon,
           label: 'Settings',
-          hint: 'What the owner may change from here',
+          hint: 'The environment and its private registries',
         }}
       />
       <main className="set-main">
         <p className="set-intro">
           {data && !data.editable
-            ? 'Only the owner changes these. Each value says where it comes from.'
+            ? 'Only the owner changes the values. Each says where it comes from.'
             : 'Saved values override the environment and apply right away.'}
         </p>
         {error && <p className="set-error">{error}</p>}
@@ -241,6 +242,7 @@ const SettingsPage = () => {
                 onSaved={(settings) => setData((d) => ({ ...d, settings }))}
               />
             ))}
+            <RegistriesCard />
           </div>
         )}
       </main>

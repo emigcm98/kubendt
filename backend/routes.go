@@ -65,6 +65,17 @@ func SetupRoutes(router *gin.Engine) {
 		settingsGroup.PUT("", handlers.SaveSettings)
 	}
 
+	// The private registries: admins, over a session or the password.
+	registriesGroup := router.Group("/registries")
+	registriesGroup.Use(handlers.RequireSessionOrPassword(), handlers.RequireAdmin())
+	{
+		registriesGroup.GET("", handlers.ListRegistries)
+		registriesGroup.POST("", handlers.CreateRegistry)
+		registriesGroup.PUT("/:name", handlers.UpdateRegistry)
+		registriesGroup.DELETE("/:name", handlers.DeleteRegistry)
+		registriesGroup.GET("/:name/images", handlers.GetRegistryImages)
+	}
+
 	shellGroup := router.Group("/shell")
 	{
 		shellGroup.GET("/ws/:namespace/:podName", handlers.InteractiveShellWebSocket)
@@ -169,6 +180,8 @@ func SetupRoutes(router *gin.Engine) {
 		netGroup.GET("/links/:namespace", handlers.GetLinks)
 		netGroup.GET("/link-kinds", handlers.GetLinkKinds)
 		netGroup.GET("/node-icons", handlers.GetNodeIcons)
+		// The images of the private registries the namespace may use
+		netGroup.GET("/images/:namespace", handlers.GetNamespaceImages)
 		// The icon of a node of a running lab
 		netGroup.PUT("/node-icon/:namespace/:node", handlers.PutNodeIcon)
 		// Save node positions

@@ -97,6 +97,7 @@ func ClearNamespaceTopologyResources(namespace string, deletePositions, deleteFi
 	if err := waitForTopologyResourcesDeletion(ctx, namespace, deletedStatefulSets, deletedTopologies, 120*time.Second); err != nil {
 		return err
 	}
+	DropUnusedPullSecrets(namespace)
 
 	for configMapName := range configMapsToDelete {
 		if cm, err := kubeclient.Clientset.CoreV1().ConfigMaps(namespace).Get(ctx, configMapName, metav1.GetOptions{}); err == nil && IsFileObject(cm.Labels) {

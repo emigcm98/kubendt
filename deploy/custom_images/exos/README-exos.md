@@ -2,7 +2,7 @@
 
 Extreme Networks' Switch Engine (EXOS) VM running as a QEMU/KVM guest inside a pod: a vendor switch with its own CLI and API next to VyOS, the vendor router. A simple lab switch, VLANs and spanning tree with a real CLI: the VM has no OpenFlow and its link aggregation does not come up, so the SDN and LACP labs stay on Open vSwitch. The wiring is the VyOS node's, taps and tc redirects, and the control channel is a loopback hostfwd to the guest's API, see [README-vyos.md](../vyos/README-vyos.md) for the deep dive on the QEMU wiring; this file covers what differs.
 
-> Last reviewed: 27 Dec 2026
+> Last reviewed: 28 Dec 2026
 
 ## What the image is
 
@@ -32,7 +32,7 @@ podman build -t exos-switch:dev -f Dockerfile.kubendt .
 podman save -o exos-switch.tar exos-switch:dev
 ```
 
-Then on every worker (there is no registry for this image either):
+Then on every worker, or in a [private registry](../../../doc/USERS.md#private-registries) of your own (KubeNDT publishes no image of it):
 
 ```bash
 scp exos-switch.tar user@worker:~

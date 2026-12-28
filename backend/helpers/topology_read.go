@@ -133,6 +133,9 @@ func nodeOfStatefulSet(sts *appsv1.StatefulSet) types.NodeSpec {
 	if sts.Spec.Replicas != nil {
 		node.Replicas = int(*sts.Spec.Replicas)
 	}
+	if len(spec.ImagePullSecrets) > 0 {
+		node.PullSecret = spec.ImagePullSecrets[0].Name
+	}
 	if g := spec.TerminationGracePeriodSeconds; g != nil && *g != types.DefaultTerminationGracePeriodSeconds {
 		node.TerminationGracePeriodSeconds = *g
 	}

@@ -321,6 +321,14 @@ The cluster runs a Meshnet this KubeNDT was not made for: KubeNDT Meshnet older 
 
 The node's image is not one its driver was tried with (`GET /drivers` lists them as `knownImages`). The operation goes on: the warning says the platform checked nothing on that image, not that it fails. Use the image the driver names, or try the node and, if it works, add the reference to the driver's list in `backend/drivers/drivers/`. An image each site builds (VyOS, EXOS, XRd, listed under `localhost/`) is known by its last name and its tag, so it may sit in a registry of your own.
 
+## A deploy or a modify is refused with `REGISTRY_REFUSED`
+
+The image is of a private registry the namespace may not use. An admin gives access to the namespace, or to the account that owns it, under **Private registries** in the Settings page. An account uses a registry in the namespaces it owns, so a guest who deploys in someone else's counts as its owner. See [USERS.md](USERS.md#private-registries).
+
+## A deploy fails with `ErrImagePull` or `ImagePullBackOff`
+
+The worker could not get the image, and the message is the registry's. `not found` is a wrong name or tag. `unauthorized`, `denied` or `insufficient_scope` is a credential: the image is of a private registry nobody added, or of one whose token expired or does not cover that path, which **Check** on its row says. `x509` is a certificate the worker's containerd does not trust. An image imported on the workers by hand (`localhost/...`) has to be on the one the pod runs on.
+
 ## Reading the backend's log
 
 Admins read it in the cluster page's Logs tab, which follows it, filters it by level and searches it. It is the last 5000 lines the backend kept in memory since it started, so what came before a restart is in the container's own log (`kubectl logs`, `docker logs`). `KUBENDT_LOG_LEVEL=debug`, also in the settings, adds every request and a line per link and per operation.

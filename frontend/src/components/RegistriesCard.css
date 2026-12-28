@@ -1,0 +1,184 @@
+/* The private registries, a card of the settings page. */
+.reg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.reg-card .reg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.reg-card .reg-btn:hover:not(:disabled) {
+  color: var(--primary);
+  border-color: var(--primary);
+}
+
+.reg-card .reg-btn-icon {
+  padding: 0 7px;
+}
+
+.reg-empty {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.reg-row {
+  padding: 11px 0;
+  border-top: 1px solid var(--border-light);
+}
+
+.reg-row-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.reg-row-head b {
+  font-size: 13px;
+  color: var(--text-heading);
+}
+
+.reg-row-head code {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.reg-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.reg-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.reg-check {
+  margin: 6px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.reg-check-ok {
+  color: var(--success);
+}
+
+.reg-check-refused {
+  color: var(--danger);
+}
+
+.reg-check-unreachable {
+  color: var(--text-muted);
+}
+
+.reg-images {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reg-images li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+}
+
+.reg-images code {
+  font-size: 12px;
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+}
+
+.reg-driver {
+  color: var(--text-muted);
+}
+
+.reg-untried {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--warning-text);
+}
+
+.reg-more {
+  margin-top: 6px;
+  padding: 0;
+  font-size: 12px;
+  color: var(--primary);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.reg-more:hover {
+  color: var(--primary-hover);
+  text-decoration: underline;
+}
+
+.reg-missing {
+  color: var(--danger);
+}
+
+.reg-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 14px;
+}
+
+.dlg-input.reg-textarea {
+  height: auto;
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  resize: vertical;
+}
+
+.reg-everyone,
+.reg-choices label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+}
+
+.reg-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 130px;
+  padding: 8px 10px;
+  overflow-y: auto;
+  font-size: 13px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+}
+
+.reg-error {
+  margin: 12px 0 0;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--danger-strong);
+  background: var(--danger-bg);
+  border-radius: var(--radius-md);
+}

@@ -610,7 +610,7 @@ The backend's `GetEffectiveInterfaceStates` reads the `interfaces ethernet` node
 
 ## Deployment
 
-There is no registry for this image. Copy `vyos-router.tar` to every worker and import it with `sudo ctr -n k8s.io images import vyos-router.tar`. The driver lists `localhost/vyos-router:dev` as its known image.
+KubeNDT publishes no image of it. Copy `vyos-router.tar` to every worker and import it with `sudo ctr -n k8s.io images import vyos-router.tar`, or push it to a [private registry](../../../doc/USERS.md#private-registries) of your own. The driver lists `localhost/vyos-router:dev` as its known image.
 
 ## Troubleshooting
 
