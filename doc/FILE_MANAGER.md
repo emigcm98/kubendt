@@ -76,7 +76,7 @@ An import answers `imported` with the count of files written and, when an archiv
 
 ## Garbage collection
 
-When a node is deleted via `modify-network`, its env ConfigMap (`<node>-env`) goes unconditionally, and every object it mounted is checked: a file of the manager stays whatever mounts it, and the mount of a deleted or renamed file goes once no other live StatefulSet references it. `clear-topology` deletes the mounts of deleted files along with the StatefulSets and leaves the files alone unless asked to delete them. `kubendt-internal-iface-counts` is not collected here, it is there while the lab has a VM node and goes with the last one.
+When a node is deleted via `modify-network`, its env ConfigMap (`<node>-env`) goes unconditionally, and every object it mounted is checked: a file of the manager stays whatever mounts it, and the mount of a deleted or renamed file goes once no other live StatefulSet references it. A node that an `update` leaves with fewer mounts is treated the same. `clear-topology` deletes the mounts of deleted files along with the StatefulSets and leaves the files alone unless asked to delete them. `kubendt-internal-iface-counts` is not collected here, it is there while the lab has a VM node and goes with the last one.
 
 ## Things to know
 

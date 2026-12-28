@@ -41,10 +41,12 @@ type NetworkDeleteSpec struct {
 	Annotations []string         `json:"annotations"`
 }
 
-// Positions are merged per pod, which is how a new node gets its spot.
+// Update changes nodes in place, see helpers.NodeUpdate. Positions are merged
+// per pod, which is how a new node gets its spot.
 type NetworkModifyRequest struct {
 	Add       NetworkAddSpec                `json:"add"`
 	Delete    NetworkDeleteSpec             `json:"delete"`
+	Update    []helpers.NodeUpdate          `json:"update"`
 	Scale     []types.ScaleSpec             `json:"scale"`
 	Positions map[string]types.NodePosition `json:"positions"`
 }
@@ -65,9 +67,10 @@ func ModifyNetwork(c *gin.Context) {
 	hasAdd := len(request.Add.Nodes) > 0 || len(request.Add.Links) > 0
 	hasDelete := len(request.Delete.Nodes) > 0 || len(request.Delete.Links) > 0
 	hasScale := len(request.Scale) > 0
+	hasUpdate := len(request.Update) > 0
 	hasLayout := len(request.Add.Annotations) > 0 || len(request.Delete.Annotations) > 0 || len(request.Positions) > 0
-	if !hasAdd && !hasDelete && !hasScale && !hasLayout {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "network-modify requires 'add', 'delete', 'scale' and/or 'positions' with content"})
+	if !hasAdd && !hasDelete && !hasUpdate && !hasScale && !hasLayout {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "network-modify requires 'add', 'delete', 'update', 'scale' and/or 'positions' with content"})
 		return
 	}
 	if err := helpers.ValidateLayout(&types.Layout{Positions: request.Positions, Annotations: request.Add.Annotations}); err != nil {
@@ -94,7 +97,7 @@ func ModifyNetwork(c *gin.Context) {
 		return
 	}
 
-	// Meshnet gate. Any topology change (add, delete or scale) creates or
+	// Meshnet gate. Any topology change (add, delete, update or scale) creates or
 	// restarts pods that the CNI has to wire, so without a running dataplane
 	// they come up unwired or stuck in ContainerCreating. Only clearing a
 	// topology and deleting the namespace are exempt (full teardown, no
@@ -103,7 +106,7 @@ func ModifyNetwork(c *gin.Context) {
 	var meshnetWarning *types.Warning
 	meshnetPath := helpers.MeshnetPathStock
 	var meshnet MeshnetStatus
-	if hasAdd || hasDelete || hasScale {
+	if hasAdd || hasDelete || hasUpdate || hasScale {
 		m, _ := fullMeshnetStatus(c.Request.Context())
 		meshnet = m
 		meshnetPath = m.Path
@@ -244,17 +247,19 @@ func ModifyNetwork(c *gin.Context) {
 	for _, n := range request.Delete.Nodes {
 		deleteNodeNames[n] = struct{}{}
 	}
-	scalePlans, err := helpers.BuildScalePlans(request.Scale, existingNodes, addNodeNames, deleteNodeNames)
+	updates, updateWarnings, err := helpers.PlanNodeUpdates(namespace, request.Update, request.Scale, deleteNodeNames)
+	if err != nil {
+		refused(c, err)
+		return
+	}
+	warnings = append(warnings, updateWarnings...)
+	// A replica the same request adds is one of the updated node.
+	scalePlans, err := helpers.BuildScalePlans(request.Scale, helpers.NodesAfterUpdates(existingNodes, updates), addNodeNames, deleteNodeNames)
 	if err == nil && quotaExceeded(c, namespace, helpers.PodsAfterModify(existingNodes, deleteNodeNames, scalePlans, request.Add.Nodes)) {
 		return
 	}
 	if err != nil {
-		status := http.StatusInternalServerError
-		if strings.HasPrefix(err.Error(), "VALIDATION:") {
-			status = http.StatusBadRequest
-			err = fmt.Errorf("%s", strings.TrimPrefix(err.Error(), "VALIDATION:"))
-		}
-		c.JSON(status, gin.H{"error": err.Error()})
+		refused(c, err)
 		return
 	}
 	// A new node's ports and the ones a new replica inherits are opened by
@@ -265,25 +270,23 @@ func ModifyNetwork(c *gin.Context) {
 			opened += grown * len(plan.Node.Expose)
 		}
 	}
+	for _, u := range updates {
+		opened += u.Before.Replicas * len(u.OpenedPorts())
+	}
 	if exposeRefused(c, namespace, opened) {
 		return
 	}
 	// The last check, against the lab as this request leaves it. Nothing is
 	// written before it, so a request it refuses changes nothing.
 	if err := helpers.CheckModify(namespace, helpers.ModifyChange{
-		DeleteNodes: request.Delete.Nodes, DeleteLinks: request.Delete.Links, Scale: scalePlans,
+		DeleteNodes: request.Delete.Nodes, DeleteLinks: request.Delete.Links, Update: updates, Scale: scalePlans,
 		AddNodes: request.Add.Nodes, AddLinks: request.Add.Links,
 	}, existingNodes); err != nil {
-		status := http.StatusInternalServerError
-		if strings.HasPrefix(err.Error(), "VALIDATION:") {
-			status = http.StatusBadRequest
-			err = fmt.Errorf("%s", strings.TrimPrefix(err.Error(), "VALIDATION:"))
-		}
-		c.JSON(status, gin.H{"error": err.Error()})
+		refused(c, err)
 		return
 	}
 	var movedShaping []string
-	if hasAdd || hasDelete || hasScale {
+	if hasAdd || hasDelete || hasUpdate || hasScale {
 		var err error
 		if movedShaping, err = placeShaping(namespace, meshnet, nil); err != nil {
 			applog.Warnf("Modify: %v", err)
@@ -312,12 +315,7 @@ func ModifyNetwork(c *gin.Context) {
 	if hasDelete {
 		touchedPeers, deleted, err := helpers.ApplyDeleteOnExistingTopology(namespace, request.Delete.Nodes, request.Delete.Links, existingNodes)
 		if err != nil {
-			status := http.StatusInternalServerError
-			if strings.HasPrefix(err.Error(), "VALIDATION:") {
-				status = http.StatusBadRequest
-				err = fmt.Errorf("%s", strings.TrimPrefix(err.Error(), "VALIDATION:"))
-			}
-			c.JSON(status, gin.H{"error": err.Error()})
+			refused(c, err)
 			return
 		}
 		for _, p := range touchedPeers {
@@ -351,7 +349,37 @@ func ModifyNetwork(c *gin.Context) {
 		}
 	}
 
-	// Phase 2b, Scale-up. Pre-prepare add-link UIDs so the Topology CRDs
+	// Phase 2b, Update. The StatefulSets alone, so a replica the scale-up makes
+	// is already of the new node. Until its pods are recreated below, whatever
+	// ends the modify leaves the nodes as they were.
+	recreating := false
+	if len(updates) > 0 {
+		defer func() {
+			if recreating {
+				return
+			}
+			if err := helpers.UndoNodeUpdates(namespace, updates); err != nil {
+				applog.Errorf("Modify in %s: %v", namespace, err)
+			}
+		}()
+		links, err := helpers.LinksWithEveryAddress(namespace)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		mountWarnings, err := helpers.WriteNodeUpdates(namespace, updates, append(links, request.Add.Links...))
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		warnings = append(warnings, mountWarnings...)
+		if existingNodes, err = helpers.GetExistingNodes(namespace); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not re-read nodes after the update"})
+			return
+		}
+	}
+
+	// Phase 2c, Scale-up. Pre-prepare add-link UIDs so the Topology CRDs
 	// written here and the peer-side upsert in ApplyAdd share the same UID
 	// before Meshnet CNI ADD fires.
 	// preparedAddLinks stays every link the request adds. request.Add.Links
@@ -368,12 +396,7 @@ func ModifyNetwork(c *gin.Context) {
 		if len(request.Add.Links) > 0 {
 			prepared, err := helpers.PrepareUniqueLinkUIDs(namespace, request.Add.Links)
 			if err != nil {
-				status := http.StatusInternalServerError
-				if strings.HasPrefix(err.Error(), "VALIDATION:") {
-					status = http.StatusBadRequest
-					err = fmt.Errorf("%s", strings.TrimPrefix(err.Error(), "VALIDATION:"))
-				}
-				c.JSON(status, gin.H{"error": err.Error()})
+				refused(c, err)
 				return
 			}
 			preparedAddLinks = prepared
@@ -418,12 +441,7 @@ func ModifyNetwork(c *gin.Context) {
 	if hasAdd {
 		newAddPods, touchedPeers, addWarnings, err := helpers.ApplyAddToExistingTopology(namespace, types.DeployRequest{Nodes: request.Add.Nodes, Links: request.Add.Links}, existingNodes)
 		if err != nil {
-			status := http.StatusInternalServerError
-			if strings.HasPrefix(err.Error(), "VALIDATION:") {
-				status = http.StatusBadRequest
-				err = fmt.Errorf("%s", strings.TrimPrefix(err.Error(), "VALIDATION:"))
-			}
-			c.JSON(status, gin.H{"error": err.Error()})
+			refused(c, err)
 			return
 		}
 		warnings = append(warnings, addWarnings...)
@@ -550,6 +568,19 @@ func ModifyNetwork(c *gin.Context) {
 	for _, p := range scaledDownPods {
 		delete(restartSet, p)
 	}
+	// Every pod of an updated node, but for the replicas made just now.
+	updatedPods := map[string]bool{}
+	for _, u := range updates {
+		if !u.Recreate {
+			continue
+		}
+		for _, p := range u.Pods(finalNodes) {
+			updatedPods[p] = true
+			if _, made := newPodsToWait[p]; !made {
+				restartSet[p] = struct{}{}
+			}
+		}
+	}
 	// Meshnet wires a link only on a CNI ADD, so a link added between two pods
 	// that already run never shows up by itself. Recreate one endpoint per such
 	// link here, in the same restart phase as everything else, so the caller
@@ -595,6 +626,7 @@ func ModifyNetwork(c *gin.Context) {
 
 	// Trigger restarts (RestartPod just disposes of the pod and returns;
 	// the StatefulSet controller recreates it asynchronously).
+	recreating = true
 	deleteIssued := make(map[string]int64, len(restartedPods))
 	for _, pod := range restartedPods {
 		if err := helpers.RestartPod(namespace, pod, forkPath); err != nil {
@@ -626,10 +658,18 @@ func ModifyNetwork(c *gin.Context) {
 		}
 		sort.Strings(waitList)
 		waitAt := time.Now()
-		tls, waitErr := helpers.WaitForPodsReadyTimeline(namespace, waitList, startedAt)
+		tls, waitErr := helpers.WaitForModify(namespace, waitList, updates, finalNodes, startedAt, forkPath)
+		// Before anything is replayed, or read for what a link end declares.
+		warnings = append(warnings, helpers.DropOldConfiguration(namespace, updates, finalNodes)...)
 		if waitErr != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": waitErr.Error()})
+			c.JSON(http.StatusInternalServerError, notUpdated(waitErr, updates, warnings))
 			return
+		}
+		if helpers.FailedUpdatesError(updates) != nil {
+			if finalNodes, err = helpers.GetExistingNodes(namespace); err != nil {
+				c.JSON(http.StatusInternalServerError, notUpdated(err, updates, warnings))
+				return
+			}
 		}
 		timelines = tls
 		waitDur = time.Since(waitAt)
@@ -651,7 +691,17 @@ func ModifyNetwork(c *gin.Context) {
 			return
 		}
 		replayAt := time.Now()
-		if err := helpers.ReplayDriverOperationsForPods(namespace, restartedPods, helpers.DeclaredEndsOnPath(namespace, forkPath)); err != nil {
+		declared := helpers.DeclaredEndsOnPath(namespace, forkPath)
+		var peers, updated []string
+		for _, p := range restartedPods {
+			if updatedPods[p] {
+				updated = append(updated, p)
+			} else {
+				peers = append(peers, p)
+			}
+		}
+		warnings = append(warnings, helpers.ReplayUpdatedPods(namespace, updated, declared)...)
+		if err := helpers.ReplayDriverOperationsForPods(namespace, peers, declared); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("failed replaying persisted operations after restart: %v", err)})
 			return
 		}
@@ -831,6 +881,11 @@ func ModifyNetwork(c *gin.Context) {
 		}
 	}
 
+	if err := helpers.SettleNodeUpdates(namespace, updates, finalNodes); err != nil {
+		applog.Warnf("Could not settle the ports of the updated nodes of '%s': %v", namespace, err)
+		warnings = append(warnings, types.Warning{Kind: "ports_not_exposed", Detail: err.Error()})
+	}
+
 	// A recreated or new node whose process ended restarts forever; the
 	// modify is applied, the response says which node is not usable.
 	if len(waitSet) > 0 {
@@ -850,6 +905,17 @@ func ModifyNetwork(c *gin.Context) {
 		}
 	}
 
+	// The rest of the request is in, a node that went back is not as asked.
+	if err := helpers.FailedUpdatesError(updates); err != nil {
+		err = fmt.Errorf("%w; it is back as it was, with the rest of the request applied", err)
+		c.JSON(http.StatusInternalServerError, notUpdated(err, updates, warnings))
+		return
+	}
+
+	updatedNodes := make([]string, 0, len(updates))
+	for _, u := range updates {
+		updatedNodes = append(updatedNodes, u.After.Name)
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"message": "network-modify applied successfully",
 		"took_time": gin.H{
@@ -870,6 +936,7 @@ func ModifyNetwork(c *gin.Context) {
 		"link_mtu":         mtuPass,
 		"meshnet_path":     meshnetPath,
 		"deleted_nodes":    deletedNodes,
+		"updated_nodes":    updatedNodes,
 		"restarted_pods":   restartedPods,
 		"scaled_up_pods":   scaledUpPods,
 		"scaled_down_pods": scaledDownPods,
@@ -895,6 +962,37 @@ func rolledBack(err error, podLogs []types.PodLogTail) gin.H {
 		out["pod_logs"] = podLogs
 	}
 	return out
+}
+
+// notUpdated is the answer of a modify that could not leave a node as asked:
+// the ones back as they were, with why and the end of their logs.
+func notUpdated(err error, updates []*helpers.NodeChange, warnings []types.Warning) gin.H {
+	out := gin.H{"error": err.Error(), "warnings": warnings}
+	var nodes []string
+	var logs []types.PodLogTail
+	for _, u := range updates {
+		if u.Failure != nil {
+			nodes = append(nodes, u.After.Name)
+			logs = append(logs, u.Logs...)
+		}
+	}
+	if len(nodes) > 0 {
+		out["not_updated"] = nodes
+	}
+	if len(logs) > 0 {
+		out["pod_logs"] = logs
+	}
+	return out
+}
+
+// refused answers a check that failed: a 400 for what the request asks,
+// a 500 for what could not be read.
+func refused(c *gin.Context, err error) {
+	status := http.StatusInternalServerError
+	if text, asked := strings.CutPrefix(err.Error(), "VALIDATION:"); asked {
+		status, err = http.StatusBadRequest, errors.New(text)
+	}
+	c.JSON(status, gin.H{"error": err.Error()})
 }
 
 func podSet(pods []string) map[string]struct{} {
@@ -1166,12 +1264,7 @@ func DeployNetwork(c *gin.Context) {
 	request.Links = helpers.SanitizeLinksForQemuNodes(request.Links, request.Nodes)
 	request.Links, err = helpers.PrepareUniqueLinkUIDs(namespace, request.Links)
 	if err != nil {
-		status := http.StatusInternalServerError
-		if strings.HasPrefix(err.Error(), "VALIDATION:") {
-			status = http.StatusBadRequest
-			err = fmt.Errorf("%s", strings.TrimPrefix(err.Error(), "VALIDATION:"))
-		}
-		c.JSON(status, gin.H{"error": err.Error()})
+		refused(c, err)
 		return
 	}
 
@@ -1195,47 +1288,16 @@ func DeployNetwork(c *gin.Context) {
 	}
 
 	// 7. Create mounts
-	// Pre-pass: any mount declaring sensitive=true upgrades the file flag in
-	// namespace_file_meta. JSON can only mark sensitive, never unmark (see
-	// MountSpec.Sensitive).
-	for _, node := range request.Nodes {
-		for _, mount := range node.Mounts {
-			if mount.Sensitive {
-				if err := helpers.SetFileSensitive(namespace, mount.File, true); err != nil {
-					applog.Warnf("Could not mark file %q as sensitive: %v", mount.File, err)
-				}
-			}
-		}
-	}
-
-	validMountsMap := make(map[string][]types.MountSpec)
 	warnings := append(make([]types.Warning, 0), driverWarnings...)
 	if meshnetWarning != nil {
 		warnings = append(warnings, *meshnetWarning)
 	}
-	for _, node := range request.Nodes {
-		for _, mount := range node.Mounts {
-			_, _, err := helpers.CreateMountResourceForFile(namespace, mount.File)
-			if err != nil {
-				if errors.Is(err, helpers.ErrFileMissing) {
-					applog.Warnf("File %s does not exist. Skipping ConfigMap creation: %v", mount.File, err)
-					warnings = append(warnings, types.Warning{
-						Node:   node.Name,
-						Kind:   "mount_file_missing",
-						File:   mount.File,
-						Detail: fmt.Sprintf("File %q not found in namespace file manager. Mount skipped, the pod will start without it.", mount.File),
-					})
-					continue
-				} else {
-					undo(fmt.Errorf("could not prepare file %s for node %s: %w", mount.File, node.Name, err))
-					return
-				}
-
-			} else {
-				validMountsMap[node.Name] = append(validMountsMap[node.Name], mount)
-			}
-		}
+	validMountsMap, mountWarnings, err := helpers.PrepareMounts(namespace, request.Nodes)
+	if err != nil {
+		undo(err)
+		return
 	}
+	warnings = append(warnings, mountWarnings...)
 
 	// 7a. The links' attributes go on the Topologies, and on the fork's path
 	// the MTU and the extra addresses are declared there before any pod is

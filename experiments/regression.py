@@ -575,6 +575,17 @@ def ex3():
             if gateway:
                 ok, det, w = retry(holds("vyos-router-0", "eth3", "Backup"), 120); ex.check("vyos-router is the gateway's backup again after its restart (replayed, on the link it gained)", ok, det, w)
                 ok, det, w = retry(holds("frr-router-0", "eth1", "Master"), 60); ex.check("and frr-router still holds the address", ok, det, w)
+        # Another image for the FRR router, in place.
+        uids = lambda: {p["metadata"]["name"]: p["metadata"]["uid"] for p in C.kubectl_json(["-n", ex.ns, "get", "pods"])["items"]}
+        was = uids()
+        if modify(ex, f"{d}/modify-phase8-update.json", "phase8 another image for frr-router"):
+            now = uids(); remade = sorted(p for p in now if now[p] != was.get(p))
+            ex.check("only its pod is made again", remade == ["frr-router-0"], remade)
+            ok, det, w = retry(contains(ex.ns, "frr-router-0", 'vtysh -c "show version"', "FRRouting 10.6.1"), 30); ex.check("frr-router runs the new release", ok, det, w)
+            ok, det, w = retry(inspect_has(ex.ns, "frr-router-0", "ospf_neighbors", "state", "Full"), 180); ex.check("frr OSPF Full on the new image (replay)", ok, det, w)
+            if gateway:
+                ok, det, w = retry(holds("frr-router-0", "eth1", "Master"), 90); ex.check("frr-router holds the gateway address on the new image", ok, det, w)
+            ok, det, w = retry(ping(ex.ns, "ubuntu-host-0", "10.0.2.11"), 90); ex.check("ubuntu-host reaches LAN B through it", ok, det, w)
     teardown(ex); return ex
 
 def ex4_firewall(ex, d):
@@ -1717,6 +1728,32 @@ def checks():
         st, r = modify_({"add": {"links": [link("h2-0", "eth2", "h1", "eth2", 4)]}})
         ex.check("a plain link on the interface that was freed", st == 200, r if st != 200 else "")
         ok, det, w = retry(end("h1-0", "eth2", "10.9.4.1", 1450, "", False), 60); ex.check("which carries nothing of the old one", ok and "10.9.3.1" not in str(det), det, w)
+
+        # A node changed in place: only what the request names, and a node that does not come up goes back.
+        uid = lambda pod: C.kubectl_json(["-n", ns, "get", "pod", pod])["metadata"]["uid"]
+        node = lambda name: next(n for n in api("GET", f"/network/get-network/{ns}")[1]["nodes"] if n["name"] == name)
+        st, r = api("POST", f"/network/configure/{ns}", body={"targets": [{"pod": "h1-0", "actions": [{"type": "add_static_route", "dst_cidr": "10.99.0.0/16", "gateway": "10.9.4.2"}]}]})
+        ex.check("a route on h1", st == 200 and r.get("failures") == 0, r)
+        routed = contains(ns, "h1-0", "ip route", "10.99.0.0/16 via 10.9.4.2")
+        was, pods = node("h1"), (uid("h1-0"), uid("h2-0"))
+        for what, body, word in (("of a node that is not there", {"update": [{"name": "ghost", "image": "x"}]}, "does not exist"),
+                                 ("with a field no node has", {"update": [{"name": "h1", "imagee": "x"}]}, "unknown field"),
+                                 ("of the replicas, which are scale's", {"update": [{"name": "h1", "replicas": 2}]}, "'scale'"),
+                                 ("of a node it deletes", {"update": [{"name": "h1", "image": "x"}], "delete": {"nodes": ["h1"]}}, "delete.nodes")):
+            st, r = modify_(body); ex.check(f"an update {what} is refused", st == 400 and says(r, word), r)
+        st, r = modify_({"update": [{"name": "h1", "image": was["image"], "icon": "server"}]})
+        ex.check("an update of the icon alone recreates nothing", st == 200 and (uid("h1-0"), uid("h2-0")) == pods and node("h1").get("icon") == "server", r if st != 200 else "")
+        st, r = modify_({"update": [{"name": "h1", "env": {"GREETING": "hello"}}]})
+        ex.check("an update of its env", st == 200 and r.get("updated_nodes") == ["h1"] and "h1-0" in (r.get("restarted_pods") or []), r)
+        ok, det, w = retry(contains(ns, "h1-0", "echo $GREETING", "hello"), 30); ex.check("is in the pod", ok and uid("h1-0") != pods[0], det, w)
+        ex.check("and what it does not name stays", {**node("h1"), "env": None, "icon": None} == {**was, "env": None, "icon": None}, (was, node("h1")))
+        ok, det, w = retry(routed, 30); ex.check("with its route replayed", ok, det, w)
+        good = node("h1")
+        st, r = modify_({"update": [{"name": "h1", "commands": ["sh", "-c", "echo bye; exit 0"]}], "delete": {"links": [link("h1", "eth1", "h3", "eth1", 6)]}})
+        ex.check("a node that ends as updated goes back", st == 500 and r.get("not_updated") == ["h1"] and "bye" in str(r.get("pod_logs")), r)
+        ex.check("to what it was", node("h1") == good, (good, node("h1")))
+        ok, det, w = retry(routed, 30); ex.check("route included", ok, det, w)
+        ex.check("and the rest of the request is applied", not any("h3-0" in (l["node"], l["peerNode"]) and "h1-0" in (l["node"], l["peerNode"]) for l in api("GET", f"/network/get-network/{ns}")[1]["links"]))
 
         # What get-network answers is a file to deploy, and it makes the same lab.
         net = api("GET", f"/network/get-network/{ns}")[1]

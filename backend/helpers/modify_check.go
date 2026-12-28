@@ -3,6 +3,7 @@ package helpers
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"kubendt/types"
 
@@ -14,15 +15,16 @@ import (
 type ModifyChange struct {
 	DeleteNodes []string
 	DeleteLinks []types.LinkSpec
+	Update      []*NodeChange
 	Scale       []ScalePlan
 	AddNodes    []types.NodeSpec
 	AddLinks    []types.LinkSpec
 }
 
 // CheckModify runs every check of a modify before any of its phases writes.
-// The add is checked against the lab as the delete and the scale leave it, so
-// one request may free an interface and use it again. The added nodes come
-// back with their type, driver and replicas filled in.
+// The add is checked against the lab as the delete, the update and the scale
+// leave it, so one request may free an interface and use it again. The added
+// nodes come back with their type, driver and replicas filled in.
 func CheckModify(namespace string, change ModifyChange, existing []types.NodeSpec) error {
 	deleted, err := nodesToDelete(change.DeleteNodes, existing)
 	if err != nil {
@@ -33,7 +35,7 @@ func CheckModify(namespace string, change ModifyChange, existing []types.NodeSpe
 	}
 
 	kept := make([]types.NodeSpec, 0, len(existing))
-	for _, n := range ApplyEffectiveReplicasToNodes(existing, change.Scale) {
+	for _, n := range ApplyEffectiveReplicasToNodes(NodesAfterUpdates(existing, change.Update), change.Scale) {
 		if _, gone := deleted[n.Name]; !gone {
 			kept = append(kept, n)
 		}
@@ -48,7 +50,8 @@ func CheckModify(namespace string, change ModifyChange, existing []types.NodeSpe
 	if err := ValidateLinkInterfaceNamesForDrivers(change.AddLinks, after); err != nil {
 		return fmt.Errorf("VALIDATION:%s", err.Error())
 	}
-	if len(change.DeleteLinks) == 0 && len(change.AddLinks) == 0 {
+	renames := slices.ContainsFunc(change.Update, (*NodeChange).NewDriver)
+	if len(change.DeleteLinks) == 0 && len(change.AddLinks) == 0 && !renames {
 		return nil
 	}
 
@@ -70,6 +73,11 @@ func CheckModify(namespace string, change ModifyChange, existing []types.NodeSpe
 	}
 
 	here = topologiesAfter(here, change.DeleteLinks, podsWithoutTopology(existing, deleted, change.Scale), existing)
+	for _, c := range change.Update {
+		if err := linksFitDriver(here, c.After); err != nil && c.NewDriver() {
+			return fmt.Errorf("VALIDATION:%w; delete the link and add it with a name of %s in the same request", err, c.After.Driver)
+		}
+	}
 	if err := checkExternalLabels(here, change.AddLinks); err != nil {
 		return fmt.Errorf("VALIDATION:%s", err.Error())
 	}
@@ -88,6 +96,27 @@ func CheckModify(namespace string, change ModifyChange, existing []types.NodeSpe
 	}
 	_, err = checkLinkUIDs(namespace, change.AddLinks, usedLinkUIDs(append(elsewhere, here...)))
 	return err
+}
+
+// linksFitDriver checks the names of the link ends a node keeps against the
+// rules of its driver.
+func linksFitDriver(items []unstructured.Unstructured, node types.NodeSpec) error {
+	for i := range items {
+		if base, _, ok := SplitIndexedPodName(items[i].GetName()); !ok || base != node.Name {
+			continue
+		}
+		links, _, _ := unstructured.NestedSlice(items[i].Object, "spec", "links")
+		for _, item := range links {
+			link, ok := item.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			if err := ValidateInterfaceNameForDriver(fmt.Sprintf("%v", link["local_intf"]), node.Driver); err != nil {
+				return fmt.Errorf("a link of '%s' does not fit its driver: %w", items[i].GetName(), err)
+			}
+		}
+	}
+	return nil
 }
 
 // podsWithoutTopology is the pods whose Topology does not count for the add:
