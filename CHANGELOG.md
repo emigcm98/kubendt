@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `update` changes a running link too: its name, MTU, kind and shaping, with no pod recreated.
 - `POST /network/diff-network/{namespace}` takes a topology and answers the modify that turns the lab into it, with the pods it would recreate. It changes nothing.
 - `POST /namespaces/edit/{namespace}` keeps a lab for one person while they change it. What others send to change it gets a 409 with who is editing, and the UI says so.
+- Private registries: an admin adds them in the Settings page with their credential and who may use them, and sees which driver each of their images is for. A lab pulls from them with nothing set on the workers.
 
 ### Fixed
 
@@ -25,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A node whose name ends in a number, such as `pe-1`, can be linked, deleted and scaled in a modify.
 - One modify can make a replica and link it to a node or another replica it makes too. It stopped half way.
 - A modify that stopped while it made nodes or replicas can be sent again. It was refused for what it had left.
+- The Settings page shows who may open a port when nobody has chosen. It said "left to the scheduler".
 
 ## [1.22.0] - 2026-12-27
 

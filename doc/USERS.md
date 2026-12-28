@@ -39,6 +39,19 @@ A node's port opened on the workers is a NodePort with no login, so editing a na
 
 With `KUBENDT_POD_CPU_REQUEST`, `KUBENDT_POD_MEMORY_REQUEST`, `KUBENDT_POD_CPU_LIMIT` and `KUBENDT_POD_MEMORY_LIMIT` set, every new lab namespace gets a LimitRange with those defaults, so the scheduler counts the pods and one lab cannot starve a worker.
 
+## Private registries
+
+An image KubeNDT cannot get without a credential, such as the XRd one a site builds for itself, comes from a private registry an admin adds under **Private registries** in the Settings page, or with `POST /registries`. The workers are given nothing: a lab that runs one of its images holds the credential while a node of it does, as the pull Secret its pods name.
+
+- **Address.** The registry's host, or a path of it: `registry.example.org/net` is only the images under `net`. There can be several, two paths of one host too, and an image belongs to the longest address that fits it. The address is not changed later, another one is another registry.
+- **Credential.** A username and a password or token, tried before it is saved. One that may only read is enough: in GitLab a deploy token with `read_registry`. A new one reaches the labs that use the registry at once. It is never shown again.
+- **Images.** The ones the drivers know (`vyos-router`, `xrd-router` and the rest) are looked for by name right under the address, and listed with their tags. Name any other by hand, from the address on: `probe` for all its tags, `probe:2.1` for that one alone. The list says which driver was tried with each and marks the ones none was. It is what is offered, not what is allowed: any image under the address can be used.
+- **Who may use it.** Everyone, or some accounts, in the namespaces they own, and some namespaces, whoever works in them. The namespaces of the admins and those with no owner use them all. Anybody else gets a deploy or a modify with one of its images refused, `403` with the code `REGISTRY_REFUSED`, before anything is made.
+
+Taking the access away stops new nodes, not what runs: a node that has the image goes on with it, through restarts and changes, until it is deleted. The same goes for a registry that is deleted, which answers the labs that still use it.
+
+`GET /network/images/{namespace}` lists the images a namespace may use. They are read by the backend and kept for a minute, and **Check** asks the registry again. A backend may not reach a registry the workers do, and then only the images named with their tag are offered. The workers pull over https, and a registry whose certificate is signed by an authority of your own needs that authority in each worker's containerd.
+
 ## Passwords and sign-in
 
 - A chosen password has at least eight characters (`KUBENDT_PASSWORD_MIN_LENGTH`), is not the account's name and, on a change, is not the current one. A refusal is `400` with the code `WEAK_PASSWORD`.
@@ -71,6 +84,7 @@ Everything is an object of the cluster, readable with `kubectl` and shown by the
 | An account | Secret `kubendt-user-<name>` in the system namespace: password hash or the provider's identity, role, standing, flags, quota |
 | An API token | Secret `kubendt-token-<id>` in the system namespace, with its account |
 | A namespace's owner and guests | Annotations `kubendt/owner` and `kubendt/access` on the Namespace |
+| A private registry | Secret `kubendt-registry-<name>` in the system namespace: address, credential, images and accounts. The namespaces given it carry its name in the annotation `kubendt/registries`, and the labs that use it a pull Secret of the same name |
 
 ## The trust model
 
@@ -79,6 +93,7 @@ Access is enforced by KubeNDT's API, and KubeNDT talks to the cluster with one k
 - **Users are trusted people, not tenants.** Lab nodes that route or bridge run privileged. An operator or an editor has a root shell in them, which a determined person can turn into access to the worker. Give accounts to colleagues and students you would give a lab bench to.
 - **Labs are not confined from each other on the network.** A pod reaches other namespaces over the cluster network unless the cluster's CNI enforces NetworkPolicies and you write them.
 - **Anyone with the kubeconfig is outside all of this.** `kubectl` sees and changes every lab, account and token.
+- **A registry's credential is within reach of who breaks out of a lab.** Nobody reads it through KubeNDT, but it is a Secret of the lab's namespace and reaches the worker that pulls. Use one that may only read, and only that registry.
 - **Every changing request is logged** by the backend with the account, its level, the method and the path.
 
 ## Two users, one lab

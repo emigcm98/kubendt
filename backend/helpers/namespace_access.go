@@ -30,11 +30,13 @@ const (
 type NamespaceAccess struct {
 	Owner  string            `json:"owner"`
 	Guests map[string]string `json:"guests"`
+	// Registries are the private registries an admin gave the namespace.
+	Registries []string `json:"-"`
 }
 
 // ParseNamespaceAccess reads the owner and guests off a Namespace object.
 func ParseNamespaceAccess(ns metav1.Object) NamespaceAccess {
-	a := NamespaceAccess{Owner: ns.GetAnnotations()[OwnerAnnotation], Guests: map[string]string{}}
+	a := NamespaceAccess{Owner: ns.GetAnnotations()[OwnerAnnotation], Guests: map[string]string{}, Registries: splitList([]byte(ns.GetAnnotations()[RegistriesAnnotation]))}
 	for _, pair := range strings.Split(ns.GetAnnotations()[AccessAnnotation], ",") {
 		name, level, ok := strings.Cut(strings.TrimSpace(pair), "=")
 		if ok && name != "" && auth.ValidLevel(level) {

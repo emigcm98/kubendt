@@ -5,15 +5,16 @@ Each example is deployed into the namespace its README uses, configured, checked
 (pings, OSPF adjacencies, DNS, HTTP, 5G registration, mounts), restarted through the
 API to exercise replay, and torn down. Results go to results/regression/<stamp>/
 with one row per check. The `checks` block deploys and modifies a lab of two hosts
-of its own. The last block, `users`, signs in as two accounts it creates
-(the password policy, a quota, sharing by level) and needs the admin's password, not
-a token. It is the gate before tagging a release and it needs a cluster, so it is not
+of its own. The last blocks sign in as accounts they create and need the admin's
+password, not a token: `users` (the password policy, a quota, sharing by level) and
+`registries` (images of a private registry the run starts on a worker). It is the gate before tagging a release and it needs a cluster, so it is not
 part of CI.
 
-  python3 regression.py            # all of them, then the checks and the accounts
+  python3 regression.py            # all of them, then the checks, the accounts and the registries
   python3 regression.py 2 3        # a subset
   python3 regression.py checks     # what a deploy and a modify refuse and what a scale keeps, on a lab of two hosts
   python3 regression.py users      # accounts, levels and quotas on a lab of two hosts
+  python3 regression.py registries # who may use a private registry, and a lab that pulls from it
   KEEP=5 ...                       # leave example 5 deployed
   SKIP_RAW=1 ...                   # skip the raw kubectl delete of example 3 (a backend with KUBENDT_RECOVERY=off)
   EXTERNAL_FROM=local,h1,h2 ...    # this machine or ssh hosts that reach the uplinks of examples 4 and 6, to get their published web from outside
@@ -1984,7 +1985,146 @@ def users():
     ex.timing("total_s", round(time.time() - ex.t0, 1)); return ex
 
 
-ALL = {"1": ex1, "2": ex2, "3": ex3, "4": ex4, "5": ex5, "6": ex6, "7": ex7, "8": ex8, "9": ex9, "10": ex10, "11": ex11, "12": ex12, "13": ex13, "14": ex14, "checks": checks, "users": users}
+# ---------- private registries ----------
+STORE = "registries-store"
+STORE_AT = "localhost:15500"
+STORE_ACCOUNTS = {"puller": ("pull-regression", "$2b$10$D3qTmzB0io8VbwqgrQAEMujVC38ZWC635bH8t07ChxFMIHdc.Jpj."),
+                  "puller2": ("pull-regression-2", "$2b$10$vmgoHi.UgP0qr9clJW5Za.UEqMQ8ZheD.u7ZlK9TIFH1vwJKMowJC")}
+
+
+def store_up(ex):
+    """A registry with a password on one worker, on its loopback, with a few images
+    under two paths. Returns the worker, or None."""
+    C.kubectl(["delete", "ns", STORE, "--ignore-not-found", "--wait=true"], 180)
+    C.kubectl(["create", "ns", STORE])
+    C.kubectl(["-n", STORE, "create", "secret", "generic", "accounts", "--from-literal=htpasswd=" + "\n".join(f"{u}:{h}" for u, (_, h) in STORE_ACCOUNTS.items())])
+    env = {"REGISTRY_HTTP_ADDR": "127.0.0.1:15500", "REGISTRY_AUTH": "htpasswd", "REGISTRY_AUTH_HTPASSWD_REALM": "store", "REGISTRY_AUTH_HTPASSWD_PATH": "/auth/htpasswd"}
+    pod = {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "store", "namespace": STORE}, "spec": {
+        "hostNetwork": True, "terminationGracePeriodSeconds": 1,
+        "volumes": [{"name": "accounts", "secret": {"secretName": "accounts"}}, {"name": "data", "emptyDir": {}}],
+        "containers": [{"name": "registry", "image": "registry:2", "env": [{"name": k, "value": v} for k, v in env.items()],
+                        "volumeMounts": [{"name": "accounts", "mountPath": "/auth"}, {"name": "data", "mountPath": "/var/lib/registry"}]},
+                       {"name": "crane", "image": "gcr.io/go-containerregistry/crane:debug", "command": ["sleep", "3600"]}]}}
+    C.kubectl(["apply", "-f", "-"], input_text=json.dumps(pod))
+    rc, _, err = C.kubectl(["-n", STORE, "wait", "--for=condition=Ready", "pod/store", "--timeout=120s"], 150)
+    push = " && ".join([f"crane auth login {STORE_AT} -u puller -p {STORE_ACCOUNTS['puller'][0]}"] +
+                       [f"crane copy --platform linux/amd64 alpine:3.24.2 {STORE_AT}/{image}" for image in ("net/alpine:1", "net/alpine:2", "net/probe:1", "closed/alpine:1")])
+    if rc == 0:
+        rc, _, err = C.kubectl(["-n", STORE, "exec", "store", "-c", "crane", "--", "sh", "-c", push], 180)
+    if not ex.check("a registry with a password is up on a worker", rc == 0, err[-300:]):
+        return None
+    return C.kubectl_json(["-n", STORE, "get", "pod", "store"])["spec"]["nodeName"]
+
+
+def registries():
+    """Two registries on one host, each a path of it: who may use them, a lab that pulls
+    from one, its access taken away, another credential and the registry deleted. The
+    workers are given nothing."""
+    ns = "registries-lab"; ex = Example("registries", ns)
+    st, me = api("GET", "/auth/me")
+    if not (st == 200 and me.get("enabled") and me.get("role") in ("owner", "admin")) or client.token:
+        ex.note("auth is off or the run uses a token, registries not exercised"); return ex
+    alice, names = "reg-rita", ("reg-net", "reg-closed")
+    code = lambda r: r.get("code") if isinstance(r, dict) else None
+    net, closed = f"{STORE_AT}/net", f"{STORE_AT}/closed"
+
+    def held():
+        rc, out, _ = C.kubectl(["-n", ns, "get", "secrets", "-l", "kubendt/kind=pull-secret", "-o", "name"], 30)
+        return sorted(l.split("/", 1)[1] for l in out.split())
+
+    def clean():
+        if ns in client.namespaces():
+            api("DELETE", f"/network/clear-topology/{ns}"); api("DELETE", f"/namespaces/{ns}?deletePositions=true&deleteFiles=true")
+            retry(lambda: (ns not in client.namespaces(), "still terminating"), 120)
+        for n in names:
+            api("DELETE", f"/registries/{n}")
+        api("DELETE", f"/users/{alice}")
+
+    clean()
+    worker = store_up(ex)
+    forward = None
+    # The backend asks the registry too. On this machine it does it through a port-forward.
+    local = bool(re.match(r"https?://(localhost|127\.0\.0\.1)[:/]", client.base + "/"))
+    if worker and local:
+        forward = subprocess.Popen(["kubectl"] + (["--context", C.CONTEXT] if C.CONTEXT else []) + ["-n", STORE, "port-forward", "pod/store", "15500:15500"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(3)
+    try:
+        if worker:
+            registries_on(ex, ns, worker, local, alice, names, net, closed, code, held)
+    finally:
+        failure_evidence(ex)
+        if ex.name not in os.environ.get("KEEP", "").split(","):
+            clean()
+            if forward: forward.terminate()
+            C.kubectl(["delete", "ns", STORE, "--wait=false"])
+    ex.timing("total_s", round(time.time() - ex.t0, 1)); return ex
+
+
+def registries_on(ex, ns, worker, local, alice, names, net, closed, code, held):
+    st, r = api("POST", "/users", body={"username": alice, "role": "user", "can_create_namespaces": True})
+    c = C.Client(client.base, r.get("password"), username=alice)
+    c.api("PUT", "/auth/password", body={"current_password": r.get("password"), "new_password": "alice-regression"})
+    a = C.Client(client.base, "alice-regression", username=alice)
+    st, r = a.api("POST", "/namespaces/", body={"namespace": ns}); ex.check("alice creates her namespace", st == 200, r)
+
+    of = lambda name, at, **more: {"name": name, "address": at, "username": "puller", "password": STORE_ACCOUNTS["puller"][0], **more}
+    if local:
+        st, r = api("POST", "/registries", body=of(names[0], net, password="wrong")); ex.check("a credential the registry refuses is not saved", st == 400 and code(r) == "REGISTRY_CREDENTIALS", r)
+    st, r = api("POST", "/registries", body=of(names[0], net, images=["probe", "gone"]))
+    said = lambda r: {i["image"].removeprefix(net + "/"): i["state"] for i in r.get("images") or []}
+    ex.check("a registry is added and its images read, the drivers' found on their own", st == 201 and (not local or said(r.get("check") or {}) == {"alpine:1": "found", "alpine:2": "found", "probe:1": "found", "gone": "missing"}), r)
+    st, r = api("GET", f"/registries/{names[0]}/images"); ex.check("the answer is kept", st == 200 and (not local or r["state"] == "ok" and len(r["images"]) == 4), r)
+    st, r = api("POST", "/registries", body=of(names[1], closed)); ex.check("another on the same host", st == 201, r)
+    st, r = api("POST", "/registries", body=of("reg-again", net)); ex.check("an address twice is refused", st == 409, r)
+    st, r = api("GET", "/registries"); ex.check("the listing has no password", st == 200 and STORE_ACCOUNTS["puller"][0] not in json.dumps(r) and "password" not in json.dumps(r), st)
+    st, r = a.api("GET", "/registries"); ex.check("alice does not see the registries", st == 403, r)
+    images = lambda: [i["image"] for i in (a.api("GET", f"/network/images/{ns}")[1].get("images") or [])]
+    ex.check("nor has any image of them", images() == [], images())
+
+    host = lambda name, image, **more: {"name": name, "image": image, "type": "host", "nodeName": worker, **more}
+    lab = {"nodes": [host("pc", f"{net}/alpine:1", replicas=2), host("srv", "alpine:3.24.2")],
+           "links": [{"localIntf": "eth1", "node": "pc-0", "peerNode": "pc-1", "peerIntf": "eth1", "localIp": "10.9.0.1/24", "peerIp": "10.9.0.2/24"}]}
+    deploy_it = lambda body: a.api("POST", f"/network/deploy-network/{ns}", body=body)
+    modify_it = lambda body: a.api("POST", f"/network/modify-network/{ns}", body=body)
+    st, r = deploy_it(lab); ex.check("a deploy with an image she may not use is refused, and nothing is made", st == 403 and code(r) == "REGISTRY_REFUSED" and not C.kubectl(["-n", ns, "get", "pods", "--no-headers"])[1].strip(), r)
+
+    st, r = api("PUT", f"/registries/{names[0]}", body={"namespaces": [ns]}); ex.check("the admin gives her namespace one of them", st == 200 and r["registry"]["namespaces"] == [ns], r)
+    if local:
+        ex.check("she is offered its images alone", images() == [f"{net}/alpine:2", f"{net}/alpine:1", f"{net}/probe:1"], images())
+    broken = {**lab, "nodes": [host("pc", f"{net}/alpine:404", replicas=2)]}
+    st, r = deploy_it(broken); ex.check("an image that is not there is rolled back, its credential too", st >= 400 and "alpine:404" in json.dumps(r) and held() == [], (st, held(), str(r)[:200]))
+    st, r = deploy_it(lab); ex.check("the lab deploys, its workers without a credential", st == 200, r if st != 200 else "")
+    if st != 200:
+        return
+    ok, det, w = retry(ping(ns, "pc-0", "10.9.0.2"), 60); ex.check("pc-0 ping pc-1", ok, det, w)
+    ex.check("the lab holds that registry's credential alone", held() == [f"kubendt-registry-{names[0]}"], held())
+    st, r = api("GET", "/registries"); ex.check("the listing says the lab uses it", next(x for x in r["registries"] if x["name"] == names[0])["used_by"] == [ns], r)
+    st, topo = a.api("GET", f"/network/get-network/{ns}"); ex.check("its topology names no Secret", st == 200 and "kubendt-registry" not in json.dumps(topo), st)
+    st, r = modify_it({"add": {"nodes": [host("x", f"{closed}/alpine:1")]}}); ex.check("a node of the other registry is refused", st == 403 and code(r) == "REGISTRY_REFUSED", r)
+    st, r = modify_it({"update": {"nodes": [{"name": "srv", "image": f"{closed}/alpine:1"}]}}); ex.check("so is a node moved to it", st == 403 and code(r) == "REGISTRY_REFUSED", r)
+
+    st, r = api("PUT", f"/registries/{names[0]}", body={"namespaces": []}); ex.check("the admin takes it back", st == 200 and r["registry"]["used_by"] == [ns], r)
+    st, r = a.api("PATCH", f"/pods/restart/{ns}/pc-0"); ok, det, w = retry(ping(ns, "pc-0", "10.9.0.2"), 90)
+    ex.check("what runs goes on, through a restart", st == 200 and ok, det if st == 200 else r, w)
+    st, r = modify_it({"update": {"nodes": [{"name": "pc", "env": {"A": "1"}}]}}); ok, det, w = retry(ping(ns, "pc-0", "10.9.0.2"), 90)
+    ex.check("and through a change of the node", st == 200 and ok, det if st == 200 else r, w)
+    st, r = modify_it({"add": {"nodes": [host("y", f"{net}/alpine:1")]}}); ex.check("a new node is refused", st == 403 and code(r) == "REGISTRY_REFUSED", r)
+
+    st, r = api("PUT", f"/registries/{names[0]}", body={"username": "puller2"}); ex.check("another username without its password is refused", st == 400, r)
+    st, r = api("PUT", f"/registries/{names[0]}", body={"username": "puller2", "password": STORE_ACCOUNTS["puller2"][0], "users": [alice]}); ex.check("a new credential, and alice may use it", st == 200, r)
+    rc, out, _ = C.kubectl(["-n", ns, "get", "secret", f"kubendt-registry-{names[0]}", "-o", "go-template={{index .data \".dockerconfigjson\" | base64decode}}"])
+    ex.check("it reaches the lab", '"username":"puller2"' in out, rc)
+    st, r = modify_it({"update": {"nodes": [{"name": "srv", "image": f"{net}/alpine:1"}]}, "scale": [{"name": "pc", "replicas": 3}]}); ex.check("a node moves to it and another scales", st == 200, r if st != 200 else "")
+    st, r = modify_it({"update": {"nodes": [{"name": "srv", "image": "alpine:3.24.2"}]}, "delete": {"nodes": ["pc"]}}); ex.check("with no node on it the credential leaves the lab", st == 200 and held() == [], (st, held()))
+    st, r = modify_it({"add": {"nodes": [host("z", f"{net}/alpine:1")]}}); ex.check("and comes back with one", st == 200 and held() == [f"kubendt-registry-{names[0]}"], (st, held()))
+
+    st, r = api("DELETE", f"/registries/{names[0]}"); ex.check("the registry is deleted, and the lab is named", st == 200 and r.get("used_by") == [ns], r)
+    st, r = a.api("PATCH", f"/pods/restart/{ns}/z-0"); ex.check("the lab goes on without it", st == 200, r if st != 200 else "")
+    st, r = api("POST", "/registries", body=of(names[0], f"{STORE_AT}/other")); ex.check("its name is not another's while the lab holds it", st == 409 and ns in json.dumps(r), r)
+    st, r = a.api("DELETE", f"/network/clear-topology/{ns}"); ex.check("a clear takes the credential away", st == 200 and held() == [], (st, held()))
+
+
+ALL = {"1": ex1, "2": ex2, "3": ex3, "4": ex4, "5": ex5, "6": ex6, "7": ex7, "8": ex8, "9": ex9, "10": ex10, "11": ex11, "12": ex12, "13": ex13, "14": ex14, "checks": checks, "users": users, "registries": registries}
 
 
 def main():

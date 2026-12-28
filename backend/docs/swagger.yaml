@@ -1006,6 +1006,47 @@ definitions:
         example: prueba
         type: string
     type: object
+  types.CreateRegistryRequest:
+    properties:
+      address:
+        description: 'Not changed later: the labs are on it.'
+        example: registry.example.org/net
+        type: string
+      everyone:
+        example: false
+        type: boolean
+      images:
+        description: |-
+          The ones no driver knows, whole or from the address on: a name for all its
+          tags, or one tag of it.
+        example:
+        - probe
+        items:
+          type: string
+        type: array
+      name:
+        example: campus
+        type: string
+      namespaces:
+        example:
+        - lab
+        items:
+          type: string
+        type: array
+      password:
+        description: A token that may only pull is enough, and better.
+        example: a-read-only-token
+        type: string
+      username:
+        example: puller
+        type: string
+      users:
+        example:
+        - alice
+        items:
+          type: string
+        type: array
+    type: object
   types.CreateTokenRequest:
     properties:
       expires_in_days:
@@ -1098,6 +1139,19 @@ definitions:
       pod:
         example: router1-0
         type: string
+    type: object
+  types.DeleteRegistryResponse:
+    properties:
+      message:
+        example: registry deleted
+        type: string
+      used_by:
+        description: UsedBy is the labs that keep its credential until they are cleared.
+        example:
+        - lab
+        items:
+          type: string
+        type: array
     type: object
   types.DeleteUserResponse:
     properties:
@@ -2334,6 +2388,13 @@ definitions:
       started_at:
         example: "2026-12-28T10:32:00Z"
         type: string
+    type: object
+  types.NamespaceImagesResponse:
+    properties:
+      images:
+        items:
+          $ref: '#/definitions/types.RegistryImage'
+        type: array
     type: object
   types.NamespaceInfo:
     properties:
@@ -3662,6 +3723,122 @@ definitions:
         example: ready
         type: string
     type: object
+  types.RegistriesResponse:
+    properties:
+      registries:
+        items:
+          $ref: '#/definitions/types.RegistryView'
+        type: array
+    type: object
+  types.RegistryCheck:
+    properties:
+      detail:
+        example: the registry does not take this username and password
+        type: string
+      images:
+        description: |-
+          Images is the ones its drivers know that are there, and the ones named by
+          hand.
+        items:
+          $ref: '#/definitions/types.RegistryImage'
+        type: array
+      state:
+        enum:
+        - ok
+        - refused
+        - unreachable
+        example: ok
+        type: string
+    type: object
+  types.RegistryImage:
+    properties:
+      drivers:
+        description: |-
+          Drivers are the ones tried with this image. A node of any other deploys
+          with an image_untested warning.
+        example:
+        - XRDRouterDriver
+        items:
+          type: string
+        type: array
+      image:
+        example: registry.example.org/net/xrd-router:24.4.2-4
+        type: string
+      registry:
+        description: Registry is the one it is in, where the images of several are
+          listed.
+        example: campus
+        type: string
+      state:
+        description: State is missing when it is not there, or not for this credential.
+        enum:
+        - found
+        - missing
+        - unknown
+        example: found
+        type: string
+      tried:
+        description: |-
+          Tried is what the drivers of an image of this name were tried with, when
+          none was with this one.
+        items:
+          $ref: '#/definitions/types.TriedImage'
+        type: array
+    type: object
+  types.RegistryResponse:
+    properties:
+      check:
+        $ref: '#/definitions/types.RegistryCheck'
+      registry:
+        $ref: '#/definitions/types.RegistryView'
+    type: object
+  types.RegistryView:
+    properties:
+      address:
+        description: Host and, for a part of one, the path under it.
+        example: registry.example.org/net
+        type: string
+      everyone:
+        description: |-
+          Everyone, or the namespaces these accounts own and these namespaces. The
+          namespaces of the admins may use every registry.
+        example: false
+        type: boolean
+      images:
+        description: Images is the ones named by hand. GET /registries/{name}/images
+          has them all.
+        example:
+        - registry.example.org/net/probe
+        items:
+          type: string
+        type: array
+      name:
+        example: campus
+        type: string
+      namespaces:
+        example:
+        - lab
+        items:
+          type: string
+        type: array
+      used_by:
+        description: UsedBy is the labs that hold its credential, those that lost
+          access too.
+        example:
+        - lab
+        items:
+          type: string
+        type: array
+      username:
+        example: puller
+        type: string
+      users:
+        example:
+        - alice
+        items:
+          type: string
+        type: array
+    type: object
   types.RenameFileRequest:
     properties:
       newPath:
@@ -4206,11 +4383,51 @@ definitions:
         example: "2026-07-15T14:30:00Z"
         type: string
     type: object
+  types.TriedImage:
+    properties:
+      driver:
+        example: XRDRouterDriver
+        type: string
+      image:
+        example: localhost/xrd-router:24.4.2-4
+        type: string
+    type: object
   types.UpdateFileContentRequest:
     properties:
       content:
         example: hostname router1
         type: string
+    type: object
+  types.UpdateRegistryRequest:
+    properties:
+      everyone:
+        example: false
+        type: boolean
+      images:
+        example:
+        - probe
+        items:
+          type: string
+        type: array
+      namespaces:
+        example:
+        - lab
+        items:
+          type: string
+        type: array
+      password:
+        description: Reaches the labs that use the registry at once.
+        example: a-new-token
+        type: string
+      username:
+        example: puller
+        type: string
+      users:
+        example:
+        - alice
+        items:
+          type: string
+        type: array
     type: object
   types.UserDoc:
     properties:
@@ -6173,6 +6390,40 @@ paths:
       summary: Get network topology
       tags:
       - network
+  /network/images/{namespace}:
+    get:
+      description: The images of the private registries the namespace may use, each
+        with the drivers tried with it, as the registries answered within the last
+        minute. A node with an image of any other private registry is refused (403
+        REGISTRY_REFUSED).
+      parameters:
+      - description: Namespace name
+        in: path
+        name: namespace
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/types.NamespaceImagesResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+      summary: List the private images a namespace may use
+      tags:
+      - network
   /network/layout/{namespace}:
     get:
       description: The namespace's node positions and annotations, one document kept
@@ -6927,6 +7178,186 @@ paths:
       summary: Readiness check
       tags:
       - system
+  /registries:
+    get:
+      description: Every private registry with who may use it and the labs that do.
+        None is asked for this. An admin's, over a session or the password. The password
+        is never answered.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/types.RegistriesResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+      summary: List the private registries
+      tags:
+      - registries
+    post:
+      consumes:
+      - application/json
+      description: Its credential is tried first and one the registry refuses is not
+        saved (400 REGISTRY_CREDENTIALS). A registry the backend cannot reach is saved
+        and check says so, since the workers may reach it. A name or an address already
+        there answers 409. The address may be a part of a registry, and an image belongs
+        to the longest address that fits it.
+      parameters:
+      - description: The registry
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/types.CreateRegistryRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/types.RegistryResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+      summary: Add a private registry
+      tags:
+      - registries
+  /registries/{name}:
+    delete:
+      description: The labs that use it keep its credential until they are cleared,
+        and are answered. No new node may use it.
+      parameters:
+      - description: Registry name
+        in: path
+        name: name
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/types.DeleteRegistryResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+      summary: Delete a private registry
+      tags:
+      - registries
+    put:
+      consumes:
+      - application/json
+      description: Its credential, its images or who may use it. A new credential
+        is tried first (400 REGISTRY_CREDENTIALS) and reaches the labs that use the
+        registry at once. Another username needs its password. Access taken away stops
+        new nodes, and what runs goes on.
+      parameters:
+      - description: Registry name
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: What to change
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/types.UpdateRegistryRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/types.RegistryResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+      summary: Change a private registry
+      tags:
+      - registries
+  /registries/{name}/images:
+    get:
+      description: Whether the registry takes the credential kept, and its images
+        with the drivers tried with each. The names the drivers know are looked for
+        under its address, and the ones named by hand are added. Read from the backend,
+        which may not reach what the workers do. An answer is kept a minute, a refusal
+        fifteen, unless fresh is asked.
+      parameters:
+      - description: Registry name
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: Ask the registry again
+        in: query
+        name: fresh
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/types.RegistryCheck'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+      summary: Read a private registry's images
+      tags:
+      - registries
   /settings:
     get:
       description: 'The environment''s settings the portal may change, each with its

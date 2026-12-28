@@ -18,6 +18,8 @@ type modifyPlan struct {
 	change   helpers.ModifyChange
 	links    []helpers.LinkChange
 	warnings []types.Warning
+	// The registries its new images are pulled from.
+	registries []helpers.Registry
 }
 
 // checkModifyAdd checks what a modify adds as far as it can be without the lab
@@ -79,6 +81,17 @@ func planModify(c *gin.Context, namespace string, meshnet MeshnetStatus, request
 		return plan, false
 	}
 	if quotaExceeded(c, namespace, helpers.PodsAfterModify(existing, deleted, scale, request.Add.Nodes)) {
+		return plan, false
+	}
+	var images []*types.NodeSpec
+	for i := range request.Add.Nodes {
+		images = append(images, &request.Add.Nodes[i])
+	}
+	before := make([]types.NodeSpec, 0, len(updates))
+	for _, u := range updates {
+		images, before = append(images, &u.After), append(before, u.Before)
+	}
+	if plan.registries, ok = pullsResolved(c, namespace, images, before); !ok {
 		return plan, false
 	}
 	// A new node's ports and the ones a new replica inherits are opened by

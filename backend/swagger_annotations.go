@@ -1079,6 +1079,94 @@ func swaggerListSettings() {}
 //	@Router       /settings [put]
 func swaggerSaveSettings() {}
 
+// swaggerListRegistries godoc
+//
+//	@Summary      List the private registries
+//	@Description  Every private registry with who may use it and the labs that do. None is asked for this. An admin's, over a session or the password. The password is never answered.
+//	@Tags         registries
+//	@Produce      json
+//	@Success      200  {object}  types.RegistriesResponse
+//	@Failure      403  {object}  types.ErrorResponse
+//	@Failure      500  {object}  types.ErrorResponse
+//	@Router       /registries [get]
+func swaggerListRegistries() {}
+
+// swaggerCreateRegistry godoc
+//
+//	@Summary      Add a private registry
+//	@Description  Its credential is tried first and one the registry refuses is not saved (400 REGISTRY_CREDENTIALS). A registry the backend cannot reach is saved and check says so, since the workers may reach it. A name or an address already there answers 409. The address may be a part of a registry, and an image belongs to the longest address that fits it.
+//	@Tags         registries
+//	@Accept       json
+//	@Produce      json
+//	@Param        body  body      types.CreateRegistryRequest  true  "The registry"
+//	@Success      201   {object}  types.RegistryResponse
+//	@Failure      400   {object}  types.ErrorResponse
+//	@Failure      403   {object}  types.ErrorResponse
+//	@Failure      409   {object}  types.ErrorResponse
+//	@Failure      500   {object}  types.ErrorResponse
+//	@Router       /registries [post]
+func swaggerCreateRegistry() {}
+
+// swaggerUpdateRegistry godoc
+//
+//	@Summary      Change a private registry
+//	@Description  Its credential, its images or who may use it. A new credential is tried first (400 REGISTRY_CREDENTIALS) and reaches the labs that use the registry at once. Another username needs its password. Access taken away stops new nodes, and what runs goes on.
+//	@Tags         registries
+//	@Accept       json
+//	@Produce      json
+//	@Param        name  path      string                       true  "Registry name"
+//	@Param        body  body      types.UpdateRegistryRequest  true  "What to change"
+//	@Success      200   {object}  types.RegistryResponse
+//	@Failure      400   {object}  types.ErrorResponse
+//	@Failure      403   {object}  types.ErrorResponse
+//	@Failure      404   {object}  types.ErrorResponse
+//	@Failure      500   {object}  types.ErrorResponse
+//	@Router       /registries/{name} [put]
+func swaggerUpdateRegistry() {}
+
+// swaggerDeleteRegistry godoc
+//
+//	@Summary      Delete a private registry
+//	@Description  The labs that use it keep its credential until they are cleared, and are answered. No new node may use it.
+//	@Tags         registries
+//	@Produce      json
+//	@Param        name  path      string  true  "Registry name"
+//	@Success      200   {object}  types.DeleteRegistryResponse
+//	@Failure      403   {object}  types.ErrorResponse
+//	@Failure      404   {object}  types.ErrorResponse
+//	@Failure      500   {object}  types.ErrorResponse
+//	@Router       /registries/{name} [delete]
+func swaggerDeleteRegistry() {}
+
+// swaggerRegistryImages godoc
+//
+//	@Summary      Read a private registry's images
+//	@Description  Whether the registry takes the credential kept, and its images with the drivers tried with each. The names the drivers know are looked for under its address, and the ones named by hand are added. Read from the backend, which may not reach what the workers do. An answer is kept a minute, a refusal fifteen, unless fresh is asked.
+//	@Tags         registries
+//	@Produce      json
+//	@Param        name   path      string   true   "Registry name"
+//	@Param        fresh  query     boolean  false  "Ask the registry again"
+//	@Success      200    {object}  types.RegistryCheck
+//	@Failure      403    {object}  types.ErrorResponse
+//	@Failure      404    {object}  types.ErrorResponse
+//	@Failure      500    {object}  types.ErrorResponse
+//	@Router       /registries/{name}/images [get]
+func swaggerRegistryImages() {}
+
+// swaggerNamespaceImages godoc
+//
+//	@Summary      List the private images a namespace may use
+//	@Description  The images of the private registries the namespace may use, each with the drivers tried with it, as the registries answered within the last minute. A node with an image of any other private registry is refused (403 REGISTRY_REFUSED).
+//	@Tags         network
+//	@Produce      json
+//	@Param        namespace  path      string  true  "Namespace name"
+//	@Success      200        {object}  types.NamespaceImagesResponse
+//	@Failure      403        {object}  types.ErrorResponse
+//	@Failure      404        {object}  types.ErrorResponse
+//	@Failure      500        {object}  types.ErrorResponse
+//	@Router       /network/images/{namespace} [get]
+func swaggerNamespaceImages() {}
+
 // swaggerListUsers godoc
 //
 //	@Summary      List accounts

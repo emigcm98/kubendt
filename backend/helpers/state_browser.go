@@ -87,7 +87,7 @@ var (
 var roleRank = map[string]int{
 	"namespace": 0, "node": 1, "pod": 2, "topology": 3, "exposed-port": 4, "env": 5,
 	"file": 6, "folder": 7, "mount": 8, "history": 9, "layout": 10, "layout-attic": 11,
-	"lock": 12, "claim": 12, "edit": 12, "iface-counts": 13, "limits": 14, "user": 15, "token": 16, "session-key": 17,
+	"lock": 12, "claim": 12, "edit": 12, "iface-counts": 13, "limits": 14, "user": 15, "token": 16, "session-key": 17, registryKind: 18, pullSecretKind: 8,
 }
 
 func rankOf(role string) int {
@@ -538,6 +538,10 @@ func secretRow(s *corev1.Secret) (StateObject, bool) {
 		row.Role, row.Detail = "user", s.Labels["kubendt/user"]+", password hash"
 	case "token":
 		row.Role, row.Detail = "token", string(s.Data["name"])
+	case registryKind:
+		row.Role, row.Detail = registryKind, string(s.Data["address"])+", with its credential"
+	case pullSecretKind:
+		row.Role, row.Detail = pullSecretKind, "the credential of the registry "+s.Labels[registryLabel]
 	case "session-key":
 		row.Role, row.Detail = "session-key", "what the sessions are signed with"
 	case "":

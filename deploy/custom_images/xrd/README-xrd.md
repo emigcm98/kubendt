@@ -2,7 +2,7 @@
 
 Cisco's XRd control plane, IOS XR in a container, as a KubeNDT router node: a vendor router with IOS XR's own configuration next to the open ones. XRd forwards for itself and reads nothing from the pod, so the image this folder builds adds what a pod needs and nothing else: an entrypoint that hands the pod's interfaces to the router and gives it a login, a gNMI client the platform configures it through, a way into its CLI and a readiness check.
 
-> Last reviewed: 27 Dec 2026
+> Last reviewed: 28 Dec 2026
 
 ## What the image is
 
@@ -60,6 +60,8 @@ or push it to a registry of your own that only your cluster reaches, never a pub
 podman tag localhost/xrd-router:24.4.2-4 registry.lab.example/net/xrd-router:24.4.2-4
 podman push registry.lab.example/net/xrd-router:24.4.2-4
 ```
+
+An admin adds that registry to KubeNDT with its credential and says who may use it ([Private registries](../../../doc/USERS.md#private-registries)), and the workers need nothing.
 
 The driver knows the image by its name and its tag wherever it is kept, so both references deploy with no warning. Another tag works and deploys with an `image_untested` warning.
 

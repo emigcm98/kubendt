@@ -36,6 +36,8 @@ const ROLE_LABELS = {
   user: 'User',
   token: 'API token',
   'session-key': 'Session key',
+  registry: 'Registry',
+  'pull-secret': 'Registry access',
   other: 'Other',
 };
 

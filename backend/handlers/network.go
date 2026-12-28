@@ -192,6 +192,13 @@ func ModifyNetwork(c *gin.Context) {
 	if !ok {
 		return
 	}
+	// What the lab no longer pulls with goes last, whatever ends the modify: an
+	// updated node may go back to its old image.
+	defer helpers.DropUnusedPullSecrets(namespace)
+	if err := helpers.GivePullSecrets(namespace, plan.registries); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
 	updates, scalePlans := plan.change.Update, plan.change.Scale
 	warnings = append(warnings, plan.warnings...)
 	var movedShaping []string
@@ -931,6 +938,14 @@ func DeployNetwork(c *gin.Context) {
 	if exposeRefused(c, namespace, helpers.DeclaredPorts(request.Nodes)) {
 		return
 	}
+	images := make([]*types.NodeSpec, 0, len(request.Nodes))
+	for i := range request.Nodes {
+		images = append(images, &request.Nodes[i])
+	}
+	registries, ok := pullsResolved(c, namespace, images, nil)
+	if !ok {
+		return
+	}
 	placement, err := helpers.ResolvePlacement(request.Placement)
 	if err != nil {
 		applog.Errorf("%v", err)
@@ -960,6 +975,11 @@ func DeployNetwork(c *gin.Context) {
 		applog.Errorf("Deploy of '%s' failed, rolling back created resources: %v", namespace, err)
 		helpers.RollbackNamespaceTopology(namespace)
 		c.JSON(http.StatusInternalServerError, rolledBack(err, nil))
+	}
+
+	if err := helpers.GivePullSecrets(namespace, registries); err != nil {
+		undo(err)
+		return
 	}
 
 	// 6. Create topology for each real pod, with or without links
@@ -1294,6 +1314,24 @@ func exposeRefused(c *gin.Context, namespace string, ports int) bool {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 	}
 	return true
+}
+
+// pullsResolved finds which private registry each node's image is of, before
+// being the updated ones as they are. It answers the request when the namespace may not use
+// one of them.
+func pullsResolved(c *gin.Context, namespace string, nodes []*types.NodeSpec, before []types.NodeSpec) ([]helpers.Registry, bool) {
+	registries, err := helpers.ResolvePulls(namespace, nodes, before)
+	if errors.Is(err, helpers.ErrRegistryRefused) {
+		applog.Warnf("%s: %v", namespace, err)
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error(), "code": "REGISTRY_REFUSED"})
+		return nil, false
+	}
+	if err != nil {
+		applog.Errorf("Could not tell the registries of the images of '%s': %v", namespace, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return nil, false
+	}
+	return registries, true
 }
 
 func quotaExceeded(c *gin.Context, namespace string, planned int) bool {

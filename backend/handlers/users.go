@@ -128,12 +128,16 @@ func DeleteUser(c *gin.Context) {
 		userError(c, err)
 		return
 	}
-	if owned, guested, err := helpers.RemoveAccountFromNamespaces(name, newOwner); err != nil {
+	owned, guested, err := helpers.RemoveAccountFromNamespaces(name, newOwner)
+	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"message": "user deleted, but its namespaces could not all be updated", "error": err.Error()})
 		return
-	} else {
-		c.JSON(http.StatusOK, gin.H{"message": "user deleted", "namespaces_owned": owned, "namespaces_guest_of": guested, "reassigned_to": newOwner})
 	}
+	if err := helpers.RemoveAccountFromRegistries(name); err != nil {
+		c.JSON(http.StatusOK, gin.H{"message": "user deleted, but the registries could not all be updated", "error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "user deleted", "namespaces_owned": owned, "namespaces_guest_of": guested, "reassigned_to": newOwner})
 }
 
 // POST /users/:name/password  -> a reset: the given password or a generated

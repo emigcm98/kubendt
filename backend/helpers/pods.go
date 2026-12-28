@@ -500,6 +500,10 @@ func networkStatefulSet(namespace, configMapName string, node types.NodeSpec, va
 		Affinity: placementAffinity(NamespacePlacement(namespace)),
 	}
 
+	if node.PullSecret != "" {
+		podSpec.ImagePullSecrets = []v1.LocalObjectReference{{Name: node.PullSecret}}
+	}
+
 	if node.Privileged || runsPrivileged(node, len(effectiveDevices)) {
 		podSpec.Containers[0].SecurityContext.Privileged = ptr.To(true)
 	}

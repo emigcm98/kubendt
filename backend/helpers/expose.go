@@ -50,8 +50,8 @@ const (
 func init() {
 	settings.Register(settings.Setting{
 		Key: ExposeEnv, Group: settings.GroupLabs, Label: "Exposed ports",
-		Options: []string{"", ExposeModeAdmin, ExposeModeEditor, ExposeModeOff},
-		Hint:    "Who may open a node's port on the workers: admins, a namespace's editors too, or nobody. An open port has no login.",
+		Default: exposeModeDefault, Options: []string{ExposeModeAdmin, ExposeModeEditor, ExposeModeOff},
+		Hint: "Who may open a node's port on the workers: admins, a namespace's editors too, or nobody. An open port has no login.",
 		Check: func(v string) error {
 			if _, ok := exposeModeWord(v); !ok {
 				return fmt.Errorf("one of %s, %s or %s, or empty", ExposeModeAdmin, ExposeModeEditor, ExposeModeOff)
