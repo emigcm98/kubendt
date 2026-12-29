@@ -68,7 +68,11 @@ A lab keeps the `placement` it was deployed with, so another one is a `placement
 
 `GET /namespaces/operation/{namespace}` answers who is editing in `edit_lock`. An operation reads the edit once it holds the namespace's lock and an edit reads the lock once it is open, so of two that start together one gives way.
 
-The UI's editor is such an edit, on a namespace with no topology. What is drawn is a topology JSON kept in that browser, and the backend knows nothing of it but the difference the editor asks for after each change, which is where its errors, its warnings and the Deploy button come from. Deploy ends the edit and sends a plain deploy, with the positions the nodes were drawn at.
+The UI shows a namespace in two modes. **Operate** works on the lab as it runs, and a topology or a modify that comes as JSON goes straight in. **Edit** is the editor, which is such an edit. What is drawn is a topology JSON kept in that browser, and the backend knows nothing of it but the difference the editor asks for after each change, which is where its errors, its warnings and the Deploy or Apply button come from.
+
+- On a namespace with no topology, Deploy ends the edit and sends a plain deploy, with the positions the nodes were drawn at.
+- On a lab that runs, the editor starts from `get-network` with its layout. Apply shows what the difference does to each pod and sends its `modify` under the edit's id. When that fails, the editor stays open, reads the lab again and asks for the difference that is left.
+- A draft keeps which lab it was drawn on. If the lab is another when it is opened again, the editor asks whether to start from the lab or go on with the draft.
 
 An image written in the editor is looked up with `GET /network/image/{namespace}`. The backend asks its registry, with the credential of a private one the namespace may use, or with none on the well-known public ones. It asks no other host, and answers `unknown` when it cannot reach one.
 

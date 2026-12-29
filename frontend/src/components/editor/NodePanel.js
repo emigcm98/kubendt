@@ -88,6 +88,7 @@ const NodePanel = ({
   namespace,
   draft,
   node,
+  running,
   catalogue,
   onUpdate,
   onDuplicate,
@@ -135,6 +136,7 @@ const NodePanel = ({
       <TextField
         label="Name"
         value={node.name}
+        hint={running && 'With another name it is a new node, with no configuration.'}
         problemOf={(name) => nameProblem(draft, name, node.name)}
         onCommit={(name) => onUpdate({ name })}
       />

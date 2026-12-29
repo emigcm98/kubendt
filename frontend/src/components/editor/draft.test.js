@@ -20,12 +20,16 @@ import {
   orderAnnotation,
   placeMissing,
   remove,
+  sameDraft,
+  startOf,
   toTopology,
   unplacedOf,
   updateAnnotation,
   updateExternal,
   updateLink,
   updateNode,
+  wantedOf,
+  withPlaces,
 } from './draft';
 
 const drivers = [
@@ -192,10 +196,99 @@ test('a topology comes back as it went, with what the editor does not show', () 
       annotations: [{ id: 'a', type: 'note' }],
     },
   };
-  const back = toTopology(fromTopology(topology, drivers));
-  expect(back.links[1].peerLabel).toBe('uplink (ens18)');
-  delete back.links[1].peerLabel;
-  expect(back).toEqual(topology);
+  expect(toTopology(fromTopology(topology, drivers))).toEqual(topology);
+});
+
+test('an external network with no label gets one only when it is named', () => {
+  let d = fromTopology(
+    {
+      nodes: [{ name: 'r1', image: 'x' }],
+      links: [{ node: 'r1', localIntf: 'eth1', peerNode: 'external', peerIntf: 'ens18' }],
+    },
+    drivers
+  );
+  expect(d.externals[0].name).toBe('uplink (ens18)');
+  // Its name goes with its interface until then.
+  d = updateExternal(d, 'uplink (ens18)', { intf: 'ens19' });
+  expect(d.externals[0].name).toBe('uplink (ens19)');
+  expect(toTopology(d).links[0]).toMatchObject({ peerNode: 'external', peerIntf: 'ens19' });
+  expect(toTopology(d).links[0].peerLabel).toBeUndefined();
+  d = updateExternal(d, 'uplink (ens19)', { name: 'campus' });
+  expect(toTopology(d).links[0].peerLabel).toBe('campus');
+});
+
+const running = () => ({
+  nodes: [
+    { name: 'r1', image: 'x:1', driver: 'FRRRouterDriver', type: 'router' },
+    { name: 'r2', image: 'x:1', driver: 'FRRRouterDriver', type: 'router' },
+    { name: 'h', image: 'alpine', driver: 'HostDriver', type: 'host' },
+  ],
+  links: [{ node: 'r1', localIntf: 'eth1', peerNode: 'r2', peerIntf: 'eth1', uid: 7, localIp: '' }],
+  layout: {
+    positions: { 'r1-0': { x: 0.4, y: 0 }, 'r2-0': { x: 200.6, y: 0 } },
+    annotations: [{ id: 'a', type: 'note', text: 'core' }],
+  },
+});
+
+test('the editor starts from the lab that runs, with what has no place where it was seen', () => {
+  const start = startOf(running(), drivers, { 'r1-0': { x: 9, y: 9 }, 'h-0': { x: 50, y: 60 } });
+  expect(start.runs).toBe(true);
+  expect(start.draft.positions).toEqual({
+    'r1-0': { x: 0.4, y: 0 },
+    'r2-0': { x: 200.6, y: 0 },
+    'h-0': { x: 50, y: 60 },
+  });
+  for (const nothing of [{ nodes: null, links: null }, { nodes: [] }, null]) {
+    expect(startOf(nothing, drivers)).toMatchObject({ runs: false, base: '' });
+  }
+});
+
+test('a lab is another when it changes, not when it is moved or a link has another uid', () => {
+  const { base } = startOf(running(), drivers);
+  const same = running();
+  same.links[0].uid = 12;
+  same.layout.positions['r1-0'].x = 40;
+  expect(startOf(same, drivers).base).toBe(base);
+  const other = running();
+  other.nodes[0].image = 'x:2';
+  expect(startOf(other, drivers).base).not.toBe(base);
+  const noted = running();
+  noted.layout.annotations = [];
+  expect(startOf(noted, drivers).base).not.toBe(base);
+});
+
+test('the lab is compared with what is drawn, places only for what moved or had none', () => {
+  const start = startOf(running(), drivers, { 'h-0': { x: 50, y: 60 } });
+  expect(wantedOf(start.draft, start).layout).toBeUndefined();
+  expect(sameDraft(start.draft, JSON.parse(JSON.stringify(start.draft)))).toBe(true);
+  const moved = moveTo(start.draft, { 'r2-0': { x: 300, y: 10 } });
+  expect(sameDraft(moved, start.draft)).toBe(false);
+  expect(wantedOf(moved, start).layout).toEqual({
+    positions: { 'r2-0': { x: 300, y: 10 }, 'h-0': { x: 50, y: 60 } },
+    annotations: [{ id: 'a', type: 'note', text: 'core' }],
+  });
+  expect(wantedOf(moved, start).links[0].uid).toBe(7);
+  // On an empty namespace it is no part of the question.
+  expect(wantedOf(moved, startOf(null, drivers)).layout).toBeUndefined();
+});
+
+test('a modify gets a place for the replicas nobody put on the map', () => {
+  const start = startOf(running(), drivers, { 'h-0': { x: 50, y: 60 } });
+  const modify = { scale: [{ name: 'h', replicas: 3 }], positions: { 'r1-0': { x: 1, y: 1 } } };
+  expect(withPlaces(modify, start.draft, drivers)).toBe(modify);
+  const grown = updateNode(start.draft, 'h', { replicas: 3 }, { drivers });
+  const { positions } = withPlaces(modify, grown, drivers);
+  expect(Object.keys(positions).sort()).toEqual(['h-1', 'h-2', 'r1-0']);
+  expect(positions['h-1']).toEqual({ x: expect.any(Number), y: expect.any(Number) });
+});
+
+test('a pod that has no link in the lab that runs lacks nothing', () => {
+  const start = startOf(running(), drivers);
+  const names = (d) => gapsOf(d, start.draft).alone.map((p) => p.name);
+  expect(names(start.draft)).toEqual([]);
+  expect(gapsOf(start.draft).alone.map((p) => p.name)).toEqual(['h-0']);
+  const cut = remove(start.draft, { links: [start.draft.links[0].key] });
+  expect(names(add(cut, 'FRRRouterDriver'))).toEqual(['r1-0', 'r2-0', 'r3-0']);
 });
 
 test('what is no topology is refused with a reason', () => {

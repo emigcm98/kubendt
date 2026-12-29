@@ -8,9 +8,9 @@
   --graph-loading-text: #9aa8b8;
 }
 
-/* ── The top bar: three quiet groups floating on the canvas ─────────────────
-   The topology actions on the left, the search and the external switch in
-   the middle, the layout and the export on the right. One language for
+/* ── The top bar: quiet groups floating on the canvas ───────────────────────
+   The mode and the topology actions on the left, the search and the external
+   switch in the middle, the layout and the export on the right. One language for
    every button and colour only where it means something: the main action of
    the state filled with the primary, red on Clear's hover, the rest neutral,
    the disabled ones quiet and in their place. */
@@ -22,7 +22,7 @@
   right: 14px;
   z-index: 10;
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: 1fr minmax(0, auto) 1fr;
   align-items: start;
   gap: 14px;
   /* Only the groups take the pointer, so the canvas between them stays live. */
@@ -41,15 +41,22 @@
   pointer-events: auto;
 }
 
-.topbar-group:nth-child(1) {
+.topbar-start {
+  display: inline-flex;
+  gap: 10px;
+}
+
+.topbar > :nth-child(1) {
   justify-self: start;
 }
 
-.topbar-group:nth-child(2) {
+.topbar > :nth-child(2) {
   justify-self: center;
+  box-sizing: border-box;
+  max-width: 100%;
 }
 
-.topbar-group:nth-child(3) {
+.topbar > :nth-child(3) {
   justify-self: end;
 }
 
@@ -128,7 +135,8 @@
   flex-shrink: 0;
 }
 
-/* The search, a white field inside its group. */
+/* The search, a white field inside its group. It gives up width before the bar
+   runs out of it. */
 .topbar-search {
   display: inline-flex;
   align-items: center;
@@ -136,6 +144,7 @@
   box-sizing: border-box;
   height: 30px;
   width: 230px;
+  min-width: 120px;
   padding: 0 10px;
   border: 1px solid var(--border-light);
   border-radius: var(--radius-sm);
@@ -330,14 +339,14 @@
 }
 
 /* Narrow windows: the groups wrap, the view group goes last. The three need
-   about 1195px side by side. */
+   about 1200px side by side, with the search at its narrowest. */
 @media (max-width: 1200px) {
   .topbar {
     display: flex;
     flex-wrap: wrap;
   }
 
-  .topbar-group:nth-child(2) {
+  .topbar > :nth-child(2) {
     order: 3;
   }
 }

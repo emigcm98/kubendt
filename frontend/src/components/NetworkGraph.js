@@ -39,6 +39,7 @@ import { topologyFile } from './topologyExport';
 import InnerGraph from './InnerGraph';
 import { useLayout, isAnnotationId, nodeToAnnotation } from './useLayout';
 import LoadingOverlay from './LoadingOverlay';
+import ModeSwitch from './ModeSwitch';
 import './NetworkGraph.css';
 import { NODE_SIZE } from './CustomNode';
 import ResultDialog from './ResultDialog';
@@ -613,9 +614,10 @@ const NetworkGraph = ({
   onTopologyStats,
   level,
   beingEdited = false,
-  onEdit, // opens the editor, for an empty namespace
+  onEdit, // opens the editor, told how the graph shows the lab
   drawn = null, // a topology from it, deployed as soon as the graph is there
   onDrawnDeployed,
+  applied = null, // what the backend answered to the change it applied
 }) => {
   // What the account may do in this namespace: below editor, or while someone
   // else edits it, the lab is read and worked on, never changed from here.
@@ -1178,7 +1180,8 @@ const NetworkGraph = ({
   // How much of a draft this browser keeps for the namespace, asked again when
   // the graph comes or goes.
   const draftNodes = useMemo(
-    () => (hasGraph ? 0 : storedDraft(namespace)?.nodes.length || 0),
+    () => storedDraft(namespace)?.nodes.length || 0,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [namespace, hasGraph]
   );
   const [resultOpen, setResultOpen] = useState(false);
@@ -1550,6 +1553,17 @@ const NetworkGraph = ({
 
   const isBusy =
     importing || loadingConfig || modifyingTopology || clearingTopology || !!operationInProgress;
+
+  // Whether what is declared can be changed now, and whether there is a lab to
+  // change from here.
+  const editHeld =
+    !canEdit ||
+    initialLoading ||
+    isBusy ||
+    openShells.length > 0 ||
+    traceOpen ||
+    topologyInputKind !== null;
+  const topologyHeld = editHeld || !hasGraph;
 
   // Keep ref synced so fetchTopology can read the current busy state synchronously
   useEffect(() => {
@@ -2677,6 +2691,28 @@ const NetworkGraph = ({
     applyImportTopology(structuredClone(drawn), false, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drawn, initialLoading]);
+
+  // What the editor changed is told once, over the lab as it left it.
+  const appliedRef = useRef(null);
+  useEffect(() => {
+    if (!applied || initialLoading || appliedRef.current === applied) return;
+    appliedRef.current = applied;
+    showOperationSuccessModal(
+      'Topology modified',
+      applied.message || 'The changes are in the lab.',
+      applied.took_time,
+      applied.warnings
+    );
+  }, [applied, initialLoading]);
+
+  // The editor opens on the lab as it is on the graph, what was moved or drawn
+  // and not saved with it.
+  const openEditor = () =>
+    onEdit({
+      positions: Object.fromEntries(nodes.map((n) => [n.id, n.position])),
+      moved: positionsDirty,
+      annotations: annotationsDirty ? annotationNodes.map(nodeToAnnotation) : null,
+    });
 
   const validateNetworkConfigure = (json) => {
     if (!json || typeof json !== 'object' || Array.isArray(json)) {
@@ -4046,7 +4082,7 @@ const NetworkGraph = ({
               {canEdit && onEdit ? (
                 <>
                   <p>Draw one here, or import a topology JSON with the action above.</p>
-                  <button type="button" className="dlg-btn dlg-btn-primary" onClick={onEdit}>
+                  <button type="button" className="dlg-btn dlg-btn-primary" onClick={openEditor}>
                     <EditIcon className="app-icon" aria-hidden="true" />
                     {draftNodes
                       ? `Go on with your draft (${draftNodes} ${draftNodes === 1 ? 'node' : 'nodes'})`
@@ -4100,117 +4136,79 @@ const NetworkGraph = ({
           })()}
 
         <div className="topbar">
-          <div className="topbar-group" role="group" aria-label="Topology">
-            <button
-              type="button"
-              className={`topbar-btn${!hasGraph && !initialLoading ? ' topbar-btn-primary' : ''}`}
-              disabled={
-                !canEdit ||
-                initialLoading ||
-                nodes.length > 0 ||
-                openShells.length > 0 ||
-                traceOpen ||
-                clearingTopology ||
-                loadingConfig ||
-                modifyingTopology ||
-                importing ||
-                topologyInputKind !== null
-              }
-              onClick={() => {
-                if (initialLoading) return;
-                if (openShells.length > 0 || traceOpen) return;
-                if (!namespace) {
-                  setAlertModal({
-                    isOpen: true,
-                    type: 'warning',
-                    title: 'Namespace required',
-                    message: 'Select a namespace first.',
-                    onConfirm: () => setAlertModal((prev) => ({ ...prev, isOpen: false })),
-                    onCancel: () => setAlertModal((prev) => ({ ...prev, isOpen: false })),
-                  });
-                  return;
+          <div className="topbar-start">
+            {onEdit && (
+              <ModeSwitch
+                mode="operate"
+                held={editHeld}
+                waiting={draftNodes > 0}
+                title={
+                  openShells.length > 0 || traceOpen
+                    ? 'Close the shells and the trace to edit the lab'
+                    : draftNodes
+                      ? 'Go on with what is left in this browser'
+                      : 'Draw the lab: nodes, links and notes, applied together at the end'
                 }
-                if (nodes.length > 0) {
-                  setAlertModal({
-                    isOpen: true,
-                    type: 'warning',
-                    title: 'Namespace not empty',
-                    message: 'This namespace already has a topology loaded.',
-                    onConfirm: () => setAlertModal((prev) => ({ ...prev, isOpen: false })),
-                    onCancel: () => setAlertModal((prev) => ({ ...prev, isOpen: false })),
-                  });
-                  return;
+                onSwitch={openEditor}
+              />
+            )}
+            <div className="topbar-group" role="group" aria-label="Topology">
+              {hasGraph || initialLoading ? (
+                <button
+                  type="button"
+                  className="topbar-btn"
+                  disabled={topologyHeld}
+                  onClick={handleModifyTopologyClick}
+                  title="Apply a modify JSON: add, update, delete, scale, annotations and positions"
+                >
+                  <FileIcon className="app-icon" aria-hidden="true" />
+                  Modify
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="topbar-btn topbar-btn-primary"
+                  disabled={editHeld}
+                  onClick={() => setTopologyInputKind('import')}
+                  title="Import a topology JSON and deploy it in this namespace"
+                >
+                  <UploadIcon className="app-icon" aria-hidden="true" />
+                  Import topology
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="topbar-btn topbar-btn-danger"
+                disabled={topologyHeld}
+                onClick={handleClearTopologyClick}
+                title="Delete every pod and link of this namespace, the namespace stays"
+              >
+                <TrashIcon className="app-icon" aria-hidden="true" />
+                Clear
+              </button>
+
+              <span className="topbar-sep" aria-hidden="true" />
+
+              <button
+                type="button"
+                className="topbar-btn"
+                disabled={
+                  !canEdit ||
+                  !hasGraph ||
+                  clearingTopology ||
+                  loadingConfig ||
+                  modifyingTopology ||
+                  importing ||
+                  topologyInputKind !== null
                 }
-                setTopologyInputKind('import');
-              }}
-              title="Import a topology JSON and deploy it in this namespace"
-            >
-              <UploadIcon className="app-icon" aria-hidden="true" />
-              {hasGraph ? 'Import' : 'Import topology'}
-            </button>
-
-            <button
-              type="button"
-              className="topbar-btn"
-              disabled={
-                !canEdit ||
-                !hasGraph ||
-                openShells.length > 0 ||
-                traceOpen ||
-                clearingTopology ||
-                loadingConfig ||
-                modifyingTopology ||
-                importing ||
-                topologyInputKind !== null
-              }
-              onClick={handleModifyTopologyClick}
-              title="Apply a modify JSON: add, delete, scale, annotations and positions"
-            >
-              <EditIcon className="app-icon" aria-hidden="true" />
-              Modify
-            </button>
-
-            <button
-              type="button"
-              className="topbar-btn topbar-btn-danger"
-              disabled={
-                !canEdit ||
-                !hasGraph ||
-                openShells.length > 0 ||
-                traceOpen ||
-                clearingTopology ||
-                loadingConfig ||
-                modifyingTopology ||
-                importing ||
-                topologyInputKind !== null
-              }
-              onClick={handleClearTopologyClick}
-              title="Delete every pod and link of this namespace, the namespace stays"
-            >
-              <TrashIcon className="app-icon" aria-hidden="true" />
-              Clear
-            </button>
-
-            <span className="topbar-sep" aria-hidden="true" />
-
-            <button
-              type="button"
-              className="topbar-btn"
-              disabled={
-                !canEdit ||
-                !hasGraph ||
-                clearingTopology ||
-                loadingConfig ||
-                modifyingTopology ||
-                importing ||
-                topologyInputKind !== null
-              }
-              onClick={handleLoadNetworkConfClick}
-              title="Apply a network configuration JSON (targets and actions)"
-            >
-              <SlidersIcon className="app-icon" aria-hidden="true" />
-              Load network conf
-            </button>
+                onClick={handleLoadNetworkConfClick}
+                title="Apply a network configuration JSON (targets and actions)"
+              >
+                <SlidersIcon className="app-icon" aria-hidden="true" />
+                Load network conf
+              </button>
+            </div>
           </div>
 
           <div className="topbar-group" role="group" aria-label="View">
@@ -4748,7 +4746,7 @@ const NetworkGraph = ({
         isOpen={topologyInputKind === 'modify'}
         onClose={() => setTopologyInputKind(null)}
         title="Modify topology"
-        icon={EditIcon}
+        icon={FileIcon}
         description="Paste a JSON with what to add, delete, update or scale in the current topology."
         confirmLabel="Apply changes"
         placeholder={

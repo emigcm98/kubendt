@@ -1,22 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { emptyDraft, isEmpty } from './draft';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { emptyDraft, isEmpty, sameDraft } from './draft';
 
 const STEPS = 100;
 const keyOf = (namespace) => `kubendt.draft.${namespace}`;
 
-// The draft this browser keeps of a namespace, null for none. Storage may be
-// off or hold something else, and the editor then starts empty.
-export const storedDraft = (namespace) => {
+// What this browser keeps of a namespace, the draft and the base of the lab it
+// was drawn on, null for none. Storage may be off or hold something else.
+const stored = (namespace) => {
   try {
-    const draft = JSON.parse(localStorage.getItem(keyOf(namespace)));
+    const { base = '', ...draft } = JSON.parse(localStorage.getItem(keyOf(namespace)));
     const whole =
-      ['nodes', 'links', 'externals', 'annotations'].every((f) => Array.isArray(draft?.[f])) &&
+      ['nodes', 'links', 'externals', 'annotations'].every((f) => Array.isArray(draft[f])) &&
       typeof draft.positions === 'object';
-    return whole && !isEmpty(draft) ? draft : null;
+    return whole && !isEmpty(draft) ? { draft, base } : null;
   } catch {
     return null;
   }
 };
+
+export const storedDraft = (namespace) => stored(namespace)?.draft || null;
 
 export const dropDraft = (namespace) => {
   try {
@@ -26,31 +28,39 @@ export const dropDraft = (namespace) => {
   }
 };
 
-const store = (namespace, draft) => {
-  if (isEmpty(draft)) {
+// Only a draft that says something is kept.
+const store = (namespace, { start, base, now }) => {
+  if (isEmpty(now) || (start && sameDraft(now, start.draft))) {
     dropDraft(namespace);
     return;
   }
   try {
-    localStorage.setItem(keyOf(namespace), JSON.stringify(draft));
+    localStorage.setItem(keyOf(namespace), JSON.stringify({ ...now, base }));
   } catch {
     /* it lives as long as the editor does */
   }
 };
 
 // The draft with its undo. A change is a draft or what makes one of the
-// current; one that changes nothing is no step.
+// current; one that changes nothing is no step. start is what the namespace has
+// as startOf reads it, null until open is told, and base the lab the draft was
+// drawn on.
 export const useDraft = (namespace) => {
-  const [history, setHistory] = useState(() => ({
-    past: [],
-    now: storedDraft(namespace) || emptyDraft(),
-    future: [],
-  }));
+  const [history, setHistory] = useState(() => {
+    const kept = stored(namespace);
+    return {
+      start: null,
+      base: kept?.base || '',
+      past: [],
+      now: kept?.draft || emptyDraft(),
+      future: [],
+    };
+  });
   // Read here and not from the state, so two changes of one gesture add up.
   const ref = useRef(history);
   const put = useCallback((next) => {
-    ref.current = next;
-    setHistory(next);
+    ref.current = { ...ref.current, ...next };
+    setHistory(ref.current);
   }, []);
 
   const change = useCallback(
@@ -71,16 +81,38 @@ export const useDraft = (namespace) => {
     if (future.length) put({ past: [...past, now], now: future[0], future: future.slice(1) });
   }, [put]);
 
-  useEffect(() => store(namespace, history.now), [namespace, history.now]);
+  // Takes what the namespace has now. With nothing drawn the draft is that, or
+  // first, which is that with what was not saved of the graph.
+  const open = useCallback(
+    (start, first = start.draft) => {
+      const { start: had, now } = ref.current;
+      const drawn = had ? !sameDraft(now, had.draft) : !isEmpty(now);
+      if (!drawn) put({ start, base: start.base, past: [], now: first, future: [] });
+      else if (!start.runs || sameDraft(now, start.draft)) put({ start, base: start.base });
+      else put({ start });
+    },
+    [put]
+  );
+  // The draft goes on as one of the lab as it is now.
+  const adopt = useCallback(() => put({ base: ref.current.start.base }), [put]);
 
+  useEffect(() => store(namespace, history), [namespace, history]);
+
+  const { start, base, now, past, future } = history;
   return {
-    draft: history.now,
+    draft: now,
     // What the draft is right now, for a gesture that needs the answer.
     current: useCallback(() => ref.current.now, []),
     change,
     undo,
     redo,
-    canUndo: history.past.length > 0,
-    canRedo: history.future.length > 0,
+    canUndo: past.length > 0,
+    canRedo: future.length > 0,
+    start,
+    open,
+    adopt,
+    changed: useMemo(() => (start ? !sameDraft(now, start.draft) : !isEmpty(now)), [start, now]),
+    // Whether the lab is another than the one it was drawn on.
+    strange: !!start?.runs && base !== start.base,
   };
 };

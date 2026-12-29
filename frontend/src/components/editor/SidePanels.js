@@ -10,6 +10,7 @@ import { ReactComponent as WarningIcon } from '../../assets/images/icons/warning
 import { DRAW_TOOLS } from '../AnnotationToolbar';
 import SidePanel from './SidePanel';
 import { SelectField, TextField } from './fields';
+import { changesLine, changesOf, effectsOf } from './changes';
 import { gapsOf, labelOf, listed, podsOf, shapeName } from './draft';
 
 const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -96,7 +97,7 @@ export const SeveralPanel = ({ counts, onDelete }) => (
 );
 
 // With nothing picked, the lab as a whole.
-export const LabPanel = ({ draft, onPlacement }) => (
+export const LabPanel = ({ draft, runs, onPlacement }) => (
   <>
     <div className="editor-side-head">
       <TopologyIcon className="app-icon" aria-hidden="true" />
@@ -120,6 +121,8 @@ export const LabPanel = ({ draft, onPlacement }) => (
       label="Placement"
       value={draft.placement}
       title="How the pods are shared out among the workers"
+      disabled={runs}
+      hint={runs && 'A lab keeps the one it was deployed with.'}
       onCommit={onPlacement}
     >
       <option value="">Default of the platform</option>
@@ -150,12 +153,13 @@ const Gap = ({ children, action, onAct }) => (
   </p>
 );
 
-// What the drawing still lacks, as it is drawn. None of it stops a deploy.
-// Without its actions it is only told.
-export const Gaps = ({ draft, onPick, onPlace }) => {
-  const { alone, unplaced, outside } = gapsOf(draft);
-  const names = (list, what) =>
-    list.length > NAMED ? `${list.length} ${what}` : list.map((x) => x.label).join(', ');
+const names = (list, what) =>
+  list.length > NAMED ? `${list.length} ${what}` : list.map((x) => x.label).join(', ');
+
+// What the drawing still lacks, as it is drawn, was being the lab that runs.
+// None of it stops a deploy. Without its actions it is only told.
+export const Gaps = ({ draft, was, onPick, onPlace }) => {
+  const { alone, unplaced, outside } = gapsOf(draft, was);
   const pods = alone.map((p) => ({ id: p.name, label: labelOf(p) }));
   const nets = outside.map((e) => ({ id: e.name, label: e.name }));
   return (
@@ -221,14 +225,97 @@ export const DeployQuestion = ({ namespace, draft, warnings, onDeploy, onCancel 
   );
 };
 
+// What a modify does to the pods that run. onPick shows the ones that start
+// again on the graph, and without it all is told in full.
+const Effects = ({ pods, onPick }) => {
+  const { again, lost } = effectsOf(pods);
+  if (onPick) {
+    const starting = again.flatMap((a) => a.pods);
+    if (!starting.length) return null;
+    return (
+      <Gap action="Show" onAct={() => onPick(starting)}>
+        {`${names(
+          starting.map((label) => ({ label })),
+          'pods'
+        )} ${starting.length === 1 ? 'starts' : 'start'} again.`}
+      </Gap>
+    );
+  }
+  return (
+    <>
+      {again.map(({ why, pods: starting }) => (
+        <Gap key={why}>
+          <strong>{starting.join(', ')}</strong>
+          {` ${starting.length === 1 ? 'starts' : 'start'} again (${why}).`}
+        </Gap>
+      ))}
+      {lost.map(({ pod, forgets }) => (
+        <Gap key={pod}>
+          <strong>{pod}</strong>
+          {` loses from its configuration: ${forgets.join(', ')}.`}
+        </Gap>
+      ))}
+      {again.length > 0 && (
+        <p className="dlg-hint">
+          The rest of their configuration is put back. What was typed in their shells is not.
+        </p>
+      )}
+    </>
+  );
+};
+
+// Asked before the lab is changed, with all that changes.
+export const ApplyQuestion = ({ namespace, draft, start, check, onApply, onCancel }) => {
+  const changes = changesOf(check.modify, start);
+  const doubts =
+    check.warnings.length > 0 || Object.values(gapsOf(draft, start.draft)).some((g) => g.length);
+  return (
+    <AlertModal
+      isOpen
+      type="confirm"
+      title={`Apply this to ${namespace}?`}
+      message={changesLine(changes)}
+      extraContent={
+        <div className="editor-doubts">
+          {changes.length > 0 && (
+            <dl className="editor-changes">
+              {changes.map(({ what, items }) => (
+                <div key={what}>
+                  <dt>{what}</dt>
+                  <dd>
+                    {items.map((item) => (
+                      <span key={item}>{item}</span>
+                    ))}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          <Effects pods={check.pods} />
+          {doubts && <Warnings warnings={check.warnings} />}
+          {doubts && <Gaps draft={draft} was={start.draft} />}
+        </div>
+      }
+      confirmText={doubts ? 'Apply anyway' : 'Apply'}
+      cancelText="Go on editing"
+      enterConfirms
+      onConfirm={onApply}
+      onCancel={onCancel}
+    />
+  );
+};
+
 // What the backend says of the lab as it is drawn, in sight whatever is
-// picked, and under it what the drawing lacks.
-export const CheckBox = ({ check, children }) => {
+// picked, and under it what the drawing lacks. start is what the namespace has,
+// and onPick shows pods on the graph.
+export const CheckBox = ({ check, start, onPick, children }) => {
   if (check.phase === 'empty') return null;
+  const { runs } = start;
   const [Icon, title] = {
     checking: [LoadingIcon, 'Checking'],
-    ok: [SuccessIcon, 'Ready to deploy'],
-    wrong: [ErrorIcon, 'It cannot be deployed yet'],
+    same: [SuccessIcon, 'Nothing to apply'],
+    ok: [SuccessIcon, runs ? 'Ready to apply' : 'Ready to deploy'],
+    wrong: [ErrorIcon, `It cannot be ${runs ? 'applied' : 'deployed'} yet`],
   }[check.phase];
   return (
     <div className={`editor-verdict editor-verdict-${check.phase}`} role="status">
@@ -240,6 +327,12 @@ export const CheckBox = ({ check, children }) => {
         {title}
       </div>
       {check.phase === 'wrong' && <p>{check.error}</p>}
+      {runs && check.told && (
+        <>
+          <p>{changesLine(changesOf(check.modify, start))}</p>
+          <Effects pods={check.pods} onPick={onPick} />
+        </>
+      )}
       <Warnings warnings={check.warnings} />
       {children}
     </div>

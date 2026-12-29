@@ -4,8 +4,8 @@ import LinkPanel from './LinkPanel';
 import NodePanel from './NodePanel';
 import { offersFor } from './ImagePicker';
 import Palette from './Palette';
-import { DeployQuestion, Gaps } from './SidePanels';
-import { fromTopology, updateNode } from './draft';
+import { ApplyQuestion, CheckBox, DeployQuestion, Gaps, LabPanel } from './SidePanels';
+import { fromTopology, startOf, toTopology, updateNode } from './draft';
 
 const drivers = [
   { name: 'HostDriver', type: 'host', isDefault: true, knownImages: [] },
@@ -370,4 +370,64 @@ test('the palette offers the external network only where it is on', () => {
   expect(screen.queryByText('External network')).toBeNull();
   expect(screen.queryByText('Outside')).toBeNull();
   expect(screen.getByText('Routers')).toBeInTheDocument();
+});
+
+const started = () => {
+  const topology = toTopology(lab());
+  return startOf(topology, drivers);
+};
+const change = {
+  phase: 'ok',
+  told: true,
+  modify: { update: { nodes: [{ name: 'r1', image: 'x:2' }] } },
+  pods: [
+    { pod: 'r1-0', change: 'recreated', why: 'the node changes: image', forgets: ['a on eth1'] },
+    { pod: 'h1-0', change: 'kept', forgets: ['b on eth1'] },
+  ],
+  warnings: [],
+};
+
+test('a change is asked about with what it does to each pod', () => {
+  const start = started();
+  const onApply = jest.fn();
+  render(
+    <ApplyQuestion
+      namespace="lab"
+      draft={start.draft}
+      start={start}
+      check={change}
+      onApply={onApply}
+      onCancel={() => {}}
+    />
+  );
+  const said = screen.getByRole('alertdialog').textContent;
+  expect(said).toContain('1 node changes.');
+  expect(said).toContain('r1 (image)');
+  expect(said).toContain('r1-0 starts again (the node changes: image).');
+  expect(said).toContain('r1-0 loses from its configuration: a on eth1.');
+  expect(said).toContain('h1-0 loses from its configuration: b on eth1.');
+  fireEvent.click(screen.getByText('Apply'));
+  expect(onApply).toHaveBeenCalled();
+});
+
+test('the foot of the panel says what is to be applied and shows the pods that start again', () => {
+  const start = started();
+  const onPick = jest.fn();
+  const { rerender } = render(<CheckBox check={change} start={start} onPick={onPick} />);
+  expect(screen.getByRole('status').textContent).toMatch(
+    /^Ready to apply1 node changes\.r1-0 starts again\. Show$/
+  );
+  fireEvent.click(screen.getByText('Show'));
+  expect(onPick).toHaveBeenCalledWith(['r1-0']);
+  rerender(<CheckBox check={{ phase: 'same', warnings: [] }} start={start} />);
+  expect(screen.getByRole('status').textContent).toBe('Nothing to apply');
+  rerender(<CheckBox check={{ phase: 'ok', warnings: [] }} start={{ runs: false }} />);
+  expect(screen.getByRole('status').textContent).toBe('Ready to deploy');
+});
+
+test('a lab that runs keeps its placement', () => {
+  const { rerender } = render(<LabPanel draft={lab()} runs={false} onPlacement={() => {}} />);
+  expect(screen.getByLabelText('Placement')).not.toBeDisabled();
+  rerender(<LabPanel draft={lab()} runs onPlacement={() => {}} />);
+  expect(screen.getByLabelText('Placement')).toBeDisabled();
 });

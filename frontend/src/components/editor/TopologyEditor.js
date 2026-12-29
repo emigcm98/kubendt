@@ -1,7 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Panel, ReactFlowProvider, useReactFlow } from 'reactflow';
+import { API_BASE_URL } from '../../config';
 import AlertModal from '../AlertModal';
 import { NODE_SIZE } from '../CustomNode';
+import ErrorModal from '../ErrorModal';
+import LoadingOverlay from '../LoadingOverlay';
+import ModeSwitch from '../ModeSwitch';
 import TopologyInputModal from '../TopologyInputModal';
 import { ReactComponent as CloseIcon } from '../../assets/images/icons/close.svg';
 import { ReactComponent as FileIcon } from '../../assets/images/icons/file.svg';
@@ -37,6 +41,7 @@ import {
   podsOf,
   remove,
   replicasOf,
+  startOf,
   toTopology,
   typeOf,
   unplacedOf,
@@ -44,6 +49,8 @@ import {
   updateExternal,
   updateLink,
   updateNode,
+  wantedOf,
+  withPlaces,
 } from './draft';
 import { LinkOffer, LooseCable } from './Cable';
 import EditorCanvas from './EditorCanvas';
@@ -53,6 +60,7 @@ import NodePanel from './NodePanel';
 import Palette from './Palette';
 import {
   AnnotationPanel,
+  ApplyQuestion,
   CheckBox,
   DeployQuestion,
   ExternalPanel,
@@ -61,9 +69,10 @@ import {
   SeveralPanel,
 } from './SidePanels';
 import { ANNOTATION_PREFIX, isAnnotationId } from '../useLayout';
+import { useApply } from './useApply';
 import { useCatalogue } from './useCatalogue';
 import { useCheck } from './useCheck';
-import { useDraft } from './useDraft';
+import { dropDraft, useDraft } from './useDraft';
 import { useEdit } from './useEdit';
 import './editor.css';
 
@@ -97,14 +106,86 @@ const typing = (e) =>
   e.target.isContentEditable ||
   !!document.querySelector('.dlg-overlay');
 
-const Editor = ({ namespace, outside, onLeave, onDeploy }) => {
+// The topology the namespace has now, with its layout.
+const readLab = async (namespace) => {
+  const res = await fetch(`${API_BASE_URL}/network/get-network/${namespace}?layout=true`);
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+  return data;
+};
+
+// A lab as the graph shows it, what was moved or drawn there and not saved
+// included.
+const asSeen = ({ draft }, { positions, moved, annotations }) => ({
+  ...draft,
+  positions: moved
+    ? Object.fromEntries(Object.entries(draft.positions).map(([id, p]) => [id, positions[id] || p]))
+    : draft.positions,
+  annotations: annotations || draft.annotations,
+});
+
+const Editor = ({ namespace, outside, seen, onLeave, onDeploy, onApplied }) => {
   const catalogue = useCatalogue(namespace);
   const { drivers, images, kinds } = catalogue;
   const edit = useEdit(namespace);
-  const { draft, current, change, undo, redo, canUndo, canRedo } = useDraft(namespace);
-  const topology = useMemo(() => toTopology(draft), [draft]);
-  const check = useCheck(namespace, topology, outside);
+  const {
+    draft,
+    current,
+    change,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
+    start,
+    open,
+    adopt,
+    changed,
+    strange,
+  } = useDraft(namespace);
+  const runs = !!start?.runs;
+  const running = useMemo(
+    () => new Set(runs ? podsOf(start.draft).map((p) => p.name) : []),
+    [runs, start]
+  );
+  const wanted = useMemo(() => start && wantedOf(draft, start), [draft, start]);
+  const { applying, failure, apply, forget } = useApply(namespace, edit);
   const { fitView, screenToFlowPosition } = useReactFlow();
+
+  // What the namespace has is read with the edit open, so nobody changes it
+  // after. seen is read once, the graph is not there any more.
+  const [unread, setUnread] = useState('');
+  const [reading, setReading] = useState(0);
+  const readAgain = useCallback(() => setReading((n) => n + 1), []);
+  // Whether the lab read next is another because of what was applied from here,
+  // which is so of all that changes it while the edit is held.
+  const ours = useRef(false);
+  const readOurs = useCallback(() => {
+    ours.current = true;
+    readAgain();
+  }, [readAgain]);
+  const check = useCheck(namespace, wanted, start, outside, readOurs);
+  const { loaded } = catalogue;
+  useEffect(() => {
+    if (edit.phase !== 'open' || !loaded) return undefined;
+    let over = false;
+    setUnread('');
+    readLab(namespace).then(
+      (topology) => {
+        if (over) return;
+        // What has no place saved is where the graph has it, and a change if
+        // somebody put it there.
+        const lab = startOf(topology, drivers, seen?.moved ? {} : seen?.positions);
+        open(lab, lab.runs && seen ? asSeen(lab, seen) : lab.draft);
+        if (ours.current) adopt();
+        ours.current = false;
+      },
+      (err) => !over && setUnread(err.message)
+    );
+    return () => {
+      over = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [namespace, edit.phase, loaded, reading, open, adopt]);
 
   const [picked, setPicked] = useState(NOTHING);
   // The link being made: waiting for its first node, from a node to the pointer,
@@ -120,9 +201,11 @@ const Editor = ({ namespace, outside, onLeave, onDeploy }) => {
   const [asking, setAsking] = useState(null);
   const [asJson, setAsJson] = useState(false);
   const [notice, setNotice] = useState('');
-  // Whether the deploy is being asked about, and whether it goes.
+  // Whether the deploy or the change is being asked about, whether a deploy
+  // goes, and whether it is left with something not applied.
   const [confirming, setConfirming] = useState(false);
   const [deploying, setDeploying] = useState(false);
+  const [leaving, setLeaving] = useState(false);
 
   // An undo may take away what was picked.
   const selection = useMemo(() => {
@@ -304,7 +387,16 @@ const Editor = ({ namespace, outside, onLeave, onDeploy }) => {
   // The one node picked, to start a link from.
   const onlyNode =
     selection.ids.length === 1 && !isAnnotationId(selection.ids[0]) ? selection.ids[0] : null;
-  const busy = asJson || confirming || deploying || !!asking || edit.phase !== 'open';
+  const busy =
+    asJson ||
+    confirming ||
+    deploying ||
+    leaving ||
+    applying ||
+    !!failure ||
+    !!asking ||
+    strange ||
+    edit.phase !== 'open';
   useEffect(() => {
     if (busy) return undefined;
     const onKey = (e) => {
@@ -328,7 +420,10 @@ const Editor = ({ namespace, outside, onLeave, onDeploy }) => {
     return () => window.removeEventListener('keydown', onKey);
   }, [busy, undo, redo, removePicked, startCable, settle, cabling, mode, onlyNode]);
 
+  // The lab may have become what is drawn without being told the same way.
+  const pending = runs && changed && check.phase !== 'same';
   const leave = async () => {
+    if (runs && check.phase === 'same') dropDraft(namespace);
     await edit.finish();
     onLeave();
   };
@@ -339,6 +434,31 @@ const Editor = ({ namespace, outside, onLeave, onDeploy }) => {
     await edit.finish();
     // What nobody put on the map gets a place beside the rest.
     onDeploy(toTopology(placeMissing(current(), drivers)));
+  };
+  // A change is sent from here, so what does not go through is still drawn.
+  const applyThis = async (modify, force) => {
+    setConfirming(false);
+    const done = await apply(modify, force);
+    if (done) {
+      dropDraft(namespace);
+      await edit.finish();
+      onApplied(done);
+    } else if (done === null) {
+      // Part of it may be in, so what is left is asked again.
+      readOurs();
+    }
+  };
+
+  // Picks some of what is drawn and brings it into view.
+  const show = (ids) => {
+    settle();
+    setPicked({ ids, links: [] });
+    fitView({
+      nodes: ids.map((id) => ({ id })),
+      padding: 0.4,
+      maxZoom: 1.5,
+      duration: 400,
+    });
   };
 
   const one = selection.ids.length + selection.links.length === 1;
@@ -356,6 +476,7 @@ const Editor = ({ namespace, outside, onLeave, onDeploy }) => {
           namespace={namespace}
           draft={draft}
           node={node}
+          running={running.has(`${node.name}-0`)}
           catalogue={catalogue}
           headers={edit.headers}
           onUpdate={(patch) => updatePicked(node, patch, index)}
@@ -413,24 +534,103 @@ const Editor = ({ namespace, outside, onLeave, onDeploy }) => {
       );
     }
     return (
-      <LabPanel draft={draft} onPlacement={(placement) => change((d) => ({ ...d, placement }))} />
+      <LabPanel
+        draft={draft}
+        runs={runs}
+        onPlacement={(placement) => change((d) => ({ ...d, placement }))}
+      />
     );
   };
 
+  // What keeps the editor from opening, or from going on.
+  const gates = (
+    <>
+      <AlertModal
+        isOpen={edit.phase === 'refused'}
+        type="confirm"
+        title="This lab cannot be edited now"
+        message={edit.error}
+        confirmText="Try again"
+        cancelText="Leave"
+        onConfirm={edit.retry}
+        onCancel={leave}
+      />
+      <AlertModal
+        isOpen={edit.phase === 'lost'}
+        type="confirm"
+        title="The edit is over"
+        message="Someone ended it, or this window went too long without a word from it. The draft is still here."
+        confirmText="Go on editing"
+        cancelText="Leave"
+        onConfirm={edit.retry}
+        onCancel={leave}
+      />
+      <AlertModal
+        isOpen={edit.phase === 'open' && !!unread}
+        type="confirm"
+        title="The lab could not be read"
+        message={unread}
+        confirmText="Try again"
+        cancelText="Leave"
+        onConfirm={readAgain}
+        onCancel={leave}
+      />
+      <AlertModal
+        isOpen={edit.phase === 'open' && strange}
+        type="confirm"
+        title="The lab changed since this draft"
+        message="Start from the lab as it is now, or go on with the draft, which takes the lab to what is drawn and undoes what changed since."
+        confirmText="Start from the lab"
+        cancelText="Go on with the draft"
+        onConfirm={() => {
+          change(start.draft);
+          adopt();
+        }}
+        onCancel={adopt}
+      />
+    </>
+  );
+
+  const modeSwitch = (
+    <ModeSwitch
+      mode="edit"
+      title={
+        pending || (!runs && !isEmpty(draft))
+          ? 'Leave the editor, what is drawn stays in this browser'
+          : 'Leave the editor'
+      }
+      onSwitch={() => (pending ? setLeaving(true) : leave())}
+    />
+  );
+
   // Without the drivers a draft would show every node as a host.
-  if (!catalogue.loaded) return <div className="editor" />;
+  if (!loaded || !start) {
+    return (
+      <div className="editor">
+        <div className="editor-left">{modeSwitch}</div>
+        {edit.phase !== 'refused' && !unread && (
+          <LoadingOverlay message="Opening the editor..." withBackdrop={false} />
+        )}
+        {gates}
+      </div>
+    );
+  }
 
   return (
-    <div className="editor">
-      <Palette
-        drivers={drivers}
-        outside={outside}
-        faceOf={faceOf}
-        onAdd={addSomewhere}
-        onDrop={(what, at) => add(what, centred(screenToFlowPosition(at)))}
-      />
+    <div className="editor" inert={applying}>
+      <div className="editor-left">
+        {modeSwitch}
+        <Palette
+          drivers={drivers}
+          outside={outside}
+          faceOf={faceOf}
+          onAdd={addSomewhere}
+          onDrop={(what, at) => add(what, centred(screenToFlowPosition(at)))}
+        />
+      </div>
       <EditorCanvas
         draft={draft}
+        running={running}
         drivers={drivers}
         kinds={kinds}
         selection={selection}
@@ -456,12 +656,16 @@ const Editor = ({ namespace, outside, onLeave, onDeploy }) => {
               className="topbar-btn topbar-btn-primary"
               disabled={check.phase !== 'ok' || busy}
               title={
-                check.phase === 'wrong' ? 'Something is missing, see the check' : 'Deploy this lab'
+                check.phase === 'wrong'
+                  ? 'Something is missing, see the check'
+                  : runs
+                    ? 'See what changes and apply it to the lab'
+                    : 'Deploy this lab'
               }
               onClick={() => setConfirming(true)}
             >
               <PlayIcon className="app-icon" aria-hidden="true" />
-              Deploy
+              {runs ? 'Apply' : 'Deploy'}
             </button>
             <span className="topbar-sep" aria-hidden="true" />
             <button
@@ -497,30 +701,23 @@ const Editor = ({ namespace, outside, onLeave, onDeploy }) => {
             <button
               type="button"
               className="topbar-btn topbar-btn-danger"
-              disabled={isEmpty(draft)}
-              title="Take everything away, undo brings it back"
+              disabled={runs ? !changed : isEmpty(draft)}
+              title={
+                runs
+                  ? 'Back to the lab as it is, undo brings the changes back'
+                  : 'Take everything away, undo brings it back'
+              }
               onClick={() =>
                 setAsking({
-                  title: 'Clear the draft?',
-                  lines: ['All that is drawn goes.'],
-                  act: () => change(emptyDraft()),
+                  title: runs ? 'Discard the changes?' : 'Clear the draft?',
+                  lines: [runs ? 'The lab is drawn as it is now.' : 'All that is drawn goes.'],
+                  verb: runs ? 'Discard' : 'Clear',
+                  act: () => change(runs ? start.draft : emptyDraft()),
                 })
               }
             >
               <TrashIcon className="app-icon" aria-hidden="true" />
-              Clear
-            </button>
-          </div>
-          <span />
-          <div className="topbar-group" role="group" aria-label="Editor">
-            <button
-              type="button"
-              className="topbar-btn"
-              title="Leave the editor, the draft stays in this browser"
-              onClick={leave}
-            >
-              <CloseIcon className="app-icon" aria-hidden="true" />
-              Leave
+              {runs ? 'Discard' : 'Clear'}
             </button>
           </div>
         </div>
@@ -530,7 +727,7 @@ const Editor = ({ namespace, outside, onLeave, onDeploy }) => {
             <p>Drag a node here from the left, or click it. Double click one to link it.</p>
           </div>
         )}
-        {mode === 'select' && gapsOf(draft).alone.length > 0 && (
+        {mode === 'select' && gapsOf(draft, start.draft).alone.length > 0 && (
           <Panel position="top-center" className="graph-selection-chip editor-tip">
             Double click a node to link it to another
           </Panel>
@@ -602,19 +799,11 @@ const Editor = ({ namespace, outside, onLeave, onDeploy }) => {
       </EditorCanvas>
       <aside className="editor-side" aria-label="What is picked">
         <div className="editor-side-body">{panel()}</div>
-        <CheckBox check={check}>
+        <CheckBox check={check} start={start} onPick={show}>
           <Gaps
             draft={draft}
-            onPick={(ids) => {
-              settle();
-              setPicked({ ids, links: [] });
-              fitView({
-                nodes: ids.map((id) => ({ id })),
-                padding: 0.4,
-                maxZoom: 1.5,
-                duration: 400,
-              });
-            }}
+            was={start.draft}
+            onPick={show}
             onPlace={(name) => {
               settle();
               setPlacing(name);
@@ -627,9 +816,9 @@ const Editor = ({ namespace, outside, onLeave, onDeploy }) => {
         isOpen={asJson}
         title="Draft as JSON"
         icon={FileIcon}
-        description="The topology as it would be deployed. What is written here takes the place of the draft."
+        description={`The topology as it would be ${runs ? 'once applied' : 'deployed'}. What is written here takes the place of the draft.`}
         confirmLabel="Use it"
-        initialText={isEmpty(draft) ? '' : JSON.stringify(topology, null, 2)}
+        initialText={isEmpty(draft) ? '' : JSON.stringify(toTopology(draft), null, 2)}
         semanticValidator={(json) => fromTopology(json, drivers)}
         onClose={() => setAsJson(false)}
         onSubmit={(json) => {
@@ -639,7 +828,17 @@ const Editor = ({ namespace, outside, onLeave, onDeploy }) => {
           setTimeout(() => fitView({ padding: 0.25, maxZoom: 1.5, duration: 400 }), 100);
         }}
       />
-      {confirming && (
+      {confirming && runs && (
+        <ApplyQuestion
+          namespace={namespace}
+          draft={draft}
+          start={start}
+          check={check}
+          onApply={() => applyThis(withPlaces(check.modify, current(), drivers))}
+          onCancel={() => setConfirming(false)}
+        />
+      )}
+      {confirming && !runs && (
         <DeployQuestion
           namespace={namespace}
           draft={draft}
@@ -656,7 +855,7 @@ const Editor = ({ namespace, outside, onLeave, onDeploy }) => {
         danger
         dangerNote=""
         enterConfirms
-        confirmText="Delete"
+        confirmText={asking?.verb || 'Delete'}
         onConfirm={() => {
           asking.act();
           setAsking(null);
@@ -664,32 +863,45 @@ const Editor = ({ namespace, outside, onLeave, onDeploy }) => {
         onCancel={() => setAsking(null)}
       />
       <AlertModal
-        isOpen={edit.phase === 'refused'}
+        isOpen={leaving}
         type="confirm"
-        title="This lab cannot be edited now"
-        message={edit.error}
-        confirmText="Try again"
-        cancelText="Leave"
-        onConfirm={edit.retry}
-        onCancel={leave}
+        title="Leave without applying?"
+        message="The lab stays as it is. What you changed is kept in this browser, and Edit opens it again."
+        confirmText="Leave"
+        cancelText="Go on editing"
+        onConfirm={() => {
+          setLeaving(false);
+          leave();
+        }}
+        onCancel={() => setLeaving(false)}
+      />
+      <ErrorModal
+        isOpen={!!failure && !failure.needsMeshnet}
+        title={failure?.title}
+        details={failure?.error}
+        note={failure?.logs}
+        onClose={forget}
       />
       <AlertModal
-        isOpen={edit.phase === 'lost'}
+        isOpen={!!failure?.needsMeshnet}
         type="confirm"
-        title="The edit is over"
-        message="Someone ended it, or this window went too long without a word from it. The draft is still here."
-        confirmText="Go on editing"
-        cancelText="Leave"
-        onConfirm={edit.retry}
-        onCancel={leave}
+        title="Meshnet not detected"
+        message="The Meshnet CNI dataplane was not found in this cluster. This change creates or restarts pods that will not come up correctly wired until Meshnet is running. Apply anyway?"
+        confirmText="Apply anyway"
+        onConfirm={() => applyThis(failure.modify, true)}
+        onCancel={forget}
       />
+      {gates}
+      {applying && <LoadingOverlay variant="modify" message="Applying topology changes..." />}
     </div>
   );
 };
 
-// Where a lab is drawn before anything of it exists. outside says whether its
-// nodes may link to the external network, onDeploy gets the topology once the
-// edit is over.
+// Where a lab is drawn, before anything of it exists or over the one that runs.
+// outside says whether its nodes may link to the external network, seen how the
+// graph showed the lab, {positions, moved, annotations}, the last two what was
+// not saved. onDeploy gets the topology once the edit is over, and onApplied
+// what the backend answered to a change of a lab that runs.
 const TopologyEditor = (props) => (
   <ReactFlowProvider>
     <Editor {...props} />
