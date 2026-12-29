@@ -37,6 +37,7 @@ import {
   nextName,
   nodeOfPod,
   orderAnnotation,
+  pickedOn,
   placeMissing,
   podsOf,
   remove,
@@ -155,6 +156,8 @@ const Editor = ({ namespace, outside, seen, onLeave, onDeploy, onApplied }) => {
   // after. seen is read once, the graph is not there any more.
   const [unread, setUnread] = useState('');
   const [reading, setReading] = useState(0);
+  const [picked, setPicked] = useState(NOTHING);
+  const toPick = useRef(seen?.picked);
   const readAgain = useCallback(() => setReading((n) => n + 1), []);
   // Whether the lab read next is another because of what was applied from here,
   // which is so of all that changes it while the edit is held.
@@ -178,6 +181,8 @@ const Editor = ({ namespace, outside, seen, onLeave, onDeploy, onApplied }) => {
         open(lab, lab.runs && seen ? asSeen(lab, seen) : lab.draft);
         if (ours.current) adopt();
         ours.current = false;
+        if (toPick.current) setPicked(pickedOn(current(), toPick.current));
+        toPick.current = null;
       },
       (err) => !over && setUnread(err.message)
     );
@@ -187,7 +192,6 @@ const Editor = ({ namespace, outside, seen, onLeave, onDeploy, onApplied }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [namespace, edit.phase, loaded, reading, open, adopt]);
 
-  const [picked, setPicked] = useState(NOTHING);
   // The link being made: waiting for its first node, from a node to the pointer,
   // or between two and waiting for its kind, with where the second was clicked.
   const [cable, setCable] = useState(null);

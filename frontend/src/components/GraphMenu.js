@@ -5,7 +5,7 @@ import { ReactComponent as ChevronIcon } from '../assets/images/icons/chevron-ri
 import { ReactComponent as WarningIcon } from '../assets/images/icons/warning.svg';
 
 // The context menu of the graph, shared by nodes and links. Entries are
-// {label, icon, onClick, danger} or a group with children, shown as a
+// {label, icon, onClick} or a group with children, shown as a
 // submenu to the right of the entry (to the left when it would not fit).
 // A group with one visible child collapses into that child, so callers can
 // declare groups without counting what applies to the node. An entry with
@@ -178,7 +178,6 @@ const GraphMenu = ({ x, y, title, items, onClose }) => {
   const renderEntry = (entry, i, inSub) => {
     const parent = Boolean(entry.children);
     const cls = ['graph-context-menu-item'];
-    if (entry.danger) cls.push('graph-context-menu-item-danger');
     if (parent) cls.push('graph-context-menu-item-parent');
     if (entry.disabled) cls.push('graph-context-menu-item-disabled');
     if (!inSub && open === i && parent) cls.push('graph-context-menu-item-open');

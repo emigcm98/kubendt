@@ -24,6 +24,16 @@ describe('the switch between the two modes', () => {
     expect(half('Edit')).toBeDisabled();
   });
 
+  test('slides over only when it comes from the other mode', () => {
+    const slides = () => screen.getByRole('group').classList.contains('mode-switch-slides');
+    render(<ModeSwitch mode="operate" />).unmount();
+    const same = render(<ModeSwitch mode="operate" />);
+    expect(slides()).toBe(false);
+    same.unmount();
+    render(<ModeSwitch mode="edit" />);
+    expect(slides()).toBe(true);
+  });
+
   test('marks what waits to be applied', () => {
     const { rerender } = render(<ModeSwitch mode="operate" />);
     expect(screen.queryByLabelText('Changes not applied')).toBeNull();

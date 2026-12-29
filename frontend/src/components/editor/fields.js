@@ -52,7 +52,7 @@ export const TextField = ({
           if (e.key === 'Escape') setText(value);
         }}
       />
-      {problem && <p className="dlg-hint add-link-problem">{problem}</p>}
+      {problem && <p className="dlg-hint link-form-problem">{problem}</p>}
       {hint && !problem && <p className="dlg-hint">{hint}</p>}
     </div>
   );

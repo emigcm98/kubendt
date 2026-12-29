@@ -16,7 +16,6 @@ import LinksTab from './podpanel/LinksTab';
 import VarsTab from './podpanel/VarsTab';
 import { iconName, iconOf } from './nodeIcons';
 import { ReactComponent as RefreshIcon } from '../assets/images/icons/refresh.svg';
-import { ReactComponent as TrashIcon } from '../assets/images/icons/trash.svg';
 import { ReactComponent as LogsIcon } from '../assets/images/icons/logs.svg';
 import { ReactComponent as CopyIcon } from '../assets/images/icons/copy.svg';
 import { ReactComponent as CloseIcon } from '../assets/images/icons/close.svg';
@@ -43,7 +42,6 @@ const PodInfoPanel = ({
   showInteractiveShell,
   onClosePanel,
   onRestartPod,
-  onDeletePod,
   onSetIcon,
   closeSignal,
   loadingInterfaces,
@@ -598,16 +596,6 @@ const PodInfoPanel = ({
             <span className="pod-panel-name">{displayName}</span>
           </h3>
           <div className="pod-panel-actions">
-            {onDeletePod && (
-              <button
-                className="delete-btn"
-                onClick={() => onDeletePod(pod)}
-                title={isBusy ? 'The lab is being changed…' : 'Delete pod (remove from topology)'}
-                disabled={isBusy}
-              >
-                <TrashIcon className="app-icon" />
-              </button>
-            )}
             <button
               className="restart-btn"
               onClick={handleRestart}

@@ -48,10 +48,10 @@ import DeleteExtrasCheckboxes from './DeleteExtrasCheckboxes';
 import { podLogTailsText } from './podLogTails';
 import ErrorModal from './ErrorModal';
 import { API_BASE_URL } from '../config';
-import { iconOf, specType } from './nodeIcons';
-import AddLinkDialog from './AddLinkDialog';
+import { specType } from './nodeIcons';
 import { storedDraft } from './editor/useDraft';
-import { fitsNaming, namingText, usedInterfaces } from './addLink';
+import { editQuestion } from './editQuestion';
+import { fitsNaming, namingText } from './linkForm';
 
 Modal.setAppElement('#root');
 
@@ -1564,6 +1564,12 @@ const NetworkGraph = ({
     traceOpen ||
     topologyInputKind !== null;
   const topologyHeld = editHeld || !hasGraph;
+  // The editor takes the place of the graph and its windows go with it, a
+  // capture or a test half way too, so they are closed first.
+  const windowsOpen =
+    traceOpen ||
+    [openShells, openLogs, openCaptures, openTCs, openIperfs].some((open) => open.length > 0);
+  const editNote = windowsOpen ? 'Close the open windows to edit the lab' : '';
 
   // Keep ref synced so fetchTopology can read the current busy state synchronously
   useEffect(() => {
@@ -2706,13 +2712,39 @@ const NetworkGraph = ({
   }, [applied, initialLoading]);
 
   // The editor opens on the lab as it is on the graph, what was moved or drawn
-  // and not saved with it.
-  const openEditor = () =>
+  // and not saved with it. picked is what opens selected, {node} or {link}.
+  const editOn = (picked) =>
     onEdit({
+      picked,
       positions: Object.fromEntries(nodes.map((n) => [n.id, n.position])),
       moved: positionsDirty,
       annotations: annotationsDirty ? annotationNodes.map(nodeToAnnotation) : null,
     });
+  const askToEdit = (picked, name) => {
+    const question = editQuestion({
+      picked: name,
+      unsaved: positionsDirty || annotationsDirty,
+      lost: !hasGraph || !!storedDraft(namespace),
+    });
+    if (!question) {
+      editOn(picked);
+      return;
+    }
+    const close = () => setAlertModal((prev) => ({ ...prev, isOpen: false }));
+    setAlertModal({
+      ...question,
+      isOpen: true,
+      type: 'confirm',
+      confirmText: 'Go to Edit',
+      cancelText: 'Stay in Operate',
+      onConfirm: () => {
+        close();
+        editOn(picked);
+      },
+      onCancel: close,
+    });
+  };
+  const openEditor = () => askToEdit(null);
 
   const validateNetworkConfigure = (json) => {
     if (!json || typeof json !== 'object' || Array.isArray(json)) {
@@ -3031,24 +3063,6 @@ const NetworkGraph = ({
     if (hasScale) validateScale(json.scale);
   };
 
-  // The link tool's two picks, the dialog open while they are set.
-  const [addLinkEnds, setAddLinkEnds] = useState(null);
-  const openAddLink = (fromId, toId) => {
-    const nodes = nodesRef.current || [];
-    const end = (id) => {
-      const data = nodes.find((n) => n.id === id)?.data || {};
-      return {
-        pod: id,
-        label: data.label || id,
-        icon: iconOf(data).src,
-        liveLinks: data.fullInfo?.liveLinks,
-        naming: data.fullInfo?.ifaceNames,
-        used: usedInterfaces(id, edgesRef.current, interfacesData),
-      };
-    };
-    setAddLinkEnds([end(fromId), end(toId)]);
-  };
-
   const handleModifyTopologyClick = () => {
     if (!hasGraph) {
       setAlertModal({
@@ -3166,262 +3180,6 @@ const NetworkGraph = ({
       onCancel: () => {
         setAlertModal((prev) => ({ ...prev, isOpen: false }));
       },
-    });
-  };
-
-  const executeDeleteModify = async (
-    deletePayload,
-    successTitle,
-    onLocalSuccess,
-    onLocalCleanup,
-    force = false
-  ) => {
-    setModifyingTopology(true);
-    try {
-      const res = await fetch(
-        `${API_BASE_URL}/network/modify-network/${namespace}${force ? '?force=true' : ''}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ delete: deletePayload }),
-        }
-      );
-      if (
-        res.status === 412 &&
-        (
-          await res
-            .clone()
-            .json()
-            .catch(() => null)
-        )?.reason === 'meshnet_missing'
-      ) {
-        // Meshnet gate. A delete restarts the surviving peers so the CNI can
-        // redraw their wiring; without meshnet they would come back stuck.
-        setAlertModal({
-          isOpen: true,
-          type: 'confirm',
-          title: 'Meshnet not detected',
-          message:
-            'The Meshnet CNI dataplane was not found in this cluster. This change restarts the affected pods, which will not come back correctly wired until Meshnet is running. Apply anyway?',
-          onConfirm: () => {
-            setAlertModal((prev) => ({ ...prev, isOpen: false }));
-            executeDeleteModify(deletePayload, successTitle, onLocalSuccess, onLocalCleanup, true);
-          },
-          onCancel: () => setAlertModal((prev) => ({ ...prev, isOpen: false })),
-        });
-        return;
-      }
-      if (!res.ok) {
-        const payload = await res.json().catch(() => null);
-        throw new Error(payload?.error || `Backend error (${res.status})`);
-      }
-      const payload = await res.json().catch(() => null);
-      if (onLocalSuccess) onLocalSuccess();
-      await fetchTopology(true);
-      showOperationSuccessModal(
-        successTitle,
-        payload?.message || 'Delete applied successfully.',
-        payload?.took_time,
-        payload?.warnings
-      );
-    } catch (err) {
-      showError('Delete error', err.message || 'Could not apply delete.');
-    } finally {
-      if (onLocalCleanup) onLocalCleanup();
-      setModifyingTopology(false);
-    }
-  };
-
-  const handleDeleteNode = (pod) => {
-    if (!pod) return;
-    if (pod.type === 'external') return; // external endpoints are not managed via modify-network
-    if (isBusy) {
-      showBusyWarning();
-      return;
-    }
-
-    const baseName = pod.baseName || pod.name;
-    const replicaCount = pod.replicaCount || 1;
-    const message =
-      replicaCount > 1
-        ? `Delete node '${baseName}'? This will remove ALL ${replicaCount} replicas (${baseName}-0 … ${baseName}-${replicaCount - 1}) and their links.`
-        : `Delete node '${baseName}' (pod '${pod.name}')? This will remove it from the topology along with its links.`;
-
-    const targetPodNames = [];
-    for (let i = 0; i < replicaCount; i++) {
-      targetPodNames.push(`${baseName}-${i}`);
-    }
-
-    setAlertModal({
-      isOpen: true,
-      type: 'confirm',
-      title: 'Delete pod',
-      message,
-      confirmText: 'Delete',
-      cancelText: 'Cancel',
-      onConfirm: () => {
-        setAlertModal((prev) => ({ ...prev, isOpen: false }));
-        const targetPodNameSet = new Set(targetPodNames);
-        const targetEdgeIds = (edgesRef.current || [])
-          .filter((e) => targetPodNameSet.has(e.source) || targetPodNameSet.has(e.target))
-          .map((e) => e.id);
-        targetPodNames.forEach(addDeletingPod);
-        targetEdgeIds.forEach(addDeletingLink);
-        executeDeleteModify(
-          { nodes: [baseName] },
-          'Pod deleted',
-          () => {
-            setSelectedNodeInfo((prev) =>
-              prev && (prev.baseName === baseName || prev.name === baseName) ? null : prev
-            );
-          },
-          () => {
-            targetPodNames.forEach(removeDeletingPod);
-            targetEdgeIds.forEach(removeDeletingLink);
-          }
-        );
-      },
-      onCancel: () => setAlertModal((prev) => ({ ...prev, isOpen: false })),
-    });
-  };
-
-  const handleDeleteExternal = (externalNode) => {
-    if (!externalNode) return;
-    if (isBusy) {
-      showBusyWarning();
-      return;
-    }
-
-    // The external node carries the friendly label as its id in the graph
-    // (e.g. "External Network"). Find every edge touching that id.
-    const externalId = externalNode.name || externalNode.baseName;
-    if (!externalId) return;
-
-    const allEdges = edgesRef.current || [];
-    const externalEdges = allEdges.filter(
-      (e) => e.source === externalId || e.target === externalId
-    );
-    if (externalEdges.length === 0) return;
-
-    // Build the delete payload. Each edge contributes one link with the
-    // external side translated back to the "external" keyword (the API
-    // does not understand the friendly label).
-    const linksToDelete = externalEdges.map((edge) => {
-      const sourceType = (nodesRef.current || []).find((n) => n.id === edge.source)?.data?.type;
-      const sourceIsExternal = sourceType === 'external' || edge.source === externalId;
-      const node = sourceIsExternal ? 'external' : edge.source;
-      const peerNode = sourceIsExternal ? edge.target : 'external';
-      return {
-        node,
-        localIntf: edge.data?.localIntf,
-        peerNode,
-        peerIntf: edge.data?.peerIntf,
-        ...(edge.data?.uid !== undefined && edge.data?.uid !== null ? { uid: edge.data.uid } : {}),
-      };
-    });
-
-    // Build a readable summary of which pods will lose connectivity.
-    const affectedPods = new Set();
-    for (const edge of externalEdges) {
-      if (edge.source !== externalId) affectedPods.add(edge.source);
-      if (edge.target !== externalId) affectedPods.add(edge.target);
-    }
-    const podList = Array.from(affectedPods).sort().join(', ');
-    const linksCountStr = `${externalEdges.length} link${externalEdges.length === 1 ? '' : 's'}`;
-
-    setAlertModal({
-      isOpen: true,
-      type: 'confirm',
-      title: 'Delete external network',
-      message: `Delete external network '${externalId}'? This will remove ${linksCountStr} connecting [${podList}] to it. The external node will disappear from the graph and the affected pods will be restarted.`,
-      confirmText: 'Delete',
-      cancelText: 'Cancel',
-      onConfirm: () => {
-        setAlertModal((prev) => ({ ...prev, isOpen: false }));
-        const edgeIds = externalEdges.map((e) => e.id);
-        edgeIds.forEach(addDeletingLink);
-        addDeletingPod(externalId);
-        executeDeleteModify(
-          { links: linksToDelete },
-          'External network deleted',
-          () => {
-            setSelectedNodeInfo((prev) =>
-              prev && (prev.name === externalId || prev.baseName === externalId) ? null : prev
-            );
-          },
-          () => {
-            edgeIds.forEach(removeDeletingLink);
-            removeDeletingPod(externalId);
-          }
-        );
-      },
-      onCancel: () => setAlertModal((prev) => ({ ...prev, isOpen: false })),
-    });
-  };
-
-  const handleDeleteLink = (edge) => {
-    if (!edge) return;
-    const localIntf = edge.data?.localIntf;
-    const peerIntf = edge.data?.peerIntf;
-    const rawNode = edge.source;
-    const rawPeerNode = edge.target;
-    if (!localIntf || !peerIntf || !rawNode || !rawPeerNode) return;
-    if (isBusy) {
-      showBusyWarning();
-      return;
-    }
-
-    // The graph carries external endpoints under their human label
-    // (e.g. "External Network") but the API only understands the
-    // "external" keyword. Translate before sending. The backend then
-    // removes the link entry from the real-pod's Topology CRD; the
-    // external side has no CRD of its own.
-    const sourceType = nodes.find((n) => n.id === rawNode)?.data?.type;
-    const targetType = nodes.find((n) => n.id === rawPeerNode)?.data?.type;
-    const sourceIsExternal = sourceType === 'external';
-    const targetIsExternal = targetType === 'external';
-    const node = sourceIsExternal ? 'external' : rawNode;
-    const peerNode = targetIsExternal ? 'external' : rawPeerNode;
-
-    // Display: keep the friendly label on external sides so the user
-    // recognises which link they are deleting.
-    const displaySrc = sourceIsExternal ? rawNode : node;
-    const displayDst = targetIsExternal ? rawPeerNode : peerNode;
-
-    setAlertModal({
-      isOpen: true,
-      type: 'confirm',
-      title: 'Delete link',
-      message: `Delete link '${displaySrc}:${localIntf} ↔ ${displayDst}:${peerIntf}'?`,
-      confirmText: 'Delete',
-      cancelText: 'Cancel',
-      onConfirm: () => {
-        setAlertModal((prev) => ({ ...prev, isOpen: false }));
-        addDeletingLink(edge.id);
-        executeDeleteModify(
-          {
-            links: [
-              {
-                node,
-                localIntf,
-                peerNode,
-                peerIntf,
-                ...(edge.data?.uid !== undefined && edge.data?.uid !== null
-                  ? { uid: edge.data.uid }
-                  : {}),
-              },
-            ],
-          },
-          'Link deleted',
-          () => {
-            setSelectedLink((prev) => (prev && prev.id === edge.id ? null : prev));
-          },
-          () => {
-            removeDeletingLink(edge.id);
-          }
-        );
-      },
-      onCancel: () => setAlertModal((prev) => ({ ...prev, isOpen: false })),
     });
   };
 
@@ -3990,9 +3748,7 @@ const NetworkGraph = ({
           <ExternalNodeInfoPanel
             node={selectedNodeInfo}
             onClosePanel={() => setSelectedNodeInfo(null)}
-            onDeleteExternal={handleDeleteExternal}
             closeSignal={closeSignal}
-            isBusy={isBusy || beingEdited}
           />
         ) : (
           <PodInfoPanel
@@ -4001,7 +3757,6 @@ const NetworkGraph = ({
             onOpenInteractiveShell={openInteractiveShell}
             onOpenLogs={openPodLogs}
             onRestartPod={handleRestartPod}
-            onDeletePod={handleDeleteNode}
             onSetIcon={canEdit ? setNodeIcon : null}
             isBusy={isBusy || beingEdited}
             showInteractiveShell={openShells.length > 0}
@@ -4021,7 +3776,6 @@ const NetworkGraph = ({
           nodes={nodes}
           namespace={namespace}
           onClosePanel={() => setSelectedLink(null)}
-          onDeleteLink={handleDeleteLink}
           onStartCapture={openCapture}
           onStartTC={openTC}
           closeSignal={closeSignal}
@@ -4082,7 +3836,13 @@ const NetworkGraph = ({
               {canEdit && onEdit ? (
                 <>
                   <p>Draw one here, or import a topology JSON with the action above.</p>
-                  <button type="button" className="dlg-btn dlg-btn-primary" onClick={openEditor}>
+                  <button
+                    type="button"
+                    className="dlg-btn dlg-btn-primary"
+                    disabled={windowsOpen}
+                    title={editNote || undefined}
+                    onClick={openEditor}
+                  >
                     <EditIcon className="app-icon" aria-hidden="true" />
                     {draftNodes
                       ? `Go on with your draft (${draftNodes} ${draftNodes === 1 ? 'node' : 'nodes'})`
@@ -4140,14 +3900,13 @@ const NetworkGraph = ({
             {onEdit && (
               <ModeSwitch
                 mode="operate"
-                held={editHeld}
+                held={editHeld || windowsOpen}
                 waiting={draftNodes > 0}
                 title={
-                  openShells.length > 0 || traceOpen
-                    ? 'Close the shells and the trace to edit the lab'
-                    : draftNodes
-                      ? 'Go on with what is left in this browser'
-                      : 'Draw the lab: nodes, links and notes, applied together at the end'
+                  editNote ||
+                  (draftNodes
+                    ? 'Go on with what is left in this browser'
+                    : 'Draw the lab: nodes, links and notes, applied together at the end')
                 }
                 onSwitch={openEditor}
               />
@@ -4371,7 +4130,6 @@ const NetworkGraph = ({
           <InnerGraph
             namespace={namespace}
             exportImageRef={exportImageRef}
-            onAddLink={canEdit && !modifyingTopology ? openAddLink : null}
             nodes={
               // The layout answers before the network does: its annotations
               // wait for the nodes, so the graph appears whole.
@@ -4409,9 +4167,8 @@ const NetworkGraph = ({
             onOpenInteractiveShell={openInteractiveShell}
             onOpenLogs={openPodLogs}
             onRestartPod={beingEdited ? null : handleRestartPod}
-            onDeleteNode={beingEdited ? null : handleDeleteNode}
-            onDeleteLink={beingEdited ? null : handleDeleteLink}
-            onDeleteExternal={beingEdited ? null : handleDeleteExternal}
+            onEdit={canEdit && onEdit ? askToEdit : null}
+            editNote={editNote}
             onShowError={(msg) => showError('Operation failed', msg)}
             searchQuery={graphSearchQuery}
             isBusy={isBusy}
@@ -4669,18 +4426,6 @@ const NetworkGraph = ({
       )}
       <ResultDialog open={resultOpen} onClose={() => setResultOpen(false)} result={applyResult} />
 
-      {/* The link tool's dialog, for the two nodes picked on the graph. */}
-      {addLinkEnds && (
-        <AddLinkDialog
-          ends={addLinkEnds}
-          kinds={linkKinds.supported ? linkKinds.kinds : null}
-          onCancel={() => setAddLinkEnds(null)}
-          onSubmit={(spec) => {
-            setAddLinkEnds(null);
-            applyModifyTopology({ add: { links: [spec] } });
-          }}
-        />
-      )}
       {/* Unified topology input modal: paste JSON or load from file */}
       <TopologyInputModal
         isOpen={topologyInputKind === 'import'}

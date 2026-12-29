@@ -1,6 +1,5 @@
-// What the add-link tool of the graph needs apart from its dialog: the
-// interfaces a pod already uses, the next free one, each end's checks and
-// the link the modify adds.
+// What the form of a link knows apart from its fields: the next free interface
+// of a pod, each end's checks and the link as a topology takes it.
 
 // eth0 is the pod's own network and lo its loopback; a link takes neither.
 const RESERVED = new Set(['eth0', 'lo']);
@@ -8,17 +7,6 @@ const RESERVED = new Set(['eth0', 'lo']);
 const LOOPBACK_RE = /^dum\d+$/;
 // What a Linux interface name may be, as the backend checks it.
 const IFACE_RE = /^[A-Za-z0-9_.-]{1,15}$/;
-
-// The interfaces of a pod its links hold, from the graph's links, and those
-// the pod reports.
-export const usedInterfaces = (pod, edges, interfacesData) => {
-  const used = new Set(Object.keys(interfacesData?.[pod]?.interfaces || {}));
-  for (const e of edges || []) {
-    if (e.source === pod && e.data?.localIntf) used.add(e.data.localIntf);
-    if (e.target === pod && e.data?.peerIntf) used.add(e.data.peerIntf);
-  }
-  return used;
-};
 
 // The first free interface of a pod: ethN from eth1 up, or the name its
 // driver gives its Nth one (a Cisco XRd router's Gi0-0-0-N, from 0). '' when
@@ -183,7 +171,7 @@ const addressField = (text) => {
   return list.length > 1 ? list : list[0] || '';
 };
 
-// The link a modify adds, in the topology's own fields.
+// The link in the topology's own fields.
 export const linkSpec = (a, b, { kind, name, shaping = {} }) => {
   const spec = {
     node: a.pod,

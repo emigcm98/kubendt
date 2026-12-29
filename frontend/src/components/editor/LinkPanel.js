@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import LinkFields from '../LinkFields';
-import { SHAPING_FIELDS, formOfLink, linkProblems, linkSpec } from '../addLink';
+import { SHAPING_FIELDS, formOfLink, linkProblems, linkSpec } from '../linkForm';
 import { iconOf } from '../nodeIcons';
 import { ReactComponent as LinkIcon } from '../../assets/images/icons/link.svg';
 import { ReactComponent as TrashIcon } from '../../assets/images/icons/trash.svg';

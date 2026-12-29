@@ -367,10 +367,9 @@
   font-weight: bold;
 }
 
-/* The header's icon buttons: quiet, the bin red only under the cursor. */
+/* The header's icon buttons, quiet. */
 .restart-btn,
 .logs-btn,
-.delete-btn,
 .close-btn {
   display: inline-flex;
   align-items: center;
@@ -395,20 +394,13 @@
   color: var(--text-heading);
 }
 
-.delete-btn:hover:not(:disabled) {
-  background: var(--danger-bg);
-  color: var(--danger);
-}
-
-.restart-btn:disabled,
-.delete-btn:disabled {
+.restart-btn:disabled {
   color: var(--text-subtle);
   cursor: default;
 }
 
 .restart-btn .app-icon,
 .logs-btn .app-icon,
-.delete-btn .app-icon,
 .close-btn .app-icon {
   width: 16px;
   height: 16px;

@@ -7,19 +7,11 @@ import {
   pairCheck,
   sameSubnet,
   shapingProblems,
-  usedInterfaces,
   validCidr,
-} from './addLink';
+} from './linkForm';
 
-const edges = [
-  { source: 'r1-0', target: 'r2-0', data: { localIntf: 'eth1', peerIntf: 'eth1' } },
-  { source: 'h-0', target: 'r1-0', data: { localIntf: 'eth1', peerIntf: 'eth3' } },
-];
-
-test("a pod's interfaces in use come from its links and its own report", () => {
-  const used = usedInterfaces('r1-0', edges, { 'r1-0': { interfaces: { eth0: {}, eth5: {} } } });
-  expect([...used].sort()).toEqual(['eth0', 'eth1', 'eth3', 'eth5']);
-  expect(nextInterface(used)).toBe('eth2');
+test('a new link takes the first free interface', () => {
+  expect(nextInterface(new Set(['eth0', 'eth1', 'eth3', 'eth5']))).toBe('eth2');
   expect(nextInterface(new Set())).toBe('eth1');
 });
 

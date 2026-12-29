@@ -2,7 +2,7 @@
 
 Cisco's XRd control plane, IOS XR in a container, as a KubeNDT router node: a vendor router with IOS XR's own configuration next to the open ones. XRd forwards for itself and reads nothing from the pod, so the image this folder builds adds what a pod needs and nothing else: an entrypoint that hands the pod's interfaces to the router and gives it a login, a gNMI client the platform configures it through, a way into its CLI and a readiness check.
 
-> Last reviewed: 28 Dec 2026
+> Last reviewed: 29 Dec 2026
 
 ## What the image is
 
@@ -67,7 +67,7 @@ The driver knows the image by its name and its tag wherever it is kept, so both 
 
 ## Interface names
 
-A link's end on an XRd node is named as the router's interface, with dashes where IOS XR writes slashes, which a Linux name cannot hold: `Gi0-0-0-0` is `GigabitEthernet0/0/0/0` and `Gi0-0-0-12` is `GigabitEthernet0/0/0/12`. Any number from 0 to 999 and gaps between them are fine. A deploy or a modify that names one otherwise is refused, and the graph's add link dialog proposes the next free one. Actions and reads use the same names, and `lo` is the router's `Loopback0`.
+A link's end on an XRd node is named as the router's interface, with dashes where IOS XR writes slashes, which a Linux name cannot hold: `Gi0-0-0-0` is `GigabitEthernet0/0/0/0` and `Gi0-0-0-12` is `GigabitEthernet0/0/0/12`. Any number from 0 to 999 and gaps between them are fine. A deploy or a modify that names one otherwise is refused, and the editor gives a new link the next free one. Actions and reads use the same names, and `lo` is the router's `Loopback0`.
 
 ```json
 { "node": "x1", "localIntf": "Gi0-0-0-1", "peerNode": "x2", "peerIntf": "Gi0-0-0-0", "localIp": "10.0.12.1/30", "peerIp": "10.0.12.2/30" }

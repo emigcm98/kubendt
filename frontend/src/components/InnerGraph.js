@@ -149,7 +149,6 @@ const InnerGraph = ({
   onNodeDropRelax,
   onAddAnnotation,
   onDeleteAnnotations,
-  onAddLink,
   exportImageRef,
   hoveredInfo,
   setHoveredInfo,
@@ -165,9 +164,8 @@ const InnerGraph = ({
   onOpenInteractiveShell,
   onOpenLogs,
   onRestartPod,
-  onDeleteNode,
-  onDeleteLink,
-  onDeleteExternal,
+  onEdit,
+  editNote,
   onShowError,
   searchQuery = '',
   isBusy = false,
@@ -253,11 +251,6 @@ const InnerGraph = ({
   const [selecting, setSelecting] = useState(false);
   // The drawing tool: select, or the kind of annotation the next drag draws.
   const [tool, setTool] = useState('select');
-  // The link tool's first pick, until the second one opens the dialog.
-  const [linkFrom, setLinkFrom] = useState(null);
-  useEffect(() => {
-    if (tool !== 'link') setLinkFrom(null);
-  }, [tool]);
   // A link's kind, said while the pointer is on the link.
   const [hoveredKind, setHoveredKind] = useState(null);
   const showKind = (event, edge) => {
@@ -379,8 +372,7 @@ const InnerGraph = ({
         handleNodesChange(selectedIds.map((id) => ({ id, type: 'select', selected: false })));
         return;
       }
-      // Delete takes the selected annotations that are not locked; a pod
-      // goes from its menu.
+      // Delete takes the selected annotations that are not locked, never a pod.
       if ((e.key === 'Delete' || e.key === 'Backspace') && onDeleteAnnotations) {
         const locked = new Set(nodes.filter((n) => n.data?.locked).map((n) => n.id));
         const ids = selectedIds.filter((id) => isAnnotationId(id) && !locked.has(id));
@@ -657,7 +649,7 @@ const InnerGraph = ({
   const displayedNodes = nodes.map((n) => {
     let next = inert ? { ...n, draggable: false, className: 'nopan' } : n;
     if (n.type === 'annotation') return next;
-    if (n.id === selectedNodeId || n.id === linkFrom) {
+    if (n.id === selectedNodeId) {
       next = { ...next, data: { ...next.data, selected: true } };
     }
     if (matchedNodeIds && !matchedNodeIds.has(n.id)) {
@@ -688,18 +680,6 @@ const InnerGraph = ({
   // A click on a node, from React Flow's own event or from the press below.
   const nodeClicked = (event, node) => {
     if (isBusy) return;
-    // The link tool: a first pod, then the one at the other end; a
-    // second click on the first lets it go.
-    if (tool === 'link') {
-      if (node.type === 'annotation' || node.data?.type === 'external') return;
-      if (!linkFrom || linkFrom === node.id) {
-        setLinkFrom(linkFrom ? null : node.id);
-        return;
-      }
-      onAddLink?.(linkFrom, node.id);
-      setTool('select');
-      return;
-    }
     // The delete tool takes the shape it clicks, a locked one stays.
     if (tool === 'delete') {
       if (node.type === 'annotation' && !node.data?.locked) onDeleteAnnotations?.([node.id]);
@@ -861,18 +841,12 @@ const InnerGraph = ({
 
           if (isBusy || tool !== 'select') return;
 
-          // External-endpoint edges aren't deletable through modify-network
-          const sourceType = nodes.find((n) => n.id === edge.source)?.data?.type;
-          const targetType = nodes.find((n) => n.id === edge.target)?.data?.type;
-          const involvesExternal = sourceType === 'external' || targetType === 'external';
-
           setContextMenu(null);
           setInterfaceContextMenu(null);
           setEdgeContextMenu({
             x: e.clientX,
             y: e.clientY,
             edge,
-            involvesExternal,
             sourceLabel: nodes.find((n) => n.id === edge.source)?.data?.label || edge.source,
             targetLabel: nodes.find((n) => n.id === edge.target)?.data?.label || edge.target,
           });
@@ -932,7 +906,7 @@ const InnerGraph = ({
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
       >
-        {tool !== 'select' && tool !== 'delete' && tool !== 'link' && onAddAnnotation && (
+        {tool !== 'select' && tool !== 'delete' && onAddAnnotation && (
           <AnnotationDrawLayer
             kind={tool}
             onDraw={(kind, rect) => {
@@ -992,26 +966,8 @@ const InnerGraph = ({
               <MagnetIcon className="app-icon" aria-hidden="true" />
             </button>
           </div>
-          <AnnotationToolbar
-            tool={tool}
-            setTool={pickTool}
-            disabled={isBusy || locked}
-            canLink={!!onAddLink}
-          />
+          <AnnotationToolbar tool={tool} setTool={pickTool} disabled={isBusy || locked} />
         </Panel>
-        {tool === 'link' && (
-          <Panel position="top-center" className="graph-selection-chip">
-            <span>
-              {linkFrom
-                ? `From ${linkFrom}: now the node at the other end`
-                : 'Click the first node'}
-              <span className="graph-selection-hint"> · Esc cancels</span>
-            </span>
-            <button type="button" title="Cancel" onClick={() => setTool('select')}>
-              <CloseIcon className="app-icon" aria-hidden="true" />
-            </button>
-          </Panel>
-        )}
         {selectedIds.length > 1 && (
           <Panel position="top-center" className="graph-selection-chip">
             <span>
@@ -1413,19 +1369,10 @@ const InnerGraph = ({
             onStartCapture ? (iface) => onStartCapture(contextMenu.nodeId, iface) : null
           }
           onRestartPod={isBusy || !onRestartPod ? null : () => onRestartPod(contextMenu.nodeId)}
-          onDelete={
-            !isBusy && onDeleteNode
-              ? () => {
-                  const info = nodes.find((n) => n.id === contextMenu.nodeId)?.data?.fullInfo;
-                  if (!info) return;
-                  if (info.type === 'external') {
-                    if (onDeleteExternal) onDeleteExternal(info);
-                  } else {
-                    onDeleteNode(info);
-                  }
-                }
-              : null
+          onEdit={
+            onEdit ? () => onEdit({ node: contextMenu.nodeId }, contextMenu.node.label) : null
           }
+          editNote={editNote}
         />
       )}
 
@@ -1464,13 +1411,6 @@ const InnerGraph = ({
                 if (setSelectedLink) setSelectedLink(edge);
                 setSelectedNodeInfo(null);
               }}
-              onDelete={
-                onDeleteLink && !isBusy
-                  ? () => {
-                      onDeleteLink(edge);
-                    }
-                  : null
-              }
               onCaptureSource={
                 onStartCapture && !srcExternal && srcIntf
                   ? () => onStartCapture(edge.source, srcIntf)
@@ -1504,6 +1444,16 @@ const InnerGraph = ({
               }
               iperfSourceToTargetNote={srcNote || tgtNote}
               iperfTargetToSourceNote={tgtNote || srcNote}
+              onEdit={
+                onEdit
+                  ? () =>
+                      onEdit(
+                        { link: edge.data?.uid },
+                        `the link ${edgeContextMenu.sourceLabel} to ${edgeContextMenu.targetLabel}`
+                      )
+                  : null
+              }
+              editNote={editNote}
             />
           );
         })()}
