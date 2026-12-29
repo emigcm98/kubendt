@@ -29,6 +29,8 @@ const AlertModal = ({
   // Destructive confirm: red confirm button + an irreversible-action note.
   danger = false,
   dangerNote = 'This action cannot be undone.',
+  // Enter confirms, for a question about what can be brought back.
+  enterConfirms = false,
   // While an async action runs: spinner in the confirm button, both disabled.
   loading = false,
   loadingText = 'Working…',
@@ -87,7 +89,7 @@ const AlertModal = ({
                     ))}
                   </>
                 ))()}
-            {danger && <p className="alert-modal-danger-note">{dangerNote}</p>}
+            {danger && dangerNote && <p className="alert-modal-danger-note">{dangerNote}</p>}
             {extraContent && <div className="alert-modal-extra">{extraContent}</div>}
           </div>
         )}
@@ -103,6 +105,7 @@ const AlertModal = ({
               className={`dlg-btn ${danger ? 'dlg-btn-danger' : 'dlg-btn-primary'}`}
               onClick={onConfirm}
               disabled={loading}
+              autoFocus={enterConfirms}
             >
               {loading ? (
                 <>

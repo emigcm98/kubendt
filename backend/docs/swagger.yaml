@@ -1253,6 +1253,12 @@ definitions:
     type: object
   types.DiffNetworkResponse:
     properties:
+      deploy:
+        description: |-
+          Only on a namespace with no topology: the one sent goes to POST
+          /network/deploy-network, and modify is empty.
+        example: false
+        type: boolean
       modify:
         allOf:
         - $ref: '#/definitions/types.NetworkModifyRequestDoc'
@@ -1536,6 +1542,61 @@ definitions:
       version:
         example: 0.1.0-pre
         type: string
+    type: object
+  types.ImageLookup:
+    properties:
+      detail:
+        example: quay.io did not answer
+        type: string
+      drivers:
+        example:
+        - FRRRouterDriver
+        items:
+          type: string
+        type: array
+      host:
+        description: Host is where it is pulled from.
+        example: quay.io
+        type: string
+      image:
+        description: |-
+          Image is how a node names it, from what was written or from the address of
+          its page.
+        example: quay.io/frrouting/frr:10.7.1
+        type: string
+      page:
+        description: Page is where to read about it, for a registry with pages.
+        example: https://quay.io/repository/frrouting/frr
+        type: string
+      registry:
+        description: Registry is the private one it is in.
+        example: campus
+        type: string
+      state:
+        description: |-
+          State is workers for one built on site, which no registry has, and refused
+          for one of a private registry the namespace may not use. A missing one may
+          be somebody's private one. Detail says why it is unknown.
+        enum:
+        - found
+        - missing
+        - unknown
+        - workers
+        - refused
+        example: found
+        type: string
+      tried:
+        items:
+          $ref: '#/definitions/types.TriedImage'
+        type: array
+      versions:
+        description: Versions is the newest it has, where none was written or that
+          one is missing.
+        example:
+        - 10.7.1
+        items:
+          type: string
+        type: array
     type: object
   types.ImportArchiveResponse:
     properties:
@@ -6290,7 +6351,8 @@ paths:
         that turns the lab into it, with what that request does to each pod. Nothing
         is changed. A topology the modify would refuse is refused with the same error,
         and a namespace with an operation in progress returns 409. The graph's layout
-        is compared only when the topology carries one.
+        is compared only when the topology carries one. On a namespace with no topology
+        it is checked as a deploy would and answered with deploy set.
       parameters:
       - description: Namespace name
         in: path
@@ -6388,6 +6450,49 @@ paths:
           schema:
             $ref: '#/definitions/types.ErrorResponse'
       summary: Get network topology
+      tags:
+      - network
+  /network/image/{namespace}:
+    get:
+      description: What an image is and whether its registry has it, from its name
+        or the address of its page on Docker Hub, Quay, GitHub and others. Only the
+        well-known public registries and the private ones the namespace may use are
+        asked. Any other image is answered unknown.
+      parameters:
+      - description: Namespace name
+        in: path
+        name: namespace
+        required: true
+        type: string
+      - description: Image, or the address of its page
+        in: query
+        name: image
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/types.ImageLookup'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+      summary: Look an image up
       tags:
       - network
   /network/images/{namespace}:

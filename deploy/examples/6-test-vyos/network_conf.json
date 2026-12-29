@@ -75,11 +75,11 @@
                 },
                 {
                     "type": "add_dns_nameserver",
-                    "dns_server": "155.54.210.4"
+                    "dns_server": "8.8.8.8"
                 },
                 {
                     "type": "add_dns_search",
-                    "dns_domain": "inf.um.es"
+                    "dns_domain": "lab.example"
                 },
                 {
                     "type": "enable_snat",

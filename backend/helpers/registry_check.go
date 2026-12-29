@@ -82,8 +82,11 @@ func (a registryAsk) do(method, target string, sign func(*http.Request)) (*http.
 	return res, nil
 }
 
+// basic signs with the credential. A public registry is asked without one.
 func (a registryAsk) basic(req *http.Request) {
-	req.SetBasicAuth(a.registry.Username, a.registry.Password)
+	if a.registry.Username != "" {
+		req.SetBasicAuth(a.registry.Username, a.registry.Password)
+	}
 }
 
 // signer answers how the registry wants its requests signed: with the
@@ -234,20 +237,31 @@ func (a registryAsk) after(res *http.Response) string {
 	return u.String()
 }
 
-// signIn tries the credential, and keeps how the registry wants it.
-func (a *registryAsk) signIn() (state, detail string) {
+// knock is whether a registry answers, and keeps how it wants to be signed in
+// to. One that lets anybody in is open.
+func (a *registryAsk) knock() (open bool, err error) {
 	res, err := a.do(http.MethodGet, a.base+"/v2/", nil)
 	if err != nil {
-		return RegistryUnreachable, err.Error()
+		return false, err
 	}
 	_ = res.Body.Close()
 	a.challenge = res.Header.Get("WWW-Authenticate")
-	if res.StatusCode == http.StatusOK {
+	if res.StatusCode != http.StatusOK && (res.StatusCode != http.StatusUnauthorized || a.challenge == "") {
+		return false, fmt.Errorf("%s answered %d, as no registry does", a.base, res.StatusCode)
+	}
+	return res.StatusCode == http.StatusOK, nil
+}
+
+// signIn tries the credential, and keeps how the registry wants it.
+func (a *registryAsk) signIn() (state, detail string) {
+	open, err := a.knock()
+	if err != nil {
+		return RegistryUnreachable, err.Error()
+	}
+	if open {
 		return RegistryOK, ""
 	}
-	if res.StatusCode != http.StatusUnauthorized || a.challenge == "" {
-		return RegistryUnreachable, fmt.Sprintf("%s answered %d, as no registry does", a.base, res.StatusCode)
-	}
+	var res *http.Response
 	sign, err := a.signer(a.challenge, "")
 	if err == nil && !strings.HasPrefix(strings.ToLower(a.challenge), "bearer") {
 		if res, err = a.do(http.MethodGet, a.base+"/v2/", sign); err == nil {

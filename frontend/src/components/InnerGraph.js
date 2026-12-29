@@ -11,7 +11,7 @@ import {
 } from 'reactflow';
 import { paintGraph, loadIcons, loadIconInsets, readTokens } from './graphPicture';
 import { dashOf, dashPeriod, kindText, legendEntries, strokeOfKind } from './linkKinds';
-import { iconOf, labelRadii } from './nodeIcons';
+import { labelPoints } from './graphGeometry';
 import LinkEdge from './LinkEdge';
 import AnnotationNode from './AnnotationNode';
 import AnnotationToolbar from './AnnotationToolbar';
@@ -121,11 +121,6 @@ const LinkNameLabel = ({ x, y, name, dimmed }) => {
     </div>
   );
 };
-
-// How far an interface label sits from the node center comes from its icon
-// (labelRadii in nodeIcons.js): a radius for up/down links and one for
-// left/right, with a downward nudge scaled by how vertical the link is.
-const LABEL_STAGGER = NODE_SIZE * 0.45; // a bundle's alternate labels sit this much further along
 
 // --- Auto-fit tuning (single place for both the auto-fit and the fit button) ---
 // FIT_PADDING is a FRACTION of the viewport (0.25 = 25% margin), not pixels;
@@ -1043,64 +1038,14 @@ const InnerGraph = ({
             const targetNode = nodes.find((n) => n.id === edge.target);
             if (!sourceNode || !targetNode) return null;
 
-            const sourceCenter = {
-              x: sourceNode.position.x + NODE_SIZE / 2,
-              y: sourceNode.position.y + NODE_SIZE / 2,
-            };
-            const targetCenter = {
-              x: targetNode.position.x + NODE_SIZE / 2,
-              y: targetNode.position.y + NODE_SIZE / 2,
-            };
-
-            const dx = targetCenter.x - sourceCenter.x;
-            const dy = targetCenter.y - sourceCenter.y;
-            const length = Math.sqrt(dx * dx + dy * dy) || 1;
-
-            const ux = dx / length;
-            const uy = dy / length;
-            // Parallel links are drawn shifted along the normal (LinkEdge),
-            // so their labels move with them.
-            const offset = edge.data?.offset || 0;
-            const ox = -uy * offset;
-            const oy = ux * offset;
-            // Place the label ON the cable line (along the real link direction),
-            // at the distance where that direction crosses the node's ellipse
-            // (radius h sideways, v up/down). This keeps the V/H tuning but,
-            // unlike (ux*h, uy*v), never drifts a diagonal label off its cable —
-            // which matters on hubs like switch-0 with links at many angles.
-            // The downward shift (name clearance) is faded by how vertical the
-            // link is, so horizontal labels stay centered on the cable.
-            const sr = labelRadii(iconOf(sourceNode.data), NODE_SIZE);
-            const tr = labelRadii(iconOf(targetNode.data), NODE_SIZE);
-            const vfactor = Math.abs(uy);
-            const srcR = 1 / Math.hypot(ux / sr.h, uy / sr.v);
-            const tgtR = 1 / Math.hypot(ux / tr.h, uy / tr.v);
-            // Staggered labels of a bundle move along the cable by column, with
-            // the columns squeezed together when the cable is short.
-            const columns = edge.data?.labelColumns || 1;
-            const stagger =
-              columns > 1
-                ? (edge.data?.labelStep || 0) *
-                  Math.min(
-                    LABEL_STAGGER,
-                    Math.max(0, (length - srcR - tgtR - LABEL_STAGGER) / (2 * (columns - 1)))
-                  )
-                : 0;
-            const srcPt = {
-              x: sourceCenter.x + ux * (srcR + stagger) + ox,
-              y: sourceCenter.y + uy * (srcR + stagger) + sr.s * vfactor + oy,
-            };
-            const tgtPt = {
-              x: targetCenter.x - ux * (tgtR + stagger) + ox,
-              y: targetCenter.y - uy * (tgtR + stagger) + tr.s * vfactor + oy,
-            };
+            const {
+              source: srcPt,
+              target: tgtPt,
+              middle,
+            } = labelPoints(sourceNode, targetNode, edge.data);
 
             const localStatus = interfacesData?.[edge.source]?.interfaces?.[edge.data?.localIntf];
             const peerStatus = interfacesData?.[edge.target]?.interfaces?.[edge.data?.peerIntf];
-
-            // Centre point for the optional link-name badge
-            const midX = (sourceCenter.x + targetCenter.x) / 2 + ox;
-            const midY = (sourceCenter.y + targetCenter.y) / 2 + oy;
 
             // Dim labels too on edges that don't touch a search match.
             const dimmedByLabel =
@@ -1214,8 +1159,8 @@ const InnerGraph = ({
                 )}
                 {edge.data?.linkName && (
                   <LinkNameLabel
-                    x={midX}
-                    y={midY}
+                    x={middle.x}
+                    y={middle.y}
                     name={edge.data.linkName}
                     dimmed={dimmedByLabel}
                   />

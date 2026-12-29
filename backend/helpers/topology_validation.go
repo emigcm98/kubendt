@@ -7,18 +7,38 @@ import (
 	"strings"
 
 	"kubendt/types"
+
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 // envVarNameRe matches a valid environment variable name (C_IDENTIFIER), the
 // same rule the kubelet enforces for container env keys.
 var envVarNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// ValidateNodeInputs statically validates node fields before deploy: image
-// presence, env var names, mount targets/existence, and device paths. Returns a
+// validateNodeName holds a node's name to what Kubernetes takes for its
+// StatefulSet and its pods, which would refuse it with the deploy half done.
+func validateNodeName(node types.NodeSpec) error {
+	if node.Name == externalNodeName {
+		return fmt.Errorf("node '%s': that name is kept for the links to the external network", node.Name)
+	}
+	if len(validation.IsDNS1123Label(node.Name)) > 0 {
+		return fmt.Errorf("node '%s': a name takes lowercase letters, digits and dashes, with no dash at either end", node.Name)
+	}
+	if last := fmt.Sprintf("%s-%d", node.Name, max(node.Replicas, 1)-1); len(last) > validation.DNS1123LabelMaxLength {
+		return fmt.Errorf("node '%s': the name is too long, its pod '%s' passes %d characters", node.Name, last, validation.DNS1123LabelMaxLength)
+	}
+	return nil
+}
+
+// ValidateNodeInputs statically validates node fields before deploy: its name,
+// image presence, env var names, mount targets/existence, and device paths. Returns a
 // 400-worthy error on the first problem. Image existence is not checked here
 // (only knowable at pull time); see WaitForPodsReady.
 func ValidateNodeInputs(namespace string, nodes []types.NodeSpec) error {
 	for _, node := range nodes {
+		if err := validateNodeName(node); err != nil {
+			return err
+		}
 		if strings.TrimSpace(node.Image) == "" {
 			return fmt.Errorf("node '%s': image is required", node.Name)
 		}

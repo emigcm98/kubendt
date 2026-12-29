@@ -124,6 +124,28 @@ func planModify(c *gin.Context, namespace string, meshnet MeshnetStatus, request
 	return plan, !linkKindsRefused(c, meshnet, helpers.LinksAfter(kinds))
 }
 
+// diffFromNothing is the difference of a namespace with no topology: what takes
+// it there is a deploy, which is checked as one.
+func diffFromNothing(c *gin.Context, namespace string, wanted types.DeployRequest) {
+	if len(helpers.LinksWithKinds(wanted.Links)) > 0 {
+		meshnet, _ := fullMeshnetStatus(c.Request.Context())
+		if linkKindsRefused(c, meshnet, wanted.Links) {
+			return
+		}
+	}
+	plan, ok := planDeploy(c, namespace, &wanted)
+	if !ok {
+		return
+	}
+	pods := []types.PodEffect{}
+	for _, n := range wanted.Nodes {
+		for i := range n.Replicas {
+			pods = append(pods, types.PodEffect{Pod: fmt.Sprintf("%s-%d", n.Name, i), Change: helpers.PodCreated})
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"same": false, "deploy": true, "modify": helpers.ModifyRequest{}, "pods": pods, "warnings": append([]types.Warning{}, plan.warnings...)})
+}
+
 // DiffNetwork says what modify turns the lab into the topology of the body and
 // what that does to its pods. It changes nothing.
 func DiffNetwork(c *gin.Context) {
@@ -156,7 +178,7 @@ func DiffNetwork(c *gin.Context) {
 		return
 	}
 	if len(existing) == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "No previous topology exists in the namespace"})
+		diffFromNothing(c, namespace, wanted)
 		return
 	}
 

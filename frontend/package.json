@@ -65,6 +65,9 @@
   "jest": {
     "moduleNameMapper": {
       "\\.svg$": "<rootDir>/src/__mocks__/svgMock.js"
-    }
+    },
+    "transformIgnorePatterns": [
+      "/node_modules/(?!d3-(force|dispatch|quadtree|timer)/)"
+    ]
   }
 }

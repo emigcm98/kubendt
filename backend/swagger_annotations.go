@@ -373,7 +373,7 @@ func swaggerModifyNetwork() {}
 // swaggerDiffNetwork godoc
 //
 //	@Summary      Compare the lab with a topology
-//	@Description  Takes a topology as the deploy does and answers the modify request that turns the lab into it, with what that request does to each pod. Nothing is changed. A topology the modify would refuse is refused with the same error, and a namespace with an operation in progress returns 409. The graph's layout is compared only when the topology carries one.
+//	@Description  Takes a topology as the deploy does and answers the modify request that turns the lab into it, with what that request does to each pod. Nothing is changed. A topology the modify would refuse is refused with the same error, and a namespace with an operation in progress returns 409. The graph's layout is compared only when the topology carries one. On a namespace with no topology it is checked as a deploy would and answered with deploy set.
 //	@Tags         network
 //	@Accept       json
 //	@Produce      json
@@ -1166,6 +1166,22 @@ func swaggerRegistryImages() {}
 //	@Failure      500        {object}  types.ErrorResponse
 //	@Router       /network/images/{namespace} [get]
 func swaggerNamespaceImages() {}
+
+// swaggerImage godoc
+//
+//	@Summary      Look an image up
+//	@Description  What an image is and whether its registry has it, from its name or the address of its page on Docker Hub, Quay, GitHub and others. Only the well-known public registries and the private ones the namespace may use are asked. Any other image is answered unknown.
+//	@Tags         network
+//	@Produce      json
+//	@Param        namespace  path      string  true  "Namespace name"
+//	@Param        image      query     string  true  "Image, or the address of its page"
+//	@Success      200        {object}  types.ImageLookup
+//	@Failure      400        {object}  types.ErrorResponse
+//	@Failure      403        {object}  types.ErrorResponse
+//	@Failure      404        {object}  types.ErrorResponse
+//	@Failure      500        {object}  types.ErrorResponse
+//	@Router       /network/image/{namespace} [get]
+func swaggerImage() {}
 
 // swaggerListUsers godoc
 //

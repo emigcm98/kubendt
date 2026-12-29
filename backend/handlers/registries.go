@@ -175,3 +175,21 @@ func GetNamespaceImages(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, types.NamespaceImagesResponse{Images: images})
 }
+
+// GET /network/image/:namespace?image=
+func GetImage(c *gin.Context) {
+	namespace := c.Param("namespace")
+	if namespaceRefused(c, namespace) {
+		return
+	}
+	found, err := helpers.LookUpImage(c.Request.Context(), namespace, c.Query("image"))
+	if errors.Is(err, helpers.ErrNoImage) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err != nil {
+		registryError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, found)
+}

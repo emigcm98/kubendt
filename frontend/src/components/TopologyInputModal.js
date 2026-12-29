@@ -21,6 +21,7 @@ const TopologyInputModal = ({
   confirmLabel = 'Submit',
   placeholder,
   sampleSnippet,
+  initialText = '', // what the editor opens with
   semanticValidator, // optional: (parsedJson) => void; throws Error on invalid payload
   onClose,
   onSubmit,
@@ -50,6 +51,13 @@ const TopologyInputModal = ({
       setIsDragging(false);
       setPos({ x: 0, y: 0 });
     }
+  }, [isOpen]);
+
+  // What it opens with, checked like what is typed. It is the caller's of that
+  // moment, a later one does not take over what is being written.
+  useEffect(() => {
+    if (isOpen && initialText) handleChange(initialText);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
   // Global mousemove/mouseup so a drag keeps tracking even when the cursor

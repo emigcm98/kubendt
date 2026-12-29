@@ -131,3 +131,20 @@ func TestExamplesNameTheirLinkEnds(t *testing.T) {
 		}
 	}
 }
+
+func TestNodeNames(t *testing.T) {
+	long := strings.Repeat("a", 61)
+	for name, ok := range map[string]bool{
+		"r1": true, "5gc": true, "inet-router": true, long: true,
+		"Router1": false, "r_1": false, "r.1": false, "r 1": false, "-r": false, "r-": false, "external": false, long + "a": false,
+	} {
+		err := ValidateNodeInputs("ns", []types.NodeSpec{{Name: name, Type: "host", Image: "alpine:3.24.2"}})
+		if (err == nil) != ok {
+			t.Errorf("%q: got %v, want accepted=%v", name, err, ok)
+		}
+	}
+	// The last replica is the longest name.
+	if err := ValidateNodeInputs("ns", []types.NodeSpec{{Name: long, Type: "host", Image: "alpine:3.24.2", Replicas: 11}}); err == nil {
+		t.Error("a replica over 63 characters was accepted")
+	}
+}

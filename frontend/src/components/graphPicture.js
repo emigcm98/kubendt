@@ -5,24 +5,14 @@
 // out, the picture is the diagram.
 import { NODE_SIZE } from './CustomNode';
 import { anchorAxes, defaultAnchor } from './useLayout';
+import { labelPoints } from './graphGeometry';
 import { dashOf, linkPoints, pathOf } from './linkKinds';
-import {
-  EXTERNAL_ICON,
-  NODE_ICONS,
-  dotPlace,
-  iconName,
-  iconOf,
-  labelDrop,
-  labelRadii,
-} from './nodeIcons';
+import { EXTERNAL_ICON, NODE_ICONS, dotPlace, iconName, iconOf, labelDrop } from './nodeIcons';
 import internetIcon from '../assets/images/nodes/internet.svg';
 
 // One family the three outputs share, so a pill measured here fits its text
 // in the SVG, the PNG and the PDF alike (jsPDF has Helvetica built in).
 export const FONT_FAMILY = 'Helvetica, Arial, sans-serif';
-
-// The same tuning as the interface labels on screen (InnerGraph).
-const LABEL_STAGGER = NODE_SIZE * 0.45;
 
 // Every drawing a node may have, by the name nodeIcons gives it, and the
 // globe of a node that reaches the internet.
@@ -471,50 +461,19 @@ export const paintGraph = ({
     const s = byId.get(e.source);
     const t = byId.get(e.target);
     if (!s || !t || s.type === 'annotation' || t.type === 'annotation') return;
-    const sc = { x: s.position.x + NODE_SIZE / 2, y: s.position.y + NODE_SIZE / 2 };
-    const tc = { x: t.position.x + NODE_SIZE / 2, y: t.position.y + NODE_SIZE / 2 };
-    const dx = tc.x - sc.x;
-    const dy = tc.y - sc.y;
-    const length = Math.hypot(dx, dy) || 1;
-    const ux = dx / length;
-    const uy = dy / length;
-    const offset = e.data?.offset || 0;
-    const ox = -uy * offset;
-    const oy = ux * offset;
-    edgeLayer += linkSvg(
-      { x: sc.x + ox, y: sc.y + oy },
-      { x: tc.x + ox, y: tc.y + oy },
-      e.data?.stroke,
-      !!e.data?.linkName,
-      tokens['graph-edge']
-    );
-    const sr = labelRadii(iconOf(s.data), NODE_SIZE);
-    const tr = labelRadii(iconOf(t.data), NODE_SIZE);
-    const vfactor = Math.abs(uy);
-    const srcR = 1 / Math.hypot(ux / sr.h, uy / sr.v);
-    const tgtR = 1 / Math.hypot(ux / tr.h, uy / tr.v);
-    const columns = e.data?.labelColumns || 1;
-    const stagger =
-      columns > 1
-        ? (e.data?.labelStep || 0) *
-          Math.min(
-            LABEL_STAGGER,
-            Math.max(0, (length - srcR - tgtR - LABEL_STAGGER) / (2 * (columns - 1)))
-          )
-        : 0;
+    const at = labelPoints(s, t, e.data);
+    edgeLayer += linkSvg(at.from, at.to, e.data?.stroke, !!e.data?.linkName, tokens['graph-edge']);
     const ends = [
       {
         pod: e.source,
         iface: e.data?.localIntf,
-        x: sc.x + ux * (srcR + stagger) + ox,
-        y: sc.y + uy * (srcR + stagger) + sr.s * vfactor + oy,
+        ...at.source,
         external: s.data?.type === 'external',
       },
       {
         pod: e.target,
         iface: e.data?.peerIntf,
-        x: tc.x - ux * (tgtR + stagger) + ox,
-        y: tc.y - uy * (tgtR + stagger) + tr.s * vfactor + oy,
+        ...at.target,
         external: t.data?.type === 'external',
       },
     ];
@@ -546,8 +505,7 @@ export const paintGraph = ({
     });
     if (e.data?.linkName) {
       const p = pill({
-        x: (sc.x + tc.x) / 2 + ox,
-        y: (sc.y + tc.y) / 2 + oy,
+        ...at.middle,
         text: e.data.linkName,
         size: NODE_SIZE / 9,
         weight: 700,

@@ -1,0 +1,536 @@
+// The lab being drawn, and what each gesture of the editor does to it. A draft
+// is never changed: every function answers another one, which is what undo
+// keeps.
+//
+//   nodes      the topology's node specs, as the deploy takes them
+//   links      its links, each with a `key` of its own, their ends being pods
+//   externals  the external networks, {name, intf}, intf the worker's interface
+//   positions  where each pod and external network is, a new replica has none
+//              until it is put on the map
+//   extra      what else the topology brought: placement, annotations
+import { fitsNaming, nextInterface } from '../addLink';
+import { generateNodePositionsForce, generateNodePositionsForceAnchored } from '../graphLayout';
+import { specType } from '../nodeIcons';
+
+export const EXTERNAL = 'external';
+
+export const emptyDraft = () => ({
+  nodes: [],
+  links: [],
+  externals: [],
+  positions: {},
+  placement: '',
+  annotations: [],
+});
+
+export const isEmpty = (draft) => draft.nodes.length === 0 && draft.externals.length === 0;
+
+const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
+let lastKey = 0;
+const newKey = () => {
+  lastKey += 1;
+  return `${Date.now().toString(36)}-${lastKey}`;
+};
+
+// ---------- pods ----------
+
+export const replicasOf = (node) =>
+  Number.isInteger(node?.replicas) && node.replicas > 0 ? node.replicas : 1;
+
+export const podNames = (node) =>
+  Array.from({ length: replicasOf(node) }, (_, i) => `${node.name}-${i}`);
+
+// Every pod of the draft with the node it is of.
+export const podsOf = (draft) =>
+  draft.nodes.flatMap((node) => podNames(node).map((name, index) => ({ name, index, node })));
+
+export const nodeOfPod = (draft, pod) => draft.nodes.find((n) => podNames(n).includes(pod)) || null;
+
+// What a pod is called on the graph: its node's name while it is the only one.
+export const labelOf = ({ name, node }) => (replicasOf(node) === 1 ? node.name : name);
+
+export const externalNamed = (draft, name) => draft.externals.find((e) => e.name === name) || null;
+
+export const usedOn = (draft, pod, exceptKey) => {
+  const used = new Set();
+  for (const l of draft.links) {
+    if (l.key === exceptKey) continue;
+    if (l.node === pod && l.localIntf) used.add(l.localIntf);
+    if (l.peerNode === pod && l.peerIntf) used.add(l.peerIntf);
+  }
+  return used;
+};
+
+// ---------- drivers ----------
+
+export const driverNamed = (drivers, name) =>
+  (drivers || []).find((d) => d.name === name || (d.aliases || []).includes(name)) || null;
+
+// The driver of a node, its type's default for one that names none.
+export const driverOf = (drivers, node) =>
+  node?.driver
+    ? driverNamed(drivers, node.driver)
+    : (drivers || []).find((d) => d.isDefault && d.type === (node?.type || 'host')) || null;
+
+export const typeOf = (drivers, node) =>
+  specType(node, Object.fromEntries((drivers || []).map((d) => [d.name, d.type])));
+
+const namingOf = (drivers, node) => driverOf(drivers, node)?.interfaceNameConstraints;
+
+// The image a node starts with: the one its driver was tried with. One built
+// on site is on no registry of the world, so where the lab has it in a private
+// one that is what pulls. A driver with none, the plain host, takes the image
+// of the plain router.
+export const imageFor = (drivers, driver, images) => {
+  const known = driver?.knownImages?.[0] || '';
+  if (known.startsWith('localhost/')) {
+    const own = (images || []).find(
+      (i) => i.state === 'found' && (i.drivers || []).includes(driver.name)
+    );
+    if (own) return own.image;
+  }
+  if (known) return known;
+  return (drivers || []).find((d) => d.isDefault && d.type === 'router')?.knownImages?.[0] || '';
+};
+
+// Whether a node's image is one its driver gives and not one somebody chose.
+const givenImage = (node, { drivers, images }) => {
+  const driver = driverOf(drivers, node);
+  return (
+    !node.image ||
+    node.image === imageFor(drivers, driver, images) ||
+    (driver?.knownImages || []).includes(node.image) ||
+    (images || []).some((i) => i.image === node.image && (i.drivers || []).includes(driver?.name))
+  );
+};
+
+// ---------- the topology and back ----------
+
+const text = (v) => (typeof v === 'string' ? v.trim() : '');
+
+// A topology as the deploy takes it, or as get-network answers it, turned into
+// a draft. What is no topology throws, what is wrong in it is the backend's to
+// say.
+export const fromTopology = (json, drivers) => {
+  if (!isObject(json)) throw new Error('A topology is an object with nodes and links.');
+  const known = ['nodes', 'links', 'layout', 'placement'];
+  const odd = Object.keys(json).find((k) => !known.includes(k));
+  if (odd) throw new Error(`'${odd}' is no part of a topology: ${known.join(', ')}.`);
+  if (!Array.isArray(json.nodes)) throw new Error("'nodes' must be a list.");
+  if (json.links != null && !Array.isArray(json.links)) throw new Error("'links' must be a list.");
+  const seen = new Set();
+  json.nodes.forEach((n, i) => {
+    if (!isObject(n) || !text(n.name)) throw new Error(`nodes[${i}] needs a name.`);
+    if (seen.has(n.name)) throw new Error(`Two nodes are named '${n.name}'.`);
+    seen.add(n.name);
+  });
+
+  const draft = {
+    ...emptyDraft(),
+    nodes: json.nodes.map((n) => ({ ...n })),
+    placement: json.placement || '',
+    annotations: Array.isArray(json.layout?.annotations) ? json.layout.annotations : [],
+  };
+  const pods = new Set(podsOf(draft).map((p) => p.name));
+  const externals = new Map();
+  const end = (name, i) => {
+    if (seen.has(name)) return `${name}-0`;
+    if (pods.has(name)) return name;
+    throw new Error(`links[${i}] names '${name}', which is no node of the topology.`);
+  };
+  draft.links = (json.links || []).map((l, i) => {
+    if (!isObject(l)) throw new Error(`links[${i}] must be an object.`);
+    const { peerLabel, ...link } = l;
+    const out = { ...link, key: newKey() };
+    const outside = [
+      ['node', 'localIntf'],
+      ['peerNode', 'peerIntf'],
+    ].filter(([side]) => l[side] === EXTERNAL);
+    if (outside.length > 1) throw new Error(`links[${i}] is external on both ends.`);
+    if (outside.length) {
+      const intf = l[outside[0][1]] || '';
+      const name = text(peerLabel) || `uplink (${intf})`;
+      if (!externals.has(name)) externals.set(name, { name, intf });
+      out[outside[0][0]] = name;
+    } else if (peerLabel) {
+      out.peerLabel = peerLabel;
+    }
+    if (l.node !== EXTERNAL) out.node = end(l.node, i);
+    if (l.peerNode !== EXTERNAL) out.peerNode = end(l.peerNode, i);
+    return out;
+  });
+  draft.externals = [...externals.values()];
+  const placed = isObject(json.layout?.positions) ? json.layout.positions : {};
+  return placeMissing({ ...draft, positions: { ...placed } }, drivers);
+};
+
+// The topology a draft is, for the deploy. A pod alone in its node goes by the
+// node's name, as get-network writes it.
+export const toTopology = (draft) => {
+  const alone = new Map(
+    draft.nodes.filter((n) => replicasOf(n) === 1).map((n) => [`${n.name}-0`, n.name])
+  );
+  const links = draft.links.map(({ key, ...l }) => {
+    const out = { ...l };
+    for (const [side, intf] of [
+      ['node', 'localIntf'],
+      ['peerNode', 'peerIntf'],
+    ]) {
+      const external = externalNamed(draft, l[side]);
+      if (external) {
+        out[side] = EXTERNAL;
+        out[intf] = external.intf;
+        out.peerLabel = external.name;
+      } else {
+        out[side] = alone.get(l[side]) || l[side];
+      }
+    }
+    return out;
+  });
+  const linked = new Set(draft.links.flatMap((l) => [l.node, l.peerNode]));
+  const shown = [
+    ...podsOf(draft).map((p) => p.name),
+    ...draft.externals.map((e) => e.name).filter((name) => linked.has(name)),
+  ];
+  const positions = {};
+  for (const id of shown) {
+    const p = draft.positions[id];
+    if (p) positions[id] = { x: Math.round(p.x), y: Math.round(p.y) };
+  }
+  const topology = { nodes: draft.nodes, links };
+  if (draft.placement) topology.placement = draft.placement;
+  topology.layout = { positions };
+  if (draft.annotations.length) topology.layout.annotations = draft.annotations;
+  return topology;
+};
+
+// Gives a place to what has none, around what has one.
+export const placeMissing = (draft, drivers) => {
+  const all = [
+    ...podsOf(draft).map((p) => ({
+      name: p.name,
+      type: typeOf(drivers, p.node),
+      baseName: p.node.name,
+    })),
+    ...draft.externals.map((e) => ({ name: e.name, type: EXTERNAL, baseName: e.name })),
+  ];
+  const fixed = {};
+  for (const p of all) {
+    const at = draft.positions[p.name];
+    if (at) fixed[p.name] = at;
+  }
+  if (all.length === Object.keys(fixed).length) return { ...draft, positions: fixed };
+  const found = Object.keys(fixed).length
+    ? generateNodePositionsForceAnchored(all, draft.links, draft.nodes, fixed)
+    : generateNodePositionsForce(all, draft.links, draft.nodes);
+  return { ...draft, positions: { ...found, ...fixed } };
+};
+
+// ---------- nodes ----------
+
+const taken = (draft) =>
+  new Set([
+    ...draft.nodes.map((n) => n.name),
+    ...draft.externals.map((e) => e.name),
+    ...podsOf(draft).map((p) => p.name),
+  ]);
+
+const freeName = (draft, prefix) => {
+  const names = taken(draft);
+  for (let i = 1; ; i += 1) if (!names.has(`${prefix}${i}`)) return `${prefix}${i}`;
+};
+
+const PREFIX = { router: 'r', switch: 'sw', host: 'h' };
+const GIVEN_NAME = /^(r|sw|h|n)\d+$/;
+const OUTSIDE = 'External Network';
+
+// The name what comes from the palette will have, null being the external
+// network.
+export const nextName = (draft, driver) => {
+  if (driver) return freeName(draft, PREFIX[driver.type] || 'n');
+  const names = taken(draft);
+  let name = OUTSIDE;
+  for (let i = 2; names.has(name); i += 1) name = `${OUTSIDE} ${i}`;
+  return name;
+};
+
+// Adds a node of a driver at a point. Answers the draft and the pod to select.
+export const addNode = (draft, driver, at, { drivers, images } = {}) => {
+  const name = nextName(draft, driver);
+  const node = { name, image: imageFor(drivers, driver, images), driver: driver.name };
+  return {
+    draft: {
+      ...draft,
+      nodes: [...draft.nodes, node],
+      positions: { ...draft.positions, [`${name}-0`]: at },
+    },
+    id: `${name}-0`,
+  };
+};
+
+export const addExternal = (draft, at) => {
+  const name = nextName(draft, null);
+  return {
+    draft: {
+      ...draft,
+      externals: [...draft.externals, { name, intf: '' }],
+      positions: { ...draft.positions, [name]: at },
+    },
+    id: name,
+  };
+};
+
+const COPY_STEP = 80;
+
+// The same node again beside it, with its replicas and none of its links.
+export const duplicateNode = (draft, name) => {
+  const node = draft.nodes.find((n) => n.name === name);
+  if (!node) return { draft, id: null };
+  const copy = { ...node, name: freeName(draft, name.replace(/\d+$/, '')) };
+  const positions = { ...draft.positions };
+  podNames(node).forEach((pod, i) => {
+    const p = draft.positions[pod] || { x: 0, y: 0 };
+    positions[`${copy.name}-${i}`] = { x: p.x + COPY_STEP, y: p.y + COPY_STEP };
+  });
+  return { draft: { ...draft, nodes: [...draft.nodes, copy], positions }, id: `${copy.name}-0` };
+};
+
+// The problem with a node's new name, '' when there is none.
+export const nameProblem = (draft, name, old) => {
+  if (!name) return 'A node needs a name.';
+  if (!/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(name)) {
+    return 'Lowercase letters, digits and dashes, with no dash at either end.';
+  }
+  if (name === EXTERNAL) return `'${EXTERNAL}' is kept for the external network.`;
+  if (name !== old && draft.nodes.some((n) => n.name === name)) return `${name} is there already.`;
+  return '';
+};
+
+const isBlank = (v) =>
+  v === undefined ||
+  v === null ||
+  v === '' ||
+  v === false ||
+  (Array.isArray(v) && v.length === 0) ||
+  (isObject(v) && Object.keys(v).length === 0);
+
+// Renames ids in the links and the positions, a null taking them away.
+const moveIds = (draft, ids) => {
+  const now = (id) => (ids.has(id) ? ids.get(id) : id);
+  return {
+    ...draft,
+    links: draft.links
+      .filter((l) => now(l.node) !== null && now(l.peerNode) !== null)
+      .map((l) => ({ ...l, node: now(l.node), peerNode: now(l.peerNode) })),
+    positions: Object.fromEntries(
+      Object.entries(draft.positions)
+        .filter(([id]) => now(id) !== null)
+        .map(([id, p]) => [now(id), p])
+    ),
+  };
+};
+
+// Changes fields of a node. A new name goes with its links, fewer replicas
+// lose theirs, more wait to be put on the map, and another driver names the interfaces its own way and brings
+// its image when the node had the old one's.
+export const updateNode = (draft, name, patch, { drivers, images } = {}) => {
+  const was = draft.nodes.find((n) => n.name === name);
+  if (!was) return draft;
+  const node = { ...was };
+  for (const [field, value] of Object.entries(patch)) {
+    if (isBlank(value) && field !== 'name' && field !== 'image') delete node[field];
+    else node[field] = value;
+  }
+  if (replicasOf(node) === 1) delete node.replicas;
+  if (patch.driver && patch.driver !== was.driver) {
+    // The driver gives the type.
+    delete node.type;
+    if (patch.image === undefined && givenImage(was, { drivers, images })) {
+      node.image = imageFor(drivers, driverNamed(drivers, patch.driver), images);
+    }
+  }
+  const ids = new Map();
+  const pods = podNames(node);
+  podNames(was).forEach((pod, i) => ids.set(pod, pods[i] ?? null));
+  let next = moveIds({ ...draft, nodes: draft.nodes.map((n) => (n === was ? node : n)) }, ids);
+  if (node.driver !== was.driver) {
+    next = renameInterfaces(next, node, namingOf(drivers, was), namingOf(drivers, node));
+  }
+  return next;
+};
+
+// Gives each interface of a node the name its new driver would.
+const renameInterfaces = (draft, node, before, after) => {
+  let links = draft.links;
+  for (const pod of podNames(node)) {
+    const kept = (name) =>
+      fitsNaming(name, after) &&
+      (before?.template === after?.template || !fitsNaming(name, before) || !before?.template);
+    const used = new Set([...usedOn({ links }, pod)].filter(kept));
+    const rename = (name) => {
+      if (!name || kept(name)) return name;
+      const free = nextInterface(used, after);
+      if (free) used.add(free);
+      return free || name;
+    };
+    links = links.map((l) => {
+      const local = l.node === pod ? rename(l.localIntf) : l.localIntf;
+      const peer = l.peerNode === pod ? rename(l.peerIntf) : l.peerIntf;
+      return local === l.localIntf && peer === l.peerIntf
+        ? l
+        : { ...l, localIntf: local, peerIntf: peer };
+    });
+  }
+  return { ...draft, links };
+};
+
+export const updateExternal = (draft, name, patch) => {
+  const was = externalNamed(draft, name);
+  if (!was) return draft;
+  const now = { ...was, ...patch };
+  const next = { ...draft, externals: draft.externals.map((e) => (e === was ? now : e)) };
+  return now.name === name ? next : moveIds(next, new Map([[name, now.name]]));
+};
+
+export const moveTo = (draft, positions) => ({
+  ...draft,
+  positions: { ...draft.positions, ...positions },
+});
+
+// Takes away what is selected: a pod takes its whole node, since its replicas
+// are one, and each its links.
+export const remove = (draft, { ids = [], links = [] }) => {
+  const nodes = new Set(ids.map((id) => nodeOfPod(draft, id)?.name).filter(Boolean));
+  const gone = new Map();
+  for (const n of draft.nodes) if (nodes.has(n.name)) podNames(n).forEach((p) => gone.set(p, null));
+  for (const e of draft.externals) if (ids.includes(e.name)) gone.set(e.name, null);
+  return moveIds(
+    {
+      ...draft,
+      nodes: draft.nodes.filter((n) => !nodes.has(n.name)),
+      externals: draft.externals.filter((e) => !gone.has(e.name)),
+      links: draft.links.filter((l) => !links.includes(l.key)),
+    },
+    gone
+  );
+};
+
+// ---------- what is missing and what would be lost ----------
+
+const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+// The pods of a node that are not on the map yet, in order.
+export const unplacedOf = (draft, node) => podNames(node).filter((pod) => !draft.positions[pod]);
+
+// What a lab half drawn lacks, none of which keeps it from being deployed: the
+// pods on the map with no link, the nodes with pods to put on it, and the
+// external networks nothing is linked to.
+export const gapsOf = (draft) => {
+  const linked = new Set(draft.links.flatMap((l) => [l.node, l.peerNode]));
+  return {
+    alone: podsOf(draft).filter((p) => draft.positions[p.name] && !linked.has(p.name)),
+    unplaced: draft.nodes
+      .map((node) => ({ node, pods: unplacedOf(draft, node) }))
+      .filter((u) => u.pods.length > 0),
+    outside: draft.externals.filter((e) => !linked.has(e.name)),
+  };
+};
+
+// The links a node loses with fewer replicas.
+export const linksPast = (draft, node, replicas) => {
+  const gone = new Set(podNames(node).slice(replicas));
+  return draft.links.filter((l) => gone.has(l.node) || gone.has(l.peerNode)).length;
+};
+
+// Whether somebody wrote something in a node or a link past what it came with.
+const isTouched = (node, context) =>
+  Object.keys(node).some((f) => !['name', 'image', 'driver', 'replicas'].includes(f)) ||
+  !GIVEN_NAME.test(node.name) ||
+  !givenImage(node, context);
+const TYPED = ['localIp', 'peerIp', 'name', 'delay', 'jitter', 'loss', 'bandwidth', 'mtu'];
+const isWritten = (link) => TYPED.some((f) => !isBlank(link[f]));
+
+// What deleting a selection takes besides itself, a line each, none when there
+// is nothing to ask about.
+export const lossOf = (draft, { ids = [], links = [] }, context) => {
+  const nodes = draft.nodes.filter((n) => podNames(n).some((p) => ids.includes(p)));
+  const kept = new Set(remove(draft, { ids, links }).links.map((l) => l.key));
+  const along = draft.links.filter((l) => !kept.has(l.key) && !links.includes(l.key));
+  const lines = nodes
+    .filter((n) => replicasOf(n) > 1)
+    .map((n) => `All ${replicasOf(n)} replicas of ${n.name} go.`);
+  if (along.length) {
+    lines.push(`${many(along.length, 'link')} ${along.length === 1 ? 'goes' : 'go'} too.`);
+  }
+  const touched = [
+    ...nodes.filter((n) => isTouched(n, context)),
+    ...draft.externals.filter((e) => ids.includes(e.name) && e.intf),
+  ].map((n) => n.name);
+  if (touched.length) {
+    lines.push(
+      `What was set on ${touched.length > 3 ? many(touched.length, 'node') : touched.join(', ')} is lost.`
+    );
+  }
+  const written = draft.links.filter((l) => links.includes(l.key) && isWritten(l)).length;
+  if (written)
+    lines.push(`What was written on ${links.length === 1 ? 'it' : 'the links'} is lost.`);
+  return lines;
+};
+
+// What a selection is called when it is asked about.
+export const nameOfPicked = (draft, { ids = [], links = [] }) => {
+  const nodes = new Set(ids.map((id) => nodeOfPod(draft, id)?.name || id));
+  if (nodes.size + links.length === 1) return nodes.size ? [...nodes][0] : 'this link';
+  return [nodes.size && many(nodes.size, 'node'), links.length && many(links.length, 'link')]
+    .filter(Boolean)
+    .join(' and ');
+};
+
+// ---------- links ----------
+
+// Why a link cannot start or end at an id of the graph, '' when it can.
+export const endProblem = (draft, id, drivers) =>
+  externalNamed(draft, id) ||
+  nextInterface(usedOn(draft, id), namingOf(drivers, nodeOfPod(draft, id)))
+    ? ''
+    : `Every interface of ${id} is in use.`;
+
+// Joins two ids of the graph on their next free interfaces. Answers the draft
+// and the new link's key, or why it cannot be.
+export const addLink = (draft, a, b, drivers) => {
+  const ends = [a, b].map((id) => ({ id, external: externalNamed(draft, id) }));
+  if (ends.every((e) => e.external)) {
+    return { draft, problem: 'An external network joins a node, not another network.' };
+  }
+  const problem = endProblem(draft, a, drivers) || endProblem(draft, b, drivers);
+  if (problem) return { draft, problem };
+  const link = { key: newKey() };
+  for (const [i, [side, intf]] of [
+    [0, ['node', 'localIntf']],
+    [1, ['peerNode', 'peerIntf']],
+  ]) {
+    const { id, external } = ends[i];
+    link[side] = id;
+    if (external) {
+      link[intf] = external.intf;
+      continue;
+    }
+    link[intf] = nextInterface(usedOn(draft, id), namingOf(drivers, nodeOfPod(draft, id)));
+  }
+  link.localIp = '';
+  link.peerIp = '';
+  return { draft: { ...draft, links: [...draft.links, link] }, key: link.key };
+};
+
+export const updateLink = (draft, key, patch) => ({
+  ...draft,
+  links: draft.links.map((l) => {
+    if (l.key !== key) return l;
+    const out = { ...l, ...patch };
+    for (const f of Object.keys(patch)) {
+      if (f !== 'localIp' && f !== 'peerIp' && isBlank(out[f])) delete out[f];
+    }
+    return out;
+  }),
+});

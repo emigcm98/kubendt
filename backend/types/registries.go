@@ -86,6 +86,29 @@ type DeleteRegistryResponse struct {
 	UsedBy []string `json:"used_by" example:"lab"`
 }
 
+// ImageLookup is returned by GET /network/image/{namespace}: what an image
+// somebody wrote turned out to be, before a node runs it.
+type ImageLookup struct {
+	// Image is how a node names it, from what was written or from the address of
+	// its page.
+	Image string `json:"image" example:"quay.io/frrouting/frr:10.7.1"`
+	// Host is where it is pulled from.
+	Host string `json:"host" example:"quay.io"`
+	// Registry is the private one it is in.
+	Registry string `json:"registry,omitempty" example:"campus"`
+	// State is workers for one built on site, which no registry has, and refused
+	// for one of a private registry the namespace may not use. A missing one may
+	// be somebody's private one. Detail says why it is unknown.
+	State  string `json:"state" example:"found" enums:"found,missing,unknown,workers,refused"`
+	Detail string `json:"detail,omitempty" example:"quay.io did not answer"`
+	// Page is where to read about it, for a registry with pages.
+	Page string `json:"page,omitempty" example:"https://quay.io/repository/frrouting/frr"`
+	// Versions is the newest it has, where none was written or that one is missing.
+	Versions []string     `json:"versions" example:"10.7.1"`
+	Drivers  []string     `json:"drivers" example:"FRRRouterDriver"`
+	Tried    []TriedImage `json:"tried"`
+}
+
 // NamespaceImagesResponse is returned by GET /network/images/{namespace}.
 type NamespaceImagesResponse struct {
 	Images []RegistryImage `json:"images"`

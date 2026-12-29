@@ -434,6 +434,11 @@
   line-height: 1.5;
 }
 
+.empty-topology .dlg-btn {
+  margin-top: 1.1rem;
+  pointer-events: auto;
+}
+
 .empty-topology strong {
   color: var(--text-heading);
   font-weight: 600;

@@ -10,9 +10,18 @@
 }
 
 .graph-container {
+  /* the height of the bar over it, which the selection chip sits under */
+  --topbar-row-h: 38px;
   position: relative;
   width: 100%;
   height: 100%;
+}
+
+/* Where the bar takes two rows. */
+@media (max-width: 1200px) {
+  .graph-container {
+    --topbar-row-h: 90px;
+  }
 }
 
 /* Interface and link labels (rendered in the edge-label layer) must sit above

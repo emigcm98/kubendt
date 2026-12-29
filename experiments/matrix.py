@@ -43,8 +43,8 @@ KINDS = {
     "bridge": dict(id="br", role="l2", spec={"image": C.HOST_IMAGE, "type": "switch", "driver": "LinuxSwitchDriver"}),
     "ovs": dict(id="ov", role="l2", spec={"image": "ghcr.io/emigcm98/kubendt-ovs:3.7.1", "type": "switch", "driver": "OpenVSwitchDriver"}),
     "p4": dict(id="p4", role="p4", spec={"image": "ghcr.io/emigcm98/kubendt-p4:1.15.8", "type": "switch", "driver": "P4SwitchDriver"}),
-    "vyos": dict(id="vy", role="l3", vm=True, spec={"image": "localhost/vyos-router:dev", "type": "router", "driver": "VyOSRouterDriver"}),
-    "exos": dict(id="ex", role="l2", vm=True, spec={"image": "localhost/exos-switch:dev", "type": "switch", "driver": "EXOSSwitchDriver"}),
+    "vyos": dict(id="vy", role="l3", vm=True, spec={"image": C.site_image("localhost/vyos-router:dev"), "type": "router", "driver": "VyOSRouterDriver"}),
+    "exos": dict(id="ex", role="l2", vm=True, spec={"image": C.site_image("localhost/exos-switch:dev"), "type": "switch", "driver": "EXOSSwitchDriver"}),
 }
 EVENTS = ["deploy", "link", "shaping", "attributes", "restart", "deleted", "evicted", "container", "moved", "daemon", "reboot", "interface"]
 # container, moved, daemon and reboot only run when asked for (--nodes, --move, --daemon, --reboot):

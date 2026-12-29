@@ -197,7 +197,67 @@ export const linkSpec = (a, b, { kind, name, shaping = {} }) => {
   if (kind) spec.kind = kind;
   for (const [field] of SHAPING_FIELDS) {
     const value = (shaping[field] || '').trim();
-    if (value) spec[field] = field === 'mtu' ? Number(value) : value;
+    if (value) spec[field] = field === 'mtu' && /^\d+$/.test(value) ? Number(value) : value;
   }
   return spec;
+};
+
+// The form a link is written in: an interface and addresses on each end, and
+// its kind, name and shaping.
+export const linkForm = (a, b) => ({
+  ends: [
+    { iface: a, address: '' },
+    { iface: b, address: '' },
+  ],
+  kind: '',
+  name: '',
+  shaping: {},
+});
+
+const addressText = (v) => (Array.isArray(v) ? v.join(', ') : v || '');
+
+// The form of a link that is there, from its fields in a topology.
+export const formOfLink = (link) => ({
+  ends: [
+    { iface: link.localIntf || '', address: addressText(link.localIp) },
+    { iface: link.peerIntf || '', address: addressText(link.peerIp) },
+  ],
+  kind: link.kind || '',
+  name: link.name || '',
+  shaping: Object.fromEntries(
+    SHAPING_FIELDS.filter(([f]) => link[f]).map(([f]) => [f, String(link[f])])
+  ),
+});
+
+// The problems of a form, each by its field. An end's `used` are the
+// interfaces its pod has taken. An external end has none of its own here.
+export const linkProblems = (form, ends) => {
+  const ifaces = form.ends.map((f, i) =>
+    ends[i].external ? '' : ifaceProblem(f.iface, ends[i].used, ends[i].naming)
+  );
+  // Both ends on one pod cannot take the same interface.
+  const [a, b] = form.ends;
+  if (ends[0].pod === ends[1].pod && a.iface && a.iface === b.iface) {
+    ifaces[1] = 'Both ends are on this node: give them different interfaces.';
+  }
+  const addresses = form.ends.map((f) => addressProblem(f.address));
+  const pair = pairCheck(a.address, b.address);
+  const name =
+    form.name.length > 16 || /["/\\]/.test(form.name)
+      ? 'Up to 16 characters, no quotes or slashes.'
+      : '';
+  const shaping = shapingProblems(form.shaping, [
+    ...addressList(a.address),
+    ...addressList(b.address),
+  ]);
+  return {
+    ifaces,
+    addresses,
+    pair,
+    name,
+    shaping,
+    any:
+      [...ifaces, ...addresses, pair.problem, name].some(Boolean) ||
+      Object.keys(shaping).length > 0,
+  };
 };
