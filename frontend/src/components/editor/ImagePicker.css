@@ -1,0 +1,124 @@
+/* The same height whatever is found, so it stays put while somebody writes. */
+.image-picker {
+  min-height: min(440px, calc(100vh - 32px));
+}
+
+/* What is known of the image written, over the ones offered. */
+.image-found {
+  min-height: 58px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  background: var(--panel-from);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+}
+
+.image-found-name {
+  margin: 0 0 4px;
+  font-weight: 700;
+  color: var(--text-heading);
+  overflow-wrap: anywhere;
+}
+
+.image-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 4px 0 0;
+}
+
+.image-line .app-icon {
+  flex: none;
+  margin-top: 3px;
+}
+
+.image-line-ok .app-icon {
+  color: var(--success-accent);
+}
+
+.image-line-wrong {
+  color: var(--danger-strong);
+}
+
+.image-line-warn {
+  color: var(--warning-text);
+}
+
+.image-page {
+  display: inline-block;
+  margin-top: 6px;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.image-versions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-top: 6px;
+}
+
+.image-versions span {
+  width: 100%;
+}
+
+.image-versions button {
+  padding: 2px 8px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--primary);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.image-versions button:hover {
+  border-color: var(--primary);
+}
+
+.image-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  color: var(--text-body);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.image-row:hover {
+  background: var(--panel-from);
+}
+
+.image-row[aria-pressed='true'] {
+  background: var(--info-bg);
+  border-color: var(--primary);
+}
+
+.image-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.image-row-note {
+  font-size: 12px;
+  color: var(--warning-text);
+}
+
+.image-row-from {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}

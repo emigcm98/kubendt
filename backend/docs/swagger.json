@@ -2431,7 +2431,7 @@
         },
         "/network/diff-network/{namespace}": {
             "post": {
-                "description": "Takes a topology as the deploy does and answers the modify request that turns the lab into it, with what that request does to each pod. Nothing is changed. A topology the modify would refuse is refused with the same error, and a namespace with an operation in progress returns 409. The graph's layout is compared only when the topology carries one.",
+                "description": "Takes a topology as the deploy does and answers the modify request that turns the lab into it, with what that request does to each pod. Nothing is changed. A topology the modify would refuse is refused with the same error, and a namespace with an operation in progress returns 409. The graph's layout is compared only when the topology carries one. On a namespace with no topology it is checked as a deploy would and answered with deploy set.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2565,6 +2565,66 @@
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/types.NetworkTopologyResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/network/image/{namespace}": {
+            "get": {
+                "description": "What an image is and whether its registry has it, from its name or the address of its page on Docker Hub, Quay, GitHub and others. Only the well-known public registries and the private ones the namespace may use are asked. Any other image is answered unknown.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "Look an image up",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Namespace name",
+                        "name": "namespace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Image, or the address of its page",
+                        "name": "image",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.ImageLookup"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
                         }
                     },
                     "500": {
@@ -6175,6 +6235,11 @@
         "types.DiffNetworkResponse": {
             "type": "object",
             "properties": {
+                "deploy": {
+                    "description": "Only on a namespace with no topology: the one sent goes to POST\n/network/deploy-network, and modify is empty.",
+                    "type": "boolean",
+                    "example": false
+                },
                 "modify": {
                     "description": "The request that takes the lab there, for POST /network/modify-network.",
                     "allOf": [
@@ -6579,6 +6644,72 @@
                 "version": {
                     "type": "string",
                     "example": "0.1.0-pre"
+                }
+            }
+        },
+        "types.ImageLookup": {
+            "type": "object",
+            "properties": {
+                "detail": {
+                    "type": "string",
+                    "example": "quay.io did not answer"
+                },
+                "drivers": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "FRRRouterDriver"
+                    ]
+                },
+                "host": {
+                    "description": "Host is where it is pulled from.",
+                    "type": "string",
+                    "example": "quay.io"
+                },
+                "image": {
+                    "description": "Image is how a node names it, from what was written or from the address of\nits page.",
+                    "type": "string",
+                    "example": "quay.io/frrouting/frr:10.7.1"
+                },
+                "page": {
+                    "description": "Page is where to read about it, for a registry with pages.",
+                    "type": "string",
+                    "example": "https://quay.io/repository/frrouting/frr"
+                },
+                "registry": {
+                    "description": "Registry is the private one it is in.",
+                    "type": "string",
+                    "example": "campus"
+                },
+                "state": {
+                    "description": "State is workers for one built on site, which no registry has, and refused\nfor one of a private registry the namespace may not use. A missing one may\nbe somebody's private one. Detail says why it is unknown.",
+                    "type": "string",
+                    "enum": [
+                        "found",
+                        "missing",
+                        "unknown",
+                        "workers",
+                        "refused"
+                    ],
+                    "example": "found"
+                },
+                "tried": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.TriedImage"
+                    }
+                },
+                "versions": {
+                    "description": "Versions is the newest it has, where none was written or that one is missing.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "10.7.1"
+                    ]
                 }
             }
         },

@@ -9,7 +9,7 @@ Scripts that measure KubeNDT through its public API and `kubectl`. They produced
 - A backend. `KUBENDT_URL` (default `http://localhost:8080`) plus `KUBENDT_PASSWORD` or `KUBENDT_TOKEN`, or a backend started with `KUBENDT_AUTH_DISABLED=true`.
 - Images pulled on every worker before timing anything. `deploy_scaling.py` does one unrecorded warmup deploy for that.
 
-The measuring scripts take `--runs`, `--out`, `--keep` and `--help`. `gen_topology.py` and `inventory.py` have flags of their own, and the regression keeps an example with `KEEP`. Namespaces are named `exp-*`, `matrix` for the matrix and each README's own for the regression, and removed at the end unless kept.
+The measuring scripts take `--runs`, `--out`, `--keep` and `--help`. `gen_topology.py` and `inventory.py` have flags of their own, and the regression keeps an example with `KEEP`. `SITE_IMAGES=<registry path>` makes the regression and the matrix take VyOS, XRd and EXOS from a private registry instead of `localhost/`. Namespaces are named `exp-*`, `matrix` for the matrix and each README's own for the regression, and removed at the end unless kept.
 
 ## Scripts
 

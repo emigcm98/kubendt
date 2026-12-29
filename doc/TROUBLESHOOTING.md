@@ -329,6 +329,8 @@ The image is of a private registry the namespace may not use. An admin gives acc
 
 The worker could not get the image, and the message is the registry's. `not found` is a wrong name or tag. `unauthorized`, `denied` or `insufficient_scope` is a credential: the image is of a private registry nobody added, or of one whose token expired or does not cover that path, which **Check** on its row says. `x509` is a certificate the worker's containerd does not trust. An image imported on the workers by hand (`localhost/...`) has to be on the one the pod runs on.
 
+An imported image that is on the worker and still fails, with `https://localhost/...` in the message, was pulled there from a private registry as well. Since Kubernetes 1.35 the kubelet asks for the credential of whatever it pulled with one, and it goes by the image and not by its name. Use the registry's name in the topology.
+
 ## Reading the backend's log
 
 Admins read it in the cluster page's Logs tab, which follows it, filters it by level and searches it. It is the last 5000 lines the backend kept in memory since it started, so what came before a restart is in the container's own log (`kubectl logs`, `docker logs`). `KUBENDT_LOG_LEVEL=debug`, also in the settings, adds every request and a line per link and per operation.

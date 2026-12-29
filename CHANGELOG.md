@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `POST /network/diff-network/{namespace}` takes a topology and answers the modify that turns the lab into it, with the pods it would recreate. It changes nothing.
 - `POST /namespaces/edit/{namespace}` keeps a lab for one person while they change it. What others send to change it gets a 409 with who is editing, and the UI says so.
 - Private registries: an admin adds them in the Settings page with their credential and who may use them, and sees which driver each of their images is for. A lab pulls from them with nothing set on the workers.
+- A lab can be drawn in the UI on an empty namespace and deployed from there. The draft stays in the browser until then.
+- `GET /network/image/{namespace}` says whether a registry has an image and where its page is, from its name or that page's address. The editor uses it to pick an image.
 
 ### Fixed
 
@@ -27,6 +29,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - One modify can make a replica and link it to a node or another replica it makes too. It stopped half way.
 - A modify that stopped while it made nodes or replicas can be sent again. It was refused for what it had left.
 - The Settings page shows who may open a port when nobody has chosen. It said "left to the scheduler".
+- A node name Kubernetes would not take, such as `Router1`, is refused before anything is made. The deploy stopped half way.
+- The node panel no longer calls untested an image a site built and keeps in its own registry.
+- The count of nodes selected on the graph is no longer hidden under the top bar.
 
 ## [1.22.0] - 2026-12-27
 

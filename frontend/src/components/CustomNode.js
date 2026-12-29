@@ -14,7 +14,8 @@ export const recoveryNote = (pod) =>
       ? 'Its configuration is being put back'
       : '';
 
-const CustomNode = ({ data }) => {
+// bare is the drawing alone, for one that is not on the graph yet.
+const CustomNode = ({ data, bare = false }) => {
   const icon = iconOf(data);
   const dot = dotPlace(icon, NODE_SIZE);
 
@@ -24,6 +25,7 @@ const CustomNode = ({ data }) => {
     <div
       className={`custom-node${data.selected ? ' node-selected' : ''}${data.deleting ? ' node-deleting' : ''}${data.creating ? ' node-creating' : ''}${data.restarting ? ' node-restarting' : ''}${data.restartSuccess ? ' node-restart-success' : ''}`}
       style={{ width: NODE_SIZE, height: NODE_SIZE, position: 'relative' }}
+      title={data.tip}
     >
       <div
         className="label"
@@ -40,19 +42,25 @@ const CustomNode = ({ data }) => {
       {data.type !== 'external' && (
         <div
           className={`status-dot ${
-            recovery === 'failed'
-              ? 'status-error'
-              : recovery === 'recovering'
-                ? 'status-notready'
-                : data.status === 'Running'
-                  ? 'status-running'
-                  : data.status === 'Pending'
-                    ? 'status-pending'
-                    : data.status === 'running-not-ready' || data.status === 'container-not-ready'
-                      ? 'status-notready'
-                      : 'status-error'
+            data.draft
+              ? 'status-off'
+              : recovery === 'failed'
+                ? 'status-error'
+                : recovery === 'recovering'
+                  ? 'status-notready'
+                  : data.status === 'Running'
+                    ? 'status-running'
+                    : data.status === 'Pending'
+                      ? 'status-pending'
+                      : data.status === 'running-not-ready' || data.status === 'container-not-ready'
+                        ? 'status-notready'
+                        : 'status-error'
           }`}
-          title={recoveryNote(data.fullInfo) || data.status || 'unknown'}
+          title={
+            data.draft
+              ? 'Not deployed yet'
+              : recoveryNote(data.fullInfo) || data.status || 'unknown'
+          }
           style={{
             width: `${NODE_SIZE / 6}px`,
             height: `${NODE_SIZE / 6}px`,
@@ -94,34 +102,24 @@ const CustomNode = ({ data }) => {
       )}
 
       {/* Invisible center handles */}
-      <Handle
-        id="center"
-        type="source"
-        style={{
-          top: NODE_SIZE / 2 - 2,
-          left: NODE_SIZE / 2 - 2,
-          width: 4,
-          height: 4,
-          background: 'transparent',
-          border: 'none',
-          position: 'absolute',
-          pointerEvents: 'none',
-        }}
-      />
-      <Handle
-        id="center"
-        type="target"
-        style={{
-          top: NODE_SIZE / 2 - 2,
-          left: NODE_SIZE / 2 - 2,
-          width: 4,
-          height: 4,
-          background: 'transparent',
-          border: 'none',
-          position: 'absolute',
-          pointerEvents: 'none',
-        }}
-      />
+      {!bare &&
+        ['source', 'target'].map((type) => (
+          <Handle
+            key={type}
+            id="center"
+            type={type}
+            style={{
+              top: NODE_SIZE / 2 - 2,
+              left: NODE_SIZE / 2 - 2,
+              width: 4,
+              height: 4,
+              background: 'transparent',
+              border: 'none',
+              position: 'absolute',
+              pointerEvents: 'none',
+            }}
+          />
+        ))}
     </div>
   );
 };

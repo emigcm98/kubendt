@@ -50,9 +50,9 @@ Each operation in the order it happens, one line a step. The sections below expl
 11. The pull Secret of a private registry no node uses any more goes.
 12. Nothing else is rolled back: a modify that fails half way leaves what it changed, and can be sent again. One whose updated node went back answers a 500 that names it in `not_updated`, with the rest of the request applied.
 
-**Difference** (`POST /network/diff-network/{namespace}`) takes a whole topology and answers the modify that turns the lab into it. It changes nothing.
+**Difference** (`POST /network/diff-network/{namespace}`) takes a whole topology and answers the modify that turns the lab into it. It changes nothing. On a namespace with no topology it runs the deploy's checks and answers `deploy` in place of a modify.
 
-1. The topology is checked as in a deploy, a 409 while an operation holds the namespace's lock and a 400 when it has no topology.
+1. The topology is checked as in a deploy, a 409 while an operation holds the namespace's lock.
 2. Nodes are compared by name and links by their two ends, a field that says what the node gets anyway being no difference. What differs goes in the section of a modify that does it, in place where it can be. A link with another interface or address is another link, deleted and added. The layout is compared only when the topology brings one.
 3. That modify passes its own checks, and the answer has it in `modify`, with `same` when there is nothing to change.
 4. `pods` names each pod the modify would make, make again or delete, why, and the operations of its history that would go. The modify and this answer choose the pods with the same code.
@@ -67,6 +67,10 @@ A lab keeps the `placement` it was deployed with, so another one is a `placement
 4. `DELETE` ends it. Without the header it ends whichever is in course, for who opened it, the namespace's owner or an admin.
 
 `GET /namespaces/operation/{namespace}` answers who is editing in `edit_lock`. An operation reads the edit once it holds the namespace's lock and an edit reads the lock once it is open, so of two that start together one gives way.
+
+The UI's editor is such an edit, on a namespace with no topology. What is drawn is a topology JSON kept in that browser, and the backend knows nothing of it but the difference the editor asks for after each change, which is where its errors, its warnings and the Deploy button come from. Deploy ends the edit and sends a plain deploy, with the positions the nodes were drawn at.
+
+An image written in the editor is looked up with `GET /network/image/{namespace}`. The backend asks its registry, with the credential of a private one the namespace may use, or with none on the well-known public ones. It asks no other host, and answers `unknown` when it cannot reach one.
 
 **Configure** (`POST /network/configure/{namespace}`) applies actions to running pods. It takes no lock of the namespace.
 

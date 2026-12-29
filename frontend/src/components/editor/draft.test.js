@@ -1,0 +1,283 @@
+import {
+  addExternal,
+  addLink,
+  addNode,
+  driverNamed,
+  duplicateNode,
+  emptyDraft,
+  fromTopology,
+  gapsOf,
+  imageFor,
+  isEmpty,
+  linksPast,
+  lossOf,
+  moveTo,
+  nameOfPicked,
+  nameProblem,
+  nextName,
+  placeMissing,
+  remove,
+  toTopology,
+  unplacedOf,
+  updateExternal,
+  updateLink,
+  updateNode,
+} from './draft';
+
+const drivers = [
+  { name: 'HostDriver', type: 'host', isDefault: true, knownImages: [] },
+  { name: 'LinuxSwitchDriver', type: 'switch', isDefault: true, knownImages: ['alpine:3.24.2'] },
+  { name: 'LinuxRouterDriver', type: 'router', isDefault: true, knownImages: ['alpine:3.24.2'] },
+  { name: 'FRRRouterDriver', type: 'router', knownImages: ['quay.io/frrouting/frr:10.7.1'] },
+  {
+    name: 'XRDRouterDriver',
+    type: 'router',
+    knownImages: ['localhost/xrd-router:24.4.2-4'],
+    interfaceNameConstraints: { pattern: '^Gi0-0-0-\\d+$', template: 'Gi0-0-0-%d' },
+  },
+  {
+    name: 'EXOSSwitchDriver',
+    type: 'switch',
+    knownImages: ['localhost/exos-switch:dev'],
+    interfaceNameConstraints: { pattern: '^port[12]$', template: 'port%d', first: 1 },
+  },
+];
+const at = { x: 0, y: 0 };
+const add = (draft, driver, opts = {}) =>
+  addNode(draft, driverNamed(drivers, driver), at, { drivers, ...opts }).draft;
+const link = (draft, a, b) => addLink(draft, a, b, drivers).draft;
+
+test('a node starts with a free name, its driver and an image that driver was tried with', () => {
+  let d = add(emptyDraft(), 'FRRRouterDriver');
+  d = add(d, 'XRDRouterDriver');
+  d = add(d, 'LinuxSwitchDriver');
+  d = add(d, 'HostDriver');
+  expect(d.nodes).toEqual([
+    { name: 'r1', image: 'quay.io/frrouting/frr:10.7.1', driver: 'FRRRouterDriver' },
+    { name: 'r2', image: 'localhost/xrd-router:24.4.2-4', driver: 'XRDRouterDriver' },
+    { name: 'sw1', image: 'alpine:3.24.2', driver: 'LinuxSwitchDriver' },
+    { name: 'h1', image: 'alpine:3.24.2', driver: 'HostDriver' },
+  ]);
+});
+
+test('an image built on site comes from the private registry that has it', () => {
+  const images = [
+    { image: 'reg.example/xrd-router:24.4.2-4', state: 'found', drivers: ['XRDRouterDriver'] },
+    { image: 'reg.example/exos-switch:dev', state: 'unreachable', drivers: ['EXOSSwitchDriver'] },
+  ];
+  const image = (name) => imageFor(drivers, driverNamed(drivers, name), images);
+  expect(image('XRDRouterDriver')).toBe('reg.example/xrd-router:24.4.2-4');
+  expect(image('EXOSSwitchDriver')).toBe('localhost/exos-switch:dev');
+});
+
+test('a link takes the next free interface of each end, as its driver names them', () => {
+  let d = add(add(add(emptyDraft(), 'FRRRouterDriver'), 'XRDRouterDriver'), 'EXOSSwitchDriver');
+  d = link(link(d, 'r1-0', 'r2-0'), 'r1-0', 'r2-0');
+  expect(d.links.map((l) => [l.localIntf, l.peerIntf])).toEqual([
+    ['eth1', 'Gi0-0-0-0'],
+    ['eth2', 'Gi0-0-0-1'],
+  ]);
+  d = link(link(d, 'sw1-0', 'r1-0'), 'sw1-0', 'r1-0');
+  const full = addLink(d, 'sw1-0', 'r1-0', drivers);
+  expect(full.problem).toMatch(/Every interface of sw1-0/);
+  expect(full.draft).toBe(d);
+});
+
+test('a new name goes with the links and the positions', () => {
+  let d = link(add(add(emptyDraft(), 'FRRRouterDriver'), 'HostDriver'), 'r1-0', 'h1-0');
+  d = updateNode(d, 'r1', { name: 'edge' }, { drivers });
+  expect(d.links[0]).toMatchObject({ node: 'edge-0', peerNode: 'h1-0' });
+  expect(Object.keys(d.positions).sort()).toEqual(['edge-0', 'h1-0']);
+  expect(toTopology(d).links[0]).toMatchObject({ node: 'edge', peerNode: 'h1' });
+});
+
+test('more replicas wait in order to be put on the map, or get a place each', () => {
+  let d = add(add(emptyDraft(), 'FRRRouterDriver'), 'HostDriver');
+  d = updateNode(d, 'h1', { replicas: 4 }, { drivers });
+  expect(unplacedOf(d, d.nodes[1])).toEqual(['h1-1', 'h1-2', 'h1-3']);
+  expect(gapsOf(d).unplaced).toEqual([{ node: d.nodes[1], pods: ['h1-1', 'h1-2', 'h1-3'] }]);
+  expect(Object.keys(toTopology(d).layout.positions)).toEqual(['r1-0', 'h1-0']);
+  d = moveTo(d, { 'h1-1': { x: 200, y: 0 } });
+  expect(unplacedOf(d, d.nodes[1])).toEqual(['h1-2', 'h1-3']);
+  d = placeMissing(d, drivers);
+  expect(d.positions['h1-1']).toEqual({ x: 200, y: 0 });
+  expect(d.positions['h1-3']).toBeDefined();
+  expect(gapsOf(d).unplaced).toEqual([]);
+});
+
+test('fewer replicas lose their links', () => {
+  let d = add(add(emptyDraft(), 'FRRRouterDriver'), 'HostDriver');
+  d = placeMissing(updateNode(d, 'h1', { replicas: 3 }, { drivers }), drivers);
+  d = link(link(d, 'r1-0', 'h1-0'), 'r1-0', 'h1-2');
+  expect(linksPast(d, d.nodes[1], 2)).toBe(1);
+  expect(linksPast(d, d.nodes[1], 3)).toBe(0);
+  expect(toTopology(d).links.map((l) => l.peerNode)).toEqual(['h1-0', 'h1-2']);
+  d = updateNode(d, 'h1', { replicas: 1 }, { drivers });
+  expect(d.nodes[1]).not.toHaveProperty('replicas');
+  expect(toTopology(d).links.map((l) => l.peerNode)).toEqual(['h1']);
+  expect(d.positions['h1-2']).toBeUndefined();
+});
+
+test('another driver renames the interfaces and brings its image, unless the image was chosen', () => {
+  let d = link(add(add(emptyDraft(), 'FRRRouterDriver'), 'HostDriver'), 'r1-0', 'h1-0');
+  d = updateNode(d, 'r1', { driver: 'XRDRouterDriver' }, { drivers });
+  expect(d.nodes[0].image).toBe('localhost/xrd-router:24.4.2-4');
+  expect(d.links[0]).toMatchObject({ localIntf: 'Gi0-0-0-0', peerIntf: 'eth1' });
+  d = updateNode(d, 'r1', { driver: 'FRRRouterDriver' }, { drivers });
+  expect(d.links[0].localIntf).toBe('eth1');
+  d = updateNode(d, 'r1', { image: 'my/frr:1' }, { drivers });
+  d = updateNode(d, 'r1', { driver: 'LinuxRouterDriver' }, { drivers });
+  expect(d.nodes[0].image).toBe('my/frr:1');
+});
+
+test('an interface named by hand stays when the new driver takes it', () => {
+  let d = link(add(add(emptyDraft(), 'FRRRouterDriver'), 'HostDriver'), 'r1-0', 'h1-0');
+  d = updateLink(d, d.links[0].key, { localIntf: 'wan0' });
+  d = updateNode(d, 'r1', { driver: 'LinuxRouterDriver' }, { drivers });
+  expect(d.links[0].localIntf).toBe('wan0');
+});
+
+test('a field left empty is not written', () => {
+  let d = add(emptyDraft(), 'HostDriver');
+  d = updateNode(d, 'h1', { env: { A: '1' }, privileged: true, icon: 'laptop' }, { drivers });
+  expect(d.nodes[0]).toMatchObject({ env: { A: '1' }, privileged: true, icon: 'laptop' });
+  d = updateNode(d, 'h1', { env: {}, privileged: false, icon: '' }, { drivers });
+  expect(Object.keys(d.nodes[0])).toEqual(['name', 'image', 'driver']);
+});
+
+test('the external network is a link to a worker interface, with one label', () => {
+  let d = add(emptyDraft(), 'FRRRouterDriver');
+  const out = addExternal(d, { x: 5.4, y: 6 });
+  d = link(out.draft, 'r1-0', out.id);
+  expect(addLink(d, out.id, out.id, drivers).problem).toMatch(/external/i);
+  d = updateExternal(d, out.id, { name: 'campus', intf: 'ens18' });
+  const topology = toTopology(d);
+  expect(topology.links).toEqual([
+    {
+      node: 'r1',
+      localIntf: 'eth1',
+      peerNode: 'external',
+      peerIntf: 'ens18',
+      peerLabel: 'campus',
+      localIp: '',
+      peerIp: '',
+    },
+  ]);
+  expect(topology.layout.positions.campus).toEqual({ x: 5, y: 6 });
+  expect(fromTopology(topology, drivers).externals).toEqual([{ name: 'campus', intf: 'ens18' }]);
+});
+
+test('a topology comes back as it went, with what the editor does not show', () => {
+  const topology = {
+    nodes: [
+      { name: 'r1', image: 'x:1', type: 'router', nodeSelector: { kvm: 'yes' } },
+      { name: 'h', image: 'alpine', driver: 'HostDriver', replicas: 2 },
+    ],
+    links: [
+      { node: 'r1', localIntf: 'eth1', peerNode: 'h-1', peerIntf: 'eth1', delay: '5ms' },
+      { node: 'h-0', localIntf: 'eth2', peerNode: 'external', peerIntf: 'ens18' },
+    ],
+    placement: 'spread',
+    layout: {
+      positions: {
+        'r1-0': { x: 1, y: 2 },
+        'h-0': { x: 3, y: 4 },
+        'h-1': { x: 5, y: 6 },
+        'uplink (ens18)': { x: 7, y: 8 },
+      },
+      annotations: [{ id: 'a', type: 'note' }],
+    },
+  };
+  const back = toTopology(fromTopology(topology, drivers));
+  expect(back.links[1].peerLabel).toBe('uplink (ens18)');
+  delete back.links[1].peerLabel;
+  expect(back).toEqual(topology);
+});
+
+test('what is no topology is refused with a reason', () => {
+  const node = { name: 'r1', image: 'x' };
+  for (const [json, why] of [
+    [[], /object/],
+    [{ add: {} }, /'add'/],
+    [{ nodes: {} }, /'nodes'/],
+    [{ nodes: [{}] }, /needs a name/],
+    [{ nodes: [node, node] }, /Two nodes/],
+    [{ nodes: [node], links: [{ node: 'r1', peerNode: 'r2' }] }, /'r2'/],
+    [{ nodes: [node], links: [{ node: 'external', peerNode: 'external' }] }, /both ends/],
+  ]) {
+    expect(() => fromTopology(json, drivers)).toThrow(why);
+  }
+});
+
+test('what is selected goes, a pod with its node and their links', () => {
+  let d = add(add(add(emptyDraft(), 'FRRRouterDriver'), 'HostDriver'), 'HostDriver');
+  d = updateNode(d, 'h1', { replicas: 2 }, { drivers });
+  d = link(link(link(d, 'r1-0', 'h1-0'), 'r1-0', 'h1-1'), 'r1-0', 'h2-0');
+  expect(remove(d, { links: [d.links[0].key] }).links).toHaveLength(2);
+  d = remove(d, { ids: ['h1-1'] });
+  expect(d.nodes.map((n) => n.name)).toEqual(['r1', 'h2']);
+  expect(d.links.map((l) => l.peerNode)).toEqual(['h2-0']);
+  d = remove(d, { ids: ['r1-0', 'h2-0'] });
+  expect(isEmpty(d)).toBe(true);
+  expect(d.positions).toEqual({});
+});
+
+test('what has no link is told, and an external network apart', () => {
+  let d = add(add(add(emptyDraft(), 'FRRRouterDriver'), 'HostDriver'), 'HostDriver');
+  d = addExternal(d, at).draft;
+  d = link(d, 'r1-0', 'h1-0');
+  expect(gapsOf(d).alone.map((p) => p.name)).toEqual(['h2-0']);
+  expect(gapsOf(d).outside.map((e) => e.name)).toEqual(['External Network']);
+  d = link(d, 'h2-0', 'External Network');
+  expect(gapsOf(d)).toEqual({ alone: [], unplaced: [], outside: [] });
+});
+
+test('a delete asks only about what goes along or somebody wrote', () => {
+  const context = { drivers };
+  let d = add(add(add(emptyDraft(), 'FRRRouterDriver'), 'HostDriver'), 'XRDRouterDriver');
+  const loss = (picked) => lossOf(d, picked, context);
+  expect(loss({ ids: ['r1-0', 'h1-0'] })).toEqual([]);
+  d = link(link(d, 'r1-0', 'h1-0'), 'r1-0', 'r2-0');
+  const [first, second] = d.links.map((l) => l.key);
+  expect(loss({ links: [first] })).toEqual([]);
+  expect(loss({ ids: ['h1-0'] })).toEqual(['1 link goes too.']);
+  // Its link was picked with it, so it is no surprise.
+  expect(loss({ ids: ['h1-0'], links: [first] })).toEqual([]);
+  d = updateLink(d, second, { kind: 'serial' });
+  expect(loss({ links: [second] })).toEqual([]);
+  d = updateLink(d, second, { peerIp: '10.0.0.1/30' });
+  expect(loss({ links: [second] })).toEqual(['What was written on it is lost.']);
+  d = updateNode(d, 'h1', { replicas: 3 }, context);
+  d = updateNode(d, 'r2', { image: 'my/xrd:1' }, context);
+  expect(loss({ ids: ['h1-2'] })).toEqual(['All 3 replicas of h1 go.', '1 link goes too.']);
+  expect(loss({ ids: ['r2-0'] }).at(-1)).toBe('What was set on r2 is lost.');
+  expect(nameOfPicked(d, { ids: ['h1-2', 'h1-0'] })).toBe('h1');
+  expect(nameOfPicked(d, { ids: ['h1-2', 'r1-0'], links: [first] })).toBe('2 nodes and 1 link');
+});
+
+test('what is dragged from the palette shows the name it will have', () => {
+  let d = add(emptyDraft(), 'FRRRouterDriver');
+  expect(nextName(d, driverNamed(drivers, 'XRDRouterDriver'))).toBe('r2');
+  expect(nextName(d, null)).toBe('External Network');
+  d = addExternal(d, at).draft;
+  expect(nextName(d, null)).toBe('External Network 2');
+});
+
+test('a copy has the fields and none of the links', () => {
+  let d = link(add(add(emptyDraft(), 'FRRRouterDriver'), 'HostDriver'), 'r1-0', 'h1-0');
+  d = updateNode(d, 'r1', { env: { A: '1' } }, { drivers });
+  const copy = duplicateNode(d, 'r1');
+  expect(copy.id).toBe('r2-0');
+  expect(copy.draft.nodes[2]).toMatchObject({ name: 'r2', env: { A: '1' } });
+  expect(copy.draft.links).toHaveLength(1);
+});
+
+test('names are held to what a pod takes', () => {
+  const d = add(add(emptyDraft(), 'FRRRouterDriver'), 'HostDriver');
+  expect(nameProblem(d, 'edge-1', 'r1')).toBe('');
+  expect(nameProblem(d, 'r1', 'r1')).toBe('');
+  expect(nameProblem(d, 'h1', 'r1')).toMatch(/already/);
+  for (const bad of ['', 'Router', 'r_1', 'r.1', 'r-', 'external']) {
+    expect(nameProblem(d, bad, 'r1')).not.toBe('');
+  }
+});

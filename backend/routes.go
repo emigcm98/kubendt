@@ -182,6 +182,8 @@ func SetupRoutes(router *gin.Engine) {
 		netGroup.GET("/node-icons", handlers.GetNodeIcons)
 		// The images of the private registries the namespace may use
 		netGroup.GET("/images/:namespace", handlers.GetNamespaceImages)
+		// What an image somebody wrote is, and whether it is there
+		netGroup.GET("/image/:namespace", handlers.GetImage)
 		// The icon of a node of a running lab
 		netGroup.PUT("/node-icon/:namespace/:node", handlers.PutNodeIcon)
 		// Save node positions

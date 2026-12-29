@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import Modal from 'react-modal';
 import NetworkGraph from '../components/NetworkGraph';
 import NamespaceNavbar from '../components/NamespaceNavbar';
 import EditNotice from '../components/EditNotice';
+import TopologyEditor from '../components/editor/TopologyEditor';
+import { dropDraft } from '../components/editor/useDraft';
 import { useEditLock } from '../components/useEditLock';
 import ErrorPage from './ErrorPage';
 import { ReactComponent as SuccessIcon } from '../assets/images/icons/success.svg';
@@ -51,6 +53,7 @@ function NamespacePage() {
       const successMessage = payload?.message || `Namespace '${ns}' deleted successfully`;
 
       if (res.ok) {
+        dropDraft(ns);
         setDeleteResult({ success: true, message: successMessage, action: 'namespace_delete' });
         setShowDeleteModal(true);
       } else {
@@ -127,6 +130,25 @@ function NamespacePage() {
 
   const [edit, readEdit] = useEditLock(namespace);
 
+  // Whether the editor is in the graph's place, and the topology drawn in it
+  // that the graph is to deploy.
+  const [editing, setEditing] = useState(false);
+  const [drawn, setDrawn] = useState(null);
+  useEffect(() => {
+    setEditing(false);
+    setDrawn(null);
+  }, [namespace]);
+  const openEditor = useCallback(() => {
+    setDrawn(null);
+    setEditing(true);
+  }, []);
+  const leaveEditor = async (topology = null) => {
+    // Read first, or the notice would show this window's own edit.
+    await readEdit();
+    setDrawn(topology);
+    setEditing(false);
+  };
+
   const resultTitle = (RESULT_TITLES[deleteResult.action] || ['Done', 'Failed'])[
     deleteResult.success ? 0 : 1
   ];
@@ -147,19 +169,33 @@ function NamespacePage() {
           setRefreshTrigger((prev) => prev + 1);
         }}
         disabled={isImporting}
-        beingEdited={!!edit}
+        beingEdited={!!edit || editing}
         stats={topologyStats}
       />
-      <EditNotice namespace={namespace} edit={edit} onEnded={readEdit} />
-      <NetworkGraph
-        namespace={namespace}
-        level={level}
-        onError={setFetchError}
-        onImportingChange={setIsImporting}
-        refreshTrigger={refreshTrigger}
-        onTopologyStats={setTopologyStats}
-        beingEdited={!!edit}
-      />
+      {editing ? (
+        <TopologyEditor
+          key={namespace}
+          namespace={namespace}
+          onLeave={() => leaveEditor()}
+          onDeploy={leaveEditor}
+        />
+      ) : (
+        <>
+          <EditNotice namespace={namespace} edit={edit} onEnded={readEdit} />
+          <NetworkGraph
+            namespace={namespace}
+            level={level}
+            onError={setFetchError}
+            onImportingChange={setIsImporting}
+            refreshTrigger={refreshTrigger}
+            onTopologyStats={setTopologyStats}
+            beingEdited={!!edit}
+            onEdit={openEditor}
+            drawn={drawn}
+            onDrawnDeployed={() => dropDraft(namespace)}
+          />
+        </>
+      )}
 
       {/* Deletion result modal */}
       <Modal

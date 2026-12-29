@@ -17,6 +17,7 @@ part of CI.
   python3 regression.py registries # who may use a private registry, and a lab that pulls from it
   KEEP=5 ...                       # leave example 5 deployed
   SKIP_RAW=1 ...                   # skip the raw kubectl delete of example 3 (a backend with KUBENDT_RECOVERY=off)
+  SITE_IMAGES=registry/path ...    # the images each site builds (localhost/...) from a private registry added in the Settings page
   EXTERNAL_FROM=local,h1,h2 ...    # this machine or ssh hosts that reach the uplinks of examples 4 and 6, to get their published web from outside
 
 Example 5 (Open5GS) applies network_conf.json and then subscriber_conf.json, and
@@ -296,7 +297,7 @@ def turn_into(ex, wanted, label):
     return d
 
 def deploy(ex, topo_path, label="deploy"):
-    st, r = api("POST", f"/network/deploy-network/{ex.ns}", body=json.load(open(topo_path)))
+    st, r = api("POST", f"/network/deploy-network/{ex.ns}", body=C.load_topology(topo_path))
     ok = st == 200
     ex.check(label, ok, r if not ok else "")
     # A deploy that rolls back takes its pods with it: what it kept of their logs stays whole.
@@ -309,7 +310,7 @@ def deploy(ex, topo_path, label="deploy"):
         if r.get("warnings"): ex.note(f"deploy warnings: {r['warnings']}")
         untested = [w for w in (r.get("warnings") or []) if w.get("kind") == "image_untested"]
         ex.check("every image is one its driver was tried with", not untested, untested)
-        reads_back(ex, json.load(open(topo_path)), "the topology reads back as it was sent")
+        reads_back(ex, C.load_topology(topo_path), "the topology reads back as it was sent")
         stamped(ex, label)
     return ok
 
@@ -325,7 +326,7 @@ def configure(ex, conf_path=None, label="configure", body=None):
     return ok
 
 def modify(ex, path, label):
-    st, r = api("POST", f"/network/modify-network/{ex.ns}", body=json.load(open(path)))
+    st, r = api("POST", f"/network/modify-network/{ex.ns}", body=C.load_topology(path))
     ok = st == 200
     ex.check(label, ok, r if not ok else "")
     if ok:
@@ -407,7 +408,7 @@ def ex1():
     # A deploy the cluster refuses half way, here by a quota of one StatefulSet, is taken back and says why.
     quota = '{"apiVersion":"v1","kind":"ResourceQuota","metadata":{"name":"one-statefulset"},"spec":{"hard":{"count/statefulsets.apps":"1"}}}'
     C.kubectl(["-n", ex.ns, "apply", "-f", "-"], input_text=quota); time.sleep(3)
-    st, r = api("POST", f"/network/deploy-network/{ex.ns}", body=json.load(open(f"{d}/topology-network-test-small.json")))
+    st, r = api("POST", f"/network/deploy-network/{ex.ns}", body=C.load_topology(f"{d}/topology-network-test-small.json"))
     ex.check("a deploy the cluster's quota refuses says why and is rolled back", st == 500 and isinstance(r, dict) and r.get("rolledBack") is True and "quota" in r.get("error", ""), r)
     rc, out, _ = C.kubectl(["-n", ex.ns, "get", "statefulsets,topologies.networkop.co.uk", "--no-headers", "-o", "name"], 30)
     ex.check("and leaves no node or link behind", rc == 0 and not out.strip(), out[:200])
@@ -617,7 +618,7 @@ def ex3():
                 return f
             ok, det, w = retry(rtt(40, 60), 30); ex.check("the transit link has its delay on both ends", ok, det, w)
             # And back to the file it was deployed from: the image, the link's delay and the link of phase 6.
-            if turn_into(ex, json.load(open(f"{d}/topology-network-test-modify-ospf.json")), "back to the first topology"):
+            if turn_into(ex, C.load_topology(f"{d}/topology-network-test-modify-ospf.json"), "back to the first topology"):
                 ok, det, w = retry(contains(ex.ns, "frr-router-0", 'vtysh -c "show version"', "FRRouting 10.7.1"), 30); ex.check("frr-router runs the first release", ok, det, w)
                 ok, det, w = retry(rtt(0, 20), 30); ex.check("the transit link has no delay", ok, det, w)
                 ok, det, w = retry(inspect_has(ex.ns, "frr-router-0", "ospf_neighbors", "state", "Full"), 300); ex.check("frr OSPF Full again", ok, det, w)
@@ -1821,7 +1822,13 @@ def checks():
         # What get-network answers is a file to deploy, and it makes the same lab.
         net = api("GET", f"/network/get-network/{ns}")[1]
         st, r = api("DELETE", f"/network/clear-topology/{ns}")
-        if st == 200: st, r = deploy_(net)
+        if st == 200:
+            # With nothing deployed the difference is a deploy, checked as one.
+            st, d = api("POST", f"/network/diff-network/{ns}", body=net)
+            ex.check("the difference from nothing is a deploy", st == 200 and d.get("deploy") is True and d.get("modify") == {} and sorted(p["pod"] for p in d["pods"]) == sorted(f"{n['name']}-{i}" for n in net["nodes"] for i in range(n["replicas"])), d)
+            for what, odd, word in (("a name Kubernetes does not take", host("H9"), "lowercase"), ("a file that is missing", host("h9", mounts=[{"file": "nope.txt", "mountTo": "/etc/nope.txt"}]), "does not exist")):
+                st, d = api("POST", f"/network/diff-network/{ns}", body={"nodes": [odd]}); ex.check(f"and {what} is refused", st == 400 and says(d, word), d)
+            st, r = deploy_(net)
         ex.check("what get-network answers deploys", st == 200, r if st != 200 else "")
         reads_back(ex, net, "and makes the same lab")
     teardown(ex); return ex

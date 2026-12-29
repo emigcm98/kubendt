@@ -1,0 +1,362 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { LinkOffer } from './Cable';
+import LinkPanel from './LinkPanel';
+import NodePanel from './NodePanel';
+import { offersFor } from './ImagePicker';
+import { DeployQuestion, Gaps } from './SidePanels';
+import { fromTopology, updateNode } from './draft';
+
+const drivers = [
+  { name: 'HostDriver', type: 'host', isDefault: true, knownImages: [] },
+  { name: 'FRRRouterDriver', type: 'router', knownImages: ['quay.io/frrouting/frr:10.7.1'] },
+  { name: 'VyOSRouterDriver', type: 'router', knownImages: ['localhost/vyos-router:dev'] },
+];
+const catalogue = {
+  drivers,
+  kinds: [{ name: 'serial', label: 'Serial', rate: '1544kbit', stroke: 'serial' }],
+  kindsTaken: true,
+  icons: null,
+  images: [
+    {
+      image: 'reg.example/lab/vyos-router:dev',
+      registry: 'campus',
+      state: 'found',
+      drivers: ['VyOSRouterDriver'],
+      tried: [],
+    },
+    { image: 'reg.example/lab/x:1', registry: 'campus', state: 'found', drivers: [], tried: [] },
+  ],
+  files: ['a.conf'],
+  readFiles: () => {},
+};
+const lab = (extra = {}) =>
+  fromTopology(
+    {
+      nodes: [
+        { name: 'r1', image: 'quay.io/frrouting/frr:10.7.1', driver: 'FRRRouterDriver', ...extra },
+        { name: 'h1', image: 'alpine:3.24.2', driver: 'HostDriver' },
+      ],
+      links: [
+        {
+          node: 'r1',
+          localIntf: 'eth1',
+          peerNode: 'h1',
+          peerIntf: 'eth1',
+          delay: '5ms',
+          name: 'a',
+        },
+        { node: 'r1', localIntf: 'eth2', peerNode: 'external', peerIntf: 'ens18' },
+      ],
+    },
+    drivers
+  );
+
+const nodePanel = (draft, onUpdate) =>
+  render(
+    <NodePanel
+      namespace="lab"
+      draft={draft}
+      node={draft.nodes[0]}
+      catalogue={catalogue}
+      onUpdate={onUpdate}
+      onDuplicate={() => {}}
+      onDelete={() => {}}
+      headers={() => ({})}
+    />
+  );
+const linkPanel = (draft, i, onUpdate) =>
+  render(
+    <LinkPanel
+      draft={draft}
+      link={draft.links[i]}
+      catalogue={catalogue}
+      onUpdate={onUpdate}
+      onDelete={() => {}}
+    />
+  );
+
+test('a text is written when its field is left, and one that cannot be is not', () => {
+  const onUpdate = jest.fn();
+  nodePanel(lab(), onUpdate);
+  const name = screen.getByLabelText('Name');
+  fireEvent.change(name, { target: { value: 'h1' } });
+  fireEvent.blur(name);
+  expect(screen.getByText('h1 is there already.')).toBeInTheDocument();
+  expect(onUpdate).not.toHaveBeenCalled();
+  fireEvent.change(name, { target: { value: 'edge' } });
+  expect(onUpdate).not.toHaveBeenCalled();
+  fireEvent.blur(name);
+  expect(onUpdate).toHaveBeenCalledWith({ name: 'edge' });
+});
+
+// The image dialog of the first node, with what the backend finds of an image.
+const pickImage = (draft, onUpdate, found = {}) => {
+  global.fetch = jest.fn(async () => ({
+    ok: true,
+    json: async () => ({ state: 'found', host: 'docker.io', versions: [], drivers: [], ...found }),
+  }));
+  const view = nodePanel(draft, onUpdate);
+  fireEvent.click(screen.getByRole('button', { name: /^Image/ }));
+  return view;
+};
+const rows = () =>
+  screen
+    .getAllByRole('button', { pressed: false })
+    .concat(screen.queryAllByRole('button', { pressed: true }))
+    .map((b) => b.textContent)
+    .sort();
+
+test('a driver is offered its own images and the ones of nobody, never another driver’s', () => {
+  const onUpdate = jest.fn();
+  const { unmount } = pickImage(lab(), onUpdate);
+  expect(rows()).toEqual([
+    'quay.io/frrouting/frr:10.7.1Quay',
+    'x:1No driver was tried with itcampus',
+  ]);
+  fireEvent.click(screen.getByRole('button', { name: /^x:1/ }));
+  expect(onUpdate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Use it' }));
+  expect(onUpdate).toHaveBeenLastCalledWith({ image: 'reg.example/lab/x:1' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  unmount();
+  pickImage(lab({ driver: 'VyOSRouterDriver', image: 'localhost/vyos-router:dev' }), onUpdate);
+  expect(rows()).toEqual([
+    'localhost/vyos-router:devOn the workers',
+    'vyos-router:devcampus',
+    'x:1No driver was tried with itcampus',
+  ]);
+});
+
+test('an image of another driver may bring it, or not', () => {
+  const onUpdate = jest.fn();
+  const { unmount } = pickImage(lab(), onUpdate);
+  const image = 'reg.example/lab/vyos-router:dev';
+  fireEvent.change(screen.getByLabelText('Image'), { target: { value: image } });
+  fireEvent.click(screen.getByRole('button', { name: 'Use it with VyOSRouterDriver' }));
+  expect(onUpdate).toHaveBeenLastCalledWith({ image, driver: 'VyOSRouterDriver' });
+  unmount();
+  pickImage(lab(), onUpdate);
+  fireEvent.change(screen.getByLabelText('Image'), { target: { value: image } });
+  fireEvent.click(screen.getByRole('button', { name: 'Use it and stay on FRRRouterDriver' }));
+  expect(onUpdate).toHaveBeenLastCalledWith({ image });
+});
+
+test('a pasted page is looked up, and its image is what is used', async () => {
+  const onUpdate = jest.fn();
+  pickImage(lab(), onUpdate, {
+    image: 'acme/tool',
+    page: 'https://hub.docker.com/r/acme/tool',
+    versions: ['1.10', '1.9'],
+  });
+  const input = screen.getByLabelText('Image');
+  fireEvent.change(input, { target: { value: 'https://hub.docker.com/r/acme/tool/tags' } });
+  expect(screen.getByRole('button', { name: 'Use it' })).toBeDisabled();
+  expect(await screen.findByText('Docker Hub has it.')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'See it on Docker Hub' })).toHaveAttribute(
+    'href',
+    'https://hub.docker.com/r/acme/tool'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '1.10' }));
+  expect(input).toHaveValue('acme/tool:1.10');
+  fireEvent.click(screen.getByRole('button', { name: 'Use it' }));
+  expect(onUpdate).toHaveBeenCalledWith({ image: 'acme/tool:1.10' });
+});
+
+test('one that is not there says so and may be used, and Esc keeps the one there was', async () => {
+  const onUpdate = jest.fn();
+  pickImage(lab(), onUpdate, { image: 'acme/tool:7', state: 'missing', versions: ['1.10'] });
+  fireEvent.change(screen.getByLabelText('Image'), { target: { value: 'acme/tool:7' } });
+  expect(await screen.findByText('Docker Hub has it, but not as 7.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Use it anyway' })).toBeEnabled();
+  fireEvent.keyDown(document.body, { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(onUpdate).not.toHaveBeenCalled();
+});
+
+test('a plain host starts with the images of the plain router', () => {
+  const plain = { name: 'LinuxRouterDriver', type: 'router', isDefault: true };
+  const offers = offersFor(drivers[0], [...drivers, { ...plain, knownImages: ['alpine:3'] }], []);
+  expect(offers).toEqual({ own: ['alpine:3'], others: [] });
+});
+
+test('the top of the panel says whether what is written is applied', () => {
+  const standing = () => screen.getByRole('status').textContent;
+  nodePanel(lab({ env: { A: '1' } }), () => {});
+  expect(standing()).toBe('Applied');
+  const name = screen.getByLabelText('Name');
+  fireEvent.change(name, { target: { value: 'edge' } });
+  expect(standing()).toBe('Not applied, press Enter');
+  fireEvent.keyDown(name, { key: 'Escape' });
+  expect(standing()).toBe('Applied');
+  // One that cannot be, or is half written, is not for Enter to apply.
+  fireEvent.change(name, { target: { value: 'h1' } });
+  expect(standing()).toBe('Not applied yet');
+  fireEvent.change(name, { target: { value: 'r1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add a variable' }));
+  expect(standing()).toBe('Applied');
+  fireEvent.change(screen.getAllByLabelText('Value').at(-1), { target: { value: 'x' } });
+  expect(standing()).toBe('Not applied yet');
+  fireEvent.change(screen.getAllByLabelText('Variable').at(-1), { target: { value: 'B' } });
+  expect(standing()).toBe('Not applied, press Enter');
+});
+
+test('so does a link’s', () => {
+  linkPanel(lab(), 0, () => {});
+  expect(screen.getByText('Applied')).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Delay'), { target: { value: '9ms' } });
+  expect(screen.getByText('Not applied, press Enter')).toBeInTheDocument();
+  fireEvent.keyDown(screen.getByLabelText('Delay'), { key: 'Escape' });
+  expect(screen.getByText('Applied')).toBeInTheDocument();
+});
+
+test('a deploy is always asked about, with what somebody may see to before', () => {
+  const onDeploy = jest.fn();
+  const ask = (draft, warnings) => (
+    <DeployQuestion
+      namespace="lab"
+      draft={draft}
+      warnings={warnings}
+      onDeploy={onDeploy}
+      onCancel={() => {}}
+    />
+  );
+  const { rerender } = render(ask(lab(), []));
+  expect(screen.getByText('2 nodes and 2 links.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Deploy' }));
+  expect(onDeploy).toHaveBeenCalledTimes(1);
+  rerender(ask(lab(), [{ node: 'r1', kind: 'image', detail: 'Not tried.' }]));
+  expect(screen.getByText('Not tried.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Deploy anyway' })).toBeInTheDocument();
+  rerender(ask({ ...lab(), links: [] }, []));
+  expect(screen.getByText(/2 nodes and 0 links\./)).toBeInTheDocument();
+  expect(screen.getByText(/No link on r1, h1\./)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Show' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Deploy anyway' })).toBeInTheDocument();
+});
+
+test('a row is written once it is whole', () => {
+  const onUpdate = jest.fn();
+  nodePanel(lab({ env: { A: '1' } }), onUpdate);
+  fireEvent.click(screen.getByRole('button', { name: 'Add a variable' }));
+  const last = (label) => screen.getAllByLabelText(label).at(-1);
+  fireEvent.change(last('Value'), { target: { value: 'x' } });
+  fireEvent.blur(last('Value'));
+  expect(onUpdate).not.toHaveBeenCalled();
+  fireEvent.change(last('Variable'), { target: { value: 'B' } });
+  fireEvent.blur(last('Variable'));
+  expect(onUpdate).toHaveBeenCalledWith({ env: { A: '1', B: 'x' } });
+});
+
+test('a path written while its file uploads is kept', async () => {
+  let done;
+  global.fetch = jest.fn(
+    () =>
+      new Promise((resolve) => {
+        done = () => resolve({ ok: true, json: async () => ({}) });
+      })
+  );
+  const onUpdate = jest.fn();
+  const { container } = nodePanel(lab(), onUpdate);
+  fireEvent.click(screen.getByRole('button', { name: 'Add a file' }));
+  const file = new File(['x'], 'frr.conf');
+  // eslint-disable-next-line testing-library/no-container, testing-library/no-node-access
+  fireEvent.change(container.querySelector('input[type=file]'), { target: { files: [file] } });
+  const path = screen.getByLabelText('Path in the node');
+  fireEvent.change(path, { target: { value: '/etc/frr/frr.conf' } });
+  fireEvent.blur(path);
+  expect(onUpdate).not.toHaveBeenCalled();
+  done();
+  await waitFor(() =>
+    expect(onUpdate).toHaveBeenCalledWith({
+      mounts: [{ file: 'frr.conf', mountTo: '/etc/frr/frr.conf' }],
+    })
+  );
+});
+
+test('what the panel does not show is named', () => {
+  nodePanel(lab({ nodeSelector: { kvm: 'yes' } }), () => {});
+  expect(screen.getByText(/in the JSON only: nodeSelector/)).toBeInTheDocument();
+});
+
+test('a link is written as the topology takes it, with what was emptied taken off', () => {
+  const onUpdate = jest.fn();
+  linkPanel(lab(), 0, onUpdate);
+  const address = screen.getAllByLabelText('Addresses')[0];
+  fireEvent.change(address, { target: { value: '10.0.0.1/30, fd00::1/64' } });
+  fireEvent.change(screen.getByLabelText('Delay'), { target: { value: '' } });
+  fireEvent.blur(address);
+  expect(onUpdate.mock.calls[0][0]).toMatchObject({
+    localIntf: 'eth1',
+    peerIntf: 'eth1',
+    localIp: ['10.0.0.1/30', 'fd00::1/64'],
+    name: 'a',
+    delay: '',
+    kind: '',
+  });
+  fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'serial' } });
+  expect(onUpdate.mock.calls[1][0].kind).toBe('serial');
+});
+
+test('a link to the external network leaves its interface to the network, and takes no kind', () => {
+  const onUpdate = jest.fn();
+  linkPanel(lab(), 1, onUpdate);
+  expect(screen.getByText('Through ens18 of the worker.')).toBeInTheDocument();
+  expect(screen.queryByLabelText('Kind')).toBeNull();
+  const iface = screen.getByLabelText('Interface');
+  fireEvent.change(iface, { target: { value: 'wan0' } });
+  fireEvent.blur(iface);
+  expect(onUpdate.mock.calls[0][0].localIntf).toBe('wan0');
+  expect(onUpdate.mock.calls[0][0]).not.toHaveProperty('peerIntf');
+});
+
+test('replicas are told to share what is set, and a number not taken goes back', () => {
+  const onUpdate = jest.fn(() => false);
+  nodePanel(lab({ replicas: 3 }), onUpdate);
+  expect(screen.getByText(/Its 3 replicas share all/)).toBeInTheDocument();
+  const replicas = screen.getByLabelText('Replicas');
+  fireEvent.change(replicas, { target: { value: '1' } });
+  fireEvent.blur(replicas);
+  expect(onUpdate).toHaveBeenCalledWith({ replicas: 1 });
+  expect(replicas).toHaveValue('3');
+});
+
+test('a link offered is kept with its kind on Enter and dropped on Esc, wherever the focus is', () => {
+  const onKeep = jest.fn();
+  const onDrop = jest.fn();
+  render(
+    <LinkOffer
+      title="r1 to h1"
+      kinds={catalogue.kinds}
+      at={{ x: 0, y: 0 }}
+      onKeep={onKeep}
+      onDrop={onDrop}
+    />
+  );
+  expect(screen.getByLabelText('Default, cluster speed')).toHaveFocus();
+  fireEvent.click(screen.getByLabelText('Serial, 1.544 Mbit/s'));
+  fireEvent.keyDown(document.body, { key: 'Enter' });
+  expect(onKeep).toHaveBeenCalledWith('serial');
+  fireEvent.keyDown(document.body, { key: 'Escape' });
+  expect(onDrop).toHaveBeenCalledTimes(1);
+});
+
+test('what the drawing lacks is named while it is little, and counted after', () => {
+  const onPick = jest.fn();
+  const onPlace = jest.fn();
+  let draft = fromTopology(
+    { nodes: ['a', 'b', 'c'].map((name) => ({ name, image: 'x', driver: 'HostDriver' })) },
+    drivers
+  );
+  const { rerender } = render(<Gaps draft={draft} onPick={onPick} onPlace={onPlace} />);
+  expect(screen.getByText(/No link on a, b, c\./)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+  expect(onPick).toHaveBeenCalledWith(['a-0', 'b-0', 'c-0']);
+  draft = { ...draft, nodes: [...draft.nodes, { name: 'd', image: 'x' }] };
+  draft = { ...draft, positions: { ...draft.positions, 'd-0': { x: 0, y: 0 } } };
+  draft = updateNode(draft, 'a', { replicas: 6 }, { drivers });
+  rerender(<Gaps draft={draft} onPick={onPick} onPlace={onPlace} />);
+  expect(screen.getByText(/No link on 4 nodes\./)).toBeInTheDocument();
+  expect(screen.getByText(/5 replicas of a not on the map yet\./)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Place' }));
+  expect(onPlace).toHaveBeenCalledWith('a');
+});

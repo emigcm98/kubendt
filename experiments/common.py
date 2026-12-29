@@ -40,6 +40,22 @@ def log(msg):
 
 
 # ---------------------------------------------------------------- topologies
+# Where the images a site builds itself come from when they are not imported on the
+# workers: a registry's path that takes the place of localhost/. The registry and its
+# credential are set in KubeNDT, nothing of them is needed here.
+SITE_IMAGES = os.environ.get("SITE_IMAGES", "").rstrip("/")
+
+
+def site_image(image):
+    return f"{SITE_IMAGES}/{image.removeprefix('localhost/')}" if SITE_IMAGES and image.startswith("localhost/") else image
+
+
+def load_topology(path):
+    """A topology or a modify of an example, with its images where this site has them."""
+    with open(path) as f:
+        return json.load(f, object_hook=lambda o: {**o, "image": site_image(o["image"])} if isinstance(o.get("image"), str) else o)
+
+
 def topology_as_declared(topology):
     """A topology with its defaults written out and each link the same way round, to
     compare the file sent with what get-network answers. Keyed by node and by link."""

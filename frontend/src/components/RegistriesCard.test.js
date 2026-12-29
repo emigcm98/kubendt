@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import RegistriesCard, { coverage, firstTags, shortImage, whoUses } from './RegistriesCard';
+import RegistriesCard, { firstTags, shortImage, whoUses } from './RegistriesCard';
+import { coverage } from './podpanel/images';
 import { AuthContext } from '../auth/AuthContext';
 
 const campus = {

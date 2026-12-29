@@ -1,20 +1,17 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import Modal from 'react-modal';
 import { useNodesState, useEdgesState, ReactFlowProvider } from 'reactflow';
 import 'reactflow/dist/style.css';
 import { ReactComponent as SearchIcon } from '../assets/images/icons/search.svg';
 import { ReactComponent as WarningIcon } from '../assets/images/icons/warning.svg';
-import {
-  forceSimulation,
-  forceManyBody,
-  forceLink,
-  forceCenter,
-  forceCollide,
-  forceX,
-  forceY,
-} from 'd3-force';
 import PodInfoPanel from './PodInfoPanel';
+import {
+  generateNodePositionsForce,
+  generateNodePositionsForceAnchored,
+  resolvePodName,
+} from './graphLayout';
+import { parallelLinks } from './graphGeometry';
 import ExternalNodeInfoPanel from './ExternalNodeInfoPanel';
 import LinkInfoPanel from './LinkInfoPanel';
 import TopologyInputModal from './TopologyInputModal';
@@ -52,6 +49,7 @@ import ErrorModal from './ErrorModal';
 import { API_BASE_URL } from '../config';
 import { iconOf, specType } from './nodeIcons';
 import AddLinkDialog from './AddLinkDialog';
+import { storedDraft } from './editor/useDraft';
 import { fitsNaming, namingText, usedInterfaces } from './addLink';
 
 Modal.setAppElement('#root');
@@ -350,18 +348,6 @@ const specNamed = (nodes, endpoint) =>
     (n) => typeof endpoint === 'string' && n?.name === endpoint.replace(/-\d+$/, '')
   );
 
-const resolvePodName = (name, nodes) => {
-  const matchingNode = nodes.find((n) => n.name === name);
-  if (!matchingNode) return name;
-
-  if ((matchingNode.replicas || 1) > 1) {
-    console.warn(`⚠️ Ambiguous reference: '${name}' has multiple replicas. Use '${name}-N'`);
-    return null; // or throw error
-  }
-
-  return `${name}-0`;
-};
-
 const normalizeInterfaces = (rawInterfacesData) => {
   const normalized = {};
   for (const pod in rawInterfacesData) {
@@ -408,202 +394,6 @@ const generateNodePositions = (pods) => {
   placeGroup(hosts, x);
 
   return podPositions;
-};
-
-// Force-directed initial layout (d3-force): nodes repel each other and links
-// act as springs, so the topology untangles from the centre outward. A weak
-// per-type horizontal bias keeps the router/switch/host grouping of the grid
-// layout. Run headless to convergence and frozen, so the result is static and
-// deterministic for a given graph (no live physics, drag/save unaffected).
-// Shared force-layout configuration. No per-type lanes (those forced same-type
-// nodes into a single column and made the graph grow tall). Instead a stronger
-// vertical centring than horizontal biases the layout to spread sideways, which
-// fits wide screens, and repulsion/link distance scale with node count so large
-// topologies do not clump. Initial positions are a deterministic ring around the
-// centre so the result is reproducible.
-const buildForceSim = (pods, links, originalNodes, initRadius) => {
-  const N = pods.length;
-  // Sort by id so the initial ring placement depends only on the graph
-  // structure, not on the order the caller passed the nodes in. This makes
-  // the layout identical whether it is computed from import placeholders or
-  // from the deployed pods, so the import view matches the post-refresh view.
-  const ordered = [...pods].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  const simNodes = ordered.map((p, i) => {
-    const a = (2 * Math.PI * i) / N;
-    return { id: p.name, type: p.type, x: initRadius * Math.cos(a), y: initRadius * Math.sin(a) };
-  });
-  const idSet = new Set(simNodes.map((n) => n.id));
-
-  // Resolve link endpoints to pod ids; keep only links whose both ends exist
-  // (transient modify states can reference pods that are not present yet).
-  const names = pods.map((p) => p.name);
-  const simLinks = (links || [])
-    .map((l) => {
-      const s = names.includes(l.node) ? l.node : resolvePodName(l.node, originalNodes);
-      const t = names.includes(l.peerNode) ? l.peerNode : resolvePodName(l.peerNode, originalNodes);
-      return { source: s, target: t };
-    })
-    .filter((l) => l.source && l.target && idSet.has(l.source) && idSet.has(l.target));
-
-  const charge = Math.max(-1500, -(300 + 20 * N)); // more nodes -> more repulsion
-  const linkDistance = Math.min(260, 110 + 3 * N);
-
-  const sim = forceSimulation(simNodes)
-    .force('charge', forceManyBody().strength(charge))
-    // High link strength makes each subnet cling tightly around its switch
-    // so the groups stay coherent and do not interleave with one another.
-    .force(
-      'link',
-      forceLink(simLinks)
-        .id((d) => d.id)
-        .distance(linkDistance)
-        .strength(0.75)
-    )
-    .force('center', forceCenter(0, 0))
-    .force('collide', forceCollide(NODE_SIZE * 0.9))
-    .force('y', forceY(0).strength(0.13)) // vertical centring -> stays short
-    .force('x', forceX(0).strength(0.045)); // weak horizontal centring -> spreads wide
-
-  const byId = new Map(simNodes.map((n) => [n.id, n]));
-  return { sim, simNodes, byId };
-};
-
-// Headless force layout: run to convergence and return final positions.
-const generateNodePositionsForce = (pods, links = [], originalNodes = []) => {
-  if (!pods || pods.length === 0) return {};
-  const { sim, simNodes } = buildForceSim(pods, links, originalNodes, 40);
-  sim.stop();
-  const ticks = Math.min(400, Math.max(150, pods.length * 6));
-  for (let i = 0; i < ticks; i++) sim.tick();
-  const positions = {};
-  for (const n of simNodes) positions[n.id] = { x: Math.round(n.x), y: Math.round(n.y) };
-  return positions;
-};
-
-// Like generateNodePositionsForce, but keeps the existing nodes pinned and only
-// settles the new ones into the layout, so a modify blends new nodes into the
-// organic arrangement instead of stacking them in a fixed grid. Existing nodes
-// hold their exact positions (fx/fy); each new node is seeded near its pinned
-// link neighbours (or same-name replicas / same-type nodes when it has none, as
-// with a scale-up) and the simulation places it among them, respecting links
-// and avoiding overlaps. `allPods` items are { name, type, baseName };
-// `fixedPositions` maps a pinned node's name to { x, y }.
-const generateNodePositionsForceAnchored = (allPods, links, originalNodes, fixedPositions) => {
-  const newPods = allPods.filter((p) => !fixedPositions[p.name]);
-  if (newPods.length === 0) return {};
-
-  const centroid = (pts) =>
-    pts.length === 0
-      ? null
-      : {
-          x: pts.reduce((a, p) => a + p.x, 0) / pts.length,
-          y: pts.reduce((a, p) => a + p.y, 0) / pts.length,
-        };
-  const center = centroid(Object.values(fixedPositions)) || { x: 0, y: 0 };
-
-  const N = allPods.length;
-  const nameSet = new Set(allPods.map((p) => p.name));
-  const simLinks = (links || [])
-    .map((l) => {
-      const s = nameSet.has(l.node) ? l.node : resolvePodName(l.node, originalNodes);
-      const t = nameSet.has(l.peerNode) ? l.peerNode : resolvePodName(l.peerNode, originalNodes);
-      return { source: s, target: t };
-    })
-    .filter((l) => l.source && l.target && nameSet.has(l.source) && nameSet.has(l.target));
-
-  // Seed each new node near an anchor so the simulation converges next to where
-  // it belongs: pinned link neighbours first, then same-name replicas, then
-  // same-type nodes, then the cluster centre. A small ring offset by index
-  // breaks symmetry deterministically.
-  const seed = {};
-  const anchorOf = {};
-  newPods.forEach((p, i) => {
-    const nbrs = [];
-    for (const l of simLinks) {
-      if (l.source === p.name && fixedPositions[l.target]) nbrs.push(fixedPositions[l.target]);
-      if (l.target === p.name && fixedPositions[l.source]) nbrs.push(fixedPositions[l.source]);
-    }
-    const sameName = allPods
-      .filter((q) => q.baseName === p.baseName && fixedPositions[q.name])
-      .map((q) => fixedPositions[q.name]);
-    const sameType = allPods
-      .filter((q) => q.type === p.type && fixedPositions[q.name])
-      .map((q) => fixedPositions[q.name]);
-    const anchor = centroid(nbrs) || centroid(sameName) || centroid(sameType) || center;
-    anchorOf[p.name] = anchor;
-    const a = (2 * Math.PI * i) / newPods.length;
-    seed[p.name] = { x: anchor.x + 40 * Math.cos(a), y: anchor.y + 40 * Math.sin(a) };
-  });
-
-  const simNodes = allPods.map((p) => {
-    const fixed = fixedPositions[p.name];
-    if (fixed) return { id: p.name, x: fixed.x, y: fixed.y, fx: fixed.x, fy: fixed.y };
-    const anchor = anchorOf[p.name];
-    return { id: p.name, x: seed[p.name].x, y: seed[p.name].y, ax: anchor.x, ay: anchor.y };
-  });
-
-  const charge = Math.max(-1500, -(300 + 20 * N));
-  const linkDistance = Math.min(260, 110 + 3 * N);
-  const sim = forceSimulation(simNodes)
-    .force('charge', forceManyBody().strength(charge))
-    .force(
-      'link',
-      forceLink(simLinks)
-        .id((d) => d.id)
-        .distance(linkDistance)
-        .strength(0.75)
-    )
-    // Stronger separation than the global layout: the anchor pull clusters new
-    // nodes together, so a wider radius and extra iterations keep them from
-    // landing on top of each other or an existing node.
-    .force('collide', forceCollide(NODE_SIZE * 1.15).iterations(2))
-    // Pull each free node toward its own anchor (its neighbours / same-type
-    // cluster), so a node with no links stays by its group instead of drifting
-    // off under repulsion. Pinned nodes ignore this through fx/fy.
-    .force('x', forceX((d) => d.ax ?? center.x).strength(0.15))
-    .force('y', forceY((d) => d.ay ?? center.y).strength(0.15));
-
-  sim.stop();
-  const ticks = Math.min(400, Math.max(150, N * 6));
-  for (let i = 0; i < ticks; i++) sim.tick();
-
-  // forceCollide splits each overlap between both nodes, but pinned nodes can't
-  // move and discard their half, so a new node can stay pressed against one.
-  // Final pass: push every new node fully clear of every other node (pinned
-  // nodes hold, new nodes yield). Deterministic, no randomness.
-  const MIN_DIST = NODE_SIZE * 2;
-  for (let pass = 0; pass < 60; pass++) {
-    let moved = false;
-    for (const a of simNodes) {
-      if (fixedPositions[a.id]) continue;
-      for (const b of simNodes) {
-        if (a === b) continue;
-        let dx = a.x - b.x;
-        let dy = a.y - b.y;
-        let d = Math.hypot(dx, dy);
-        if (d >= MIN_DIST) continue;
-        if (d === 0) {
-          dx = 1;
-          dy = 0;
-          d = 1;
-        }
-        const share = fixedPositions[b.id] ? 1 : 0.5;
-        const push = ((MIN_DIST - d) / d) * share;
-        a.x += dx * push;
-        a.y += dy * push;
-        moved = true;
-      }
-    }
-    if (!moved) break;
-  }
-
-  const byId = new Map(simNodes.map((n) => [n.id, n]));
-  const positions = {};
-  for (const p of newPods) {
-    const n = byId.get(p.name);
-    positions[p.name] = { x: Math.round(n.x), y: Math.round(n.y) };
-  }
-  return positions;
 };
 
 // Tween nodes from the centre (0,0) to their target positions with an
@@ -741,40 +531,12 @@ const generateNodes = ({
   });
 };
 
-// Distance between two links drawn between the same pair of nodes, and the
-// most a bundle may spread so its cables still leave the node body.
-const PARALLEL_LINK_GAP = 16;
-const PARALLEL_LINK_SPREAD = NODE_SIZE * 0.56;
-
 const generateEdges = (links, expandedPods, originalNodes) => {
   const podNames = expandedPods.map((p) => p.name);
   const resolve = (name) => (podNames.includes(name) ? name : resolvePodName(name, originalNodes));
   const ends = links.map((link) => ({ src: resolve(link.node), dst: resolve(link.peerNode) }));
 
-  // Links between the same two pods are spread sideways so none hides
-  // another. The sign follows the sorted pair, so both directions agree.
-  const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
-  const siblings = new Map();
-  ends.forEach(({ src, dst }, i) => {
-    const key = pairKey(src, dst);
-    if (!siblings.has(key)) siblings.set(key, []);
-    siblings.get(key).push(i);
-  });
-  const parallelOf = (i, src, dst) => {
-    const group = siblings.get(pairKey(src, dst));
-    if (group.length < 2) return { offset: 0, labelStep: 0 };
-    const gap = Math.min(PARALLEL_LINK_GAP, PARALLEL_LINK_SPREAD / (group.length - 1));
-    const rank = group.indexOf(i);
-    const slot = rank - (group.length - 1) / 2;
-    // Cables closer than a label is tall (about NODE_SIZE / 5) spread their
-    // labels over as many columns along the cable as needed.
-    const columns = Math.max(1, Math.ceil(NODE_SIZE / 5 / gap));
-    return {
-      offset: slot * gap * (src < dst ? 1 : -1),
-      labelStep: rank % columns,
-      labelColumns: columns,
-    };
-  };
+  const beside = parallelLinks(ends);
 
   return links
     .map((link, index) => {
@@ -792,7 +554,7 @@ const generateEdges = (links, expandedPods, originalNodes) => {
           localIntf: link.localIntf,
           peerIntf: link.peerIntf,
           uid: link.uid,
-          ...parallelOf(index, src, dst),
+          ...beside[index],
           linkName: link.name || null,
           kind: link.kind || null,
           // Declared link properties, shown in the link panel.
@@ -851,6 +613,9 @@ const NetworkGraph = ({
   onTopologyStats,
   level,
   beingEdited = false,
+  onEdit, // opens the editor, for an empty namespace
+  drawn = null, // a topology from it, deployed as soon as the graph is there
+  onDrawnDeployed,
 }) => {
   // What the account may do in this namespace: below editor, or while someone
   // else edits it, the lab is read and worked on, never changed from here.
@@ -1410,6 +1175,12 @@ const NetworkGraph = ({
   };
 
   const [hasGraph, setHasGraph] = useState(false); // true when are nodes painted
+  // How much of a draft this browser keeps for the namespace, asked again when
+  // the graph comes or goes.
+  const draftNodes = useMemo(
+    () => (hasGraph ? 0 : storedDraft(namespace)?.nodes.length || 0),
+    [namespace, hasGraph]
+  );
   const [resultOpen, setResultOpen] = useState(false);
   const [applyResult, setApplyResult] = useState(null);
   const [initialLoading, setInitialLoading] = useState(true); // true until the first load
@@ -2644,7 +2415,8 @@ const NetworkGraph = ({
   // force=true replays the deploy after the user confirms past the meshnet
   // gate (backend returned 412 meshnet_missing). It adds ?force=true so the
   // same guard that protects API clients does not block a deliberate deploy.
-  const applyImportTopology = async (json, force = false) => {
+  // fromEditor is a topology drawn here, which appears where it was drawn.
+  const applyImportTopology = async (json, force = false, fromEditor = false) => {
     try {
       // Re-validate as a safety net (modal already validated; this is harmless if valid).
       validateImportTopologyPayload(json);
@@ -2713,7 +2485,15 @@ const NetworkGraph = ({
         else allHaveSaved = false;
       });
 
-      if (isFreshImport && allHaveSaved) {
+      if (isFreshImport && allHaveSaved && fromEditor) {
+        allPhNodes.forEach((n) => {
+          n.position = savedTargets[n.id];
+          positionRef.current[n.id] = savedTargets[n.id];
+        });
+        setNodes((prev) => [...prev, ...allPhNodes]);
+        if (phEdges.length > 0) setEdges((prev) => [...prev, ...phEdges]);
+        setImporting(true);
+      } else if (isFreshImport && allHaveSaved) {
         // Real saved layout exists: restore it into positionRef (overwriting
         // the grid that buildPlaceholderNodes pinned) and glide to it.
         allPhNodes.forEach((n) => {
@@ -2799,6 +2579,7 @@ const NetworkGraph = ({
       }
 
       if (res.ok) {
+        if (fromEditor) onDrawnDeployed?.();
         const payload = await res.json().catch(() => null);
         await fetchTopology(true);
         // The deploy wrote the layout the file carried: pick the annotations
@@ -2841,7 +2622,7 @@ const NetworkGraph = ({
             'The Meshnet CNI dataplane was not found in this cluster. The topology will deploy but its links will not be wired, so pods will come up without their extra interfaces. Deploy anyway?',
           onConfirm: () => {
             setAlertModal((prev) => ({ ...prev, isOpen: false }));
-            applyImportTopology(json, true);
+            applyImportTopology(json, true, fromEditor);
           },
           onCancel: () => setAlertModal((prev) => ({ ...prev, isOpen: false })),
         });
@@ -2887,6 +2668,15 @@ const NetworkGraph = ({
       setImporting(false);
     }
   };
+
+  // What the editor hands over goes once the namespace has been read, and once.
+  const drawnRef = useRef(null);
+  useEffect(() => {
+    if (!drawn || initialLoading || drawnRef.current === drawn) return;
+    drawnRef.current = drawn;
+    applyImportTopology(structuredClone(drawn), false, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawn, initialLoading]);
 
   const validateNetworkConfigure = (json) => {
     if (!json || typeof json !== 'object' || Array.isArray(json)) {
@@ -4253,14 +4043,26 @@ const NetworkGraph = ({
           !operationInProgress && (
             <div className="empty-topology" role="status" aria-live="polite">
               <h3>No topology in this namespace</h3>
-              <p>
-                Use the <strong>Import topology</strong> action above to deploy nodes and links from
-                a JSON payload.
-              </p>
+              {canEdit && onEdit ? (
+                <>
+                  <p>Draw one here, or import a topology JSON with the action above.</p>
+                  <button type="button" className="dlg-btn dlg-btn-primary" onClick={onEdit}>
+                    <EditIcon className="app-icon" aria-hidden="true" />
+                    {draftNodes
+                      ? `Go on with your draft (${draftNodes} ${draftNodes === 1 ? 'node' : 'nodes'})`
+                      : 'Draw a topology'}
+                  </button>
+                </>
+              ) : (
+                <p>
+                  Use the <strong>Import topology</strong> action above to deploy nodes and links
+                  from a JSON payload.
+                </p>
+              )}
             </div>
           )}
 
-        {importing && <LoadingOverlay variant="import" message="Importing topology..." />}
+        {importing && <LoadingOverlay variant="import" message="Deploying topology..." />}
 
         {loadingConfig && (
           <LoadingOverlay

@@ -429,6 +429,9 @@ type ModifyNetworkResponse struct {
 type DiffNetworkResponse struct {
 	// The lab already is the topology sent.
 	Same bool `json:"same" example:"false"`
+	// Only on a namespace with no topology: the one sent goes to POST
+	// /network/deploy-network, and modify is empty.
+	Deploy bool `json:"deploy,omitempty" example:"false"`
 	// The request that takes the lab there, for POST /network/modify-network.
 	Modify NetworkModifyRequestDoc `json:"modify"`
 	// The pods that request makes, makes again or takes away, and the ones that

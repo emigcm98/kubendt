@@ -1,0 +1,525 @@
+/* The editor: what can be put on the lab on the left, the lab in the middle and
+   what is picked on the right. The canvas and the bar over it are the graph's. */
+.editor {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  font-family: var(--font-sans);
+  color: var(--text-body);
+}
+
+.editor-canvas {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Off, as the dot of its node. */
+.editor-canvas .edge-label {
+  border: 1.5px solid var(--status-off);
+}
+
+/* A click makes a link or puts a replica, and the cursor says so. */
+.editor-linking .react-flow__node,
+.editor-linking .react-flow__node .custom-node,
+.editor-placing .react-flow__pane {
+  cursor: crosshair;
+}
+
+.editor-linking .react-flow__node:hover .node-icon {
+  filter: drop-shadow(0 0 6px var(--primary));
+}
+
+/* The next node to be put, as it will look there. */
+.editor-ghost {
+  position: fixed;
+  z-index: 40;
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+/* The cable on its way to its other end. */
+.editor-cable {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.editor-cable path {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
+.editor-offer {
+  position: absolute;
+  z-index: 25;
+  padding: 10px 12px;
+  font-size: 13px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--panel-shadow);
+}
+
+.editor-offer h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
+.editor-offer label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px 3px 2px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.editor-offer label:hover,
+.editor-offer label:focus-within {
+  background: var(--panel-from);
+}
+
+.editor-offer input {
+  margin: 0;
+}
+
+.editor-offer label svg {
+  flex: none;
+  width: 40px;
+  height: 16px;
+  fill: none;
+  stroke: var(--graph-edge);
+  stroke-width: 1.6;
+}
+
+.editor-offer-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.editor-offer-foot .dlg-btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.editor-offer-foot kbd {
+  margin-left: 4px;
+  font: inherit;
+  font-weight: 400;
+  opacity: 0.75;
+}
+
+.graph-selection-chip .editor-chip-btn {
+  width: auto;
+  padding: 0 8px;
+  font: inherit;
+  color: var(--primary);
+  border-radius: var(--radius-pill);
+}
+
+.editor-link-btn {
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--primary);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.editor-link-btn:hover {
+  color: var(--primary-hover);
+  text-decoration: underline;
+}
+
+.editor-notice {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  z-index: 20;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  font-size: 13px;
+  color: var(--warning-text);
+  background: var(--warning-bg);
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius-md);
+}
+
+/* ── The palette ── */
+.editor-palette {
+  flex: none;
+  width: 164px;
+  box-sizing: border-box;
+  padding: 6px 10px 14px;
+  overflow-y: auto;
+  background: var(--panel-from);
+  border-right: 1px solid var(--border);
+}
+
+.editor-palette h3 {
+  margin: 12px 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.editor-palette-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 6px;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  color: var(--text-body);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: grab;
+  user-select: none;
+}
+
+.editor-palette-item:hover {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+.editor-palette-item:active {
+  cursor: grabbing;
+}
+
+.editor-palette-item img {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}
+
+/* ── The panel of what is picked ── */
+.editor-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 316px;
+  box-sizing: border-box;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+}
+
+.editor-side-body {
+  flex: 1;
+  min-height: 0;
+  padding: 12px 14px 18px;
+  overflow-y: auto;
+}
+
+.editor-side .dlg-input {
+  height: 32px;
+  font-size: 13px;
+}
+
+.editor-side-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.editor-side-title {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Whether what is written in the panel is in the draft, always in one place. */
+.editor-standing {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+
+.editor-standing .app-icon {
+  color: var(--success-accent);
+}
+
+.editor-standing-pending {
+  color: var(--warning-text);
+}
+
+.editor-standing-dot {
+  width: 8px;
+  height: 8px;
+  margin: 0 2px;
+  background: var(--warning);
+  border-radius: 50%;
+}
+
+.editor-side-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-heading);
+}
+
+.editor-side-head img {
+  width: 30px;
+  height: 30px;
+}
+
+.editor-side-head > .app-icon {
+  color: var(--primary);
+}
+
+.editor-icon-btn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  font-size: 14px;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.editor-icon-btn:hover {
+  color: var(--primary);
+  background: var(--panel-from);
+}
+
+.editor-icon-failed,
+.editor-icon-danger:hover {
+  color: var(--danger);
+}
+
+.editor-pair {
+  display: grid;
+  grid-template-columns: 1fr 84px;
+  gap: 10px;
+}
+
+.editor-more {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-light);
+}
+
+.editor-more summary {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-heading);
+  cursor: pointer;
+}
+
+.editor-more summary span {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.editor-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.editor-row .dlg-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.editor-mount {
+  flex: 1;
+  min-width: 0;
+}
+
+.editor-mount .editor-row {
+  margin-bottom: 4px;
+}
+
+.editor-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  font: inherit;
+  font-size: 13px;
+  color: var(--primary);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.editor-add:hover {
+  color: var(--primary-hover);
+}
+
+.editor-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.editor-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--warning-text);
+}
+
+.editor-warn .app-icon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.editor-counts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 12px 0 0;
+}
+
+.editor-counts div {
+  padding: 8px 10px;
+  background: var(--panel-from);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+}
+
+.editor-counts dt {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.editor-counts dd {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
+/* The dialog's link fields, one under the other in the narrow panel. */
+.editor-side .add-link-ends,
+.editor-side .add-link-row {
+  grid-template-columns: 1fr;
+}
+
+.editor-side .add-link-ends {
+  margin-top: 10px;
+}
+
+.editor-side .add-link-shaping-fields {
+  grid-template-columns: 1fr 1fr;
+}
+
+/* ── How a link is made, said while some node has none ── */
+.graph-selection-chip.editor-tip {
+  padding-right: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  border-color: var(--border);
+  pointer-events: none;
+}
+
+/* ── The image, which opens where another is chosen ── */
+.editor-image {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.editor-image:hover {
+  border-color: var(--primary);
+}
+
+.editor-image span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-image .app-icon {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.editor-image-from {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+/* ── What the backend says of it ── */
+.editor-verdict {
+  flex: none;
+  max-height: 40%;
+  padding: 10px 14px 12px;
+  overflow-y: auto;
+  font-size: 13px;
+  background: var(--panel-from);
+  border-top: 1px solid var(--border);
+}
+
+.editor-verdict-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
+.editor-verdict-ok .editor-verdict-head .app-icon {
+  color: var(--success-accent);
+}
+
+.editor-verdict-wrong .editor-verdict-head .app-icon {
+  color: var(--danger);
+}
+
+.editor-verdict p {
+  margin: 6px 0 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* ── What a deploy is asked about with ── */
+.editor-doubts {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.editor-doubts p {
+  margin: 0;
+}

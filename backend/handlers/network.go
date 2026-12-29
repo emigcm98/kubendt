@@ -853,6 +853,55 @@ func podSet(pods []string) map[string]struct{} {
 	return set
 }
 
+// deployPlan is a topology that may be deployed, with nothing made yet.
+type deployPlan struct {
+	warnings []types.Warning
+	// The registries its images are pulled from.
+	registries []helpers.Registry
+	placement  string
+}
+
+// planDeploy checks a topology for a namespace with none, and what the account
+// may do, and fills in what it leaves out. It answers the request when it
+// refuses it.
+func planDeploy(c *gin.Context, namespace string, request *types.DeployRequest) (plan deployPlan, ok bool) {
+	var err error
+	if plan.warnings, err = helpers.CheckTopology(namespace, request); err != nil {
+		refused(c, err)
+		return plan, false
+	}
+	if quotaExceeded(c, namespace, helpers.PodsAfterModify(nil, nil, nil, request.Nodes)) {
+		return plan, false
+	}
+	if exposeRefused(c, namespace, helpers.DeclaredPorts(request.Nodes)) {
+		return plan, false
+	}
+	images := make([]*types.NodeSpec, 0, len(request.Nodes))
+	for i := range request.Nodes {
+		images = append(images, &request.Nodes[i])
+	}
+	if plan.registries, ok = pullsResolved(c, namespace, images, nil); !ok {
+		return plan, false
+	}
+	if plan.placement, err = helpers.ResolvePlacement(request.Placement); err != nil {
+		applog.Errorf("%v", err)
+		status := http.StatusBadRequest
+		if request.Placement == "" {
+			status = http.StatusInternalServerError
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
+		return plan, false
+	}
+	// Each link has one uid for the whole request, so the Topologies of its two
+	// ends do not end up with one each.
+	request.Links = helpers.SanitizeLinksForQemuNodes(request.Links, request.Nodes)
+	if request.Links, err = helpers.PrepareUniqueLinkUIDs(namespace, request.Links); err != nil {
+		refused(c, err)
+		return plan, false
+	}
+	return plan, true
+}
+
 func DeployNetwork(c *gin.Context) {
 	startedAt := time.Now()
 	var request types.DeployRequest
@@ -925,44 +974,9 @@ func DeployNetwork(c *gin.Context) {
 	// nothing in it for the recovery to adopt.
 	helpers.EnsureRecoveryAdopted(namespace)
 
-	// 3. The topology's own checks, before anything exists. There is nothing
-	// in the namespace for it to clash with.
-	driverWarnings, err := helpers.CheckTopology(namespace, &request)
-	if err != nil {
-		refused(c, err)
-		return
-	}
-	if quotaExceeded(c, namespace, helpers.PodsAfterModify(nil, nil, nil, request.Nodes)) {
-		return
-	}
-	if exposeRefused(c, namespace, helpers.DeclaredPorts(request.Nodes)) {
-		return
-	}
-	images := make([]*types.NodeSpec, 0, len(request.Nodes))
-	for i := range request.Nodes {
-		images = append(images, &request.Nodes[i])
-	}
-	registries, ok := pullsResolved(c, namespace, images, nil)
+	// 3. Everything is checked before anything exists.
+	plan, ok := planDeploy(c, namespace, &request)
 	if !ok {
-		return
-	}
-	placement, err := helpers.ResolvePlacement(request.Placement)
-	if err != nil {
-		applog.Errorf("%v", err)
-		status := http.StatusBadRequest
-		if request.Placement == "" {
-			status = http.StatusInternalServerError
-		}
-		c.JSON(status, gin.H{"error": err.Error()})
-		return
-	}
-
-	// 5b. Ensure each link has a stable UID for this whole deploy request.
-	// This avoids generating different UIDs per endpoint when creating per-pod Topology CRDs.
-	request.Links = helpers.SanitizeLinksForQemuNodes(request.Links, request.Nodes)
-	request.Links, err = helpers.PrepareUniqueLinkUIDs(namespace, request.Links)
-	if err != nil {
-		refused(c, err)
 		return
 	}
 
@@ -977,7 +991,7 @@ func DeployNetwork(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, rolledBack(err, nil))
 	}
 
-	if err := helpers.GivePullSecrets(namespace, registries); err != nil {
+	if err := helpers.GivePullSecrets(namespace, plan.registries); err != nil {
 		undo(err)
 		return
 	}
@@ -991,7 +1005,7 @@ func DeployNetwork(c *gin.Context) {
 	}
 
 	// 7. Create mounts
-	warnings := append(make([]types.Warning, 0), driverWarnings...)
+	warnings := append(make([]types.Warning, 0), plan.warnings...)
 	if meshnetWarning != nil {
 		warnings = append(warnings, *meshnetWarning)
 	}
@@ -1029,7 +1043,7 @@ func DeployNetwork(c *gin.Context) {
 
 	// 8. The placement goes on the namespace first, the pod templates read it
 	// from there; then a StatefulSet for each node.
-	if err := helpers.SetNamespacePlacement(namespace, placement); err != nil {
+	if err := helpers.SetNamespacePlacement(namespace, plan.placement); err != nil {
 		undo(fmt.Errorf("could not set the placement of namespace '%s': %w", namespace, err))
 		return
 	}

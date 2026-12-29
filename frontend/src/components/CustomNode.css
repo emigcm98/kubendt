@@ -106,6 +106,10 @@
   background-color: var(--warning); /* orange, running but not yet ready */
 }
 
+.status-off {
+  background-color: var(--status-off); /* grey, not deployed */
+}
+
 .status-error {
   background-color: var(--danger); /* red */
 }

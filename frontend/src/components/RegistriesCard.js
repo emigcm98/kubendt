@@ -8,6 +8,7 @@ import { ReactComponent as WarningIcon } from '../assets/images/icons/warning.sv
 import { useAuth } from '../auth/AuthContext';
 import { API_BASE_URL } from '../config';
 import AlertModal from './AlertModal';
+import { coverage, nameOf } from './podpanel/images';
 import './Dialog.css';
 import './RegistriesCard.css';
 
@@ -28,28 +29,6 @@ const send = (method, path, body) =>
 // What an image is called inside its registry.
 export const shortImage = (image, address) =>
   image.startsWith(`${address}/`) ? image.slice(address.length + 1) : image;
-
-const lastOf = (image) => image.slice(image.lastIndexOf('/') + 1);
-const nameOf = (image) =>
-  image.slice(0, image.length - lastOf(image).replace(/^[^:@]*/, '').length);
-const versionOf = (image) => image.slice(nameOf(image).length + 1);
-
-// Which driver an image is for, or why a node of it deploys with a warning.
-export const coverage = ({ image, drivers, tried }) => {
-  if (drivers.length > 0) return { known: true, text: drivers.join(', ') };
-  const byVersion = {};
-  tried.forEach((t) => {
-    // The same version under another name is another image.
-    const version = versionOf(t.image) === versionOf(image) ? t.image : versionOf(t.image);
-    byVersion[version] = [...(byVersion[version] || []), t.driver];
-  });
-  const said = Object.entries(byVersion).map(
-    ([version, names]) =>
-      `${names.join(', ')} ${names.length > 1 ? 'were' : 'was'} tried with ${version}`
-  );
-  if (said.length > 0) return { known: false, text: said.join(', ') };
-  return { known: false, text: 'No driver was tried with it' };
-};
 
 export const whoUses = ({ everyone, users, namespaces }) => {
   if (everyone) return 'everyone';
