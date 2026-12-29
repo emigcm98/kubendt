@@ -7,10 +7,12 @@
 //   externals  the external networks, {name, intf}, intf the worker's interface
 //   positions  where each pod and external network is, a new replica has none
 //              until it is put on the map
-//   extra      what else the topology brought: placement, annotations
+//   placement  how the pods are shared out, '' for the platform's default
+//   annotations  the notes and shapes drawn on it, as the layout keeps them
 import { fitsNaming, nextInterface } from '../addLink';
 import { generateNodePositionsForce, generateNodePositionsForceAnchored } from '../graphLayout';
 import { specType } from '../nodeIcons';
+import { ANNOTATION_PREFIX, isAnnotationId, newAnnotationId, orderPast } from '../useLayout';
 
 export const EXTERNAL = 'external';
 
@@ -23,7 +25,11 @@ export const emptyDraft = () => ({
   annotations: [],
 });
 
-export const isEmpty = (draft) => draft.nodes.length === 0 && draft.externals.length === 0;
+export const isEmpty = (draft) =>
+  draft.nodes.length + draft.externals.length + draft.annotations.length === 0;
+
+// The kinds of annotation and what each is called.
+const SHAPES = { note: 'note', rect: 'rectangle', ellipse: 'ellipse' };
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -126,11 +132,19 @@ export const fromTopology = (json, drivers) => {
     seen.add(n.name);
   });
 
+  const drawn = json.layout?.annotations ?? [];
+  if (!Array.isArray(drawn)) throw new Error("'layout.annotations' must be a list.");
+  drawn.forEach((a, i) => {
+    if (!isObject(a) || !SHAPES[a.type]) {
+      throw new Error(`layout.annotations[${i}] must be a ${Object.keys(SHAPES).join(', ')}.`);
+    }
+  });
+
   const draft = {
     ...emptyDraft(),
     nodes: json.nodes.map((n) => ({ ...n })),
     placement: json.placement || '',
-    annotations: Array.isArray(json.layout?.annotations) ? json.layout.annotations : [],
+    annotations: drawn.map((a) => (a.id ? a : { ...a, id: newAnnotationId() })),
   };
   const pods = new Set(podsOf(draft).map((p) => p.name));
   const externals = new Map();
@@ -393,10 +407,25 @@ export const updateExternal = (draft, name, patch) => {
   return now.name === name ? next : moveIds(next, new Map([[name, now.name]]));
 };
 
-export const moveTo = (draft, positions) => ({
-  ...draft,
-  positions: { ...draft.positions, ...positions },
-});
+// Moves what is on the graph, by its id there.
+export const moveTo = (draft, positions) => {
+  const own = Object.entries(positions).filter(([id]) => !isAnnotationId(id));
+  const next = own.length
+    ? { ...draft, positions: { ...draft.positions, ...Object.fromEntries(own) } }
+    : draft;
+  if (own.length === Object.keys(positions).length) return next;
+  return {
+    ...next,
+    annotations: draft.annotations.map((a) => {
+      const at = positions[ANNOTATION_PREFIX + a.id];
+      return at ? { ...a, x: Math.round(at.x), y: Math.round(at.y) } : a;
+    }),
+  };
+};
+
+// Where something is on the graph, by its id there.
+export const placeOf = (draft, id) =>
+  isAnnotationId(id) ? annotationOf(draft, id) : draft.positions[id];
 
 // Takes away what is selected: a pod takes its whole node, since its replicas
 // are one, and each its links.
@@ -411,10 +440,63 @@ export const remove = (draft, { ids = [], links = [] }) => {
       nodes: draft.nodes.filter((n) => !nodes.has(n.name)),
       externals: draft.externals.filter((e) => !gone.has(e.name)),
       links: draft.links.filter((l) => !links.includes(l.key)),
+      annotations: draft.annotations.filter((a) => !ids.includes(ANNOTATION_PREFIX + a.id)),
     },
     gone
   );
 };
+
+// ---------- annotations ----------
+
+// The annotation of an id of the graph, null for anything else.
+export const annotationOf = (draft, id) =>
+  (isAnnotationId(id) && draft.annotations.find((a) => ANNOTATION_PREFIX + a.id === id)) || null;
+
+export const shapeName = (annotation) => SHAPES[annotation.type];
+
+// Draws one in a rectangle of the graph. Answers the draft and its id there.
+export const addAnnotation = (draft, type, rect) => {
+  const id = newAnnotationId();
+  return {
+    draft: { ...draft, annotations: [...draft.annotations, { id, type, ...rect }] },
+    id: ANNOTATION_PREFIX + id,
+  };
+};
+
+// How the graph names what the layout keeps with a dash.
+const KEPT_AS = { textSize: 'text_size', textAnchor: 'text_anchor' };
+
+// Changes one, as its bar and its resizer say it. What was there already is no
+// change, a text is told twice when its field goes.
+export const updateAnnotation = (draft, id, patch) => {
+  const was = annotationOf(draft, id);
+  if (!was) return draft;
+  const now = { ...was };
+  for (const [name, value] of Object.entries(patch)) {
+    const field = KEPT_AS[name] || name;
+    if (isBlank(value)) delete now[field];
+    else now[field] = value;
+  }
+  const same = [...Object.keys(was), ...Object.keys(now)].every((f) => was[f] === now[f]);
+  return same
+    ? draft
+    : { ...draft, annotations: draft.annotations.map((a) => (a === was ? now : a)) };
+};
+
+// Behind or in front of the other annotations.
+export const orderAnnotation = (draft, id, where) =>
+  updateAnnotation(draft, id, {
+    z: orderPast(
+      draft.annotations.map((a) => a.z || 0),
+      where
+    ),
+  });
+
+// What a delete may take of a selection, a locked annotation stays.
+export const deletable = (draft, { ids, links }) => ({
+  ids: ids.filter((id) => !annotationOf(draft, id)?.locked),
+  links,
+});
 
 // ---------- what is missing and what would be lost ----------
 
@@ -475,17 +557,38 @@ export const lossOf = (draft, { ids = [], links = [] }, context) => {
   const written = draft.links.filter((l) => links.includes(l.key) && isWritten(l)).length;
   if (written)
     lines.push(`What was written on ${links.length === 1 ? 'it' : 'the links'} is lost.`);
+  const noted = ids.filter((id) => annotationOf(draft, id)?.text).length;
+  if (noted) {
+    const what = ids.length + links.length === 1 ? 'it' : many(noted, 'annotation');
+    lines.push(`What was written on ${what} is lost.`);
+  }
   return lines;
 };
 
 // What a selection is called when it is asked about.
 export const nameOfPicked = (draft, { ids = [], links = [] }) => {
-  const nodes = new Set(ids.map((id) => nodeOfPod(draft, id)?.name || id));
-  if (nodes.size + links.length === 1) return nodes.size ? [...nodes][0] : 'this link';
-  return [nodes.size && many(nodes.size, 'node'), links.length && many(links.length, 'link')]
-    .filter(Boolean)
-    .join(' and ');
+  const drawn = ids.map((id) => annotationOf(draft, id)).filter(Boolean);
+  const nodes = new Set(
+    ids.filter((id) => !isAnnotationId(id)).map((id) => nodeOfPod(draft, id)?.name || id)
+  );
+  if (nodes.size + links.length + drawn.length === 1) {
+    if (drawn.length) return `this ${shapeName(drawn[0])}`;
+    return nodes.size ? [...nodes][0] : 'this link';
+  }
+  return listed([
+    [nodes.size, 'node'],
+    [links.length, 'link'],
+    [drawn.length, 'annotation'],
+  ]);
 };
+
+// Counts as a phrase, without the ones there are none of.
+export const listed = (counts) =>
+  counts
+    .filter(([n]) => n)
+    .map(([n, one]) => many(n, one))
+    .join(', ')
+    .replace(/, ([^,]*)$/, ' and $1');
 
 // ---------- links ----------
 

@@ -14,6 +14,14 @@ export const ANNOTATION_PREFIX = 'ann:';
 // under the links (z 0) too.
 const ANNOTATION_Z = -2000;
 
+// Where a shape sits, its order among the others kept while one is selected.
+export const annotationZ = (z = 0, selected = false) => ANNOTATION_Z + z - (selected ? 1000 : 0);
+
+// The order that puts one behind or in front of these; small enough for a
+// selected shape to remain under the links.
+export const orderPast = (zs, where) =>
+  Math.max(-500, Math.min(500, where === 'back' ? Math.min(...zs) - 1 : Math.max(...zs) + 1));
+
 // For a stored annotation that says no size.
 const FALLBACK_SIZE = { width: 120, height: 60 };
 
@@ -42,7 +50,7 @@ export const annotationToNode = (a, handlers = {}) => {
     style: { width, height },
     width,
     height,
-    zIndex: ANNOTATION_Z + (a.z || 0),
+    zIndex: annotationZ(a.z),
     draggable: !a.locked,
     selectable: true,
     data: {
@@ -81,7 +89,7 @@ export const nodeToAnnotation = (n) => {
   return a;
 };
 
-const newId = () =>
+export const newAnnotationId = () =>
   typeof crypto !== 'undefined' && crypto.randomUUID
     ? crypto.randomUUID().slice(0, 8)
     : Math.random().toString(16).slice(2, 10);
@@ -95,7 +103,7 @@ export const useLayout = () => {
     () =>
       rawNodes.map((n) => ({
         ...n,
-        zIndex: ANNOTATION_Z + (n.data.z || 0) - (n.selected ? 1000 : 0),
+        zIndex: annotationZ(n.data.z, n.selected),
       })),
     [rawNodes]
   );
@@ -139,15 +147,13 @@ export const useLayout = () => {
     setAnnotationNodes((prev) => prev.filter((n) => !gone.has(n.id)));
   }, []);
 
-  // To the back or the front of the other shapes; z stays small enough for
-  // a selected shape to remain under the links.
+  // To the back or the front of the other shapes.
   const reorder = useCallback((id, where) => {
     setAnnotationsDirty(true);
     setAnnotationNodes((prev) => {
-      const zs = prev.map((n) => n.data.z || 0);
-      const z = Math.max(
-        -500,
-        Math.min(500, where === 'back' ? Math.min(...zs) - 1 : Math.max(...zs) + 1)
+      const z = orderPast(
+        prev.map((n) => n.data.z || 0),
+        where
       );
       return prev.map((n) => (n.id === id ? { ...n, data: { ...n.data, z } } : n));
     });
@@ -191,7 +197,7 @@ export const useLayout = () => {
   // The shape the user just drew, selected so it can be resized or deleted
   // right away; a note opens for writing.
   const addAnnotation = useCallback((kind, rect) => {
-    const node = annotationToNode({ id: newId(), type: kind, ...rect }, handlers);
+    const node = annotationToNode({ id: newAnnotationId(), type: kind, ...rect }, handlers);
     if (kind === 'note') node.data.autoEdit = true;
     setAnnotationsDirty(true);
     setAnnotationNodes((prev) => [

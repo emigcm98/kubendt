@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   Background,
   EdgeLabelRenderer,
@@ -9,12 +10,14 @@ import {
 } from 'reactflow';
 import 'reactflow/dist/style.css';
 import CustomNode, { NODE_SIZE } from '../CustomNode';
+import AnnotationDrawLayer from '../AnnotationDrawLayer';
 import AnnotationNode from '../AnnotationNode';
+import { DRAW_TOOLS } from '../AnnotationToolbar';
 import LinkEdge from '../LinkEdge';
-import { annotationToNode } from '../useLayout';
+import { ANNOTATION_PREFIX, annotationToNode, annotationZ, isAnnotationId } from '../useLayout';
 import { dashOf, strokeOfKind } from '../linkKinds';
 import { labelPoints, parallelLinks } from '../graphGeometry';
-import { labelOf, moveTo, podsOf, typeOf } from './draft';
+import { isEmpty, labelOf, moveTo, placeOf, podsOf, typeOf, updateAnnotation } from './draft';
 import { ReactComponent as PlusIcon } from '../../assets/images/icons/plus.svg';
 import { ReactComponent as MinusIcon } from '../../assets/images/icons/minus.svg';
 import { ReactComponent as MaximizeIcon } from '../../assets/images/icons/maximize.svg';
@@ -59,9 +62,11 @@ const reselect = (ids, changes) => {
 
 // The draft drawn like a lab is, with the same gestures: drag to move, a box or
 // Shift to pick several, the right button to pan. mode is select, link while a
-// cable is being made and place while replicas are being put, and a click means
-// what it asks for. from is the first end of that cable and offered the link it
-// makes, not in the draft yet. A double click on a node starts one.
+// cable is being made, place while replicas are being put and draw while an
+// annotation is, and a click means what it asks for. from is the first end of
+// that cable and offered the link it makes, not in the draft yet. A double click
+// on a node starts one. drawing is the kind of annotation the next drag draws,
+// writing the note that opens to be written on and shapes what each does.
 const EditorCanvas = ({
   draft,
   drivers,
@@ -76,14 +81,23 @@ const EditorCanvas = ({
   onNodeDouble,
   onGround,
   onLinkTool,
+  drawing,
+  onDrawTool,
+  onDraw,
+  writing,
+  shapes,
   children,
 }) => {
-  const { zoomIn, zoomOut, fitView } = useReactFlow();
+  const { zoomIn, zoomOut, fitView, screenToFlowPosition } = useReactFlow();
   // Fitted when it opens on a draft. On an empty one React Flow would wait for
   // the first node and fit then, moving it from where it was dropped.
-  const [fitFirst] = useState(() => draft.nodes.length > 0);
+  const [fitFirst] = useState(() => !isEmpty(draft));
   // Where the nodes being dragged are, the draft has them once dropped.
   const [dragged, setDragged] = useState({});
+  // The place and size of an annotation being resized, the draft has them once
+  // let go.
+  const [sized, setSized] = useState({});
+  const live = useRef({});
   // React Flow hides a node until it measures it, and measures it again if the
   // size is not given back.
   const [measured, setMeasured] = useState({});
@@ -93,6 +107,8 @@ const EditorCanvas = ({
   const meant = (act) => (e, node) => {
     if (pressed.current === mode) act(e, node);
   };
+  // Where a selection box began, while there is one.
+  const boxFrom = useRef(null);
 
   const nodes = useMemo(() => {
     const common = (id) => ({
@@ -104,10 +120,20 @@ const EditorCanvas = ({
     });
     const tip = mode === 'select' ? 'Double click to link it to another' : undefined;
     return [
-      ...draft.annotations.map((a) => ({
-        ...annotationToNode({ ...a, locked: true }),
-        selectable: false,
-      })),
+      ...draft.annotations.map((a) => {
+        const id = ANNOTATION_PREFIX + a.id;
+        const selected = selection.ids.includes(id);
+        return {
+          ...annotationToNode(
+            { ...a, ...dragged[id], ...sized[id] },
+            { ...shapes, autoEdit: id === writing }
+          ),
+          selected,
+          zIndex: annotationZ(a.z, selected),
+          selectable: mode === 'select',
+          draggable: mode === 'select' && !a.locked,
+        };
+      }),
       ...podsOf(draft)
         .filter((pod) => draft.positions[pod.name])
         .map((pod) => ({
@@ -126,7 +152,7 @@ const EditorCanvas = ({
         data: { label: e.name, type: 'external', selected: e.name === from, draft: true, tip },
       })),
     ];
-  }, [draft, drivers, selection.ids, dragged, measured, from, mode]);
+  }, [draft, drivers, selection.ids, dragged, sized, measured, from, mode, shapes, writing]);
 
   const links = useMemo(
     () => (offered ? [...draft.links, offered] : draft.links),
@@ -158,8 +184,55 @@ const EditorCanvas = ({
     });
   }, [links, offered, kinds, selection]);
 
+  // An annotation being resized, which moves too by its left and its top. Only
+  // where it ends is a step of the undo. Each step is painted at once, as the
+  // graph of a lab does, or Chrome reports a loop of the resize observer.
+  const resize = (changes) => {
+    const id = changes[0].id;
+    for (const { position, dimensions } of changes) {
+      live.current = { ...live.current, ...position, ...dimensions };
+    }
+    if (changes.every((c) => c.resizing !== false)) {
+      flushSync(() => setSized({ [id]: live.current }));
+      return;
+    }
+    const end = Object.entries(live.current).map(([f, v]) => [f, Math.round(v)]);
+    live.current = {};
+    if (end.length) onChange((d) => updateAnnotation(d, id, Object.fromEntries(end)));
+    setSized({});
+  };
+
+  // A box picks the annotations that are whole in it, once it is let go. Most
+  // are zones around nodes, and a box on those nodes is not about the zone.
+  const notBoxed = (c) => !(boxFrom.current && c.selected && isAnnotationId(c.id));
+  const endBox = (e) => {
+    const from = boxFrom.current;
+    boxFrom.current = null;
+    if (!from || mode !== 'select') return;
+    const to = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+    const [left, right] = [from.x, to.x].sort((a, b) => a - b);
+    const [top, bottom] = [from.y, to.y].sort((a, b) => a - b);
+    const whole = nodes
+      .filter(
+        (n) =>
+          n.type === 'annotation' &&
+          n.position.x >= left &&
+          n.position.y >= top &&
+          n.position.x + n.width <= right &&
+          n.position.y + n.height <= bottom
+      )
+      .map((n) => n.id);
+    if (whole.length) onSelect((was) => ({ ...was, ids: [...new Set([...was.ids, ...whole])] }));
+  };
+
   const onNodesChange = (changes) => {
-    const sizes = changes.filter((c) => c.type === 'dimensions' && c.dimensions);
+    if (changes.some((c) => c.type === 'dimensions' && c.resizing !== undefined)) {
+      resize(changes);
+      return;
+    }
+    const sizes = changes.filter(
+      (c) => c.type === 'dimensions' && c.dimensions && !isAnnotationId(c.id)
+    );
     if (sizes.length) {
       setMeasured((was) => ({
         ...was,
@@ -175,7 +248,7 @@ const EditorCanvas = ({
     }
     if (mode === 'select') {
       onSelect((was) => {
-        const ids = reselect(was.ids, changes);
+        const ids = reselect(was.ids, changes.filter(notBoxed));
         return ids === was.ids ? was : { ...was, ids };
       });
     }
@@ -192,7 +265,7 @@ const EditorCanvas = ({
     const moved = Object.fromEntries(
       (group?.length ? group : [node])
         .filter((n) => {
-          const p = draft.positions[n.id];
+          const p = placeOf(draft, n.id);
           return !p || Math.hypot(n.position.x - p.x, n.position.y - p.y) >= STILL;
         })
         .map((n) => [n.id, n.position])
@@ -206,7 +279,10 @@ const EditorCanvas = ({
   return (
     <div
       className={`graph-container editor-canvas${CURSOR[mode] || ''}`}
-      onPointerDownCapture={() => (pressed.current = mode)}
+      onPointerDownCapture={() => {
+        pressed.current = mode;
+        boxFrom.current = null;
+      }}
     >
       <ReactFlow
         nodes={nodes}
@@ -216,13 +292,20 @@ const EditorCanvas = ({
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onNodeDragStop={drop}
-        onNodeClick={meant((e, node) => node.type !== 'annotation' && onNode(node.id, e))}
+        // An annotation is the ground of what is put on it.
+        onNodeClick={meant((e, node) =>
+          node.type === 'annotation' ? mode === 'place' && onGround(e) : onNode(node.id, e)
+        )}
         onNodeDoubleClick={(_, node) => node.type !== 'annotation' && onNodeDouble(node.id)}
         onPaneClick={meant(onGround)}
         zoomOnDoubleClick={false}
         panOnDrag={[2]}
         selectionOnDrag={mode === 'select'}
         selectionMode={SelectionMode.Partial}
+        onSelectionStart={(e) => {
+          boxFrom.current = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+        }}
+        onSelectionEnd={endBox}
         multiSelectionKeyCode={MULTI_SELECT_KEYS}
         deleteKeyCode={null}
         nodesDraggable={mode === 'select'}
@@ -236,6 +319,7 @@ const EditorCanvas = ({
         onPaneContextMenu={(e) => e.preventDefault()}
         onNodeContextMenu={(e) => e.preventDefault()}
       >
+        {drawing && <AnnotationDrawLayer kind={drawing} onDraw={onDraw} onDone={() => {}} />}
         <Background gap={12} size={1} />
         <EdgeLabelRenderer>
           {links.map((l, i) => {
@@ -292,6 +376,18 @@ const EditorCanvas = ({
             >
               <LinkIcon className="app-icon" aria-hidden="true" />
             </button>
+            {DRAW_TOOLS.map(([kind, Icon, title]) => (
+              <button
+                key={kind}
+                type="button"
+                className={`graph-control-btn${drawing === kind ? ' graph-control-btn-active' : ''}`}
+                title={title}
+                aria-pressed={drawing === kind}
+                onClick={() => onDrawTool(kind)}
+              >
+                <Icon className="app-icon" aria-hidden="true" />
+              </button>
+            ))}
           </div>
         </Panel>
       </ReactFlow>

@@ -10,12 +10,15 @@ import { ReactComponent as LinkIcon } from '../assets/images/icons/link.svg';
 // the resting state. A drawing tool stays lit while it is picked, and
 // drawing a shape, Esc or clicking it again goes back to select. The delete
 // tool stays until Esc or a second click, to take several shapes in a row.
-const TOOLS = [
-  ['select', CursorIcon, 'Select and move'],
-  ['delete', TrashIcon, 'Delete: click a shape to remove it'],
+export const DRAW_TOOLS = [
   ['note', NoteIcon, 'Note: drag on the graph to place one'],
   ['rect', SquareIcon, 'Rectangle: drag on the graph to draw one'],
   ['ellipse', CircleIcon, 'Ellipse: drag on the graph to draw one'],
+];
+const TOOLS = [
+  ['select', CursorIcon, 'Select and move'],
+  ['delete', TrashIcon, 'Delete: click a shape to remove it'],
+  ...DRAW_TOOLS,
 ];
 
 // The link tool joins two pods of the lab, where the account may change it.

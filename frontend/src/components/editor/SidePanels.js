@@ -7,9 +7,10 @@ import { ReactComponent as LoadingIcon } from '../../assets/images/icons/loading
 import { ReactComponent as TopologyIcon } from '../../assets/images/icons/topology.svg';
 import { ReactComponent as TrashIcon } from '../../assets/images/icons/trash.svg';
 import { ReactComponent as WarningIcon } from '../../assets/images/icons/warning.svg';
+import { DRAW_TOOLS } from '../AnnotationToolbar';
 import SidePanel from './SidePanel';
 import { SelectField, TextField } from './fields';
-import { gapsOf, labelOf, podsOf } from './draft';
+import { gapsOf, labelOf, listed, podsOf, shapeName } from './draft';
 
 const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
@@ -49,13 +50,38 @@ export const ExternalPanel = ({ external, names, onUpdate, onDelete }) => (
   </SidePanel>
 );
 
-// Several things picked at once.
-export const SeveralPanel = ({ nodes, links, onDelete }) => (
+// A note or a shape. What it looks like is set on the graph, on its own bar.
+export const AnnotationPanel = ({ annotation, onDelete }) => {
+  const name = shapeName(annotation);
+  const Icon = DRAW_TOOLS.find(([kind]) => kind === annotation.type)[1];
+  return (
+    <>
+      <div className="editor-side-head">
+        <Icon className="app-icon" aria-hidden="true" />
+        <h2>{name[0].toUpperCase() + name.slice(1)}</h2>
+        <button
+          type="button"
+          className="editor-icon-btn editor-icon-danger"
+          title={`Delete the ${name} (Del)`}
+          onClick={onDelete}
+        >
+          <TrashIcon className="app-icon" aria-hidden="true" />
+        </button>
+      </div>
+      <p className="dlg-hint">
+        {annotation.locked
+          ? 'It is locked. Unlock it on the bar over it to change it.'
+          : 'Double click it to write on it. How it looks is on the bar over it.'}
+      </p>
+    </>
+  );
+};
+
+// Several things picked at once, counts being how many of each.
+export const SeveralPanel = ({ counts, onDelete }) => (
   <>
     <div className="editor-side-head">
-      <h2>
-        {[nodes && many(nodes, 'node'), links && many(links, 'link')].filter(Boolean).join(' and ')}
-      </h2>
+      <h2>{listed(counts)}</h2>
       <button
         type="button"
         className="editor-icon-btn editor-icon-danger"

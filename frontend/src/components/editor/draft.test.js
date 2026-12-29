@@ -1,7 +1,9 @@
 import {
+  addAnnotation,
   addExternal,
   addLink,
   addNode,
+  deletable,
   driverNamed,
   duplicateNode,
   emptyDraft,
@@ -15,10 +17,12 @@ import {
   nameOfPicked,
   nameProblem,
   nextName,
+  orderAnnotation,
   placeMissing,
   remove,
   toTopology,
   unplacedOf,
+  updateAnnotation,
   updateExternal,
   updateLink,
   updateNode,
@@ -280,4 +284,63 @@ test('names are held to what a pod takes', () => {
   for (const bad of ['', 'Router', 'r_1', 'r.1', 'r-', 'external']) {
     expect(nameProblem(d, bad, 'r1')).not.toBe('');
   }
+});
+
+// ---------- annotations ----------
+
+const zone = { x: 10, y: 20, width: 200, height: 100 };
+
+test('an annotation is drawn, changed and moved, and goes with the topology', () => {
+  const { draft: drawn, id } = addAnnotation(emptyDraft(), 'rect', zone);
+  expect(isEmpty(drawn)).toBe(false);
+  let d = updateAnnotation(drawn, id, { text: 'DMZ', textSize: 'lg', color: 'red' });
+  d = updateAnnotation(d, id, { color: '' });
+  d = moveTo(add(d, 'HostDriver'), { [id]: { x: 30.4, y: 40 }, 'h1-0': { x: 1, y: 2 } });
+  const { positions, annotations } = toTopology(d).layout;
+  expect(annotations).toEqual([
+    { ...zone, id: id.slice(4), type: 'rect', text: 'DMZ', text_size: 'lg', x: 30, y: 40 },
+  ]);
+  expect(positions).toEqual({ 'h1-0': { x: 1, y: 2 } });
+  expect(fromTopology(toTopology(d), drivers).annotations).toEqual(annotations);
+});
+
+test('what an annotation has already is no change', () => {
+  const { draft, id } = addAnnotation(emptyDraft(), 'note', zone);
+  const written = updateAnnotation(draft, id, { text: 'a' });
+  expect(updateAnnotation(written, id, { text: 'a', width: 200, border: '' })).toBe(written);
+  expect(updateAnnotation(draft, id, {})).toBe(draft);
+  expect(updateAnnotation(draft, 'ann:gone', { text: 'a' })).toBe(draft);
+});
+
+test('annotations are ordered among them', () => {
+  const a = addAnnotation(emptyDraft(), 'rect', zone);
+  const b = addAnnotation(a.draft, 'rect', zone);
+  const back = orderAnnotation(b.draft, b.id, 'back');
+  expect(back.annotations.map((x) => x.z || 0)).toEqual([0, -1]);
+  expect(orderAnnotation(back, b.id, 'front').annotations[1].z).toBe(1);
+});
+
+test('one with a text is asked about before it goes, and a locked one stays', () => {
+  const context = { drivers, images: [] };
+  const { draft, id } = addAnnotation(add(emptyDraft(), 'HostDriver'), 'note', zone);
+  const picked = { ids: [id], links: [] };
+  expect(lossOf(draft, picked, context)).toEqual([]);
+  expect(nameOfPicked(draft, picked)).toBe('this note');
+  expect(remove(draft, picked).annotations).toEqual([]);
+  const written = updateAnnotation(draft, id, { text: 'hello' });
+  expect(lossOf(written, picked, context)).toEqual(['What was written on it is lost.']);
+  const both = { ids: ['h1-0', id], links: [] };
+  expect(nameOfPicked(written, both)).toBe('1 node and 1 annotation');
+  expect(lossOf(written, both, context)).toEqual(['What was written on 1 annotation is lost.']);
+  const locked = updateAnnotation(written, id, { locked: true });
+  expect(deletable(locked, both)).toEqual({ ids: ['h1-0'], links: [] });
+});
+
+test('annotations that are none are refused, and one with no id gets it', () => {
+  const nodes = [{ name: 'a', image: 'x' }];
+  for (const annotations of [{}, ['note'], [{ type: 'star' }]]) {
+    expect(() => fromTopology({ nodes, layout: { annotations } }, drivers)).toThrow(/annotations/);
+  }
+  const d = fromTopology({ nodes, layout: { annotations: [{ type: 'note' }] } }, drivers);
+  expect(d.annotations[0].id).toBeTruthy();
 });
