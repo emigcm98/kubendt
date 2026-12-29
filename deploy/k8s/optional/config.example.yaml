@@ -54,6 +54,9 @@ data:
   # port has no login. And how many a namespace may hold.
   KUBENDT_EXPOSE_PORTS: admin
   KUBENDT_QUOTA_EXPOSED_PORTS: "8"
+  # Whether the nodes of a new namespace may link to an interface of their
+  # worker, on or off. An admin changes it in each namespace.
+  KUBENDT_EXTERNAL_LINKS: "on"
   # Defaults a LimitRange gives each container of a new lab namespace.
   # Uncomment to have one written; a VM node needs memory for its guest.
   # KUBENDT_POD_CPU_REQUEST: 50m

@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Private registries: an admin adds them in the Settings page with their credential and who may use them, and sees which driver each of their images is for. A lab pulls from them with nothing set on the workers.
 - A lab can be drawn in the UI on an empty namespace, with its notes and shapes, and deployed from there. The draft stays in the browser until then.
 - `GET /network/image/{namespace}` says whether a registry has an image and where its page is, from its name or that page's address. The editor uses it to pick an image.
+- An admin can turn the external network off in a namespace, and new links to it are refused there. `KUBENDT_EXTERNAL_LINKS=off` has it off in new namespaces.
 
 ### Fixed
 

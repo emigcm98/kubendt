@@ -1160,6 +1160,19 @@ type NamespaceAccessDoc struct {
 	Namespace string            `json:"namespace" example:"lab"`
 	Owner     string            `json:"owner" example:"alice"`
 	Guests    map[string]string `json:"guests" example:"bob:editor,carol:viewer"`
+	// External says whether its nodes may link to the external network.
+	External bool `json:"external" example:"true"`
+}
+
+// NamespaceExternalRequest is the body for PUT /namespaces/external/{namespace}.
+type NamespaceExternalRequest struct {
+	External *bool `json:"external" example:"false"`
+}
+
+// NamespaceExternalResponse is what it is left at.
+type NamespaceExternalResponse struct {
+	Namespace string `json:"namespace" example:"lab"`
+	External  bool   `json:"external" example:"false"`
 }
 
 // NamespaceAccessRequest is the body for PUT /namespaces/access/{namespace}.

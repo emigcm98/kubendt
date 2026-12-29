@@ -97,13 +97,13 @@ const typing = (e) =>
   e.target.isContentEditable ||
   !!document.querySelector('.dlg-overlay');
 
-const Editor = ({ namespace, onLeave, onDeploy }) => {
+const Editor = ({ namespace, outside, onLeave, onDeploy }) => {
   const catalogue = useCatalogue(namespace);
   const { drivers, images, kinds } = catalogue;
   const edit = useEdit(namespace);
   const { draft, current, change, undo, redo, canUndo, canRedo } = useDraft(namespace);
   const topology = useMemo(() => toTopology(draft), [draft]);
-  const check = useCheck(namespace, topology);
+  const check = useCheck(namespace, topology, outside);
   const { fitView, screenToFlowPosition } = useReactFlow();
 
   const [picked, setPicked] = useState(NOTHING);
@@ -424,6 +424,7 @@ const Editor = ({ namespace, onLeave, onDeploy }) => {
     <div className="editor">
       <Palette
         drivers={drivers}
+        outside={outside}
         faceOf={faceOf}
         onAdd={addSomewhere}
         onDrop={(what, at) => add(what, centred(screenToFlowPosition(at)))}
@@ -686,8 +687,9 @@ const Editor = ({ namespace, onLeave, onDeploy }) => {
   );
 };
 
-// Where a lab is drawn before anything of it exists. onDeploy gets the topology
-// once the edit is over.
+// Where a lab is drawn before anything of it exists. outside says whether its
+// nodes may link to the external network, onDeploy gets the topology once the
+// edit is over.
 const TopologyEditor = (props) => (
   <ReactFlowProvider>
     <Editor {...props} />

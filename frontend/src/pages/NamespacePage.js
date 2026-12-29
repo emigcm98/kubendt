@@ -7,6 +7,7 @@ import EditNotice from '../components/EditNotice';
 import TopologyEditor from '../components/editor/TopologyEditor';
 import { dropDraft } from '../components/editor/useDraft';
 import { useEditLock } from '../components/useEditLock';
+import { useNamespaceAccess } from '../components/useNamespaceAccess';
 import ErrorPage from './ErrorPage';
 import { ReactComponent as SuccessIcon } from '../assets/images/icons/success.svg';
 import { ReactComponent as ErrorIcon } from '../assets/images/icons/error.svg';
@@ -129,6 +130,7 @@ function NamespacePage() {
   }, [namespace]);
 
   const [edit, readEdit] = useEditLock(namespace);
+  const { access, readAccess, turnExternal } = useNamespaceAccess(namespace);
 
   // Whether the editor is in the graph's place, and the topology drawn in it
   // that the graph is to deploy.
@@ -162,6 +164,9 @@ function NamespacePage() {
       <NamespaceNavbar
         namespace={namespace}
         level={level}
+        access={access}
+        onReadAccess={readAccess}
+        onExternal={turnExternal}
         onDelete={handleDeleteNamespace}
         onDeleteHistory={handleDeleteNamespaceHistory}
         onRefresh={() => {
@@ -176,6 +181,7 @@ function NamespacePage() {
         <TopologyEditor
           key={namespace}
           namespace={namespace}
+          outside={access?.external !== false}
           onLeave={() => leaveEditor()}
           onDeploy={leaveEditor}
         />

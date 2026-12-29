@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE_URL } from '../config';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../auth/AuthContext';
 import BrandMark from './BrandMark';
 import './NamespaceNavbar.css';
 import AlertModal from './AlertModal';
@@ -15,6 +16,7 @@ import { ReactComponent as ClockIcon } from '../assets/images/icons/clock.svg';
 import { ReactComponent as ChevronDownIcon } from '../assets/images/icons/chevron-down.svg';
 import { ReactComponent as UsersIcon } from '../assets/images/icons/users.svg';
 import { ReactComponent as EyeIcon } from '../assets/images/icons/eye.svg';
+import { ReactComponent as GlobeIcon } from '../assets/images/icons/globe.svg';
 import ThemeToggle from './ThemeToggle';
 
 const plural = (type) => (type === 'switch' ? 'switches' : `${type}s`);
@@ -24,12 +26,16 @@ function NamespaceNavbar({
   onDelete,
   onDeleteHistory,
   level,
+  access,
+  onReadAccess,
+  onExternal,
   onRefresh,
   disabled = false,
   beingEdited = false,
   stats = null,
 }) {
   const navigate = useNavigate();
+  const { isAdmin } = useAuth();
 
   // What the namespace uses, from metrics-server through the backend: read
   // every 15 s, its own resolution, and dropped for good when it answers
@@ -92,22 +98,20 @@ function NamespaceNavbar({
   const canEdit = isOwner || level === 'editor';
   const [menuOpen, setMenuOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
-  const [access, setAccess] = useState(null);
   const menuRef = useRef(null);
-
-  // Who owns and who is in, read when the menu opens and after a change.
-  const loadAccess = useCallback(async () => {
-    try {
-      const res = await fetch(`${API_BASE_URL}/namespaces/access/${encodeURIComponent(namespace)}`);
-      const data = await res.json().catch(() => null);
-      setAccess(res.ok && data ? data : false);
-    } catch {
-      setAccess(false);
-    }
-  }, [namespace]);
   useEffect(() => {
-    if (menuOpen) loadAccess();
-  }, [menuOpen, loadAccess]);
+    if (menuOpen) onReadAccess();
+  }, [menuOpen, onReadAccess]);
+
+  // The external network of the namespace, an admin's to turn on and off.
+  const [turning, setTurning] = useState(false);
+  const [notTurned, setNotTurned] = useState('');
+  const turnExternal = async () => {
+    setTurning(true);
+    setNotTurned(await onExternal(!access.external));
+    setTurning(false);
+  };
+
   useEffect(() => {
     if (!menuOpen) return undefined;
     const onDown = (e) => {
@@ -273,6 +277,23 @@ function NamespaceNavbar({
                   )}
                   {isOwner ? 'Share or hand over' : 'Who is in'}
                 </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="navbar-menu-item"
+                    role="menuitemcheckbox"
+                    aria-checked={!!access?.external}
+                    disabled={!access || turning}
+                    onClick={turnExternal}
+                    title="Whether new links may go to an interface of the worker. The ones there are stay."
+                  >
+                    <GlobeIcon className="app-icon" aria-hidden="true" />
+                    External network
+                    <span className="navbar-menu-sub">
+                      {access ? (access.external ? 'on' : 'off') : '…'}
+                    </span>
+                  </button>
+                )}
                 {canEdit && (
                   <button
                     type="button"
@@ -312,9 +333,18 @@ function NamespaceNavbar({
           namespace={namespace}
           readOnly={!isOwner}
           onClose={() => setShareOpen(false)}
-          onChanged={loadAccess}
+          onChanged={onReadAccess}
         />
       )}
+
+      <AlertModal
+        isOpen={!!notTurned}
+        type="error"
+        title="External network not changed"
+        message={notTurned}
+        onConfirm={() => setNotTurned('')}
+        onCancel={() => setNotTurned('')}
+      />
 
       <AlertModal
         isOpen={showDeleteConfirmModal}

@@ -3,6 +3,7 @@ import { LinkOffer } from './Cable';
 import LinkPanel from './LinkPanel';
 import NodePanel from './NodePanel';
 import { offersFor } from './ImagePicker';
+import Palette from './Palette';
 import { DeployQuestion, Gaps } from './SidePanels';
 import { fromTopology, updateNode } from './draft';
 
@@ -359,4 +360,14 @@ test('what the drawing lacks is named while it is little, and counted after', ()
   expect(screen.getByText(/5 replicas of a not on the map yet\./)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Place' }));
   expect(onPlace).toHaveBeenCalledWith('a');
+});
+
+test('the palette offers the external network only where it is on', () => {
+  const palette = (outside) => <Palette drivers={drivers} outside={outside} />;
+  const { rerender } = render(palette(true));
+  expect(screen.getByText('External network')).toBeInTheDocument();
+  rerender(palette(false));
+  expect(screen.queryByText('External network')).toBeNull();
+  expect(screen.queryByText('Outside')).toBeNull();
+  expect(screen.getByText('Routers')).toBeInTheDocument();
 });

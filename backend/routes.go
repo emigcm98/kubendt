@@ -162,6 +162,8 @@ func SetupRoutes(router *gin.Engine) {
 		// Who may do what in it: read by anyone who sees it, written by its owner
 		nsGroup.GET("/access/:namespace", handlers.GetNamespaceAccess)
 		nsGroup.PUT("/access/:namespace", handlers.PutNamespaceAccess)
+		// Whether its nodes may link to the external network, an admin's word
+		nsGroup.PUT("/external/:namespace", handlers.PutNamespaceExternal)
 	}
 
 	netGroup := router.Group("/network")

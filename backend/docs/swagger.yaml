@@ -2400,6 +2400,10 @@ definitions:
     type: object
   types.NamespaceAccessDoc:
     properties:
+      external:
+        description: External says whether its nodes may link to the external network.
+        example: true
+        type: boolean
       guests:
         additionalProperties:
           type: string
@@ -2448,6 +2452,21 @@ definitions:
         type: boolean
       started_at:
         example: "2026-12-28T10:32:00Z"
+        type: string
+    type: object
+  types.NamespaceExternalRequest:
+    properties:
+      external:
+        example: false
+        type: boolean
+    type: object
+  types.NamespaceExternalResponse:
+    properties:
+      external:
+        example: false
+        type: boolean
+      namespace:
+        example: lab
         type: string
     type: object
   types.NamespaceImagesResponse:
@@ -5909,7 +5928,7 @@ paths:
   /namespaces/access/{namespace}:
     get:
       description: The owner and the guests with their level, viewer, operator or
-        editor.
+        editor, and whether its nodes may link to the external network.
       parameters:
       - description: Namespace name
         in: path
@@ -6080,6 +6099,48 @@ paths:
           schema:
             $ref: '#/definitions/types.ErrorResponse'
       summary: Keep an edit going
+      tags:
+      - namespaces
+  /namespaces/external/{namespace}:
+    put:
+      consumes:
+      - application/json
+      description: Off, a deploy or a modify that adds a link to "external" answers
+        403 with the code `EXTERNAL_REFUSED`, whoever asks. The links it has already
+        stay. Admins only. KUBENDT_EXTERNAL_LINKS says what a new namespace starts
+        with.
+      parameters:
+      - description: Namespace name
+        in: path
+        name: namespace
+        required: true
+        type: string
+      - description: Whether it is on
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/types.NamespaceExternalRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/types.NamespaceExternalResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+      summary: Turn the external network of a namespace on or off
       tags:
       - namespaces
   /namespaces/ips/{namespace}:
@@ -6284,7 +6345,8 @@ paths:
       - application/json
       description: 'Deploys a full network topology (nodes + links) into a namespace.
         In links, use the reserved name "external" for either node or peerNode to
-        create a host uplink (external network connection). Both ends of a link cannot
+        create a host uplink (external network connection), refused with the code
+        `EXTERNAL_REFUSED` where an admin turned it off. Both ends of a link cannot
         be "external" simultaneously. An optional layout (positions and annotations,
         what the export writes) is applied once the pods are up: what it brings replaces
         that part of the namespace''s layout, what it leaves out stays. An optional

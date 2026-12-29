@@ -873,7 +873,7 @@ func planDeploy(c *gin.Context, namespace string, request *types.DeployRequest) 
 	if quotaExceeded(c, namespace, helpers.PodsAfterModify(nil, nil, nil, request.Nodes)) {
 		return plan, false
 	}
-	if exposeRefused(c, namespace, helpers.DeclaredPorts(request.Nodes)) {
+	if exposeRefused(c, namespace, helpers.DeclaredPorts(request.Nodes)) || externalRefused(c, namespace, request.Links) {
 		return plan, false
 	}
 	images := make([]*types.NodeSpec, 0, len(request.Nodes))
@@ -1325,6 +1325,23 @@ func exposeRefused(c *gin.Context, namespace string, ports int) bool {
 		c.JSON(http.StatusForbidden, gin.H{"error": err.Error(), "code": "QUOTA_EXCEEDED"})
 	default:
 		applog.Warnf("Could not check the exposed ports of %s: %v", namespace, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	}
+	return true
+}
+
+// externalRefused answers the request whose new links go to the external
+// network where an admin turned it off, for the admins too.
+func externalRefused(c *gin.Context, namespace string, links []types.LinkSpec) bool {
+	err := helpers.CheckExternal(namespace, links)
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, helpers.ErrExternalRefused):
+		applog.Warnf("%s: %v", namespace, err)
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error(), "code": "EXTERNAL_REFUSED"})
+	default:
+		applog.Errorf("Could not tell whether '%s' may use the external network: %v", namespace, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 	}
 	return true

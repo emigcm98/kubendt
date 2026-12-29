@@ -39,6 +39,14 @@ A node's port opened on the workers is a NodePort with no login, so editing a na
 
 With `KUBENDT_POD_CPU_REQUEST`, `KUBENDT_POD_MEMORY_REQUEST`, `KUBENDT_POD_CPU_LIMIT` and `KUBENDT_POD_MEMORY_LIMIT` set, every new lab namespace gets a LimitRange with those defaults, so the scheduler counts the pods and one lab cannot starve a worker.
 
+## The external network
+
+A link to `external` puts a node on an interface of its worker, and so on the network the worker is on. An admin turns those links off in a namespace, and on again, from the **Namespace** menu or with `PUT /namespaces/external/{namespace}`. The namespace's owner cannot.
+
+Off, a deploy or a modify that adds one is refused to everybody, admins too, with `403` and the code `EXTERNAL_REFUSED`, and the editor does not offer it. The links a lab has already stay as they are. The pods still reach what the cluster's network lets them, through `eth0`.
+
+A namespace has it on unless `KUBENDT_EXTERNAL_LINKS` is `off`, also in the settings, which is what new namespaces start with. The ones there are do not change.
+
 ## Private registries
 
 An image KubeNDT cannot get without a credential, such as the XRd one a site builds for itself, comes from a private registry an admin adds under **Private registries** in the Settings page, or with `POST /registries`. The workers are given nothing: a lab that runs one of its images holds the credential while a node of it does, as the pull Secret its pods name.
@@ -84,6 +92,7 @@ Everything is an object of the cluster, readable with `kubectl` and shown by the
 | An account | Secret `kubendt-user-<name>` in the system namespace: password hash or the provider's identity, role, standing, flags, quota |
 | An API token | Secret `kubendt-token-<id>` in the system namespace, with its account |
 | A namespace's owner and guests | Annotations `kubendt/owner` and `kubendt/access` on the Namespace |
+| Whether a namespace may link to the external network | Annotation `kubendt/external` on the Namespace, `off` or not there |
 | A private registry | Secret `kubendt-registry-<name>` in the system namespace: address, credential, images and accounts. The namespaces given it carry its name in the annotation `kubendt/registries`, and the labs that use it a pull Secret of the same name |
 
 ## The trust model
