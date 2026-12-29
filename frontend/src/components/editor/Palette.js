@@ -32,8 +32,9 @@ const Item = ({ label, title, type, onAdd, onGrab }) => {
 };
 
 // What can be put on the lab, a node of each driver by its kind. Dragged to a
-// spot, or clicked to land on a free one. faceOf is how one will look there.
-const Palette = ({ drivers, faceOf, onAdd, onDrop }) => {
+// spot, or clicked to land on a free one. faceOf is how one will look there,
+// outside whether the namespace may link to the external network.
+const Palette = ({ drivers, outside, faceOf, onAdd, onDrop }) => {
   // What is being dragged, its face and where the pointer is.
   const [held, setHeld] = useState(null);
   const stop = useRef(null);
@@ -93,16 +94,18 @@ const Palette = ({ drivers, faceOf, onAdd, onDrop }) => {
             ))}
         </section>
       ))}
-      <section>
-        <h3>Outside</h3>
-        <Item
-          type={EXTERNAL}
-          label="External network"
-          title="A network outside the lab, through an interface of the worker"
-          onAdd={() => onAdd(EXTERNAL)}
-          onGrab={grab(EXTERNAL)}
-        />
-      </section>
+      {outside && (
+        <section>
+          <h3>Outside</h3>
+          <Item
+            type={EXTERNAL}
+            label="External network"
+            title="A network outside the lab, through an interface of the worker"
+            onAdd={() => onAdd(EXTERNAL)}
+            onGrab={grab(EXTERNAL)}
+          />
+        </section>
+      )}
       {held && <Ghost {...held} />}
     </aside>
   );

@@ -105,7 +105,7 @@ func planModify(c *gin.Context, namespace string, meshnet MeshnetStatus, request
 	for _, u := range updates {
 		opened += u.Before.Replicas * len(u.OpenedPorts())
 	}
-	if exposeRefused(c, namespace, opened) {
+	if exposeRefused(c, namespace, opened) || externalRefused(c, namespace, request.Add.Links) {
 		return plan, false
 	}
 

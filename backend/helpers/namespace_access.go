@@ -32,11 +32,14 @@ type NamespaceAccess struct {
 	Guests map[string]string `json:"guests"`
 	// Registries are the private registries an admin gave the namespace.
 	Registries []string `json:"-"`
+	// External says whether its nodes may link to the external network.
+	External bool `json:"external"`
 }
 
 // ParseNamespaceAccess reads the owner and guests off a Namespace object.
 func ParseNamespaceAccess(ns metav1.Object) NamespaceAccess {
-	a := NamespaceAccess{Owner: ns.GetAnnotations()[OwnerAnnotation], Guests: map[string]string{}, Registries: splitList([]byte(ns.GetAnnotations()[RegistriesAnnotation]))}
+	a := NamespaceAccess{Owner: ns.GetAnnotations()[OwnerAnnotation], Guests: map[string]string{}, Registries: splitList([]byte(ns.GetAnnotations()[RegistriesAnnotation])),
+		External: ns.GetAnnotations()[ExternalAnnotation] != externalOff}
 	for _, pair := range strings.Split(ns.GetAnnotations()[AccessAnnotation], ",") {
 		name, level, ok := strings.Cut(strings.TrimSpace(pair), "=")
 		if ok && name != "" && auth.ValidLevel(level) {

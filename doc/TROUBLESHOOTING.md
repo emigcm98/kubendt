@@ -325,6 +325,10 @@ The node's image is not one its driver was tried with (`GET /drivers` lists them
 
 The image is of a private registry the namespace may not use. An admin gives access to the namespace, or to the account that owns it, under **Private registries** in the Settings page. An account uses a registry in the namespaces it owns, so a guest who deploys in someone else's counts as its owner. See [USERS.md](USERS.md#private-registries).
 
+## A deploy or a modify is refused with `EXTERNAL_REFUSED`
+
+The topology links a node to the external network, which is turned off in this namespace. An admin turns it on from the **Namespace** menu, or the link comes out of the topology. See [USERS.md](USERS.md#the-external-network).
+
 ## A deploy fails with `ErrImagePull` or `ImagePullBackOff`
 
 The worker could not get the image, and the message is the registry's. `not found` is a wrong name or tag. `unauthorized`, `denied` or `insufficient_scope` is a credential: the image is of a private registry nobody added, or of one whose token expired or does not cover that path, which **Check** on its row says. `x509` is a certificate the worker's containerd does not trust. An image imported on the workers by hand (`localhost/...`) has to be on the one the pod runs on.

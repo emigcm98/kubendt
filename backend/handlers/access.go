@@ -59,6 +59,7 @@ var routePermissions = []routeRule{
 	{"PUT", "/registries/:name", auth.PermAdmin},
 	{"DELETE", "/registries/:name", auth.PermAdmin},
 	{"GET", "/registries/:name/images", auth.PermAdmin},
+	{"PUT", "/namespaces/external/:namespace", auth.PermAdmin},
 	{"GET", "/cluster/status", auth.PermAdmin},
 	{"GET", "/cluster/nodes/:name", auth.PermAdmin},
 	{"GET", "/backend/logs", auth.PermAdmin},

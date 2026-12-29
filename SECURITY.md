@@ -51,6 +51,7 @@ Understanding what KubeNDT is helps set expectations:
 - **Run on a trusted network**, or front KubeNDT with an authenticating proxy (e.g. oauth2-proxy) for stronger access control. KubeNDT can also sign accounts in with an OpenID Connect provider, which keeps their passwords out of it, see [doc/USERS.md](doc/USERS.md#sign-in-with-a-provider).
 - `KUBENDT_AUTH_DISABLED=true` turns off authentication entirely. Use it only on a trusted, isolated network.
 - **A port opened on the workers has no login.** A node's port exposed through KubeNDT is a NodePort of the cluster: whoever reaches a worker reaches it, past any proxy in front of KubeNDT. Only admins may open one by default, and `KUBENDT_EXPOSE_PORTS=off` turns it off.
+- **A link to the external network puts a lab on a worker's network.** Whoever may edit a namespace can make one unless an admin turns them off there. `KUBENDT_EXTERNAL_LINKS=off` has them off in every new namespace.
 
 ## Known Limitations
 

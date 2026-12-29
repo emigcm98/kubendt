@@ -5,8 +5,8 @@ const WAIT_MS = 500;
 
 // What the backend says of the topology drawn, asked a moment after it stops
 // changing. phase is empty, checking, ok or wrong. Where things are drawn is no
-// part of it.
-export const useCheck = (namespace, topology) => {
+// part of it. outside, whether it may use the external network, asks it again.
+export const useCheck = (namespace, topology, outside) => {
   const [check, setCheck] = useState({ phase: 'empty', warnings: [] });
   const { layout, ...drawn } = topology;
   const body = drawn.nodes.length ? JSON.stringify(drawn) : '';
@@ -48,7 +48,7 @@ export const useCheck = (namespace, topology) => {
       clearTimeout(timer);
       stop.abort();
     };
-  }, [namespace, body]);
+  }, [namespace, body, outside]);
 
   return check;
 };

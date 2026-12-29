@@ -72,23 +72,7 @@ func CreateNamespace(namespace, owner string) error {
 		return fmt.Errorf("%s: %w", namespace, ErrNamespaceExistsEmpty)
 	}
 
-	// Create the namespace, owned by whoever asked for it.
-	ns := &v1.Namespace{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: namespace,
-			Labels: map[string]string{
-				"kubendt/enabled": "true",
-			},
-		},
-	}
-	// Every pod this namespace gets is stamped by the operation that makes
-	// it, so there is nothing to adopt: a pod without a stamp was recreated.
-	ns.Annotations = map[string]string{RecoveryAdoptedAnnotation: time.Now().UTC().Format(time.RFC3339)}
-	if owner != "" {
-		ns.Annotations[OwnerAnnotation] = owner
-	}
-
-	_, err = kubeclient.Clientset.CoreV1().Namespaces().Create(context.TODO(), ns, metav1.CreateOptions{})
+	_, err = kubeclient.Clientset.CoreV1().Namespaces().Create(context.TODO(), newNamespace(namespace, owner), metav1.CreateOptions{})
 	if err != nil {
 		return fmt.Errorf("could not create namespace %s: %w", namespace, err)
 	}
@@ -112,6 +96,28 @@ func CreateNamespace(namespace, owner string) error {
 	}
 
 	return nil
+}
+
+// newNamespace is a lab's namespace as it is made, owned by whoever asked for it.
+func newNamespace(name, owner string) *v1.Namespace {
+	ns := &v1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: name,
+			Labels: map[string]string{
+				"kubendt/enabled": "true",
+			},
+		},
+	}
+	// Every pod this namespace gets is stamped by the operation that makes
+	// it, so there is nothing to adopt: a pod without a stamp was recreated.
+	ns.Annotations = map[string]string{RecoveryAdoptedAnnotation: time.Now().UTC().Format(time.RFC3339)}
+	if owner != "" {
+		ns.Annotations[OwnerAnnotation] = owner
+	}
+	if !externalByDefault() {
+		ns.Annotations[ExternalAnnotation] = externalOff
+	}
+	return ns
 }
 
 // DeleteNamespace deletes a KubeNDT-managed namespace and its associated resources.

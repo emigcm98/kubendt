@@ -4,8 +4,10 @@ import (
 	"net/http"
 	"strings"
 
+	"kubendt/applog"
 	"kubendt/auth"
 	"kubendt/helpers"
+	"kubendt/types"
 
 	"github.com/gin-gonic/gin"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -26,7 +28,7 @@ func GetNamespaceAccess(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"namespace": namespace, "owner": access.Owner, "guests": access.Guests})
+	c.JSON(http.StatusOK, gin.H{"namespace": namespace, "owner": access.Owner, "guests": access.Guests, "external": access.External})
 }
 
 // PUT /namespaces/access/:namespace  -> the owner and the guests, whole
@@ -68,7 +70,8 @@ func PutNamespaceAccess(c *gin.Context) {
 			return
 		}
 	}
-	if _, err := helpers.ReadNamespaceAccess(namespace); err != nil {
+	access, err := helpers.ReadNamespaceAccess(namespace)
+	if err != nil {
 		if apierrors.IsNotFound(err) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "namespace not found"})
 			return
@@ -84,5 +87,29 @@ func PutNamespaceAccess(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"namespace": namespace, "owner": req.Owner, "guests": req.Guests})
+	c.JSON(http.StatusOK, gin.H{"namespace": namespace, "owner": req.Owner, "guests": req.Guests, "external": access.External})
+}
+
+// PUT /namespaces/external/:namespace  -> the external network on or off
+func PutNamespaceExternal(c *gin.Context) {
+	namespace := c.Param("namespace")
+	var req types.NamespaceExternalRequest
+	if err := c.ShouldBindJSON(&req); err != nil || req.External == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "external is true or false"})
+		return
+	}
+	if namespaceRefused(c, namespace) {
+		return
+	}
+	if err := helpers.SetExternal(namespace, *req.External); err != nil {
+		applog.Errorf("%v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	state := "off"
+	if *req.External {
+		state = "on"
+	}
+	applog.Infof("The external network of '%s' is %s", namespace, state)
+	c.JSON(http.StatusOK, gin.H{"namespace": namespace, "external": *req.External})
 }

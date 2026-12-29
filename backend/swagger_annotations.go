@@ -316,7 +316,7 @@ func swaggerGetNamespaceMetrics() {}
 // swaggerDeployNetwork godoc
 //
 //	@Summary      Deploy network topology
-//	@Description  Deploys a full network topology (nodes + links) into a namespace. In links, use the reserved name "external" for either node or peerNode to create a host uplink (external network connection). Both ends of a link cannot be "external" simultaneously. An optional layout (positions and annotations, what the export writes) is applied once the pods are up: what it brings replaces that part of the namespace's layout, what it leaves out stays. An optional placement, pack or spread, prefers one worker for the whole namespace or a different one per pod; it is kept on the namespace, a later modify follows it and get-network returns it.
+//	@Description  Deploys a full network topology (nodes + links) into a namespace. In links, use the reserved name "external" for either node or peerNode to create a host uplink (external network connection), refused with the code `EXTERNAL_REFUSED` where an admin turned it off. Both ends of a link cannot be "external" simultaneously. An optional layout (positions and annotations, what the export writes) is applied once the pods are up: what it brings replaces that part of the namespace's layout, what it leaves out stays. An optional placement, pack or spread, prefers one worker for the whole namespace or a different one per pod; it is kept on the namespace, a later modify follows it and get-network returns it.
 //	@Tags         network
 //	@Accept       json
 //	@Produce      json
@@ -1243,7 +1243,7 @@ func swaggerDeleteUser() {}
 // swaggerGetNamespaceAccess godoc
 //
 //	@Summary      Who may do what in a namespace
-//	@Description  The owner and the guests with their level, viewer, operator or editor.
+//	@Description  The owner and the guests with their level, viewer, operator or editor, and whether its nodes may link to the external network.
 //	@Tags         namespaces
 //	@Produce      json
 //	@Param        namespace  path  string  true  "Namespace name"
@@ -1267,6 +1267,22 @@ func swaggerGetNamespaceAccess() {}
 //	@Failure      404  {object}  types.ErrorResponse
 //	@Router       /namespaces/access/{namespace} [put]
 func swaggerPutNamespaceAccess() {}
+
+// swaggerPutNamespaceExternal godoc
+//
+//	@Summary      Turn the external network of a namespace on or off
+//	@Description  Off, a deploy or a modify that adds a link to "external" answers 403 with the code `EXTERNAL_REFUSED`, whoever asks. The links it has already stay. Admins only. KUBENDT_EXTERNAL_LINKS says what a new namespace starts with.
+//	@Tags         namespaces
+//	@Accept       json
+//	@Produce      json
+//	@Param        namespace  path  string  true  "Namespace name"
+//	@Param        body  body  types.NamespaceExternalRequest  true  "Whether it is on"
+//	@Success      200  {object}  types.NamespaceExternalResponse
+//	@Failure      400  {object}  types.ErrorResponse
+//	@Failure      403  {object}  types.ErrorResponse
+//	@Failure      404  {object}  types.ErrorResponse
+//	@Router       /namespaces/external/{namespace} [put]
+func swaggerPutNamespaceExternal() {}
 
 // swaggerResetUserPassword godoc
 //
