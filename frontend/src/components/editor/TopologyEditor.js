@@ -11,9 +11,12 @@ import { ReactComponent as TrashIcon } from '../../assets/images/icons/trash.svg
 import { ReactComponent as UndoIcon } from '../../assets/images/icons/undo.svg';
 import {
   EXTERNAL,
+  addAnnotation,
   addExternal,
   addLink,
   addNode,
+  annotationOf,
+  deletable,
   driverNamed,
   duplicateNode,
   emptyDraft,
@@ -29,6 +32,7 @@ import {
   nameOfPicked,
   nextName,
   nodeOfPod,
+  orderAnnotation,
   placeMissing,
   podsOf,
   remove,
@@ -36,6 +40,7 @@ import {
   toTopology,
   typeOf,
   unplacedOf,
+  updateAnnotation,
   updateExternal,
   updateLink,
   updateNode,
@@ -47,6 +52,7 @@ import LinkPanel from './LinkPanel';
 import NodePanel from './NodePanel';
 import Palette from './Palette';
 import {
+  AnnotationPanel,
   CheckBox,
   DeployQuestion,
   ExternalPanel,
@@ -54,6 +60,7 @@ import {
   LabPanel,
   SeveralPanel,
 } from './SidePanels';
+import { ANNOTATION_PREFIX, isAnnotationId } from '../useLayout';
 import { useCatalogue } from './useCatalogue';
 import { useCheck } from './useCheck';
 import { useDraft } from './useDraft';
@@ -105,6 +112,10 @@ const Editor = ({ namespace, onLeave, onDeploy }) => {
   const [cable, setCable] = useState(null);
   // The node whose replicas are being put on the map.
   const [placing, setPlacing] = useState(null);
+  // The kind of annotation the next drag draws, and the note just drawn, which
+  // opens to be written on.
+  const [drawing, setDrawing] = useState(null);
+  const [writing, setWriting] = useState(null);
   // A question about a delete, {title, lines, act}.
   const [asking, setAsking] = useState(null);
   const [asJson, setAsJson] = useState(false);
@@ -118,6 +129,7 @@ const Editor = ({ namespace, onLeave, onDeploy }) => {
     const there = new Set([
       ...podsOf(draft).map((p) => p.name),
       ...draft.externals.map((e) => e.name),
+      ...draft.annotations.map((a) => ANNOTATION_PREFIX + a.id),
     ]);
     const keys = new Set(draft.links.map((l) => l.key));
     const ids = picked.ids.filter((id) => there.has(id));
@@ -134,7 +146,7 @@ const Editor = ({ namespace, onLeave, onDeploy }) => {
   const cabling = cable && cableEnds.every((id) => isThere(draft, id)) ? cable : null;
   const placingNode = placing && draft.nodes.find((n) => n.name === placing);
   const nextPod = placingNode ? unplacedOf(draft, placingNode)[0] : null;
-  const mode = cabling ? 'link' : nextPod ? 'place' : 'select';
+  const mode = cabling ? 'link' : nextPod ? 'place' : drawing ? 'draw' : 'select';
   useEffect(() => {
     if (cable && !cabling) setCable(null);
     if (placing && !nextPod) setPlacing(null);
@@ -142,6 +154,7 @@ const Editor = ({ namespace, onLeave, onDeploy }) => {
   const settle = useCallback(() => {
     setCable(null);
     setPlacing(null);
+    setDrawing(null);
     setNotice('');
   }, []);
   useEffect(() => {
@@ -169,13 +182,31 @@ const Editor = ({ namespace, onLeave, onDeploy }) => {
     return { label: nextName(current(), driver), type: driver ? driver.type : EXTERNAL };
   };
 
+  // A tool picked leaves nothing selected, or the bar of an annotation would hang
+  // over what is drawn.
+  const pickDrawTool = (kind) => {
+    settle();
+    if (kind === drawing) return;
+    setPicked(NOTHING);
+    setDrawing(kind);
+  };
+  const draw = (kind, rect) => {
+    const { draft: next, id } = addAnnotation(current(), kind, rect);
+    change(next);
+    setPicked({ ids: [id], links: [] });
+    if (kind === 'note') setWriting(id);
+    settle();
+  };
+
   // The first node of a link, or none yet to wait for its click.
   const startCable = useCallback(
     (id) => {
       const problem = id ? endProblem(current(), id, drivers) : '';
       settle();
       setNotice(problem);
-      if (!problem) setCable({ from: id || null });
+      if (problem) return;
+      setPicked((was) => ({ ...was, ids: was.ids.filter((i) => !isAnnotationId(i)) }));
+      setCable({ from: id || null });
     },
     [current, drivers, settle]
   );
@@ -219,17 +250,33 @@ const Editor = ({ namespace, onLeave, onDeploy }) => {
     if (lines.length) setAsking({ title, lines, act });
     else act();
   }, []);
-  const removePicked = useCallback(() => {
-    if (!selection.ids.length && !selection.links.length) return;
-    orAsk(
-      `Delete ${nameOfPicked(current(), selection)}?`,
-      lossOf(current(), selection, context),
-      () => {
-        change((d) => remove(d, selection));
-        setPicked(NOTHING);
+  const removeThese = useCallback(
+    (these) => {
+      const going = deletable(current(), these);
+      if (!going.ids.length && !going.links.length) {
+        if (these.ids.length) setNotice('It is locked. Unlock it to delete it.');
+        return;
       }
-    );
-  }, [change, current, selection, context, orAsk]);
+      orAsk(`Delete ${nameOfPicked(current(), going)}?`, lossOf(current(), going, context), () => {
+        change((d) => remove(d, going));
+        setPicked(NOTHING);
+      });
+    },
+    [change, current, context, orAsk]
+  );
+  const removePicked = useCallback(() => removeThese(selection), [removeThese, selection]);
+  // What the bar, the text and the resizer of an annotation do.
+  const shapes = useMemo(
+    () => ({
+      onChange: (id, { autoEdit, ...patch }) => {
+        if (autoEdit === false) setWriting(null);
+        change((d) => updateAnnotation(d, id, patch));
+      },
+      onReorder: (id, where) => change((d) => orderAnnotation(d, id, where)),
+      onDelete: (id) => removeThese({ ids: [id], links: [] }),
+    }),
+    [change, removeThese]
+  );
   // Answers false while it waits for an answer, and the field shows what there
   // is.
   const updatePicked = (node, patch, index) => {
@@ -254,6 +301,9 @@ const Editor = ({ namespace, onLeave, onDeploy }) => {
     return !lost;
   };
 
+  // The one node picked, to start a link from.
+  const onlyNode =
+    selection.ids.length === 1 && !isAnnotationId(selection.ids[0]) ? selection.ids[0] : null;
   const busy = asJson || confirming || deploying || !!asking || edit.phase !== 'open';
   useEffect(() => {
     if (busy) return undefined;
@@ -267,7 +317,7 @@ const Editor = ({ namespace, onLeave, onDeploy }) => {
       else if (command && key === 'y') redo();
       else if (command || e.altKey) return;
       else if (key === 'delete' || key === 'backspace') removePicked();
-      else if (key === 'l') startCable(selection.ids.length === 1 && selection.ids[0]);
+      else if (key === 'l') startCable(onlyNode);
       else if (key === 'escape') {
         if (mode === 'select') setPicked(NOTHING);
         settle();
@@ -276,7 +326,7 @@ const Editor = ({ namespace, onLeave, onDeploy }) => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [busy, undo, redo, removePicked, startCable, settle, cabling, mode, selection.ids]);
+  }, [busy, undo, redo, removePicked, startCable, settle, cabling, mode, onlyNode]);
 
   const leave = async () => {
     await edit.finish();
@@ -294,6 +344,7 @@ const Editor = ({ namespace, onLeave, onDeploy }) => {
   const one = selection.ids.length + selection.links.length === 1;
   const node = one && selection.ids.length ? nodeOfPod(draft, selection.ids[0]) : null;
   const external = one && selection.ids.length ? externalNamed(draft, selection.ids[0]) : null;
+  const annotation = one && selection.ids.length ? annotationOf(draft, selection.ids[0]) : null;
   const link = one ? draft.links.find((l) => l.key === selection.links[0]) : null;
 
   const panel = () => {
@@ -336,6 +387,7 @@ const Editor = ({ namespace, onLeave, onDeploy }) => {
         />
       );
     }
+    if (annotation) return <AnnotationPanel annotation={annotation} onDelete={removePicked} />;
     if (link) {
       return (
         <LinkPanel
@@ -351,8 +403,11 @@ const Editor = ({ namespace, onLeave, onDeploy }) => {
     if (selection.ids.length + selection.links.length > 1) {
       return (
         <SeveralPanel
-          nodes={selection.ids.length}
-          links={selection.links.length}
+          counts={[
+            [selection.ids.filter((id) => !isAnnotationId(id)).length, 'node'],
+            [selection.links.length, 'link'],
+            [selection.ids.filter(isAnnotationId).length, 'annotation'],
+          ]}
           onDelete={removePicked}
         />
       );
@@ -386,9 +441,12 @@ const Editor = ({ namespace, onLeave, onDeploy }) => {
         onNode={clickNode}
         onNodeDouble={(id) => mode === 'select' && startCable(id)}
         onGround={clickGround}
-        onLinkTool={() =>
-          cabling ? settle() : startCable(selection.ids.length === 1 && selection.ids[0])
-        }
+        drawing={mode === 'draw' ? drawing : null}
+        onDrawTool={pickDrawTool}
+        onDraw={draw}
+        writing={writing}
+        shapes={shapes}
+        onLinkTool={() => (cabling ? settle() : startCable(onlyNode))}
       >
         <div className="topbar">
           <div className="topbar-group" role="group" aria-label="Draft">
@@ -465,7 +523,7 @@ const Editor = ({ namespace, onLeave, onDeploy }) => {
             </button>
           </div>
         </div>
-        {isEmpty(draft) && (
+        {isEmpty(draft) && mode !== 'draw' && (
           <div className="empty-topology" role="status">
             <h3>Nothing drawn yet</h3>
             <p>Drag a node here from the left, or click it. Double click one to link it.</p>
