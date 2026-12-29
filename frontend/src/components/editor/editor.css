@@ -1,6 +1,7 @@
 /* The editor: what can be put on the lab on the left, the lab in the middle and
    what is picked on the right. The canvas and the bar over it are the graph's. */
 .editor {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -157,14 +158,28 @@
 }
 
 /* ── The palette ── */
-.editor-palette {
+/* The switch is where the graph's bar has it, with the palette under it. */
+.editor-left {
+  display: flex;
   flex: none;
+  flex-direction: column;
   width: 164px;
   box-sizing: border-box;
-  padding: 6px 10px 14px;
-  overflow-y: auto;
+  padding-top: 14px;
   background: var(--panel-from);
   border-right: 1px solid var(--border);
+}
+
+.editor-left .mode-switch {
+  align-self: flex-start;
+  margin-left: 14px;
+}
+
+.editor-palette {
+  flex: 1;
+  min-height: 0;
+  padding: 2px 10px 14px;
+  overflow-y: auto;
 }
 
 .editor-palette h3 {
@@ -499,7 +514,8 @@
   color: var(--text-heading);
 }
 
-.editor-verdict-ok .editor-verdict-head .app-icon {
+.editor-verdict-ok .editor-verdict-head .app-icon,
+.editor-verdict-same .editor-verdict-head .app-icon {
   color: var(--success-accent);
 }
 
@@ -513,7 +529,7 @@
   overflow-wrap: anywhere;
 }
 
-/* ── What a deploy is asked about with ── */
+/* ── What a deploy or a change is asked about with ── */
 .editor-doubts {
   display: grid;
   gap: 6px;
@@ -522,4 +538,28 @@
 
 .editor-doubts p {
   margin: 0;
+}
+
+.editor-changes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.editor-changes div {
+  display: grid;
+  grid-template-columns: 124px 1fr;
+  gap: 8px;
+}
+
+.editor-changes dt {
+  color: var(--text-muted);
+}
+
+.editor-changes dd {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  color: var(--text-heading);
+  overflow-wrap: anywhere;
 }

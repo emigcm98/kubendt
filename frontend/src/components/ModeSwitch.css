@@ -1,0 +1,8 @@
+/* The corner both modes keep the switch in, first in the graph's bar and over
+   the editor's palette. */
+.mode-switch .mode-switch-on,
+.mode-switch .mode-switch-on:hover {
+  color: var(--primary);
+  background: var(--info-bg);
+  cursor: default;
+}

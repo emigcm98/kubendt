@@ -132,22 +132,25 @@ function NamespacePage() {
   const [edit, readEdit] = useEditLock(namespace);
   const { access, readAccess, turnExternal } = useNamespaceAccess(namespace);
 
-  // Whether the editor is in the graph's place, and the topology drawn in it
-  // that the graph is to deploy.
+  // Whether the editor is in the graph's place, how the graph showed the lab
+  // when it opened, and what it left for the graph: a topology to deploy, or
+  // what the backend answered to a change applied.
   const [editing, setEditing] = useState(false);
-  const [drawn, setDrawn] = useState(null);
+  const [seen, setSeen] = useState(null);
+  const [left, setLeft] = useState({});
   useEffect(() => {
     setEditing(false);
-    setDrawn(null);
+    setLeft({});
   }, [namespace]);
-  const openEditor = useCallback(() => {
-    setDrawn(null);
+  const openEditor = useCallback((shown) => {
+    setSeen(shown);
+    setLeft({});
     setEditing(true);
   }, []);
-  const leaveEditor = async (topology = null) => {
+  const leaveEditor = async (what = {}) => {
     // Read first, or the notice would show this window's own edit.
     await readEdit();
-    setDrawn(topology);
+    setLeft(what);
     setEditing(false);
   };
 
@@ -182,8 +185,10 @@ function NamespacePage() {
           key={namespace}
           namespace={namespace}
           outside={access?.external !== false}
+          seen={seen}
           onLeave={() => leaveEditor()}
-          onDeploy={leaveEditor}
+          onDeploy={(drawn) => leaveEditor({ drawn })}
+          onApplied={(applied) => leaveEditor({ applied })}
         />
       ) : (
         <>
@@ -197,7 +202,8 @@ function NamespacePage() {
             onTopologyStats={setTopologyStats}
             beingEdited={!!edit}
             onEdit={openEditor}
-            drawn={drawn}
+            drawn={left.drawn}
+            applied={left.applied}
             onDrawnDeployed={() => dropDraft(namespace)}
           />
         </>

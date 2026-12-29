@@ -63,12 +63,13 @@ const reselect = (ids, changes) => {
 // The draft drawn like a lab is, with the same gestures: drag to move, a box or
 // Shift to pick several, the right button to pan. mode is select, link while a
 // cable is being made, place while replicas are being put and draw while an
-// annotation is, and a click means what it asks for. from is the first end of
-// that cable and offered the link it makes, not in the draft yet. A double click
+// annotation is, and a click means what it asks for. running is the pods the lab
+// has already. from is the first end of that cable and offered the link it makes, not in the draft yet. A double click
 // on a node starts one. drawing is the kind of annotation the next drag draws,
 // writing the note that opens to be written on and shapes what each does.
 const EditorCanvas = ({
   draft,
+  running,
   drivers,
   kinds,
   selection,
@@ -144,6 +145,7 @@ const EditorCanvas = ({
             icon: pod.node.icon,
             selected: pod.name === from,
             draft: true,
+            running: running.has(pod.name),
             tip,
           },
         })),
@@ -152,7 +154,19 @@ const EditorCanvas = ({
         data: { label: e.name, type: 'external', selected: e.name === from, draft: true, tip },
       })),
     ];
-  }, [draft, drivers, selection.ids, dragged, sized, measured, from, mode, shapes, writing]);
+  }, [
+    draft,
+    running,
+    drivers,
+    selection.ids,
+    dragged,
+    sized,
+    measured,
+    from,
+    mode,
+    shapes,
+    writing,
+  ]);
 
   const links = useMemo(
     () => (offered ? [...draft.links, offered] : draft.links),

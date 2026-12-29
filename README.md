@@ -41,7 +41,7 @@ KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRI
 ### Core Capabilities
 
 - **Real-time topology visualization** using React Flow with drag-and-drop node positioning
-- **Topology editor** - draw a lab on an empty namespace, nodes, links, their settings and notes, with what the backend would refuse said as it is drawn, and deploy it or take its JSON
+- **Topology editor** - switch a namespace to Edit to draw a lab from nothing or change the one that runs: nodes, links, their settings and notes, with what the backend would refuse said as it is drawn. A running lab gets all the changes at once, after a summary of what they do to each pod
 - **Multi-instance nodes** via StatefulSets with configurable replicas (e.g., 3 routers running simultaneously)
 - **Virtual networking overlays** powered by Meshnet CNI for custom L2/L3 connectivity
 - **Meshnet health awareness** - the dashboard shows whether the Meshnet dataplane is running (per cluster and per node) and which Meshnet it is, the stock one or KubeNDT Meshnet (our fork, [emigcm98/meshnet-cni](https://github.com/emigcm98/meshnet-cni)) with its version, and blocks a deploy when it is missing so topologies don't come up with unwired links

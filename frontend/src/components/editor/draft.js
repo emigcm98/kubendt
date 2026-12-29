@@ -4,7 +4,8 @@
 //
 //   nodes      the topology's node specs, as the deploy takes them
 //   links      its links, each with a `key` of its own, their ends being pods
-//   externals  the external networks, {name, intf}, intf the worker's interface
+//   externals  the external networks, {name, intf}, intf the worker's interface,
+//              unnamed when its links have no label and the graph gives the name
 //   positions  where each pod and external network is, a new replica has none
 //              until it is put on the map
 //   placement  how the pods are shared out, '' for the platform's default
@@ -115,6 +116,9 @@ const givenImage = (node, { drivers, images }) => {
 
 const text = (v) => (typeof v === 'string' ? v.trim() : '');
 
+// What the graph calls an external network whose links have no label.
+const unnamedAs = (intf) => `uplink (${intf})`;
+
 // A topology as the deploy takes it, or as get-network answers it, turned into
 // a draft. What is no topology throws, what is wrong in it is the backend's to
 // say.
@@ -164,8 +168,10 @@ export const fromTopology = (json, drivers) => {
     if (outside.length > 1) throw new Error(`links[${i}] is external on both ends.`);
     if (outside.length) {
       const intf = l[outside[0][1]] || '';
-      const name = text(peerLabel) || `uplink (${intf})`;
-      if (!externals.has(name)) externals.set(name, { name, intf });
+      const name = text(peerLabel) || unnamedAs(intf);
+      if (!externals.has(name)) {
+        externals.set(name, text(peerLabel) ? { name, intf } : { name, intf, unnamed: true });
+      }
       out[outside[0][0]] = name;
     } else if (peerLabel) {
       out.peerLabel = peerLabel;
@@ -195,7 +201,7 @@ export const toTopology = (draft) => {
       if (external) {
         out[side] = EXTERNAL;
         out[intf] = external.intf;
-        out.peerLabel = external.name;
+        if (!external.unnamed) out.peerLabel = external.name;
       } else {
         out[side] = alone.get(l[side]) || l[side];
       }
@@ -218,6 +224,69 @@ export const toTopology = (draft) => {
   if (draft.annotations.length) topology.layout.annotations = draft.annotations;
   return topology;
 };
+
+// ---------- a lab that runs ----------
+
+// What tells a lab from another, or from itself once changed: all but where its
+// nodes are drawn and the uids, which are the platform's.
+const baseOf = ({ nodes, links, layout }) =>
+  JSON.stringify([nodes, (links || []).map(({ uid, ...l }) => l), layout?.annotations || []]);
+
+// What the editor starts from, the topology of the namespace as get-network
+// answers it with its layout. runs says whether there is one, base which, placed
+// where its layout has things. seen is where the graph shows what has no place
+// saved.
+export const startOf = (topology, drivers, seen = {}) => {
+  if (!topology?.nodes?.length) return { runs: false, base: '', placed: {}, draft: emptyDraft() };
+  const placed = topology.layout?.positions || {};
+  const layout = { ...topology.layout, positions: { ...seen, ...placed } };
+  return {
+    runs: true,
+    base: baseOf(topology),
+    placed,
+    draft: fromTopology({ ...topology, layout }, drivers),
+  };
+};
+
+const plain = (draft) =>
+  JSON.stringify([
+    draft.nodes,
+    draft.links.map(({ key, ...l }) => l),
+    draft.externals,
+    draft.positions,
+    draft.placement,
+    draft.annotations,
+  ]);
+
+export const sameDraft = (a, b) => a === b || plain(a) === plain(b);
+
+const samePlace = (a, b) => a?.x === b?.x && a?.y === b?.y;
+
+// The topology to compare the lab with. Where things are drawn is a change of a
+// lab that runs, for what was moved or had no place saved.
+export const wantedOf = (draft, start) => {
+  const { layout, ...topology } = toTopology(draft);
+  if (!start.runs || sameDraft(draft, start.draft)) return topology;
+  const positions = Object.fromEntries(
+    Object.entries(layout.positions).filter(
+      ([id]) => !start.placed[id] || !samePlace(draft.positions[id], start.draft.positions[id])
+    )
+  );
+  return { ...topology, layout: { ...layout, positions } };
+};
+
+// The modify with a place for the replicas nobody put on the map.
+export const withPlaces = (modify, draft, drivers) => {
+  const left = draft.nodes.flatMap((n) => unplacedOf(draft, n));
+  if (!left.length) return modify;
+  const { positions } = toTopology(placeMissing(draft, drivers)).layout;
+  return {
+    ...modify,
+    positions: { ...modify.positions, ...Object.fromEntries(left.map((p) => [p, positions[p]])) },
+  };
+};
+
+// ---------- where things are ----------
 
 // Gives a place to what has none, around what has one.
 export const placeMissing = (draft, drivers) => {
@@ -403,6 +472,8 @@ export const updateExternal = (draft, name, patch) => {
   const was = externalNamed(draft, name);
   if (!was) return draft;
   const now = { ...was, ...patch };
+  if (patch.name) delete now.unnamed;
+  else if (now.unnamed) now.name = unnamedAs(now.intf);
   const next = { ...draft, externals: draft.externals.map((e) => (e === was ? now : e)) };
   return now.name === name ? next : moveIds(next, new Map([[name, now.name]]));
 };
@@ -507,11 +578,20 @@ export const unplacedOf = (draft, node) => podNames(node).filter((pod) => !draft
 
 // What a lab half drawn lacks, none of which keeps it from being deployed: the
 // pods on the map with no link, the nodes with pods to put on it, and the
-// external networks nothing is linked to.
-export const gapsOf = (draft) => {
+// external networks nothing is linked to. A pod that has none in the lab that
+// runs, was, lacks nothing.
+export const gapsOf = (draft, was = emptyDraft()) => {
   const linked = new Set(draft.links.flatMap((l) => [l.node, l.peerNode]));
+  const joined = new Set(was.links.flatMap((l) => [l.node, l.peerNode]));
+  const lone = new Set(
+    podsOf(was)
+      .map((p) => p.name)
+      .filter((name) => !joined.has(name))
+  );
   return {
-    alone: podsOf(draft).filter((p) => draft.positions[p.name] && !linked.has(p.name)),
+    alone: podsOf(draft).filter(
+      (p) => draft.positions[p.name] && !linked.has(p.name) && !lone.has(p.name)
+    ),
     unplaced: draft.nodes
       .map((node) => ({ node, pods: unplacedOf(draft, node) }))
       .filter((u) => u.pods.length > 0),

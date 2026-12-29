@@ -58,7 +58,7 @@ export const TextField = ({
   );
 };
 
-export const SelectField = ({ label, value, onCommit, children, hint, title }) => {
+export const SelectField = ({ label, value, onCommit, children, hint, title, disabled }) => {
   const id = useId();
   return (
     <div>
@@ -70,6 +70,7 @@ export const SelectField = ({ label, value, onCommit, children, hint, title }) =
         className="dlg-input"
         value={value}
         title={title}
+        disabled={disabled}
         onChange={(e) => onCommit(e.target.value)}
       >
         {children}

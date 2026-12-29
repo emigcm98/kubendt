@@ -39,7 +39,8 @@ const CustomNode = ({ data, bare = false }) => {
       </div>
 
       <img src={icon.src} alt={iconName(data)} className="node-icon" />
-      {data.type !== 'external' && (
+      {/* In the editor a node the lab has already shows none. */}
+      {data.type !== 'external' && !(data.draft && data.running) && (
         <div
           className={`status-dot ${
             data.draft

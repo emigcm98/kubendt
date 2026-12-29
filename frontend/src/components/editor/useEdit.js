@@ -97,6 +97,11 @@ export const useEdit = (namespace) => {
     ...state,
     finish,
     retry: useCallback(() => setAttempt((n) => n + 1), []),
+    // For a request that was told the edit is over.
+    lose: useCallback(() => {
+      idRef.current = null;
+      setState({ phase: 'lost' });
+    }, []),
     // What the requests of this edit carry.
     headers: useCallback(() => (idRef.current ? { [EDIT_HEADER]: idRef.current } : {}), []),
   };
