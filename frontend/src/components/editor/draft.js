@@ -10,7 +10,7 @@
 //              until it is put on the map
 //   placement  how the pods are shared out, '' for the platform's default
 //   annotations  the notes and shapes drawn on it, as the layout keeps them
-import { fitsNaming, nextInterface } from '../addLink';
+import { fitsNaming, nextInterface } from '../linkForm';
 import { generateNodePositionsForce, generateNodePositionsForceAnchored } from '../graphLayout';
 import { specType } from '../nodeIcons';
 import { ANNOTATION_PREFIX, isAnnotationId, newAnnotationId, orderPast } from '../useLayout';
@@ -58,6 +58,13 @@ export const nodeOfPod = (draft, pod) => draft.nodes.find((n) => podNames(n).inc
 export const labelOf = ({ name, node }) => (replicasOf(node) === 1 ? node.name : name);
 
 export const externalNamed = (draft, name) => draft.externals.find((e) => e.name === name) || null;
+
+// What the graph picked, {node} by its id or {link} by its uid, as the editor
+// picks it. A draft kept from before may not have it any more.
+export const pickedOn = (draft, { node, link }) => ({
+  ids: node ? [node] : [],
+  links: draft.links.filter((l) => link && l.uid === link).map((l) => l.key),
+});
 
 export const usedOn = (draft, pod, exceptKey) => {
   const used = new Set();

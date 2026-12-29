@@ -50,7 +50,7 @@ KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRI
 - **Link MTU** - every link gets the same MTU once it is wired, 1450 by default and `KUBENDT_LINK_MTU` to change it. A link can declare its own `mtu` in the topology or through the `links` section of a configure request
 - **Modular driver architecture** supporting different node types (hosts, routers, switches) with extensible capabilities
 - **Interactive terminal shell** with WebSocket for real-time pod access
-- **Dynamic network modification** - add/delete nodes and links without redeploying the entire topology, a link also by drawing it between two nodes in the graph
+- **Dynamic network modification** - add, change and delete nodes and links without redeploying the entire topology, drawn in Edit or sent as a modify JSON
 - **Configuration management** - mount configuration files, environment variables, and dynamic daemon setup
 - **Persistent topology state** - save/export topologies as JSON for reproducible deployments, the export carrying the graph's layout (positions and annotations) so a deploy of it brings the picture back and leaving link uids out unless asked, and the graph itself exported as a PNG, SVG or PDF picture
 
@@ -206,7 +206,7 @@ KubeNDT ships **14 reference deployments** in `deploy/examples/`, numbered in th
 | --- | --- | --- | --- | --- |
 | [1-test-small](deploy/examples/1-test-small/) | [1-README](deploy/examples/1-test-small/README.md) | The basic workflow on five nodes: import and deploy, driver configuration of hosts, an OVS switch and an FRR router, the shell, mounted files and environment variables | Nothing | ⭐ |
 | [2-test-frr-ospf-rip](deploy/examples/2-test-frr-ospf-rip/) | [2-README](deploy/examples/2-test-frr-ospf-rip/README.md) | Three replicas of one FRR router node, each with a role from its configuration: OSPF on one side, RIP on the other, the border router redistributing both ways, in three configuration files that show each step, and a multicast stream across both with PIM | Nothing | ⭐⭐ |
-| [3-test-modify-ospf](deploy/examples/3-test-modify-ospf/) | [3-README](deploy/examples/3-test-modify-ospf/README.md) | The whole lifecycle on a routed lab with an FRR router and a VyOS VM in OSPF: scale, add and delete nodes and links, a second gateway shared over VRRP, restart with replay, another image and a slower link in place. The modification case of the paper | The VyOS image on the workers, KVM | ⭐⭐⭐⭐ |
+| [3-test-modify-ospf](deploy/examples/3-test-modify-ospf/) | [3-README](deploy/examples/3-test-modify-ospf/README.md) | The whole lifecycle on a routed lab with an FRR router and a VyOS VM in OSPF: scale, add and delete nodes and links, a second gateway shared over VRRP, restart with replay, another image and a slower link in place, and several changes drawn in Edit and applied together. The modification case of the paper | The VyOS image on the workers, KVM | ⭐⭐⭐⭐ |
 | [4-test-medium-allfeatures](deploy/examples/4-test-medium-allfeatures/) | [4-README](deploy/examples/4-test-medium-allfeatures/README.md) | The common features together on 13 nodes: OSPF on three FRR routers, NAT, bridges, BIND9 DNS, mounted files, iperf3, traffic shaping, and a firewall at the edge with its DMZ and another before the services | An external uplink for the checks from outside, internet from the pods for one step | ⭐⭐⭐ |
 | [5-test-full-open5gs](deploy/examples/5-test-full-open5gs/) | [5-README](deploy/examples/5-test-full-open5gs/README.md) | A full Open5GS 5G core with a UERANSIM gNB and three UEs on a wireless segment: each UE registers, gets a PDU session and reaches the internet through the routed core | `/dev/net/tun` on the worker, an external uplink for the gNB, KubeNDT Meshnet with link kinds | ⭐⭐⭐ |
 | [6-test-vyos](deploy/examples/6-test-vyos/) | [6-README](deploy/examples/6-test-vyos/README.md) | VyOS VM routers in OSPF with an external uplink, SNAT and a DNAT port forward, a mounted web page, IPv6 on two links, a firewall on the edge, loopbacks, a backup route behind OSPF, a DHCP pool and a DNS server on a router, and a LAN on both routers over a VXLAN tunnel | The VyOS image, KVM, an external uplink | ⭐⭐⭐⭐ |
@@ -232,7 +232,7 @@ The VyOS image is built once with `build-vyos-qcow2.sh` and imported on the work
 
 1. Read the example's `README.md` and follow the steps.
 2. Create a namespace in the KubeNDT dashboard
-3. Import the topology JSON file
+3. Import the topology JSON file, or paste it in Edit to look at it before it is deployed
 4. Apply the network configuration JSON
 5. Open shells and test connectivity
 

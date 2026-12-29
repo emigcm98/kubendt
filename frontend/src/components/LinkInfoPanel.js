@@ -8,7 +8,6 @@ import { useCounters } from './counters';
 import SummaryTab from './linkpanel/SummaryTab';
 import EndsTab from './linkpanel/EndsTab';
 import { endFaults, endLabel } from './linkpanel/ends';
-import { ReactComponent as TrashIcon } from '../assets/images/icons/trash.svg';
 import { ReactComponent as LinkIcon } from '../assets/images/icons/link.svg';
 import { ReactComponent as CloseIcon } from '../assets/images/icons/close.svg';
 
@@ -27,7 +26,6 @@ const LinkInfoPanel = ({
   nodes = [],
   namespace,
   onClosePanel,
-  onDeleteLink,
   onStartCapture,
   onStartTC,
   closeSignal,
@@ -273,17 +271,6 @@ const LinkInfoPanel = ({
             </span>
           </h3>
           <div className="pod-panel-actions">
-            {onDeleteLink && (
-              <button
-                className="delete-btn"
-                onClick={() => onDeleteLink(link)}
-                title={isBusy ? 'The lab is being changed…' : 'Delete link (remove from topology)'}
-                disabled={isBusy}
-              >
-                <TrashIcon className="app-icon" />
-              </button>
-            )}
-            <span className="pod-panel-sep" />
             <button className="close-btn" onClick={requestClose} title="Close panel">
               <CloseIcon className="app-icon" />
             </button>

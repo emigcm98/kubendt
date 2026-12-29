@@ -8,9 +8,9 @@ import { ReactComponent as WrenchIcon } from '../assets/images/icons/wrench.svg'
 import { ReactComponent as GaugeIcon } from '../assets/images/icons/gauge.svg';
 import { ReactComponent as LogsIcon } from '../assets/images/icons/logs.svg';
 import { ReactComponent as RefreshIcon } from '../assets/images/icons/refresh.svg';
-import { ReactComponent as TrashIcon } from '../assets/images/icons/trash.svg';
 import { ReactComponent as InfoIcon } from '../assets/images/icons/info.svg';
 import { ReactComponent as PcapIcon } from '../assets/images/icons/pcap.svg';
+import { ReactComponent as EditIcon } from '../assets/images/icons/edit.svg';
 
 // Right-click menu of a node. The shells, the tools and the captures are
 // groups, so the menu stays at seven rows however many a node supports.
@@ -30,7 +30,8 @@ const ContextMenu = ({
   onStartIperf,
   onStartTC,
   onStartCapture,
-  onDelete,
+  onEdit,
+  editNote, // why it cannot be edited now
 }) => {
   if (!node) return null;
   const info = node.fullInfo || {};
@@ -105,11 +106,12 @@ const ContextMenu = ({
       },
     DIVIDER,
     isPod && onRestartPod && { label: 'Restart pod', icon: <RefreshIcon />, onClick: onRestartPod },
-    onDelete && {
-      label: isPod ? 'Delete pod' : 'Delete external network',
-      icon: <TrashIcon />,
-      onClick: onDelete,
-      danger: true,
+    onEdit && {
+      label: 'Edit',
+      icon: <EditIcon />,
+      onClick: onEdit,
+      disabled: Boolean(editNote),
+      note: editNote,
     },
   ];
 

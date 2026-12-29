@@ -127,16 +127,3 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
-.graph-context-menu-item-danger {
-  color: var(--danger);
-}
-
-.graph-context-menu-item-danger .graph-context-menu-icon {
-  color: inherit;
-}
-
-.graph-context-menu-item-danger:hover {
-  background: var(--danger-bg);
-  color: var(--danger-strong);
-}

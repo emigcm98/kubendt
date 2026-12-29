@@ -1,14 +1,13 @@
 import React from 'react';
-import { SHAPING_FIELDS } from './addLink';
+import { SHAPING_FIELDS } from './linkForm';
 import { NO_KIND_TEXT, kindText } from './linkKinds';
 import './Dialog.css';
-import './AddLinkDialog.css';
+import './LinkFields.css';
 
-// The fields of a link, the same in the dialog that adds one to a lab and in
-// the editor: an interface and optional addresses on each end, the link's kind
-// and name, and folded away its own shaping and MTU. kinds is null where the
-// cluster takes none.
-const LinkFields = ({ ends, form, problems, onChange, kinds, focus = false }) => {
+// The fields of a link: an interface and optional addresses on each end, the
+// link's kind and name, and folded away its own shaping and MTU. kinds is null
+// where the cluster takes none.
+const LinkFields = ({ ends, form, problems, onChange, kinds }) => {
   const setEnd = (i, field, value) =>
     onChange({ ...form, ends: form.ends.map((f, j) => (j === i ? { ...f, [field]: value } : f)) });
   const set = (field, value) => onChange({ ...form, [field]: value });
@@ -19,10 +18,10 @@ const LinkFields = ({ ends, form, problems, onChange, kinds, focus = false }) =>
 
   return (
     <>
-      <div className="add-link-ends">
+      <div className="link-form-ends">
         {ends.map((end, i) => (
-          <fieldset className="add-link-end" key={end.pod + i}>
-            <legend className="add-link-node">
+          <fieldset className="link-form-end" key={end.pod + i}>
+            <legend className="link-form-node">
               {end.icon && <img src={end.icon} alt="" />}
               <span title={end.pod}>{end.label}</span>
             </legend>
@@ -30,25 +29,24 @@ const LinkFields = ({ ends, form, problems, onChange, kinds, focus = false }) =>
               <p className="dlg-hint">{end.external}</p>
             ) : (
               <>
-                <label className="dlg-label" htmlFor={`add-link-iface-${i}`}>
+                <label className="dlg-label" htmlFor={`link-form-iface-${i}`}>
                   Interface
                 </label>
                 <input
-                  id={`add-link-iface-${i}`}
+                  id={`link-form-iface-${i}`}
                   className="dlg-input"
                   value={form.ends[i].iface}
                   onChange={(e) => setEnd(i, 'iface', e.target.value.trim())}
                   aria-invalid={problems.ifaces[i] ? 'true' : undefined}
-                  autoFocus={focus && i === 0}
                 />
                 {problems.ifaces[i] && (
-                  <p className="dlg-hint add-link-problem">{problems.ifaces[i]}</p>
+                  <p className="dlg-hint link-form-problem">{problems.ifaces[i]}</p>
                 )}
-                <label className="dlg-label" htmlFor={`add-link-addr-${i}`}>
+                <label className="dlg-label" htmlFor={`link-form-addr-${i}`}>
                   Addresses
                 </label>
                 <input
-                  id={`add-link-addr-${i}`}
+                  id={`link-form-addr-${i}`}
                   className="dlg-input"
                   value={form.ends[i].address}
                   onChange={(e) => setEnd(i, 'address', e.target.value)}
@@ -57,21 +55,21 @@ const LinkFields = ({ ends, form, problems, onChange, kinds, focus = false }) =>
                   aria-invalid={problems.addresses[i] ? 'true' : undefined}
                 />
                 {problems.addresses[i] && (
-                  <p className="dlg-hint add-link-problem">{problems.addresses[i]}</p>
+                  <p className="dlg-hint link-form-problem">{problems.addresses[i]}</p>
                 )}
               </>
             )}
           </fieldset>
         ))}
       </div>
-      <div className="add-link-row">
+      <div className="link-form-row">
         {kinds && (
           <div>
-            <label className="dlg-label" htmlFor="add-link-kind">
+            <label className="dlg-label" htmlFor="link-form-kind">
               Kind
             </label>
             <select
-              id="add-link-kind"
+              id="link-form-kind"
               className="dlg-input"
               value={form.kind}
               onChange={(e) => set('kind', e.target.value)}
@@ -86,38 +84,38 @@ const LinkFields = ({ ends, form, problems, onChange, kinds, focus = false }) =>
           </div>
         )}
         <div>
-          <label className="dlg-label" htmlFor="add-link-name">
+          <label className="dlg-label" htmlFor="link-form-name">
             Name
           </label>
           <input
-            id="add-link-name"
+            id="link-form-name"
             className="dlg-input"
             value={form.name}
             onChange={(e) => set('name', e.target.value)}
             placeholder="optional, as WAN"
             aria-invalid={problems.name ? 'true' : undefined}
           />
-          {problems.name && <p className="dlg-hint add-link-problem">{problems.name}</p>}
+          {problems.name && <p className="dlg-hint link-form-problem">{problems.name}</p>}
         </div>
       </div>
-      <details className="add-link-shaping">
+      <details className="link-form-shaping">
         <summary>
           Shaping and MTU
           {shapingSet.length > 0 && (
-            <span className="add-link-shaping-set"> · {shapingSet.join(', ')}</span>
+            <span className="link-form-shaping-set"> · {shapingSet.join(', ')}</span>
           )}
         </summary>
         <p className="dlg-hint">
           The same on both ends, so each direction gets it: a delay of 10ms is 20ms there and back.
         </p>
-        <div className="add-link-shaping-fields">
+        <div className="link-form-shaping-fields">
           {SHAPING_FIELDS.map(([field, label, example]) => (
             <div key={field}>
-              <label className="dlg-label" htmlFor={`add-link-${field}`}>
+              <label className="dlg-label" htmlFor={`link-form-${field}`}>
                 {label}
               </label>
               <input
-                id={`add-link-${field}`}
+                id={`link-form-${field}`}
                 className="dlg-input"
                 value={shaping[field] || ''}
                 onChange={(e) => set('shaping', { ...shaping, [field]: e.target.value })}
@@ -128,13 +126,13 @@ const LinkFields = ({ ends, form, problems, onChange, kinds, focus = false }) =>
           ))}
         </div>
         {SHAPING_FIELDS.filter(([f]) => problems.shaping[f]).map(([f, label]) => (
-          <p className="dlg-hint add-link-problem" key={f}>
+          <p className="dlg-hint link-form-problem" key={f}>
             {label}: {problems.shaping[f]}
           </p>
         ))}
       </details>
       {problems.pair.problem && (
-        <p className="dlg-hint add-link-problem">{problems.pair.problem}</p>
+        <p className="dlg-hint link-form-problem">{problems.pair.problem}</p>
       )}
       {problems.pair.apart && <p className="dlg-hint">The two ends share no subnet.</p>}
     </>

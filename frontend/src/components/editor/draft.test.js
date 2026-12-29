@@ -18,6 +18,7 @@ import {
   nameProblem,
   nextName,
   orderAnnotation,
+  pickedOn,
   placeMissing,
   remove,
   sameDraft,
@@ -270,6 +271,17 @@ test('the lab is compared with what is drawn, places only for what moved or had 
   expect(wantedOf(moved, start).links[0].uid).toBe(7);
   // On an empty namespace it is no part of the question.
   expect(wantedOf(moved, startOf(null, drivers)).layout).toBeUndefined();
+});
+
+test('what the graph picked is found in the draft, a link by its uid', () => {
+  const { draft } = startOf(running(), drivers);
+  expect(pickedOn(draft, { node: 'r2-0' })).toEqual({ ids: ['r2-0'], links: [] });
+  expect(pickedOn(draft, { link: 7 })).toEqual({ ids: [], links: [draft.links[0].key] });
+  // One drawn by hand has no uid yet, nor has a link the graph is still making.
+  const more = addLink(draft, 'r1-0', 'h-0', drivers).draft;
+  for (const link of [8, undefined]) {
+    expect(pickedOn(more, { link })).toEqual({ ids: [], links: [] });
+  }
 });
 
 test('a modify gets a place for the replicas nobody put on the map', () => {

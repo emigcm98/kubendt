@@ -617,12 +617,18 @@ def ex3():
                     return low <= avg < high, f"{avg} ms"
                 return f
             ok, det, w = retry(rtt(40, 60), 30); ex.check("the transit link has its delay on both ends", ok, det, w)
-            # And back to the file it was deployed from: the image, the link's delay and the link of phase 6.
-            if turn_into(ex, C.load_topology(f"{d}/topology-network-test-modify-ospf.json"), "back to the first topology"):
+            # What phase 9 draws in the editor, asked and sent as the editor does: the image, the link's delay and the
+            # link of phase 6 as they were deployed, and a host on the port that link leaves.
+            drawn = C.load_topology(f"{d}/topology-network-test-modify-ospf.json")
+            drawn["nodes"].append({"name": "client", "image": "alpine:3.24.2", "driver": "HostDriver"})
+            drawn["links"].append({"node": "client", "localIntf": "eth1", "localIp": "10.0.1.13/24", "peerNode": "switch-0", "peerIntf": "eth3", "peerIp": ""})
+            if turn_into(ex, drawn, "phase9 what the editor draws"):
+                configure(ex, f"{d}/network_conf-phase9.json", "phase9 configure")
                 ok, det, w = retry(contains(ex.ns, "frr-router-0", 'vtysh -c "show version"', "FRRouting 10.7.1"), 30); ex.check("frr-router runs the first release", ok, det, w)
                 ok, det, w = retry(rtt(0, 20), 30); ex.check("the transit link has no delay", ok, det, w)
                 ok, det, w = retry(inspect_has(ex.ns, "frr-router-0", "ospf_neighbors", "state", "Full"), 300); ex.check("frr OSPF Full again", ok, det, w)
                 ok, det, w = retry(ping(ex.ns, "ubuntu-host-0", "10.0.2.11"), 90); ex.check("ubuntu-host reaches LAN B", ok, det, w)
+                ok, det, w = retry(ping(ex.ns, "client-0", "10.0.2.11"), 60); ex.check("and so does the new host", ok, det, w)
     teardown(ex); return ex
 
 def ex4_firewall(ex, d):

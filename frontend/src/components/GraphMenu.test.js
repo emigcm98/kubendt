@@ -19,7 +19,6 @@ const nodeMenu = (fullInfo, extra = {}) =>
       onStartTrace={noop}
       onStartIperf={noop}
       onStartTC={noop}
-      onDelete={noop}
       {...extra}
     />
   );
@@ -37,14 +36,7 @@ const TOOLBOX = { mode: 'toolbox', label: 'network tools (toolbox)' };
 
 test('an FRR router groups its shells and tools', () => {
   nodeMenu({ driver: 'FRRRouterDriver', l3capable: true, tools: ALL_TOOLS, shells: [SH, VTYSH] });
-  expect(labels()).toEqual([
-    'Open info panel',
-    'View logs',
-    'Shell',
-    'Tools',
-    'Restart pod',
-    'Delete pod',
-  ]);
+  expect(labels()).toEqual(['Open info panel', 'View logs', 'Shell', 'Tools', 'Restart pod']);
   fireEvent.mouseEnter(screen.getByText('Shell'));
   expect(labels()).toContain('vtysh console');
   expect(labels()).toContain('pod shell (sh)');
@@ -54,6 +46,52 @@ test('an FRR router groups its shells and tools', () => {
   expect(labels()).toContain('Throughput test from here');
   expect(labels()).toContain('Traffic control');
   expect(labels()).not.toContain('vtysh console');
+});
+
+test('a node, an external network and a link open the editor, or say why not now', () => {
+  const onEdit = jest.fn();
+  const note = 'Close the open windows to edit the lab';
+  const press = () => fireEvent.click(screen.getByText('Edit'));
+
+  const node = nodeMenu({ shells: [SH] }, { onEdit });
+  expect(labels().slice(-2)).toEqual(['Restart pod', 'Edit']);
+  press();
+  node.unmount();
+
+  const external = render(
+    <ContextMenu
+      x={10}
+      y={10}
+      node={{ label: 'internet', type: 'external' }}
+      onClose={noop}
+      onOpenInfoPanel={noop}
+      onEdit={onEdit}
+    />
+  );
+  expect(labels()).toEqual(['Open info panel', 'Edit']);
+  press();
+  external.unmount();
+
+  const edge = { source: 'a-0', target: 'b-0', data: { localIntf: 'eth1', peerIntf: 'eth1' } };
+  const link = render(
+    <EdgeContextMenu
+      x={10}
+      y={10}
+      edge={edge}
+      onClose={noop}
+      onOpenInfoPanel={noop}
+      onEdit={onEdit}
+    />
+  );
+  expect(labels()).toEqual(['Open info panel', 'Edit']);
+  press();
+  link.unmount();
+  expect(onEdit).toHaveBeenCalledTimes(3);
+
+  nodeMenu({ shells: [SH] }, { onEdit, editNote: note });
+  press();
+  expect(onEdit).toHaveBeenCalledTimes(3);
+  expect(screen.getByTitle(note)).toBeInTheDocument();
 });
 
 test('a node whose driver lacks a tool shows it dimmed with the reason', () => {
@@ -89,7 +127,6 @@ test('a group with one entry collapses into it', () => {
     'Open pod shell (sh)',
     'Traffic control',
     'Restart pod',
-    'Delete pod',
   ]);
 });
 
@@ -138,7 +175,6 @@ test('a node offers the capture per interface, in link order', () => {
     'Tools',
     'Capture',
     'Restart pod',
-    'Delete pod',
   ]);
   fireEvent.mouseEnter(screen.getByText('Capture'));
   expect(labels().slice(-2)).toEqual(['on eth2', 'on eth1']);
@@ -178,10 +214,9 @@ test('an external node keeps only the panel and the delete entries', () => {
       onOpenLogs={noop}
       onRestartPod={noop}
       onStartTC={noop}
-      onDelete={noop}
     />
   );
-  expect(labels()).toEqual(['Open info panel', 'Delete external network']);
+  expect(labels()).toEqual(['Open info panel']);
 });
 
 test('a link groups capture and traffic control per end', () => {
@@ -198,7 +233,6 @@ test('a link groups capture and traffic control per end', () => {
       targetLabel="host-0"
       onClose={noop}
       onOpenInfoPanel={noop}
-      onDelete={noop}
       onCaptureSource={noop}
       onCaptureTarget={noop}
       onTCSource={noop}
@@ -208,13 +242,7 @@ test('a link groups capture and traffic control per end', () => {
       onIperfTargetToSource={noop}
     />
   );
-  expect(labels()).toEqual([
-    'Open info panel',
-    'Capture',
-    'Traffic control',
-    'Throughput test',
-    'Delete link',
-  ]);
+  expect(labels()).toEqual(['Open info panel', 'Capture', 'Traffic control', 'Throughput test']);
   fireEvent.mouseEnter(screen.getByText('Traffic control'));
   expect(labels()).toContain('on router1-0:eth1');
   expect(labels()).toContain('on host-0:eth1');

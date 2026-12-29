@@ -1,8 +1,67 @@
 /* The corner both modes keep the switch in, first in the graph's bar and over
-   the editor's palette. */
-.mode-switch .mode-switch-on,
-.mode-switch .mode-switch-on:hover {
+   the editor's palette. Two halves of the same width in one track, with the
+   mode that is on under the thumb. */
+.topbar-group.mode-switch {
+  position: relative;
+  display: inline-grid;
+  /* A set width, or a full bar would shrink one half and not the other. */
+  grid-template-columns: repeat(2, 74px);
+  gap: 0;
+  background: var(--panel-header-to);
+  border-radius: var(--radius-pill);
+}
+
+.mode-switch::before {
+  content: '';
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: calc(50% - 3px);
+  border-radius: var(--radius-pill);
+  background: var(--primary-fill);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--shadow-color-cool) 35%, transparent);
+}
+
+.mode-switch-edit::before {
+  transform: translateX(100%);
+}
+
+.mode-switch-slides::before {
+  animation: mode-switch-slide 0.2s ease;
+}
+
+@keyframes mode-switch-slide {
+  from {
+    transform: translateX(var(--from));
+  }
+}
+
+.mode-switch-operate {
+  --from: 100%;
+}
+
+.mode-switch-edit {
+  --from: 0%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mode-switch-slides::before {
+    animation: none;
+  }
+}
+
+.mode-switch .topbar-btn,
+.mode-switch .topbar-btn:hover:not(:disabled) {
+  justify-content: center;
+  background: none;
+  border-radius: var(--radius-pill);
+}
+
+.mode-switch .topbar-btn:hover:not(:disabled) {
   color: var(--primary);
-  background: var(--info-bg);
+}
+
+.mode-switch .mode-switch-on,
+.mode-switch .mode-switch-on:hover:not(:disabled) {
+  color: var(--text-on-brand);
   cursor: default;
 }

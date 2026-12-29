@@ -163,7 +163,7 @@
   display: flex;
   flex: none;
   flex-direction: column;
-  width: 164px;
+  width: 184px;
   box-sizing: border-box;
   padding-top: 14px;
   background: var(--panel-from);
@@ -440,16 +440,16 @@
 }
 
 /* The dialog's link fields, one under the other in the narrow panel. */
-.editor-side .add-link-ends,
-.editor-side .add-link-row {
+.editor-side .link-form-ends,
+.editor-side .link-form-row {
   grid-template-columns: 1fr;
 }
 
-.editor-side .add-link-ends {
+.editor-side .link-form-ends {
   margin-top: 10px;
 }
 
-.editor-side .add-link-shaping-fields {
+.editor-side .link-form-shaping-fields {
   grid-template-columns: 1fr 1fr;
 }
 

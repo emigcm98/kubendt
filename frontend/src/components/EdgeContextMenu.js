@@ -2,12 +2,12 @@ import React from 'react';
 import GraphMenu, { DIVIDER } from './GraphMenu';
 import { ReactComponent as PcapIcon } from '../assets/images/icons/pcap.svg';
 import { ReactComponent as InfoIcon } from '../assets/images/icons/info.svg';
-import { ReactComponent as TrashIcon } from '../assets/images/icons/trash.svg';
 import { ReactComponent as SlidersIcon } from '../assets/images/icons/sliders.svg';
 import { ReactComponent as GaugeIcon } from '../assets/images/icons/gauge.svg';
+import { ReactComponent as EditIcon } from '../assets/images/icons/edit.svg';
 
 // Right-click menu of a link. Capture, traffic control and the throughput
-// test are groups with one entry per end, so the menu stays at six rows.
+// test are groups with one entry per end, so the menu stays at five rows.
 const EdgeContextMenu = ({
   x,
   y,
@@ -16,7 +16,6 @@ const EdgeContextMenu = ({
   targetLabel,
   onClose,
   onOpenInfoPanel,
-  onDelete,
   onCaptureSource,
   onCaptureTarget,
   onTCSource,
@@ -26,6 +25,8 @@ const EdgeContextMenu = ({
   onIperfTargetToSource,
   iperfSourceToTargetNote,
   iperfTargetToSourceNote,
+  onEdit,
+  editNote, // why it cannot be edited now
 }) => {
   if (!edge) return null;
   const a = `${sourceLabel || edge.source}:${edge.data?.localIntf || '?'}`;
@@ -79,7 +80,13 @@ const EdgeContextMenu = ({
       ],
     },
     DIVIDER,
-    onDelete && { label: 'Delete link', icon: <TrashIcon />, onClick: onDelete, danger: true },
+    onEdit && {
+      label: 'Edit',
+      icon: <EditIcon />,
+      onClick: onEdit,
+      disabled: Boolean(editNote),
+      note: editNote,
+    },
   ];
 
   return <GraphMenu x={x} y={y} title={`${a} ↔ ${b}`} items={items} onClose={onClose} />;

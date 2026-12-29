@@ -10,6 +10,7 @@ End-to-end scenario that exercises the full topology lifecycle of KubeNDT on a h
 - A link added to the running VyOS router, and a gateway address the two routers then share over VRRP
 - Replay-based recovery after a forced pod restart
 - Another image for a running router and a delay on its transit link, changed in place with the configuration kept
+- Several changes drawn by hand in **Edit** and applied together, after a summary of what they do
 
 This is the reference scenario used in the KubeNDT paper for the dynamic-modification use case. It also demonstrates **driver heterogeneity**: the FRR router and the VyOS router implement the _same_ `OSPFCapable` capability interface through two completely different driver implementations (`FRRRouterDriver` via `vtysh`/`kubectl exec`, `VyOSRouterDriver` through the HTTP API of the QEMU guest), yet are configured through the identical `ospf_*` action set. See the VyOS driver details in the implementation section of the paper.
 
@@ -68,11 +69,12 @@ The FRR and VyOS routers establish an OSPF adjacency over the transit link and a
 - `modify-phase5-delete.json`: deletes `debian-host` and its associated link.
 - `modify-phase6-gateway.json`: adds a link from `vyos-router` to `switch-0`, a second router on LAN A.
 - `network_conf-phase6.json`: post-add configuration. Adds the new port to `switch-0`'s bridge, makes a VRRP group for `10.0.1.254` on both routers and sets it as the default route of `ubuntu-host-0`.
-- `modify-phase8-update.json`: gives `frr-router` the image of another FRR release.
+- `modify-phase8-update.json`: gives `frr-router` the image of another FRR release and its transit link a delay.
+- `network_conf-phase9.json`: configuration after the changes made by hand. Adds the new host's port to `switch-0`'s bridge and sets its default route.
 
 ## Lifecycle Phases
 
-The scenario is organized as eight sequential phases. Each phase has a clear KubeNDT mechanism under test:
+The scenario is organized as nine sequential phases. Each phase has a clear KubeNDT mechanism under test:
 
 | Phase | Action | Mechanism exercised |
 | --- | --- | --- |
@@ -84,6 +86,7 @@ The scenario is organized as eight sequential phases. Each phase has a clear Kub
 | 6 | Apply `modify-phase6-gateway.json` + `network_conf-phase6.json` | A link added to a running VM router, and the `VRRPCapable` capability across the container and VM drivers: one gateway address for LAN A, held by one router and taken over by the other |
 | 7 | Force `vyos-router-0` (or `frr-router-0`) pod restart | Replay-based recovery: OSPF, IPs, routes and the VRRP group restored automatically from per-pod operation history |
 | 8 | Apply `modify-phase8-update.json` | Update phase of dynamic modification: a node changed in place, its links and its configuration kept |
+| 9 | Draw the changes in **Edit** + apply `network_conf-phase9.json` | The editor on a running lab: an add, a delete and an update in one modify that nobody writes |
 
 ## Notable Characteristics
 
@@ -102,9 +105,9 @@ For a VyOS-focused scenario that exercises the VM driver's full capability surfa
 ### 1. Create namespace and deploy
 
 - Create a namespace (e.g. `modify-ospf`).
-- Open the namespace graph view, click `Import topology`, and select `topology-network-test-modify-ospf.json`.
+- Open the namespace graph view, click **Import topology**, and select `topology-network-test-modify-ospf.json`.
 - Wait until all six pods are Ready. `vyos-router-0` is `Running` long before it is Ready: the guest has to boot and apply its boot-time interface configuration, and its readiness probe waits until the guest's SSH and HTTP API answer.
-- Click `Load network conf` and select `network_conf.json`.
+- Click **Load network conf** and select `network_conf.json`.
 
 ### 2. Validate initial deployment and OSPF convergence
 
@@ -133,8 +136,8 @@ ping -c 3 10.0.2.11
 
 ### 3. Phase 2: scale-up
 
-- Click `Modify topology` and select `modify-phase2-scaleup.json`. Confirm that `alpine-host-1` and `alpine-host-2` appear in the graph.
-- Click `Load network conf` and select `network_conf-phase2.json`. Confirm successful actions in the result dialog.
+- Click **Modify** and select `modify-phase2-scaleup.json`. Confirm that `alpine-host-1` and `alpine-host-2` appear in the graph.
+- Click **Load network conf** and select `network_conf-phase2.json`. Confirm successful actions in the result dialog.
 
 Validate from `alpine-host-1`:
 
@@ -148,8 +151,8 @@ The same validations apply to `alpine-host-2`. Note that scaling hosts on LAN B 
 
 ### 4. Phase 3: add new node
 
-- Click `Modify topology` and select `modify-phase3-add.json`. Confirm that `debian-host-0` appears in the graph attached to `switch-0`.
-- Click `Load network conf` and select `network_conf-phase3.json`.
+- Click **Modify** and select `modify-phase3-add.json`. Confirm that `debian-host-0` appears in the graph attached to `switch-0`.
+- Click **Load network conf** and select `network_conf-phase3.json`.
 
 Validate from `debian-host-0`:
 
@@ -161,12 +164,12 @@ ping -c 3 10.0.2.11       # reachability to LAN B through OSPF
 
 ### 5. Phase 4: scale-down
 
-- Click `Modify topology` and select `modify-phase4-scaledown.json`. Confirm that `alpine-host-1` and `alpine-host-2` disappear from the graph.
+- Click **Modify** and select `modify-phase4-scaledown.json`. Confirm that `alpine-host-1` and `alpine-host-2` disappear from the graph.
 - `alpine-host-0` must remain reachable and operational.
 
 ### 6. Phase 5: delete added node
 
-- Click `Modify topology` and select `modify-phase5-delete.json`. Confirm that `debian-host-0` disappears from the graph.
+- Click **Modify** and select `modify-phase5-delete.json`. Confirm that `debian-host-0` disappears from the graph.
 
 The topology returns to its original 6-pod base deployment (`ubuntu-host-0`, `alpine-host-0`, `switch-0`, `switch-1`, `frr-router-0`, `vyos-router-0`).
 
@@ -174,8 +177,8 @@ The topology returns to its original 6-pod base deployment (`ubuntu-host-0`, `al
 
 LAN A has one way out, `frr-router`. This phase gives it a second one and an address the two share, so the hosts keep their gateway when either router goes.
 
-- Click `Modify topology` and select `modify-phase6-gateway.json`. A link appears from `vyos-router-0` (`eth3`, `10.0.1.2/24`) to `switch-0`, on the port `debian-host` left. The VyOS guest gets the NIC while it runs.
-- Click `Load network conf` and select `network_conf-phase6.json`. It adds the new port to `switch-0`'s bridge, makes a VRRP group for `10.0.1.254` on both routers (`vrrp_add_group`, group 1, `frr-router` at priority 200 and `vyos-router` at the default 100) and points `ubuntu-host-0` at that address.
+- Click **Modify** and select `modify-phase6-gateway.json`. A link appears from `vyos-router-0` (`eth3`, `10.0.1.2/24`) to `switch-0`, on the port `debian-host` left. The VyOS guest gets the NIC while it runs.
+- Click **Load network conf** and select `network_conf-phase6.json`. It adds the new port to `switch-0`'s bridge, makes a VRRP group for `10.0.1.254` on both routers (`vrrp_add_group`, group 1, `frr-router` at priority 200 and `vyos-router` at the default 100) and points `ubuntu-host-0` at that address.
 
 Validate:
 
@@ -219,7 +222,7 @@ No manual reconfiguration is required in either case. The switch ports facing th
 
 ### 9. Phase 8: another image and a slower transit link
 
-- Click `Modify topology` and select `modify-phase8-update.json`. Under `update` it names `frr-router` with its new image, FRR 10.6.1, and the transit link with a delay of 20 ms. Every field it leaves out stays as it is.
+- Click **Modify** and select `modify-phase8-update.json`. Under `update` it names `frr-router` with its new image, FRR 10.6.1, and the transit link with a delay of 20 ms. Every field it leaves out stays as it is.
 - The router's pod is made again on the new image and its operation history is replayed on it, so the addresses, OSPF and the VRRP group are back with no configuration file. No other node is recreated, and the link keeps its interfaces and addresses.
 
 The answer warns `image_untested`: KubeNDT's FRR driver was tried with the image of the topology, not with this one. If the new image did not start, the router would go back to the one it had and the answer would say why.
@@ -236,7 +239,30 @@ An entry of `update.nodes` takes the same fields a node of the topology has (`en
 
 An entry of `update.links` names a link by one of its ends and takes the fields that can change on it: `name`, `mtu`, `kind` and the shaping (`delay`, `jitter`, `loss`, `bandwidth`). For other interfaces or addresses, delete the link and add it as it should be.
 
-Instead of writing this file by hand, `POST /network/diff-network/{namespace}` takes the topology you want, whole, and answers the modify that leads to it and the pods it would recreate. It changes nothing.
+Instead of writing this file by hand, `POST /network/diff-network/{namespace}` takes the topology you want, whole, and answers the modify that leads to it and the pods it would recreate. It changes nothing. The next phase does the same from the UI.
+
+### 10. Phase 9: changes drawn by hand
+
+The phases before send files. This one takes the second gateway and the changes of phase 8 back and puts a new host in LAN A, all drawn in **Edit**.
+
+- Click **Edit** at the top left. The lab opens as it runs, with **Nothing to apply** at the foot of the panel on the right.
+- Click the link between the two routers, open **Shaping and MTU** and empty **Delay**.
+- Click `frr-router-0`, then its image, write `quay.io/frrouting/frr:10.7.1` and press Enter. The foot now says that `frr-router-0` starts again.
+- Click the link from `vyos-router-0` to `switch-0` and press Del.
+- Drag a **Linux** host from the left into LAN A and name it `client`. Double click it, click `switch-0` and press Enter: the link takes `eth3` on the switch, the port just left free. Give the client's end the address `10.0.1.13/24`.
+- Click **Apply**. The summary lists what is new, changed and deleted, that only `frr-router-0` starts again, and the configuration that goes with the deleted link: its port in `switch-0`'s bridge and the VRRP group on `vyos-router-0`. Apply it.
+- Back in **Operate**, click **Load network conf** and select `network_conf-phase9.json`.
+
+```bash
+# From client-0
+ping -c 3 10.0.2.11                # LAN B, through 10.0.1.254, which frr-router still holds
+
+# inside the new frr-router-0:
+vtysh -c "show version"            # FRRouting 10.7.1
+ping -c 3 10.0.254.2               # under a few ms, the delay is gone
+```
+
+Going back to **Operate** before applying leaves the lab as it is and keeps the changes in the browser, with a red dot on **Edit**.
 
 ## Troubleshooting
 
@@ -246,4 +272,4 @@ Instead of writing this file by hand, `POST /network/diff-network/{namespace}` t
 - If `alpine-host-1` or `alpine-host-2` does not get an IP on `eth1`, verify that the corresponding link entry exists in `modify-phase2-scaleup.json` and that `switch-1` bridge includes the new interface.
 - If after deleting a router pod the OSPF neighbor never returns to `Full`, check the KubeNDT backend logs for replay results. The expected sequence after restart is: IP assignment on `eth1` and `eth2`, then the `ospf_*` actions on both LAN and transit subnets.
 
-> Last reviewed: 28 Dec 2026
+> Last reviewed: 29 Dec 2026

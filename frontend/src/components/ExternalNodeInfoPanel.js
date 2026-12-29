@@ -2,16 +2,9 @@ import React from 'react';
 import './PodInfoPanel.css';
 import './ExternalNodeInfoPanel.css';
 import usePanelClose from './usePanelClose';
-import { ReactComponent as TrashIcon } from '../assets/images/icons/trash.svg';
 import { ReactComponent as CloseIcon } from '../assets/images/icons/close.svg';
 
-const ExternalNodeInfoPanel = ({
-  node,
-  onClosePanel,
-  onDeleteExternal,
-  closeSignal,
-  isBusy = false,
-}) => {
+const ExternalNodeInfoPanel = ({ node, onClosePanel, closeSignal }) => {
   const { isClosing, requestClose, handleAnimationEnd } = usePanelClose(onClosePanel, closeSignal);
   if (!node) return null;
 
@@ -35,21 +28,6 @@ const ExternalNodeInfoPanel = ({
             <span className="pod-panel-name">{node.baseName || node.name}</span>
           </h3>
           <div className="pod-panel-actions">
-            {onDeleteExternal && (
-              <button
-                className="delete-btn"
-                onClick={() => onDeleteExternal(node)}
-                title={
-                  isBusy
-                    ? 'The lab is being changed…'
-                    : 'Delete external network (remove all links to it)'
-                }
-                disabled={isBusy}
-              >
-                <TrashIcon className="app-icon" />
-              </button>
-            )}
-            <span className="pod-panel-sep" />
             <button className="close-btn" onClick={requestClose} title="Close panel">
               <CloseIcon className="app-icon" />
             </button>
