@@ -83,7 +83,11 @@ type Action[C any] struct {
 	// the bridge it names: the lists of that bridge's rows lose it, and what
 	// it held as a port goes.
 	LeavesBridge bool
-	Run          func(c C, a types.ActionEntry) ([][]string, error)
+	// Undo builds the action that takes this one back when its own fields
+	// under the type that clears its state do not say it: a default route's
+	// family is in its gateway. Nil leaves it to UndoOf.
+	Undo func(a types.ActionEntry) types.ActionEntry
+	Run  func(c C, a types.ActionEntry) ([][]string, error)
 }
 
 // Descriptor is a registered action, usable without knowing C.
@@ -111,6 +115,7 @@ type Descriptor struct {
 	Universal bool
 	supports  func(driver any) bool
 	run       func(driver any, a types.ActionEntry) ([][]string, error)
+	undo      func(a types.ActionEntry) types.ActionEntry
 }
 
 // StateKey is the key of the state a sets or clears, "" when the state is
@@ -223,6 +228,9 @@ func Register[C any](capability Capability, acts ...Action[C]) {
 		if act.UndoPersists && !act.Clears {
 			panic(fmt.Sprintf("actions: %s is not an undo, UndoPersists means nothing on it", act.Type))
 		}
+		if act.Undo != nil && (act.State == "" || act.Clears) {
+			panic(fmt.Sprintf("actions: %s builds the undo of a state it does not write", act.Type))
+		}
 		if (act.BridgePort || act.LeavesBridge) && !declares(act.Params, "iface") || act.LeavesBridge && !declares(act.Params, "bridge") {
 			panic(fmt.Sprintf("actions: %s is about a port of a bridge and does not name it", act.Type))
 		}
@@ -249,6 +257,7 @@ func Register[C any](capability Capability, acts ...Action[C]) {
 			LeavesBridge:        act.LeavesBridge,
 			Universal:           universal,
 			supports:            func(driver any) bool { return supports(driver) && declinedAction(driver, actionType) == "" },
+			undo:                act.Undo,
 			run: func(driver any, a types.ActionEntry) ([][]string, error) {
 				c, ok := driver.(C)
 				if !ok && !universal {
@@ -326,6 +335,69 @@ func ForDriver(driver any) []CapabilityActions {
 		return out[i].ID < out[j].ID
 	})
 	return out
+}
+
+// clearing lists the actions that clear a state, in the order they were
+// registered. The caller holds the lock.
+func clearing(state string) []*Descriptor {
+	var out []*Descriptor
+	for _, c := range capabilities {
+		for _, a := range c.Actions {
+			if a.Clears && a.State == state {
+				out = append(out, a)
+			}
+		}
+	}
+	return out
+}
+
+// UndoOf is the action that takes a back: the one that clears its state on
+// its key, with the fields it declares taken from a. False when a writes no
+// state, is an undo itself, or nothing clears what it wrote alone: a MAC or
+// a chain's policy is replaced, never removed.
+func (d *Descriptor) UndoOf(a types.ActionEntry) (types.ActionEntry, bool) {
+	if d.State == "" || d.Clears {
+		return types.ActionEntry{}, false
+	}
+	mu.RLock()
+	defer mu.RUnlock()
+	if d.undo != nil {
+		u := d.undo(a)
+		c, ok := byType[u.Type]
+		return u, ok && c.Clears && c.State == d.State && c.StateKey(u) == d.StateKey(a)
+	}
+	for _, c := range clearing(d.State) {
+		u := types.ActionEntry{Type: c.Type}
+		if copyParams(a, c.Params, &u) && c.StateKey(u) == d.StateKey(a) {
+			return u, true
+		}
+	}
+	return types.ActionEntry{}, false
+}
+
+// UndoType is the type of the action that undoes this one whatever its
+// fields hold, for a listing. "" when none does.
+func (d *Descriptor) UndoType() string {
+	if d.State == "" || d.Clears {
+		return ""
+	}
+	if d.undo != nil {
+		return d.undo(types.ActionEntry{Type: d.Type}).Type
+	}
+	mu.RLock()
+	defer mu.RUnlock()
+	for _, c := range clearing(d.State) {
+		fits := true
+		for _, p := range c.Params {
+			if p.Required && !declares(d.Params, p.Name) {
+				fits = false
+			}
+		}
+		if fits {
+			return c.Type
+		}
+	}
+	return ""
 }
 
 // Supports reports whether the driver implements the action's capability

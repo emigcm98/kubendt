@@ -221,3 +221,70 @@ func TestADriverMayDeclineOneAction(t *testing.T) {
 		t.Errorf("offered to a plain driver: %v", got)
 	}
 }
+
+type setter interface{ Set() [][]string }
+
+func init() {
+	none := func(setter, types.ActionEntry) ([][]string, error) { return nil, nil }
+	family := func(a types.ActionEntry) string {
+		if strings.Contains(a.Gateway, ":") || a.Family == "6" {
+			return "6"
+		}
+		return "4"
+	}
+	Register[setter](
+		Capability{ID: "UndoCapable", Label: "Undo"},
+		Action[setter]{Type: "test_add_address", Params: P(Iface, CIDR, Cost.Optional()), State: "test_address", Key: func(a types.ActionEntry) string { return a.Iface + " " + a.CIDR }, Run: none},
+		Action[setter]{Type: "test_remove_address", Params: P(Iface, CIDR), State: "test_address", Key: func(a types.ActionEntry) string { return a.Iface + " " + a.CIDR }, Clears: true, Run: none},
+		Action[setter]{Type: "test_set_gateway", Params: P(Gateway), State: "test_gateway", Key: family, Run: none,
+			Undo: func(a types.ActionEntry) types.ActionEntry {
+				return types.ActionEntry{Type: "test_remove_gateway", Family: family(a)}
+			}},
+		Action[setter]{Type: "test_remove_gateway", Params: P(AddressFamily), State: "test_gateway", Key: family, Clears: true, Run: none},
+		Action[setter]{Type: "test_set_mac", Params: P(Iface, MAC), State: "test_mac", Key: func(a types.ActionEntry) string { return a.Iface }, Run: none},
+		Action[setter]{Type: "test_set_name", Params: P(Hostname), State: "test_name", Run: none},
+		Action[setter]{Type: "test_remove_name", Params: P(Hostname, Iface), State: "test_name", Clears: true, Run: none},
+	)
+}
+
+// The undo of an action is the one that clears its state on its key, with
+// its own fields, or what the action builds when those do not say it.
+func TestUndoOf(t *testing.T) {
+	undo := func(a types.ActionEntry) (types.ActionEntry, bool) {
+		d, _ := Lookup(a.Type)
+		return d.UndoOf(a)
+	}
+	u, ok := undo(types.ActionEntry{Type: "test_add_address", Iface: "eth1", CIDR: "10.0.0.1/24", Cost: 5})
+	if !ok || u.Type != "test_remove_address" || u.Iface != "eth1" || u.CIDR != "10.0.0.1/24" || u.Cost != 0 {
+		t.Errorf("the fields the undo declares, and no other: %+v %v", u, ok)
+	}
+	if u, ok := undo(types.ActionEntry{Type: "test_set_gateway", Gateway: "fd00::1"}); !ok || u.Type != "test_remove_gateway" || u.Family != "6" {
+		t.Errorf("an undo the action builds: %+v %v", u, ok)
+	}
+	for name, a := range map[string]types.ActionEntry{
+		"what nothing clears":         {Type: "test_set_mac", Iface: "eth1", MAC: "02:00:00:00:00:01"},
+		"an undo itself":              {Type: "test_remove_address", Iface: "eth1", CIDR: "10.0.0.1/24"},
+		"an action with no state":     {Type: "test_ping", Iface: "eth1", CIDR: "10.0.0.1/24"},
+		"an undo that asks for more":  {Type: "test_set_name", Hostname: "r1"},
+		"a set with a field left out": {Type: "test_add_address", Iface: "eth1"},
+	} {
+		if u, ok := undo(a); ok {
+			t.Errorf("%s: undone by %+v", name, u)
+		}
+	}
+	for action, want := range map[string]string{"test_add_address": "test_remove_address", "test_set_gateway": "test_remove_gateway", "test_set_mac": "", "test_set_name": "", "test_remove_address": "", "test_ping": ""} {
+		d, _ := Lookup(action)
+		if got := d.UndoType(); got != want {
+			t.Errorf("%s is undone by %q, want %q", action, got, want)
+		}
+	}
+}
+
+func TestRegisterRejectsAnUndoOfNothing(t *testing.T) {
+	defer func() {
+		if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), "builds the undo of a state it does not write") {
+			t.Errorf("got %v", r)
+		}
+	}()
+	Register[setter](Capability{ID: "BadUndo"}, Action[setter]{Type: "test_bad_undo", Undo: func(a types.ActionEntry) types.ActionEntry { return a }})
+}

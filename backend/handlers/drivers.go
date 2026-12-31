@@ -32,6 +32,10 @@ type MethodInfo struct {
 	Name   string      `json:"name"`
 	Label  string      `json:"label"`
 	Params []ParamInfo `json:"params"`
+	// Undo is the action that takes this one back on this driver, absent
+	// when it is replaced and never removed. IsUndo marks the ones that undo.
+	Undo   string `json:"undo,omitempty" example:"remove_ip"`
+	IsUndo bool   `json:"is_undo,omitempty"`
 	// What the action resolves to for sample parameters, when the driver
 	// plans without a pod.
 	Example *ActionExampleInfo `json:"example,omitempty"`
@@ -184,7 +188,10 @@ func driverCapsToResponse(d helpers.DriverCaps) DriverWithCapabilities {
 				}
 				params = append(params, info)
 			}
-			m := MethodInfo{Name: act.Type, Label: act.Label, Params: params}
+			m := MethodInfo{Name: act.Type, Label: act.Label, Params: params, IsUndo: act.Clears}
+			if undo, ok := actions.Lookup(act.UndoType()); ok && undo.Supports(d.Driver) {
+				m.Undo = undo.Type
+			}
 			if ex, ok := d.Examples[act.Type]; ok {
 				m.Example = &ActionExampleInfo{Params: ex.Params, Commands: ex.Commands}
 			}

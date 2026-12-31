@@ -67,6 +67,14 @@ func init() {
 		actions.Action[L3Capable]{Type: "remove_ip", Label: "Remove IP address", Params: actions.P(actions.Iface, actions.CIDR), State: "address", Key: keyAddress, Clears: true, UndoPersists: true,
 			Run: func(c L3Capable, a types.ActionEntry) ([][]string, error) { return c.RemoveIP(a.Iface, a.CIDR), nil }},
 		actions.Action[L3Capable]{Type: "set_default_route", Label: "Set default route", Params: actions.P(actions.Gateway, actions.BFD, actions.BFDProfile.Optional()), State: "default_route", Key: keyDefaultRouteSet,
+			// The route removed is the one of the gateway's family, which the undo names.
+			Undo: func(a types.ActionEntry) types.ActionEntry {
+				u := types.ActionEntry{Type: "remove_default_route"}
+				if IsIPv6(a.Gateway) {
+					u.Family = "6"
+				}
+				return u
+			},
 			Run: func(c L3Capable, a types.ActionEntry) ([][]string, error) {
 				profile, err := bfdOption(a)
 				if err != nil {
