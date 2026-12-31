@@ -17,6 +17,7 @@ const EditHeader = "X-Kubendt-Edit"
 // another: they change nothing, or are the edit's own.
 var passDuringEdit = map[string]bool{
 	"POST /network/diff-network/:namespace": true,
+	"POST /network/undo-conf/:namespace":    true,
 	"GET /network/image/:namespace":         true,
 	"POST /namespaces/edit/:namespace":      true,
 	"PUT /namespaces/edit/:namespace":       true,

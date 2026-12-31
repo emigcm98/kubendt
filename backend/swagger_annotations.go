@@ -388,6 +388,22 @@ func swaggerModifyNetwork() {}
 //	@Router       /network/diff-network/{namespace} [post]
 func swaggerDiffNetwork() {}
 
+// swaggerUndoConf godoc
+//
+//	@Summary      Plan the removal of applied configuration
+//	@Description  Takes rows of the namespace's histories by id and answers how they are taken away from their nodes. `configure` is the request for `POST /network/configure` with the action that undoes each row, a pod's last row first so what hangs from a row goes before it. A row nothing undoes, as a MAC or a custom command, is in `forget` and its pod in `restart`: deleted from the history with `DELETE /drivers/history/{id}` and the pod restarted, its replay puts back all but that row. `takes` is what leaves without being asked, as the interfaces of a routing process. Nothing is run or changed.
+//	@Tags         network
+//	@Accept       json
+//	@Produce      json
+//	@Param        namespace  path      string                    true  "Namespace name"
+//	@Param        body       body      types.UndoConfRequestDoc  true  "The rows to take away"
+//	@Success      200        {object}  types.UndoConfResponseDoc
+//	@Failure      400        {object}  types.ErrorResponse
+//	@Failure      403        {object}  types.ErrorResponse
+//	@Failure      404        {object}  types.ErrorResponse
+//	@Router       /network/undo-conf/{namespace} [post]
+func swaggerUndoConf() {}
+
 // swaggerGetLinks godoc
 //
 //	@Summary      Get link realization

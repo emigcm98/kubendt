@@ -86,6 +86,13 @@ An image written in the editor is looked up with `GET /network/image/{namespace}
 6. With KubeNDT Meshnet the shaping and the kind of a link are declared in the Topologies, and the request waits for the daemon to show them. An MTU that changed goes through the link pass.
 7. The answer is a 200 with one result per action, `completed_with_errors` when some failed.
 
+**Taking configuration away** (`POST /network/undo-conf/{namespace}`) answers how rows of the history leave their nodes. It changes nothing.
+
+1. A row of `GET /drivers/history/{namespace}` carries the action that undoes it, the rows that leave with it and whether that undo is kept as a row, as for the cluster's default route. The undo of an address stays only when the pod's link declares that address.
+2. The request names rows by id. Its answer has `configure`, the request for Configure with their undos, a pod's last row first, so what hangs from a row goes before it.
+3. A row nothing undoes, a MAC or a custom command, is in `forget` with its pod in `restart`: deleted from the history and the pod restarted, the replay puts back all but that row.
+4. `takes` is what leaves though nobody asked, the interfaces of a routing process removed.
+
 **Restart** (`PATCH /pods/restart/{namespace}/{pod}`) recreates one pod and puts back what it carried.
 
 1. The pod is claimed, a 409 if a recovery holds it.

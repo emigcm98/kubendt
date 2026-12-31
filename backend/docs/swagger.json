@@ -3135,6 +3135,65 @@
                 }
             }
         },
+        "/network/undo-conf/{namespace}": {
+            "post": {
+                "description": "Takes rows of the namespace's histories by id and answers how they are taken away from their nodes. `configure` is the request for `POST /network/configure` with the action that undoes each row, a pod's last row first so what hangs from a row goes before it. A row nothing undoes, as a MAC or a custom command, is in `forget` and its pod in `restart`: deleted from the history with `DELETE /drivers/history/{id}` and the pod restarted, its replay puts back all but that row. `takes` is what leaves without being asked, as the interfaces of a routing process. Nothing is run or changed.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "Plan the removal of applied configuration",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Namespace name",
+                        "name": "namespace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The rows to take away",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.UndoConfRequestDoc"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.UndoConfResponseDoc"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/pods/counters/{namespace}/{podName}": {
             "get": {
                 "description": "Returns the kernel counters (bytes, packets, errors, drops, per direction) of every data interface of a pod, read from /proc/net/dev with one exec. `uptime_ms` is the node's clock read in that same exec and `pod_uid` the pod's, so two reads of one pod give exact rates whatever the exec took; `at` is when the read came back, in Unix milliseconds, to set pods side by side.",
@@ -6516,6 +6575,30 @@
                 "pod_name": {
                     "type": "string",
                     "example": "router1-0"
+                },
+                "takes": {
+                    "description": "The ids of the other rows that leave with this one, as a routing process takes its interfaces.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    },
+                    "example": [
+                        13,
+                        14
+                    ]
+                },
+                "undo": {
+                    "description": "The action that takes the row back from the node. Absent when nothing does: such a row goes by being forgotten and its pod restarted.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ActionEntry"
+                        }
+                    ]
+                },
+                "undo_stays": {
+                    "description": "The undo is kept as a row of its own: the node would get the state back by itself, as the cluster's default route.",
+                    "type": "boolean",
+                    "example": false
                 }
             }
         },
@@ -10568,6 +10651,145 @@
                 "image": {
                     "type": "string",
                     "example": "localhost/xrd-router:24.4.2-4"
+                }
+            }
+        },
+        "types.UndoConfRequestDoc": {
+            "type": "object",
+            "properties": {
+                "rows": {
+                    "description": "Ids of rows of the namespace's histories, as GET /drivers/history gives them.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    },
+                    "example": [
+                        12,
+                        15
+                    ]
+                }
+            }
+        },
+        "types.UndoConfResponseDoc": {
+            "type": "object",
+            "properties": {
+                "configure": {
+                    "description": "The request for POST /network/configure with the undos, in the order to run.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ConfigureNetworkRequest"
+                        }
+                    ]
+                },
+                "forget": {
+                    "description": "The rows to delete from the history after it, and the pods to restart then.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    },
+                    "example": [
+                        17
+                    ]
+                },
+                "namespace": {
+                    "type": "string",
+                    "example": "kubendt-test"
+                },
+                "restart": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "router1-0"
+                    ]
+                },
+                "rows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.UndoConfRowDoc"
+                    }
+                },
+                "takes": {
+                    "description": "What else leaves the history.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.UndoConfTakenDoc"
+                    }
+                }
+            }
+        },
+        "types.UndoConfRowDoc": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "example": "ospf_add_network"
+                },
+                "commands": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "vtysh -c 'configure terminal' -c 'router ospf' -c 'no network 10.0.6.0/24 area 0'"
+                    ]
+                },
+                "id": {
+                    "type": "integer",
+                    "example": 12
+                },
+                "pod": {
+                    "type": "string",
+                    "example": "router1-0"
+                },
+                "reason": {
+                    "type": "string",
+                    "example": "nothing undoes it"
+                },
+                "restart": {
+                    "description": "Nothing undoes the row: it is forgotten and its pod restarted, for the reason given.",
+                    "type": "boolean",
+                    "example": false
+                },
+                "undo": {
+                    "description": "Its undo and the commands it runs, when it goes that way.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ActionEntry"
+                        }
+                    ]
+                },
+                "undo_stays": {
+                    "description": "The undo is kept as a row of its own.",
+                    "type": "boolean",
+                    "example": false
+                },
+                "with": {
+                    "description": "The row whose undo takes this one too, so nothing is sent for it.",
+                    "type": "integer",
+                    "example": 0
+                }
+            }
+        },
+        "types.UndoConfTakenDoc": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "example": "isis_add_interface"
+                },
+                "by": {
+                    "type": "integer",
+                    "example": 12
+                },
+                "id": {
+                    "type": "integer",
+                    "example": 14
+                },
+                "pod": {
+                    "type": "string",
+                    "example": "router1-0"
                 }
             }
         },

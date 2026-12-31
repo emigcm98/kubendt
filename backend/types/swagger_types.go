@@ -663,6 +663,56 @@ type DriverOperationHistoryEntryDoc struct {
 	ExecutedAt string      `json:"executed_at" example:"2026-03-22T11:25:44.113Z"`
 	Action     ActionEntry `json:"action"`
 	Commands   []string    `json:"commands,omitempty" example:"ip route replace 10.10.0.0/16 via 10.0.0.1 dev net1"`
+	// The action that takes the row back from the node. Absent when nothing does: such a row goes by being forgotten and its pod restarted.
+	Undo *ActionEntry `json:"undo,omitempty"`
+	// The ids of the other rows that leave with this one, as a routing process takes its interfaces.
+	Takes []int64 `json:"takes,omitempty" example:"13,14"`
+	// The undo is kept as a row of its own: the node would get the state back by itself, as the cluster's default route.
+	UndoStays bool `json:"undo_stays,omitempty" example:"false"`
+}
+
+// UndoConfRequestDoc is the body of POST /network/undo-conf/:ns.
+type UndoConfRequestDoc struct {
+	// Ids of rows of the namespace's histories, as GET /drivers/history gives them.
+	Rows []int64 `json:"rows" example:"12,15"`
+}
+
+// UndoConfRowDoc is one row asked to go and how it does.
+type UndoConfRowDoc struct {
+	ID     int64  `json:"id" example:"12"`
+	Pod    string `json:"pod" example:"router1-0"`
+	Action string `json:"action" example:"ospf_add_network"`
+	// Its undo and the commands it runs, when it goes that way.
+	Undo     *ActionEntry `json:"undo,omitempty"`
+	Commands []string     `json:"commands,omitempty" example:"vtysh -c 'configure terminal' -c 'router ospf' -c 'no network 10.0.6.0/24 area 0'"`
+	// The row whose undo takes this one too, so nothing is sent for it.
+	With int64 `json:"with,omitempty" example:"0"`
+	// Nothing undoes the row: it is forgotten and its pod restarted, for the reason given.
+	Restart bool   `json:"restart,omitempty" example:"false"`
+	Reason  string `json:"reason,omitempty" example:"nothing undoes it"`
+	// The undo is kept as a row of its own.
+	UndoStays bool `json:"undo_stays,omitempty" example:"false"`
+}
+
+// UndoConfTakenDoc is a row nobody asked to remove that leaves with one that was.
+type UndoConfTakenDoc struct {
+	ID     int64  `json:"id" example:"14"`
+	Pod    string `json:"pod" example:"router1-0"`
+	Action string `json:"action" example:"isis_add_interface"`
+	By     int64  `json:"by" example:"12"`
+}
+
+// UndoConfResponseDoc is returned by POST /network/undo-conf/:ns.
+type UndoConfResponseDoc struct {
+	Namespace string           `json:"namespace" example:"kubendt-test"`
+	Rows      []UndoConfRowDoc `json:"rows"`
+	// The request for POST /network/configure with the undos, in the order to run.
+	Configure ConfigureNetworkRequest `json:"configure"`
+	// The rows to delete from the history after it, and the pods to restart then.
+	Forget  []int64  `json:"forget" example:"17"`
+	Restart []string `json:"restart" example:"router1-0"`
+	// What else leaves the history.
+	Takes []UndoConfTakenDoc `json:"takes"`
 }
 
 // PodDriverHistoryResponseDoc is returned by GET /drivers/history/:namespace/:podName.

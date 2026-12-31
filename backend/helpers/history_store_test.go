@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -715,5 +716,58 @@ func TestHistoryForgetsRoutesThroughARemovedInterface(t *testing.T) {
 	want = []string{"set_ip eth2", "set_ip eth3", "add_static_route 10.2.0.0/16 10.80.40.2", "add_static_route 10.3.0.0/16 10.80.50.2"}
 	if got := rowsOf(h); !reflect.DeepEqual(got, want) {
 		t.Fatalf("after the loopback went:\n got  %q\n want %q", got, want)
+	}
+}
+
+// The undo of an address stays in the history only when the pod's link
+// declares that address: the platform would put it back. An address an
+// action put is gone with its undo, and nothing is left to say so.
+func TestAnAddressRemovedStaysOnlyWhenTheLinkDeclaresIt(t *testing.T) {
+	fakeHistoryStore(t)
+	old := linkAddresses
+	t.Cleanup(func() { linkAddresses = old })
+	asked := 0
+	linkAddresses = func(namespace, pod, iface string) (string, []string, bool) {
+		asked++
+		switch iface {
+		case "eth1":
+			return "10.0.0.1/24", []string{"fd00::1/64"}, true
+		case "eth9":
+			return "", nil, false
+		}
+		return "", nil, true
+	}
+	remove := func(iface, cidr string) types.ActionEntry {
+		return types.ActionEntry{Type: "remove_ip", Iface: iface, CIDR: cidr}
+	}
+	set := func(iface, cidr string) types.ActionEntry {
+		return types.ActionEntry{Type: "set_ip", Iface: iface, CIDR: cidr}
+	}
+	h, _ := OpenPodHistory("lab", "r1-0")
+	h.Save("frr", set("eth1", "10.0.5.1/24"))
+	h.Save("frr", set("eth2", "10.0.6.1/24"))
+	h.Save("frr", set("eth9", "10.0.9.1/24"))
+	h.Save("frr", remove("eth1", "10.0.5.1/24")) // an action put it: both go
+	h.Save("frr", remove("eth1", "10.0.0.1/24")) // the link's first address: the undo stays
+	h.Save("frr", remove("eth1", "fd00::1/64"))  // and its second
+	h.Save("frr", remove("eth2", "10.0.6.1/24")) // an interface with no address of the link
+	h.Save("frr", remove("eth9", "10.0.9.1/24")) // links not read: kept, as it always was
+	var got []string
+	for _, op := range h.Operations() {
+		got = append(got, op.ActionType+" "+op.Action.Iface+" "+op.Action.CIDR)
+	}
+	want := []string{"remove_ip eth1 10.0.0.1/24", "remove_ip eth1 fd00::1/64", "remove_ip eth9 10.0.9.1/24"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if asked != 3 {
+		t.Errorf("the links are read once per interface, read %d times", asked)
+	}
+	// What a dry copy does stays out of the history it came from.
+	dry := h.Dry()
+	dry.Save("frr", set("eth3", "10.0.7.1/24"))
+	dry.Delete(h.Operations()[0].ID)
+	if len(h.Operations()) != 3 || len(dry.Operations()) != 3 {
+		t.Errorf("a dry copy: %d rows in the history, %d in the copy", len(h.Operations()), len(dry.Operations()))
 	}
 }

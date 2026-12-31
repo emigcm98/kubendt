@@ -199,6 +199,8 @@ func SetupRoutes(router *gin.Engine) {
 		netGroup.POST("/configure/:namespace", handlers.ConfigureNetwork)
 		// The applied configuration as a configure request
 		netGroup.GET("/export-conf/:namespace", handlers.ExportNetworkConf)
+		// How rows of the applied configuration are taken away, nothing changed
+		netGroup.POST("/undo-conf/:namespace", handlers.UndoConf)
 	}
 
 	// === File Control Routes ===

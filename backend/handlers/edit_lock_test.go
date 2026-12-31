@@ -18,6 +18,7 @@ import (
 func TestWhatWaitsForAnEdit(t *testing.T) {
 	goesOn := map[string]bool{
 		"POST /network/diff-network/:namespace":                     true,
+		"POST /network/undo-conf/:namespace":                        true,
 		"POST /namespaces/edit/:namespace":                          true,
 		"PUT /namespaces/edit/:namespace":                           true,
 		"DELETE /namespaces/edit/:namespace":                        true,
