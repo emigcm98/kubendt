@@ -69,17 +69,9 @@ func VRRPVirtualMAC(vrid int) string {
 	return fmt.Sprintf("00:00:5e:00:01:%02x", vrid)
 }
 
-func vrrpID(a types.ActionEntry) error {
-	if a.VRID < 1 || a.VRID > maxVRID {
-		return fmt.Errorf("%s: vrid must be between 1 and %d, got %d", a.Type, maxVRID, a.VRID)
-	}
-	return nil
-}
+var vrrpID = actions.VRID.Between(1, maxVRID)
 
 func vrrpGroup(a types.ActionEntry) (VRRPGroup, error) {
-	if err := vrrpID(a); err != nil {
-		return VRRPGroup{}, err
-	}
 	seen := map[string]bool{}
 	for _, addr := range a.Addresses {
 		// Version 2 carries no other family.
@@ -94,13 +86,7 @@ func vrrpGroup(a types.ActionEntry) (VRRPGroup, error) {
 	}
 	g := VRRPGroup{Iface: a.Iface, VRID: a.VRID, Addresses: a.Addresses, Interval: a.Interval, NoPreempt: a.NoPreempt}
 	if a.Priority != nil {
-		if *a.Priority < minVRRPPriority || *a.Priority > maxVRRPPriority {
-			return VRRPGroup{}, fmt.Errorf("%s: priority must be between %d and %d, got %d", a.Type, minVRRPPriority, maxVRRPPriority, *a.Priority)
-		}
 		g.Priority = *a.Priority
-	}
-	if a.Interval > maxVRRPInterval {
-		return VRRPGroup{}, fmt.Errorf("%s: interval must be between 1 and %d seconds, got %d", a.Type, maxVRRPInterval, a.Interval)
 	}
 	return g, nil
 }
@@ -110,7 +96,7 @@ func keyVRRPGroup(a types.ActionEntry) string { return fmt.Sprintf("%s/%d", a.If
 func init() {
 	actions.Register[VRRPCapable](
 		actions.Capability{ID: "VRRPCapable", Family: actions.FamilyServices, Label: "VRRP", Description: "Routers that share a gateway address on a LAN: the one with the highest priority answers for it and another takes it over when it stops, with the hosts none the wiser."},
-		actions.Action[VRRPCapable]{Type: "vrrp_add_group", Label: "Add group", Params: actions.P(actions.Iface, actions.VRID, actions.Addresses, actions.Priority.Optional(), actions.Interval, actions.NoPreempt), State: "vrrp_group", Key: keyVRRPGroup,
+		actions.Action[VRRPCapable]{Type: "vrrp_add_group", Label: "Add group", Params: actions.P(actions.Iface, vrrpID, actions.Addresses, actions.Priority.Optional().Between(minVRRPPriority, maxVRRPPriority), actions.Interval.Between(1, maxVRRPInterval).Hinted("seconds"), actions.NoPreempt), State: "vrrp_group", Key: keyVRRPGroup,
 			Run: func(c VRRPCapable, a types.ActionEntry) ([][]string, error) {
 				g, err := vrrpGroup(a)
 				if err != nil {
@@ -121,11 +107,8 @@ func init() {
 				}
 				return c.VRRPAddGroup(g), nil
 			}},
-		actions.Action[VRRPCapable]{Type: "vrrp_remove_group", Label: "Remove group", Params: actions.P(actions.Iface, actions.VRID), State: "vrrp_group", Key: keyVRRPGroup, Clears: true,
+		actions.Action[VRRPCapable]{Type: "vrrp_remove_group", Label: "Remove group", Params: actions.P(actions.Iface, vrrpID), State: "vrrp_group", Key: keyVRRPGroup, Clears: true,
 			Run: func(c VRRPCapable, a types.ActionEntry) ([][]string, error) {
-				if err := vrrpID(a); err != nil {
-					return nil, err
-				}
 				return c.VRRPRemoveGroup(a.Iface, a.VRID), nil
 			}},
 	)

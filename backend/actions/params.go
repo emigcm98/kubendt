@@ -5,6 +5,7 @@ import (
 	"net"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -43,12 +44,55 @@ type Param struct {
 	Name     string
 	Kind     Kind
 	Required bool
+	// Choices is the closed set a word takes, each word of a list too.
+	Choices []string
+	// ChoicesOf gives the set when the driver decides it, as a bridge's
+	// spanning tree modes. The action checks it, Validate has no driver.
+	ChoicesOf func(driver any) []string
+	// Min and Max bound a number, and each number of a list, when Ranged.
+	Min, Max int
+	Ranged   bool
+	// Hint is a line on what the value means, told with a refusal and in
+	// GET /drivers.
+	Hint string
 }
 
 // Optional returns the same param without the required flag.
 func (p Param) Optional() Param {
 	p.Required = false
 	return p
+}
+
+// OneOf returns the same param taking only these words.
+func (p Param) OneOf(words ...string) Param {
+	p.Choices = words
+	return p
+}
+
+// OneOfDriver returns the same param taking the words the driver gives.
+func (p Param) OneOfDriver(of func(driver any) []string) Param {
+	p.ChoicesOf = of
+	return p
+}
+
+// Between returns the same param taking numbers from lo to hi.
+func (p Param) Between(lo, hi int) Param {
+	p.Min, p.Max, p.Ranged = lo, hi, true
+	return p
+}
+
+// Hinted returns the same param with a line on what its value means.
+func (p Param) Hinted(hint string) Param {
+	p.Hint = hint
+	return p
+}
+
+// ChoicesFor is the set the param takes on a driver, nil when it is open.
+func (p Param) ChoicesFor(driver any) []string {
+	if p.ChoicesOf != nil {
+		return p.ChoicesOf(driver)
+	}
+	return p.Choices
 }
 
 // P builds a param list.
@@ -238,6 +282,9 @@ func (d *Descriptor) Validate(a types.ActionEntry) error {
 		if err := checkKind(p.Kind, v); err != nil {
 			return fmt.Errorf("%s: field %q %w", d.Type, p.Name, err)
 		}
+		if err := p.checkDeclared(v); err != nil {
+			return fmt.Errorf("%s: %w", d.Type, err)
+		}
 		if d.AllowProtectedIface {
 			continue
 		}
@@ -246,6 +293,65 @@ func (d *Descriptor) Validate(a types.ActionEntry) error {
 				return fmt.Errorf("action %q is not allowed on protected interface %s (only %s)", d.Type, ProtectedInterface, strings.Join(allowedOnProtected(), ", "))
 			}
 		}
+	}
+	return nil
+}
+
+// misdeclared says what is wrong with the choices or the range a param
+// declares, "" when nothing is: words on a text kind, numbers on a number
+// kind, one of the two.
+func (p Param) misdeclared() string {
+	words := p.Kind == KindText || p.Kind == KindWordList
+	numbers := p.Kind == KindNumber || p.Kind == KindNumberList
+	switch {
+	case (len(p.Choices) > 0 || p.ChoicesOf != nil) && !words:
+		return "choices, which only a word takes"
+	case len(p.Choices) > 0 && p.ChoicesOf != nil:
+		return "its choices twice"
+	case p.Ranged && !numbers:
+		return "a range, which only a number takes"
+	case p.Ranged && p.Min > p.Max:
+		return "a range that holds nothing"
+	}
+	return ""
+}
+
+// checkDeclared holds a value to the choices and the range the param
+// declares. The message names the field as the capabilities always did.
+func (p Param) checkDeclared(v reflect.Value) error {
+	if v.Kind() == reflect.Pointer {
+		v = v.Elem()
+	}
+	hint := ""
+	if p.Hint != "" {
+		hint = " (" + p.Hint + ")"
+	}
+	each := func(check func(reflect.Value) error) error {
+		if v.Kind() != reflect.Slice {
+			return check(v)
+		}
+		for i := 0; i < v.Len(); i++ {
+			if err := check(v.Index(i)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if len(p.Choices) > 0 {
+		return each(func(w reflect.Value) error {
+			if w.Kind() != reflect.String || slices.Contains(p.Choices, w.String()) {
+				return nil
+			}
+			return fmt.Errorf("%s must be one of %s%s, got %q", p.Name, strings.Join(p.Choices, ", "), hint, w.String())
+		})
+	}
+	if p.Ranged {
+		return each(func(n reflect.Value) error {
+			if n.Kind() != reflect.Int || (int(n.Int()) >= p.Min && int(n.Int()) <= p.Max) {
+				return nil
+			}
+			return fmt.Errorf("%s must be between %d and %d%s, got %d", p.Name, p.Min, p.Max, hint, n.Int())
+		})
 	}
 	return nil
 }

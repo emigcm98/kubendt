@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"kubendt/actions"
 	"kubendt/types"
 )
 
@@ -85,11 +86,15 @@ func TestBGPPolicyColour(t *testing.T) {
 	}{
 		"on what the router tells": {types.ActionEntry{Neighbor: "10.0.0.4", Color: 10}, true, "with bgp_set_import_policy"},
 		"with an IPv6 neighbour":   {types.ActionEntry{Neighbor: "fd00::4", Color: 10}, false, "an IPv4 neighbor"},
-		"past the last colour":     {types.ActionEntry{Neighbor: "10.0.0.4", Color: MaxColor + 1}, false, "color is between 1 and"},
 	} {
 		c.a.Type = "bgp_set_policy"
 		if _, err := bgpPolicy(c.a, c.export); err == nil || !strings.Contains(err.Error(), c.word) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	// The colour's range is its parameter's, checked before the policy is read.
+	set, _ := actions.Lookup("bgp_set_import_policy")
+	if err := set.Validate(types.ActionEntry{Type: "bgp_set_import_policy", Neighbor: "10.0.0.4", Color: MaxColor + 1}); err == nil || !strings.Contains(err.Error(), "color must be between 1 and") {
+		t.Errorf("past the last colour: %v", err)
 	}
 }

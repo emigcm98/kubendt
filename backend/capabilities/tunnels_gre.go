@@ -81,10 +81,13 @@ func greTunnel(a types.ActionEntry) (GRETunnel, error) {
 	return GRETunnel{Iface: a.Iface, Local: a.Local, Remote: a.Remote, CIDR: a.CIDR, MTU: mtu}, nil
 }
 
+// tunnelMTU is a tunnel's MTU, what the underlay leaves when left out.
+var tunnelMTU = actions.MTU.Between(68, 65535)
+
 func init() {
 	actions.Register[GRECapable](
 		actions.Capability{ID: "GRECapable", Family: actions.FamilyTunnels, Label: "GRE tunnels", Description: "A node that ends GRE tunnels over IPv4: an interface to one other router across the networks between them, which routes and routing protocols use like any other. Both ends take the same MTU, the links' less 24 unless one is given."},
-		actions.Action[GRECapable]{Type: "gre_add_tunnel", Label: "Add tunnel", Params: actions.P(actions.Iface, actions.Local, actions.Remote, actions.CIDR.Optional(), actions.MTU), State: "gre_tunnel", Key: keyIface, KeepsPlace: true,
+		actions.Action[GRECapable]{Type: "gre_add_tunnel", Label: "Add tunnel", Params: actions.P(actions.Iface, actions.Local, actions.Remote, actions.CIDR.Optional(), tunnelMTU), State: "gre_tunnel", Key: keyIface, KeepsPlace: true,
 			Run: func(c GRECapable, a types.ActionEntry) ([][]string, error) {
 				t, err := greTunnel(a)
 				if err != nil {

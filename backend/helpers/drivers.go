@@ -25,6 +25,8 @@ type DriverCaps struct {
 	Shells                   []drivers_meta.ShellSpec
 	Aliases                  []string
 	Examples                 map[string]ActionExample
+	// Driver is the driver itself, for what a parameter takes on it alone.
+	Driver any
 }
 
 // ResolveDriverCaps: resolves type + capabilities for a driver by name.
@@ -59,6 +61,7 @@ func ResolveDriverCaps(name string) (DriverCaps, error) {
 		Shells:                   shellsFor(inst, drivers_meta.IsGuestVM(inst) || drivers_meta.HasConsole(inst), drivers_meta.IsGuest(inst)),
 		Aliases:                  drvreg.AliasesOf(name),
 		Examples:                 ActionExamples(name, inst),
+		Driver:                   inst,
 	}, nil
 }
 

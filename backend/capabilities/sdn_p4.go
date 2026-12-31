@@ -41,24 +41,7 @@ const (
 	maxP4Port  = 511
 )
 
-func checkP4Group(group int) error {
-	if group < 1 || group > maxP4Group {
-		return fmt.Errorf("group must be between 1 and %d, got %d", maxP4Group, group)
-	}
-	return nil
-}
-
-func checkP4Ports(ports []int) error {
-	if len(ports) == 0 {
-		return fmt.Errorf("ports must name at least one port")
-	}
-	for _, p := range ports {
-		if p < 1 || p > maxP4Port {
-			return fmt.Errorf("ports must be between 1 and %d, got %d", maxP4Port, p)
-		}
-	}
-	return nil
-}
+var p4Group = actions.Group.Between(1, maxP4Group)
 
 const maxP4Program = 4 << 20
 
@@ -159,21 +142,12 @@ func init() {
 				}
 				return c.TableSetDefault(a.Table, a.Action, a.Params), nil
 			}},
-		actions.Action[P4Capable]{Type: "add_multicast_group", Label: "Add multicast group", Params: actions.P(actions.Group, actions.Ports), State: "p4_mcast_group", Key: keyGroup,
+		actions.Action[P4Capable]{Type: "add_multicast_group", Label: "Add multicast group", Params: actions.P(p4Group, actions.Ports.Between(1, maxP4Port)), State: "p4_mcast_group", Key: keyGroup,
 			Run: func(c P4Capable, a types.ActionEntry) ([][]string, error) {
-				if err := checkP4Group(a.Group); err != nil {
-					return nil, err
-				}
-				if err := checkP4Ports(a.Ports); err != nil {
-					return nil, err
-				}
 				return c.AddMulticastGroup(a.Group, a.Ports), nil
 			}},
-		actions.Action[P4Capable]{Type: "remove_multicast_group", Label: "Remove multicast group", Params: actions.P(actions.Group), State: "p4_mcast_group", Key: keyGroup, Clears: true,
+		actions.Action[P4Capable]{Type: "remove_multicast_group", Label: "Remove multicast group", Params: actions.P(p4Group), State: "p4_mcast_group", Key: keyGroup, Clears: true,
 			Run: func(c P4Capable, a types.ActionEntry) ([][]string, error) {
-				if err := checkP4Group(a.Group); err != nil {
-					return nil, err
-				}
 				return c.RemoveMulticastGroup(a.Group), nil
 			}},
 	)

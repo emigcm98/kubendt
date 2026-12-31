@@ -204,6 +204,9 @@ func Register[C any](capability Capability, acts ...Action[C]) {
 			if !hasField(p.Name) {
 				panic(fmt.Sprintf("actions: %s declares param %q, which is not a field of ActionEntry", act.Type, p.Name))
 			}
+			if why := p.misdeclared(); why != "" {
+				panic(fmt.Sprintf("actions: %s declares param %q with %s", act.Type, p.Name, why))
+			}
 		}
 		if (act.Clears || act.UndoPersists) && act.State == "" {
 			panic(fmt.Sprintf("actions: %s clears a state it does not name", act.Type))

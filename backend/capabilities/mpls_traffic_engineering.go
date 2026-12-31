@@ -46,11 +46,8 @@ func init() {
 			Run: func(c TrafficEngineeringCapable, a types.ActionEntry) ([][]string, error) {
 				return c.ISISRemoveTrafficEngineering(), nil
 			}},
-		actions.Action[TrafficEngineeringCapable]{Type: "te_set_link_metric", Label: "Set a link's second metric", Params: actions.P(actions.Iface, actions.Cost), State: "te_link_metric", Key: keyIface,
+		actions.Action[TrafficEngineeringCapable]{Type: "te_set_link_metric", Label: "Set a link's second metric", Params: actions.P(actions.Iface, actions.Cost.Between(1, MaxTEMetric)), State: "te_link_metric", Key: keyIface,
 			Run: func(c TrafficEngineeringCapable, a types.ActionEntry) ([][]string, error) {
-				if a.Cost < 1 || a.Cost > MaxTEMetric {
-					return nil, fmt.Errorf("%s: cost is between 1 and %d, got %d", a.Type, MaxTEMetric, a.Cost)
-				}
 				return c.TESetLinkMetric(a.Iface, a.Cost), nil
 			}},
 		actions.Action[TrafficEngineeringCapable]{Type: "te_remove_link_metric", Label: "Remove a link's second metric", Params: actions.P(actions.Iface), State: "te_link_metric", Key: keyIface, Clears: true,

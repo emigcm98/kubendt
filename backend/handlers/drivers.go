@@ -19,6 +19,13 @@ type ParamInfo struct {
 	Name     string `json:"name" example:"cidr"`
 	Type     string `json:"type" example:"cidr"`
 	Required bool   `json:"required"`
+	// Choices is the closed set the value comes from, on this driver.
+	Choices []string `json:"choices,omitempty" example:"broadcast,point-to-point"`
+	// Min and Max bound a number, and each number of a list.
+	Min *int `json:"min,omitempty" example:"1"`
+	Max *int `json:"max,omitempty" example:"65535"`
+	// Hint is a line on what the value means.
+	Hint string `json:"hint,omitempty" example:"seconds"`
 }
 
 type MethodInfo struct {
@@ -168,7 +175,14 @@ func driverCapsToResponse(d helpers.DriverCaps) DriverWithCapabilities {
 		for _, act := range cd.Actions {
 			params := make([]ParamInfo, 0, len(act.Params))
 			for _, p := range act.Params {
-				params = append(params, ParamInfo{Name: p.Name, Type: string(p.Kind), Required: p.Required})
+				info := ParamInfo{Name: p.Name, Type: string(p.Kind), Required: p.Required, Choices: p.ChoicesFor(d.Driver), Hint: p.Hint}
+				if p.Kind == actions.KindAddressFamily {
+					info.Choices = []string{"4", "6"}
+				}
+				if p.Ranged {
+					info.Min, info.Max = &p.Min, &p.Max
+				}
+				params = append(params, info)
 			}
 			m := MethodInfo{Name: act.Type, Label: act.Label, Params: params}
 			if ex, ok := d.Examples[act.Type]; ok {

@@ -80,7 +80,7 @@ func vxlanTunnel(a types.ActionEntry) (VXLANTunnel, error) {
 func init() {
 	actions.Register[VXLANCapable](
 		actions.Capability{ID: "VXLANCapable", Family: actions.FamilyTunnels, Label: "VXLAN tunnels", Description: "A node that ends VXLAN tunnels over IPv4: an interface that carries Ethernet frames to one other router across the networks between them, a port for a bridge that makes one LAN of two. Both ends take the same number (VNI) and the links' MTU unless one is given."},
-		actions.Action[VXLANCapable]{Type: "vxlan_add_tunnel", Label: "Add tunnel", Params: actions.P(actions.Iface, actions.VNI, actions.Local, actions.Remote, actions.MTU), State: "vxlan_tunnel", Key: keyIface, KeepsPlace: true,
+		actions.Action[VXLANCapable]{Type: "vxlan_add_tunnel", Label: "Add tunnel", Params: actions.P(actions.Iface, actions.VNI.Between(1, 16777214).Hinted("the tunnel's network number, the same at both ends"), actions.Local, actions.Remote, tunnelMTU), State: "vxlan_tunnel", Key: keyIface, KeepsPlace: true,
 			Run: func(c VXLANCapable, a types.ActionEntry) ([][]string, error) {
 				t, err := vxlanTunnel(a)
 				if err != nil {

@@ -1,7 +1,6 @@
 package capabilities
 
 import (
-	"errors"
 	"fmt"
 	"net/netip"
 	"strings"
@@ -44,12 +43,8 @@ type L3Capable interface {
 	ClearDNS() [][]string
 }
 
-func routeDistance(a types.ActionEntry) error {
-	if a.Distance > 255 {
-		return fmt.Errorf("%s: distance must be between 1 and 255, got %d", a.Type, a.Distance)
-	}
-	return nil
-}
+// routeDistance is the distance of a route, the node's own when left out.
+var routeDistance = actions.Distance.Between(1, 255)
 
 // A route to everything on the default distance sits where the default route
 // does, and two actions would own one place: set_default_route sets that
@@ -97,9 +92,9 @@ func init() {
 				}
 				return r.RemoveDefaultRoute6(), nil
 			}},
-		actions.Action[L3Capable]{Type: "add_static_route", Label: "Add static route", Params: actions.P(actions.DstCIDR, actions.Gateway, actions.Device.Optional(), actions.Distance, actions.BFD, actions.BFDProfile.Optional(), actions.Labels), State: "static_route", Key: keyStaticRoute,
+		actions.Action[L3Capable]{Type: "add_static_route", Label: "Add static route", Params: actions.P(actions.DstCIDR, actions.Gateway, actions.Device.Optional(), routeDistance, actions.BFD, actions.BFDProfile.Optional(), actions.Labels), State: "static_route", Key: keyStaticRoute,
 			Run: func(c L3Capable, a types.ActionEntry) ([][]string, error) {
-				if err := errors.Join(routeDistance(a), notTheDefaultRoute(a)); err != nil {
+				if err := notTheDefaultRoute(a); err != nil {
 					return nil, err
 				}
 				profile, err := bfdOption(a)
@@ -131,11 +126,8 @@ func init() {
 			Run: func(c L3Capable, a types.ActionEntry) ([][]string, error) {
 				return c.RemoveStaticRoute(a.DstCIDR, a.Gateway, a.Device), nil
 			}},
-		actions.Action[L3Capable]{Type: "add_blackhole_route", Label: "Add blackhole route", Params: actions.P(actions.DstCIDR, actions.Distance), State: "blackhole_route", Key: keyDstCIDR,
+		actions.Action[L3Capable]{Type: "add_blackhole_route", Label: "Add blackhole route", Params: actions.P(actions.DstCIDR, routeDistance), State: "blackhole_route", Key: keyDstCIDR,
 			Run: func(c L3Capable, a types.ActionEntry) ([][]string, error) {
-				if err := routeDistance(a); err != nil {
-					return nil, err
-				}
 				return c.AddBlackholeRoute(a.DstCIDR, a.Distance), nil
 			}},
 		actions.Action[L3Capable]{Type: "remove_blackhole_route", Label: "Remove blackhole route", Params: actions.P(actions.DstCIDR), State: "blackhole_route", Key: keyDstCIDR, Clears: true,

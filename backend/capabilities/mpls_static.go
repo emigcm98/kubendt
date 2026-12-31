@@ -44,6 +44,8 @@ const MaxRouteLabels = 8
 // router shows an entry that takes the label off.
 const LabelPop = 3
 
+var swapLabel = actions.Label.Between(MinLabel, MaxLabel)
+
 func labelInRange(actionType, field string, label int) error {
 	if label < MinLabel || label > MaxLabel {
 		return fmt.Errorf("%s: %s is a label between %d and %d, got %d", actionType, field, MinLabel, MaxLabel, label)
@@ -93,7 +95,7 @@ func keyLabel(a types.ActionEntry) string { return strconv.Itoa(a.Label) }
 func init() {
 	actions.Register[StaticLabelCapable](
 		actions.Capability{ID: "StaticLabelCapable", Family: actions.FamilyMPLS, Label: "Labels by hand", Description: "A node whose MPLS labels are written by hand, with no protocol handing them out. The first router of a path puts a label on what goes to a destination, with add_static_route and its label. Each router after it has an entry that takes that label in and hands the packet on with another, and the one before the last takes it off. A change in the network moves none of it."},
-		actions.Action[StaticLabelCapable]{Type: "mpls_add_label_swap", Label: "Add label entry", Params: actions.P(actions.Label, actions.Gateway, actions.OutLabel), State: "mpls_label_swap", Key: keyLabel,
+		actions.Action[StaticLabelCapable]{Type: "mpls_add_label_swap", Label: "Add label entry", Params: actions.P(swapLabel, actions.Gateway, actions.OutLabel.Between(MinLabel, MaxLabel)), State: "mpls_label_swap", Key: keyLabel,
 			Run: func(c StaticLabelCapable, a types.ActionEntry) ([][]string, error) {
 				s, err := labelSwap(a)
 				if err != nil {
@@ -101,7 +103,7 @@ func init() {
 				}
 				return c.MPLSAddLabelSwap(s), nil
 			}},
-		actions.Action[StaticLabelCapable]{Type: "mpls_remove_label_swap", Label: "Remove label entry", Params: actions.P(actions.Label), State: "mpls_label_swap", Key: keyLabel, Clears: true,
+		actions.Action[StaticLabelCapable]{Type: "mpls_remove_label_swap", Label: "Remove label entry", Params: actions.P(swapLabel), State: "mpls_label_swap", Key: keyLabel, Clears: true,
 			Run: func(c StaticLabelCapable, a types.ActionEntry) ([][]string, error) {
 				if err := labelInRange(a.Type, "label", a.Label); err != nil {
 					return nil, err

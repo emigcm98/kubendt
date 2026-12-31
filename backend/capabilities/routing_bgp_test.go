@@ -3,6 +3,7 @@ package capabilities
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -41,7 +42,7 @@ func TestBGPActionChecks(t *testing.T) {
 		"a prepend":                     {types.ActionEntry{Type: "bgp_set_export_policy", Neighbor: "fd00::2", Prepend: []int{65001, 65001}}, ""},
 		"a policy that sets nothing":    {types.ActionEntry{Type: "bgp_set_import_policy", Neighbor: "10.0.0.2"}, "needs one of"},
 		"a prepend of AS 0":             {types.ActionEntry{Type: "bgp_set_export_policy", Neighbor: "10.0.0.2", Prepend: []int{0}}, "prepend must be"},
-		"a prepend too long":            {types.ActionEntry{Type: "bgp_set_export_policy", Neighbor: "10.0.0.2", Prepend: make([]int, 11)}, "up to 10"},
+		"a prepend too long":            {types.ActionEntry{Type: "bgp_set_export_policy", Neighbor: "10.0.0.2", Prepend: slices.Repeat([]int{65001}, 11)}, "up to 10"},
 		"a preference past 32 bits":     {types.ActionEntry{Type: "bgp_set_import_policy", Neighbor: "10.0.0.2", LocalPreference: ptr.To(1 << 32)}, "local_preference must be"},
 		"a neighbour with every option": {types.ActionEntry{Type: "bgp_add_neighbor", Neighbor: "10.0.0.2", RemoteAS: 65001, Password: "s3cret-1", NextHopSelf: true, RouteReflectorClient: true, DefaultOriginate: true}, ""},
 		"a password with a space":       {types.ActionEntry{Type: "bgp_add_neighbor", Neighbor: "10.0.0.2", RemoteAS: 65001, Password: "two words"}, "password takes"},

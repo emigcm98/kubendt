@@ -88,11 +88,8 @@ func init() {
 			Run: func(c OpenFlowCapable, a types.ActionEntry) ([][]string, error) {
 				return c.RemoveController(a.Bridge), nil
 			}},
-		actions.Action[OpenFlowCapable]{Type: "set_fail_mode", Label: "Set fail mode", Params: actions.P(actions.Bridge, actions.FailMode), State: "openflow_fail_mode", Key: keyBridge,
+		actions.Action[OpenFlowCapable]{Type: "set_fail_mode", Label: "Set fail mode", Params: actions.P(actions.Bridge, actions.FailMode.OneOf("secure", "standalone")), State: "openflow_fail_mode", Key: keyBridge,
 			Run: func(c OpenFlowCapable, a types.ActionEntry) ([][]string, error) {
-				if a.Mode != "secure" && a.Mode != "standalone" {
-					return nil, fmt.Errorf("mode must be secure or standalone, got %q", a.Mode)
-				}
 				return c.SetFailMode(a.Bridge, a.Mode), nil
 			}},
 		actions.Action[OpenFlowCapable]{Type: "set_datapath_id", Label: "Set datapath id", Params: actions.P(actions.Bridge, actions.DatapathID), State: "openflow_datapath_id", Key: keyBridge,
