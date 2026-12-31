@@ -267,6 +267,21 @@ func fieldValue(a types.ActionEntry, name string) (reflect.Value, bool) {
 	}
 }
 
+// copyParams fills the fields params name in to with what from holds, and
+// says whether every required one was there.
+func copyParams(from types.ActionEntry, params []Param, to *types.ActionEntry) bool {
+	src, dst := reflect.ValueOf(from), reflect.ValueOf(to).Elem()
+	complete := true
+	for _, p := range params {
+		if _, present := fieldValue(from, p.Name); !present {
+			complete = complete && !p.Required
+			continue
+		}
+		dst.FieldByIndex(fieldIndex[p.Name]).Set(src.FieldByIndex(fieldIndex[p.Name]))
+	}
+	return complete
+}
+
 // Validate checks a request against the declared params before anything
 // runs: required fields present, each value of its kind, and no interface
 // param naming eth0 unless the action may. The error names the field.

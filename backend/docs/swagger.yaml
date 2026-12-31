@@ -1327,6 +1327,9 @@ definitions:
     properties:
       example:
         $ref: '#/definitions/types.DriverMethodExampleEntry'
+      is_undo:
+        description: IsUndo marks an action that undoes another.
+        type: boolean
       label:
         example: Bring interface up
         type: string
@@ -1337,6 +1340,11 @@ definitions:
         items:
           $ref: '#/definitions/types.DriverMethodParamEntry'
         type: array
+      undo:
+        description: Undo is the action that takes this one back on this driver, with
+          the same fields. Absent when what it sets is replaced and never removed.
+        example: link_down
+        type: string
     type: object
   types.DriverMethodExampleEntry:
     properties:

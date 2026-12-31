@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `GET /drivers` says what each parameter of an action takes: its closed set of words or the range of its number. The Catalog shows it.
+- `GET /drivers` says which action undoes each one, and the Catalog shows it on a driver's page.
 
 ## [1.23.0] - 2026-12-31
 

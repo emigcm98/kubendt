@@ -297,7 +297,14 @@ const CapabilityCard = ({ cap }) => {
                   <td>
                     <code>{m.name}</code>
                   </td>
-                  <td>{m.label}</td>
+                  <td>
+                    {m.label}
+                    {m.undo && (
+                      <span className="drivers-undo">
+                        undone by <code>{m.undo}</code>
+                      </span>
+                    )}
+                  </td>
                   <td>
                     {m.params?.length > 0 ? (
                       m.params.map((p) => (

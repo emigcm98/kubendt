@@ -137,3 +137,14 @@ func TestRouteAndMetricChecks(t *testing.T) {
 		}
 	}
 }
+
+// A default route is taken back in the family of its gateway.
+func TestDefaultRouteUndo(t *testing.T) {
+	set, _ := actions.Lookup("set_default_route")
+	for gateway, family := range map[string]string{"10.0.0.1": "", "fd00::1": "6"} {
+		u, ok := set.UndoOf(types.ActionEntry{Type: "set_default_route", Gateway: gateway})
+		if !ok || u.Type != "remove_default_route" || u.Family != family {
+			t.Errorf("%s: %+v %v", gateway, u, ok)
+		}
+	}
+}

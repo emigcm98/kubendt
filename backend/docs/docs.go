@@ -6404,6 +6404,10 @@ const docTemplate = `{
                 "example": {
                     "$ref": "#/definitions/types.DriverMethodExampleEntry"
                 },
+                "is_undo": {
+                    "description": "IsUndo marks an action that undoes another.",
+                    "type": "boolean"
+                },
                 "label": {
                     "type": "string",
                     "example": "Bring interface up"
@@ -6417,6 +6421,11 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/types.DriverMethodParamEntry"
                     }
+                },
+                "undo": {
+                    "description": "Undo is the action that takes this one back on this driver, with the same fields. Absent when what it sets is replaced and never removed.",
+                    "type": "string",
+                    "example": "link_down"
                 }
             }
         },

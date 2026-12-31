@@ -38,6 +38,13 @@ const drivers = [
             name: 'set_ip',
             label: 'Set an address',
             params: [{ name: 'iface', type: 'iface', required: true }],
+            undo: 'remove_ip',
+          },
+          {
+            name: 'remove_ip',
+            label: 'Remove an address',
+            params: [{ name: 'iface', type: 'iface', required: true }],
+            is_undo: true,
           },
         ],
         inspections: [
@@ -106,6 +113,14 @@ describe('DriversPage', () => {
     expect(screen.getByText(/also answers to OldFRRDriver/)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Routing protocols 1' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'On every node' })).toBeInTheDocument();
+  });
+
+  test('an action says which one takes it back, and an undo says nothing', async () => {
+    mockParams = { driver: 'LinuxRouterDriver' };
+    render(<DriversPage />);
+    const row = (await screen.findByText('Set an address')).closest('tr');
+    expect(row).toHaveTextContent('undone by remove_ip');
+    expect(screen.getByText('Remove an address').closest('tr')).not.toHaveTextContent('undone by');
   });
 
   test('the commands of an action unfold on demand', async () => {

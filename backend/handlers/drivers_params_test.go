@@ -54,3 +54,26 @@ func TestDriverParamsSayWhatTheyTake(t *testing.T) {
 		t.Errorf("the modes of a bridge: linux %v, ovs %v", linux.Choices, ovs.Choices)
 	}
 }
+
+// GET /drivers says which action takes each one back, and which are undos.
+func TestDriverActionsSayTheirUndo(t *testing.T) {
+	drivers.RegisterAllDrivers()
+	caps, err := helpers.ResolveDriverCaps("FRRRouterDriver")
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods := map[string]MethodInfo{}
+	for _, c := range driverCapsToResponse(caps).Capabilities {
+		for _, m := range c.Methods {
+			methods[m.Name] = m
+		}
+	}
+	for action, undo := range map[string]string{"set_ip": "remove_ip", "set_default_route": "remove_default_route", "ospf_add_network": "ospf_remove_network", "set_mac": "", "remove_ip": ""} {
+		if got := methods[action].Undo; got != undo {
+			t.Errorf("%s is undone by %q, want %q", action, got, undo)
+		}
+	}
+	if !methods["remove_ip"].IsUndo || methods["set_ip"].IsUndo {
+		t.Errorf("which ones undo: remove_ip %v, set_ip %v", methods["remove_ip"].IsUndo, methods["set_ip"].IsUndo)
+	}
+}

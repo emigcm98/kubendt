@@ -626,6 +626,10 @@ type DriverMethodEntry struct {
 	Label   string                    `json:"label" example:"Bring interface up"`
 	Params  []DriverMethodParamEntry  `json:"params"`
 	Example *DriverMethodExampleEntry `json:"example,omitempty"`
+	// Undo is the action that takes this one back on this driver, with the same fields. Absent when what it sets is replaced and never removed.
+	Undo string `json:"undo,omitempty" example:"link_down"`
+	// IsUndo marks an action that undoes another.
+	IsUndo bool `json:"is_undo,omitempty"`
 }
 
 // DriverMethodExampleEntry is what the action resolves to for sample

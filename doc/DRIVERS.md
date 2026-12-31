@@ -109,6 +109,8 @@ An action's parameters are fields of `types.ActionEntry` with their JSON names, 
 
 A parameter that takes one of a few words or a number in a range says so where the action is declared, `actions.NetworkType.OneOf(OSPFNetworkTypes...)` or `actions.Cost.Between(1, 65535)`, and `Hinted` adds a line on what the value means. Validation holds requests to it and `GET /drivers` gives it with the parameter, so the action's code only checks what relates two fields. A set the driver decides, as a bridge's spanning tree modes, is `OneOfDriver`.
 
+An action that writes a state is taken back by the one that clears it: the registry pairs them by the state and the key both name and builds the undo from the action's own fields, which `GET /drivers` gives as `undo`. When those fields do not say it, as the family of a default route that is in its gateway, the action builds it itself with `Undo`. A test holds every setter to an undo that validates, names the same piece of state and plans on each driver that takes it, or to the short list of what is replaced and never removed.
+
 ## Tests and the rest
 
 - `go test ./drivers/...` runs the contract test: the registry refuses a driver that lacks the capabilities of its type.
