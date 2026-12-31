@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -769,5 +770,98 @@ func TestAnAddressRemovedStaysOnlyWhenTheLinkDeclaresIt(t *testing.T) {
 	dry.Delete(h.Operations()[0].ID)
 	if len(h.Operations()) != 3 || len(dry.Operations()) != 3 {
 		t.Errorf("a dry copy: %d rows in the history, %d in the copy", len(h.Operations()), len(dry.Operations()))
+	}
+}
+
+// Pods saved side by side never get rows with the same id: a row is told
+// from any other by it.
+func TestRowIDsAreNoTwoPods(t *testing.T) {
+	const pods, rows = 16, 40
+	ids := make(chan int64, pods*rows)
+	var wg sync.WaitGroup
+	for p := 0; p < pods; p++ {
+		wg.Add(1)
+		go func(p int) {
+			defer wg.Done()
+			var ops []PersistedDriverOperation
+			for i := 0; i < rows; i++ {
+				ops = saveOperation(ops, "lab", fmt.Sprintf("r%d-0", p), "frr", types.ActionEntry{Type: "add_static_route", DstCIDR: fmt.Sprintf("10.%d.%d.0/24", p, i), Gateway: "10.0.0.1"}, time.Now().UTC(), false, false)
+			}
+			last := int64(0)
+			for _, op := range ops {
+				if op.ID <= last {
+					t.Errorf("the ids of a pod go up: %d after %d", op.ID, last)
+				}
+				last = op.ID
+				ids <- op.ID
+			}
+		}(p)
+	}
+	wg.Wait()
+	close(ids)
+	seen := map[int64]bool{}
+	for id := range ids {
+		if seen[id] {
+			t.Fatalf("two rows with the id %d", id)
+		}
+		seen[id] = true
+	}
+	if len(seen) != pods*rows {
+		t.Errorf("%d rows, want %d", len(seen), pods*rows)
+	}
+}
+
+// A row is deleted by its pod and its id. By its id alone it is too, unless
+// two pods hold that id: nothing is guessed, and neither row goes.
+func TestARowIsDeletedByItsPod(t *testing.T) {
+	fakeHistoryStore(t)
+	save := func(namespace, pod, cidr string) int64 {
+		h, _ := OpenPodHistory(namespace, pod)
+		h.Save("frr", setIP(cidr))
+		if err := h.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		return h.Operations()[len(h.Operations())-1].ID
+	}
+	first, second, third := save("lab", "r1-0", "10.0.1.1/24"), save("lab", "r1-0", "10.0.2.1/24"), save("other", "r9-0", "10.0.9.1/24")
+	if err := DeletePodDriverOperation("lab", "r1-0", first); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeletePodDriverOperation("lab", "r1-0", first); !errors.Is(err, ErrOperationNotFound) {
+		t.Errorf("a row that is gone: %v", err)
+	}
+	if err := DeletePodDriverOperation("lab", "r2-0", second); !errors.Is(err, ErrOperationNotFound) {
+		t.Errorf("a row asked of another pod: %v", err)
+	}
+	if ops, _ := ListDriverOperationsForPod("lab", "r1-0"); len(ops) != 1 || ops[0].ID != second {
+		t.Errorf("the other row stays: %+v", ops)
+	}
+	if ns, ok := HistoryEntryNamespace(third); !ok || ns != "other" {
+		t.Errorf("the namespace of an id: %q %v", ns, ok)
+	}
+
+	// The same id in two pods, as an older backend could leave it.
+	if _, err := writePodHistory("other", "r9-0", func(ops []PersistedDriverOperation) []PersistedDriverOperation {
+		ops[0].ID = second
+		return ops
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteDriverOperationHistoryByID(second); !errors.Is(err, ErrOperationAmbiguous) || !strings.Contains(err.Error(), "lab/r1-0") || !strings.Contains(err.Error(), "other/r9-0") {
+		t.Errorf("an id two pods hold: %v", err)
+	}
+	if _, ok := HistoryEntryNamespace(second); ok {
+		t.Error("an id in two namespaces belongs to neither")
+	}
+	a, _ := ListDriverOperationsForPod("lab", "r1-0")
+	b, _ := ListDriverOperationsForPod("other", "r9-0")
+	if len(a) != 1 || len(b) != 1 {
+		t.Errorf("neither row goes: %d and %d", len(a), len(b))
+	}
+	if err := DeletePodDriverOperation("other", "r9-0", second); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteDriverOperationHistoryByID(second); err != nil {
+		t.Errorf("an id one pod holds again: %v", err)
 	}
 }

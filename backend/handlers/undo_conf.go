@@ -10,9 +10,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// UndoConfRequest names rows of the namespace's histories, by id.
+// UndoConfRequest names rows of the namespace's histories, each by its pod
+// and its id there.
 type UndoConfRequest struct {
-	Rows []int64 `json:"rows"`
+	Rows []helpers.RowRef `json:"rows"`
 }
 
 // UndoConfResponse is what taking those rows away comes to.

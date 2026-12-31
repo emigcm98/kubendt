@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"kubendt/applog"
@@ -42,6 +43,10 @@ const (
 )
 
 var ErrOperationNotFound = errors.New("operation not in the history")
+
+// ErrOperationAmbiguous is a row asked for by an id that more than one pod
+// holds, as histories written before ids were the backend's alone may.
+var ErrOperationAmbiguous = errors.New("more than one pod has an operation with that id")
 
 // historyConfigMaps is the client the store goes through, a variable so the
 // tests can hand it a fake clientset. "" lists every namespace.
@@ -383,8 +388,13 @@ func withoutIDs(ops []PersistedDriverOperation, drop map[int64]bool) []Persisted
 	return out
 }
 
+// lastOperationID is the last id this backend gave, so the pods it saves
+// side by side never get the same one.
+var lastOperationID atomic.Int64
+
 // nextOperationID is the moment in microseconds, which fits a JavaScript
-// number, bumped past the entries already there so a list never repeats one.
+// number, bumped past the entries already there and past every id this
+// backend gave: a row is told from any other by its id, whichever pod's.
 func nextOperationID(ops []PersistedDriverOperation, now time.Time) int64 {
 	id := now.UnixMicro()
 	for _, op := range ops {
@@ -392,7 +402,15 @@ func nextOperationID(ops []PersistedDriverOperation, now time.Time) int64 {
 			id = op.ID + 1
 		}
 	}
-	return id
+	for {
+		last := lastOperationID.Load()
+		if id <= last {
+			id = last + 1
+		}
+		if lastOperationID.CompareAndSwap(last, id) {
+			return id
+		}
+	}
 }
 
 // saveOperation is the history rule: the entries on the state the action
@@ -543,36 +561,50 @@ func PurgeDriverOperationsBefore(namespace string, t time.Time) (int, error) {
 	return purged, nil
 }
 
-// DeleteDriverOperationHistoryByID removes one operation wherever it is: the
-// id says nothing about the namespace, so the histories are listed across
-// the cluster. Rows of a namespace an older backend wrote and this one has
-// not touched yet keep their own ids, and are tried last.
-func DeleteDriverOperationHistoryByID(id int64) error {
+// HistoryHolder is a pod whose history has a row.
+type HistoryHolder struct {
+	Namespace, Pod string
+}
+
+// historyHolders lists the pods whose history has a row with the id, across
+// the cluster: the id says nothing about the namespace.
+func historyHolders(id int64) ([]HistoryHolder, error) {
 	list, err := historyConfigMaps("").List(context.TODO(), metav1.ListOptions{LabelSelector: historySelector})
 	if err != nil {
-		return fmt.Errorf("could not list the histories: %w", err)
+		return nil, fmt.Errorf("could not list the histories: %w", err)
 	}
+	var out []HistoryHolder
 	for i := range list.Items {
 		cm := &list.Items[i]
 		ops, err := decodeHistory(cm.Namespace, historyPodOf(cm), cm)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if !containsID(ops, id) {
-			continue
+		if containsID(ops, id) {
+			out = append(out, HistoryHolder{Namespace: cm.Namespace, Pod: historyPodOf(cm)})
 		}
-		found := false
-		_, err = writePodHistory(cm.Namespace, historyPodOf(cm), func(ops []PersistedDriverOperation) []PersistedDriverOperation {
-			found = containsID(ops, id)
-			return withoutIDs(ops, map[int64]bool{id: true})
-		})
-		if err != nil {
-			return err
+	}
+	return out, nil
+}
+
+// DeleteDriverOperationHistoryByID removes one operation wherever it is. An
+// id two pods hold is not guessed at: ErrOperationAmbiguous, and the row is
+// deleted by its pod. Rows of a namespace an older backend wrote and this
+// one has not touched yet keep their own ids, and are tried last.
+func DeleteDriverOperationHistoryByID(id int64) error {
+	holders, err := historyHolders(id)
+	if err != nil {
+		return err
+	}
+	switch {
+	case len(holders) > 1:
+		names := make([]string, len(holders))
+		for i, h := range holders {
+			names[i] = h.Namespace + "/" + h.Pod
 		}
-		if found {
-			return nil
-		}
-		return ErrOperationNotFound
+		return fmt.Errorf("%w: %s", ErrOperationAmbiguous, strings.Join(names, ", "))
+	case len(holders) == 1:
+		return DeletePodDriverOperation(holders[0].Namespace, holders[0].Pod, id)
 	}
 	if DB != nil {
 		res, err := DB.Exec(`DELETE FROM driver_operation_history WHERE id = ?`, id)
@@ -586,20 +618,36 @@ func DeleteDriverOperationHistoryByID(id int64) error {
 	return ErrOperationNotFound
 }
 
+// DeletePodDriverOperation removes one operation from the history of a pod.
+func DeletePodDriverOperation(namespace, pod string, id int64) error {
+	found := false
+	_, err := writePodHistory(namespace, pod, func(ops []PersistedDriverOperation) []PersistedDriverOperation {
+		found = containsID(ops, id)
+		return withoutIDs(ops, map[int64]bool{id: true})
+	})
+	if err != nil {
+		return err
+	}
+	if !found {
+		return ErrOperationNotFound
+	}
+	return nil
+}
+
 // HistoryEntryNamespace is the namespace an operation id belongs to, the
 // access check of a delete by id asking before the delete looks it up again.
+// An id held in more than one namespace belongs to none of them here.
 func HistoryEntryNamespace(id int64) (string, bool) {
-	list, err := historyConfigMaps("").List(context.TODO(), metav1.ListOptions{LabelSelector: historySelector})
-	if err != nil {
+	holders, err := historyHolders(id)
+	if err != nil || len(holders) == 0 {
 		return "", false
 	}
-	for i := range list.Items {
-		cm := &list.Items[i]
-		if ops, err := decodeHistory(cm.Namespace, historyPodOf(cm), cm); err == nil && containsID(ops, id) {
-			return cm.Namespace, true
+	for _, h := range holders[1:] {
+		if h.Namespace != holders[0].Namespace {
+			return "", false
 		}
 	}
-	return "", false
+	return holders[0].Namespace, true
 }
 
 func containsID(ops []PersistedDriverOperation, id int64) bool {

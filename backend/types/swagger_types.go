@@ -671,10 +671,16 @@ type DriverOperationHistoryEntryDoc struct {
 	UndoStays bool `json:"undo_stays,omitempty" example:"false"`
 }
 
+// HistoryRowRefDoc names a row of a history by its pod and its id there, as GET /drivers/history gives them.
+type HistoryRowRefDoc struct {
+	Pod string `json:"pod" example:"router1-0"`
+	ID  int64  `json:"id" example:"12"`
+}
+
 // UndoConfRequestDoc is the body of POST /network/undo-conf/:ns.
 type UndoConfRequestDoc struct {
-	// Ids of rows of the namespace's histories, as GET /drivers/history gives them.
-	Rows []int64 `json:"rows" example:"12,15"`
+	// Rows of the namespace's histories.
+	Rows []HistoryRowRefDoc `json:"rows"`
 }
 
 // UndoConfRowDoc is one row asked to go and how it does.
@@ -709,8 +715,8 @@ type UndoConfResponseDoc struct {
 	// The request for POST /network/configure with the undos, in the order to run.
 	Configure ConfigureNetworkRequest `json:"configure"`
 	// The rows to delete from the history after it, and the pods to restart then.
-	Forget  []int64  `json:"forget" example:"17"`
-	Restart []string `json:"restart" example:"router1-0"`
+	Forget  []HistoryRowRefDoc `json:"forget"`
+	Restart []string           `json:"restart" example:"router1-0"`
 	// What else leaves the history.
 	Takes []UndoConfTakenDoc `json:"takes"`
 }

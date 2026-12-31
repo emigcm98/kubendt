@@ -1591,6 +1591,15 @@ definitions:
         example: 0.1.0-pre
         type: string
     type: object
+  types.HistoryRowRefDoc:
+    properties:
+      id:
+        example: 12
+        type: integer
+      pod:
+        example: router1-0
+        type: string
+    type: object
   types.ImageLookup:
     properties:
       detail:
@@ -4523,13 +4532,9 @@ definitions:
   types.UndoConfRequestDoc:
     properties:
       rows:
-        description: Ids of rows of the namespace's histories, as GET /drivers/history
-          gives them.
-        example:
-        - 12
-        - 15
+        description: Rows of the namespace's histories.
         items:
-          type: integer
+          $ref: '#/definitions/types.HistoryRowRefDoc'
         type: array
     type: object
   types.UndoConfResponseDoc:
@@ -4542,10 +4547,8 @@ definitions:
       forget:
         description: The rows to delete from the history after it, and the pods to
           restart then.
-        example:
-        - 17
         items:
-          type: integer
+          $ref: '#/definitions/types.HistoryRowRefDoc'
         type: array
       namespace:
         example: kubendt-test
@@ -5315,8 +5318,10 @@ paths:
       - drivers
   /drivers/history/{id}:
     delete:
-      description: Removes a single persisted driver operation from history using
-        its unique operation ID.
+      description: 'Removes a single persisted driver operation from history by its
+        ID alone, wherever it is. An ID that the histories of two pods hold, as ones
+        written before v1.24 may, is a 409 with the code `HISTORY_ID_AMBIGUOUS` and
+        nothing is deleted: the operation is deleted by its pod.'
       parameters:
       - description: Operation ID
         in: path
@@ -5336,6 +5341,10 @@ paths:
             $ref: '#/definitions/types.ErrorResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/types.ErrorResponse'
         "500":
@@ -5462,6 +5471,49 @@ paths:
           schema:
             $ref: '#/definitions/types.ErrorResponse'
       summary: Delete persisted driver history for one pod
+      tags:
+      - drivers
+  /drivers/history/namespace/{namespace}/pod/{podName}/{id}:
+    delete:
+      description: Removes a single operation from the history of a pod, by the pod
+        and the operation's ID there. The node keeps what the operation set until
+        it is restarted.
+      parameters:
+      - description: Namespace name
+        in: path
+        name: namespace
+        required: true
+        type: string
+      - description: Pod name
+        in: path
+        name: podName
+        required: true
+        type: string
+      - description: Operation ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/types.DeleteDriverHistoryByIDResponseDoc'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+      summary: Delete one persisted driver operation of a pod
       tags:
       - drivers
   /file-ops/{namespace}/export:
@@ -7022,14 +7074,15 @@ paths:
     post:
       consumes:
       - application/json
-      description: 'Takes rows of the namespace''s histories by id and answers how
-        they are taken away from their nodes. `configure` is the request for `POST
-        /network/configure` with the action that undoes each row, a pod''s last row
-        first so what hangs from a row goes before it. A row nothing undoes, as a
-        MAC or a custom command, is in `forget` and its pod in `restart`: deleted
-        from the history with `DELETE /drivers/history/{id}` and the pod restarted,
-        its replay puts back all but that row. `takes` is what leaves without being
-        asked, as the interfaces of a routing process. Nothing is run or changed.'
+      description: 'Takes rows of the namespace''s histories, each by its pod and
+        id, and answers how they are taken away from their nodes. `configure` is the
+        request for `POST /network/configure` with the action that undoes each row,
+        a pod''s last row first so what hangs from a row goes before it. A row nothing
+        undoes, as a MAC or a custom command, is in `forget` and its pod in `restart`:
+        deleted from the history with `DELETE /drivers/history/namespace/{namespace}/pod/{podName}/{id}`
+        and the pod restarted, its replay puts back all but that row. `takes` is what
+        leaves without being asked, as the interfaces of a routing process. Nothing
+        is run or changed.'
       parameters:
       - description: Namespace name
         in: path
