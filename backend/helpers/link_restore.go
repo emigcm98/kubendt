@@ -10,6 +10,7 @@ import (
 	"kubendt/applog"
 	"kubendt/capabilities"
 	"kubendt/executor"
+	"kubendt/kubeclient"
 	"kubendt/types"
 )
 
@@ -194,27 +195,39 @@ func prefixesOf(cidrs []string) []netip.Prefix {
 // link: the first, which Meshnet wires, and the rest. known is false when
 // the links could not be read; an interface that is no link's end has none.
 func declaredAddresses(namespace, podName, iface string) (first string, extra []string, known bool) {
+	return DeclaredAddresses(namespace)(podName, iface)
+}
+
+// DeclaredAddresses reads the links of a namespace once and answers, for an
+// interface of a pod, the addresses its link gives it. Not known when the
+// links could not be read.
+func DeclaredAddresses(namespace string) func(podName, iface string) (first string, extra []string, known bool) {
+	if kubeclient.DynamicClient == nil {
+		return func(string, string) (string, []string, bool) { return "", nil, false }
+	}
 	links, err := BuildLinksFromTopologyCRDs(namespace)
 	if err != nil {
-		applog.Warnf("Restore of %s/%s %s: could not read the links: %v", namespace, podName, iface, err)
-		return "", nil, false
+		applog.Warnf("The links of %s could not be read: %v", namespace, err)
+		return func(string, string) (string, []string, bool) { return "", nil, false }
 	}
 	attrs, err := LoadLinkAttributes(namespace)
 	if err != nil {
-		applog.Warnf("Restore of %s/%s %s: could not load the link attributes, only the first address is known: %v", namespace, podName, iface, err)
+		applog.Warnf("The link attributes of %s could not be loaded, only the first address of each end is known: %v", namespace, err)
 		attrs = map[string]LinkAttrs{}
 	}
-	for _, l := range links {
-		la, ok := attrs[l.Node+"/"+l.LocalIntf]
-		if !ok {
-			la = attrs[l.PeerNode+"/"+l.PeerIntf].swapped()
+	return func(podName, iface string) (string, []string, bool) {
+		for _, l := range links {
+			la, ok := attrs[l.Node+"/"+l.LocalIntf]
+			if !ok {
+				la = attrs[l.PeerNode+"/"+l.PeerIntf].swapped()
+			}
+			switch {
+			case l.Node == podName && l.LocalIntf == iface:
+				return l.LocalIP.First(), la.LocalAddrs, true
+			case l.PeerNode == podName && l.PeerIntf == iface:
+				return l.PeerIP.First(), la.PeerAddrs, true
+			}
 		}
-		switch {
-		case l.Node == podName && l.LocalIntf == iface:
-			return l.LocalIP.First(), la.LocalAddrs, true
-		case l.PeerNode == podName && l.PeerIntf == iface:
-			return l.PeerIP.First(), la.PeerAddrs, true
-		}
+		return "", nil, true
 	}
-	return "", nil, true
 }

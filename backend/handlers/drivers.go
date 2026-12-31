@@ -125,22 +125,22 @@ type DriverOperationHistoryEntry struct {
 	ExecutedAt string            `json:"executed_at"`
 	Action     types.ActionEntry `json:"action"`
 	Commands   []string          `json:"commands,omitempty"`
+	// Undo is the action that takes the row back from the node, absent when
+	// nothing does: such a row goes by being forgotten and its pod made again.
+	Undo *types.ActionEntry `json:"undo,omitempty"`
+	// Takes is the other rows that leave with this one.
+	Takes []int64 `json:"takes,omitempty"`
+	// UndoStays says the undo is kept as a row: the state would come back by itself.
+	UndoStays bool `json:"undo_stays,omitempty"`
 }
 
-func resolveDriverHistoryCommands(namespace, podName string, action types.ActionEntry) []string {
-	driver, err := helpers.GetDriverForPod(namespace, podName)
-	if err != nil {
-		return nil
-	}
-
+// historyCommands is what an action of the history runs on its pod, nil when
+// it no longer plans.
+func historyCommands(namespace, podName string, driver any, action types.ActionEntry) []string {
 	_, commands, err := helpers.ResolveDriverExecutionPlanForPod(namespace, podName, driver, action)
-	if err != nil {
+	if err != nil || len(commands) == 0 {
 		return nil
 	}
-	if len(commands) == 0 {
-		return nil
-	}
-
 	output := make([]string, 0, len(commands))
 	for _, cmd := range commands {
 		output = append(output, strings.Join(cmd, " "))
@@ -148,30 +148,50 @@ func resolveDriverHistoryCommands(namespace, podName string, action types.Action
 	return output
 }
 
+// buildDriverOperationHistoryEntries is the rows as the API gives them: each
+// with the commands it runs and how it is taken away, read on its pod's
+// driver and on the rows of that pod. A pod with no driver to ask says
+// neither.
 func buildDriverOperationHistoryEntries(namespace string, ops []helpers.PersistedDriverOperation) []DriverOperationHistoryEntry {
+	type pod struct {
+		driver  any
+		history *helpers.PodHistory
+	}
+	byPod := map[string][]helpers.PersistedDriverOperation{}
+	for _, op := range ops {
+		byPod[op.PodName] = append(byPod[op.PodName], op)
+	}
+	pods := map[string]pod{}
+	links := helpers.DeclaredAddresses(namespace)
+	for name, rows := range byPod {
+		if driver, err := helpers.GetDriverForPod(namespace, name); err == nil {
+			pods[name] = pod{driver: driver, history: helpers.DryHistory(namespace, name, rows, driver).WithLinks(links)}
+		}
+	}
 	entries := make([]DriverOperationHistoryEntry, 0, len(ops))
 	for _, op := range ops {
 		actionType := op.ActionType
 		if actionType == "" {
 			actionType = op.Action.Type
 		}
-
-		entries = append(entries, DriverOperationHistoryEntry{
+		entry := DriverOperationHistoryEntry{
 			ID:         op.ID,
 			PodName:    op.PodName,
 			DriverType: op.DriverType,
 			ActionType: actionType,
 			ExecutedAt: op.ExecutedAt,
 			Action:     op.Action,
-			Commands:   resolveDriverHistoryCommands(namespace, op.PodName, op.Action),
-		})
+		}
+		if p, ok := pods[op.PodName]; ok {
+			entry.Commands = historyCommands(namespace, op.PodName, p.driver, op.Action)
+			removal := p.history.Removal(p.driver, helpers.HistoryDriverType(p.driver), op)
+			entry.Undo, entry.Takes, entry.UndoStays = removal.Undo, removal.Takes, removal.UndoStays
+		}
+		entries = append(entries, entry)
 	}
 	return entries
 }
 
-// driverCapsToResponse converts the helper-level DriverCaps into the wire DTO.
-// Lives next to GetDrivers / GetDriver so both list and item endpoints stay
-// byte-identical on the per-driver shape.
 func driverCapsToResponse(d helpers.DriverCaps) DriverWithCapabilities {
 	caps := make([]CapabilityInfo, 0, len(d.Capabilities))
 	for _, cd := range d.Capabilities {

@@ -1,0 +1,183 @@
+package helpers_test
+
+import (
+	"encoding/json"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	drivers_base "kubendt/drivers"
+	drivers_registry "kubendt/drivers/registry"
+	"kubendt/helpers"
+	"kubendt/types"
+)
+
+// A history as a pod of the driver would hold it after these actions, and
+// the id of each row by its action type and a word of it.
+func historyOf(t *testing.T, driver any, pod string, links func(pod, iface string) (string, []string, bool), acts ...types.ActionEntry) []helpers.PersistedDriverOperation {
+	t.Helper()
+	h := helpers.DryHistory("lab", pod, nil, driver).WithLinks(links)
+	for _, a := range acts {
+		h.Save(helpers.HistoryDriverType(driver), a)
+	}
+	return h.Operations()
+}
+
+func rowID(t *testing.T, ops []helpers.PersistedDriverOperation, actionType, word string) int64 {
+	t.Helper()
+	for _, op := range ops {
+		if op.ActionType == actionType && strings.Contains(op.Action.Iface+" "+op.Action.CIDR+" "+op.Action.Gateway+" "+op.Action.Neighbor, word) {
+			return op.ID
+		}
+	}
+	t.Fatalf("no row %s %s in %d rows", actionType, word, len(ops))
+	return 0
+}
+
+// The link gives eth1 an address of its own, and nothing to any other.
+func linkOnEth1(_, iface string) (string, []string, bool) {
+	if iface == "eth1" {
+		return "10.0.0.1/24", nil, true
+	}
+	return "", nil, true
+}
+
+func TestPlanUndo(t *testing.T) {
+	registerDrivers.Do(drivers_base.RegisterAllDrivers)
+	frr, err := drivers_registry.NewByName("FRRRouterDriver")
+	if err != nil {
+		t.Fatal(err)
+	}
+	driverOf := func(string) (any, error) { return frr, nil }
+	ops := historyOf(t, frr, "r1-0", linkOnEth1,
+		types.ActionEntry{Type: "set_ip", Iface: "eth1", CIDR: "10.0.5.1/24"},
+		types.ActionEntry{Type: "set_ip", Iface: "eth2", CIDR: "10.0.6.1/24"},
+		types.ActionEntry{Type: "ospf_add_network", CIDR: "10.0.5.0/24", OSPFArea: "0"},
+		types.ActionEntry{Type: "ospf_add_network", CIDR: "10.0.6.0/24", OSPFArea: "0"},
+		types.ActionEntry{Type: "isis_set_router", NET: "49.0001.0000.0000.0001.00"},
+		types.ActionEntry{Type: "isis_add_interface", Iface: "eth1"},
+		types.ActionEntry{Type: "isis_add_interface", Iface: "eth2"},
+		types.ActionEntry{Type: "isis_set_metric", Iface: "eth2", Cost: 20},
+		types.ActionEntry{Type: "set_default_route", Gateway: "10.0.0.254"},
+		types.ActionEntry{Type: "set_mac", Iface: "eth2", MAC: "02:00:00:00:00:02"},
+		types.ActionEntry{Type: "custom", Command: json.RawMessage(`"true"`)},
+	)
+	id := func(actionType, word string) int64 { return rowID(t, ops, actionType, word) }
+	plan := func(rows ...int64) helpers.UndoPlan {
+		t.Helper()
+		p, err := helpers.PlanUndoOf("lab", ops, rows, driverOf, linkOnEth1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	undos := func(p helpers.UndoPlan) []string {
+		var out []string
+		for _, target := range p.Configure {
+			for _, a := range target.Actions {
+				out = append(out, target.Pod+" "+a.Type+" "+a.Iface+a.CIDR)
+			}
+		}
+		return out
+	}
+
+	// One of two addresses, and one of two networks: each goes alone.
+	p := plan(id("set_ip", "10.0.5.1/24"), id("ospf_add_network", "10.0.6.0/24"))
+	if got, want := undos(p), []string{"r1-0 ospf_remove_network 10.0.6.0/24", "r1-0 remove_ip eth110.0.5.1/24"}; !slices.Equal(got, want) {
+		t.Errorf("two rows that go alone: %v, want %v", got, want)
+	}
+	if len(p.Takes) != 0 || len(p.Forget) != 0 || len(p.Restart) != 0 {
+		t.Errorf("nothing else leaves and nothing restarts: %+v", p)
+	}
+	for _, row := range p.Rows {
+		if row.Undo == nil || len(row.Commands) == 0 || row.UndoStays || row.Restart {
+			t.Errorf("a row with its undo and its commands: %+v", row)
+		}
+	}
+
+	// The process takes what hangs from it, told as taken.
+	p = plan(id("isis_set_router", ""))
+	if got := undos(p); !slices.Equal(got, []string{"r1-0 isis_remove_router "}) {
+		t.Errorf("the process alone is sent: %v", got)
+	}
+	var taken []string
+	for _, row := range p.Takes {
+		taken = append(taken, row.Action)
+		if row.By != id("isis_set_router", "") {
+			t.Errorf("taken by the process: %+v", row)
+		}
+	}
+	if want := []string{"isis_add_interface", "isis_add_interface", "isis_set_metric"}; !slices.Equal(taken, want) {
+		t.Errorf("what leaves with the process: %v, want %v", taken, want)
+	}
+
+	// An interface asked with its process: undone first, last row first.
+	p = plan(id("isis_set_router", ""), id("isis_add_interface", "eth2"))
+	if got, want := undos(p), []string{"r1-0 isis_remove_interface eth2", "r1-0 isis_remove_router "}; !slices.Equal(got, want) {
+		t.Errorf("what hangs goes first: %v, want %v", got, want)
+	}
+	// And a row its own interface already took goes with it, nothing sent.
+	p = plan(id("isis_add_interface", "eth2"), id("isis_set_metric", "eth2"))
+	if got, want := undos(p), []string{"r1-0 isis_remove_metric eth2", "r1-0 isis_remove_interface eth2"}; !slices.Equal(got, want) {
+		t.Errorf("a metric and its interface: %v, want %v", got, want)
+	}
+
+	// A default route removed leaves its undo as a row.
+	p = plan(id("set_default_route", ""))
+	if len(p.Rows) != 1 || !p.Rows[0].UndoStays || p.Rows[0].Undo == nil || p.Rows[0].Undo.Type != "remove_default_route" {
+		t.Errorf("a default route: %+v", p.Rows)
+	}
+
+	// What nothing undoes is forgotten and its pod made again.
+	p = plan(id("set_mac", "eth2"), id("custom", ""), id("ospf_add_network", "10.0.5.0/24"))
+	if got := undos(p); !slices.Equal(got, []string{"r1-0 ospf_remove_network 10.0.5.0/24"}) {
+		t.Errorf("the one with an undo is still sent: %v", got)
+	}
+	forget := []int64{id("set_mac", "eth2"), id("custom", "")}
+	slices.Sort(forget)
+	if !slices.Equal(p.Forget, forget) || !slices.Equal(p.Restart, []string{"r1-0"}) {
+		t.Errorf("forget %v and restart %v, want %v and r1-0", p.Forget, p.Restart, forget)
+	}
+	for _, row := range p.Rows {
+		if (row.Action == "set_mac" || row.Action == "custom") && (!row.Restart || row.Reason == "" || row.Undo != nil) {
+			t.Errorf("a row nothing undoes: %+v", row)
+		}
+	}
+
+	if _, err := helpers.PlanUndoOf("lab", ops, []int64{1, id("set_mac", "eth2")}, driverOf, linkOnEth1); err == nil || !strings.Contains(err.Error(), "no such row in the history of lab: 1") {
+		t.Errorf("a row that is none: %v", err)
+	}
+}
+
+// A row of the history says by itself how it goes.
+func TestRowRemoval(t *testing.T) {
+	registerDrivers.Do(drivers_base.RegisterAllDrivers)
+	frr, _ := drivers_registry.NewByName("FRRRouterDriver")
+	ops := historyOf(t, frr, "r1-0", linkOnEth1,
+		types.ActionEntry{Type: "set_ip", Iface: "eth1", CIDR: "10.0.5.1/24"},
+		types.ActionEntry{Type: "remove_ip", Iface: "eth1", CIDR: "10.0.0.1/24"},
+		types.ActionEntry{Type: "isis_set_router", NET: "49.0001.0000.0000.0001.00"},
+		types.ActionEntry{Type: "isis_add_interface", Iface: "eth1"},
+		types.ActionEntry{Type: "set_mac", Iface: "eth2", MAC: "02:00:00:00:00:02"},
+	)
+	h := helpers.DryHistory("lab", "r1-0", ops, frr).WithLinks(linkOnEth1)
+	removal := func(actionType string) helpers.RowRemoval {
+		return h.Removal(frr, helpers.HistoryDriverType(frr), ops[slices.IndexFunc(ops, func(op helpers.PersistedDriverOperation) bool { return op.ActionType == actionType })])
+	}
+	if r := removal("set_ip"); r.Undo == nil || r.Undo.Type != "remove_ip" || len(r.Takes) != 0 || r.UndoStays {
+		t.Errorf("an address an action put: %+v", r)
+	}
+	if r := removal("isis_set_router"); r.Undo == nil || !reflect.DeepEqual(r.Takes, []int64{rowID(t, ops, "isis_add_interface", "eth1")}) {
+		t.Errorf("a process: %+v", r)
+	}
+	// The link's address taken off, and a MAC: nothing undoes either.
+	for _, actionType := range []string{"remove_ip", "set_mac"} {
+		if r := removal(actionType); r.Undo != nil || len(r.Takes) != 0 {
+			t.Errorf("%s: %+v", actionType, r)
+		}
+	}
+	if len(h.Operations()) != len(ops) {
+		t.Errorf("asking changes nothing: %d rows, were %d", len(h.Operations()), len(ops))
+	}
+}

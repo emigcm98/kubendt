@@ -1416,6 +1416,25 @@ definitions:
       pod_name:
         example: router1-0
         type: string
+      takes:
+        description: The ids of the other rows that leave with this one, as a routing
+          process takes its interfaces.
+        example:
+        - 13
+        - 14
+        items:
+          type: integer
+        type: array
+      undo:
+        allOf:
+        - $ref: '#/definitions/types.ActionEntry'
+        description: 'The action that takes the row back from the node. Absent when
+          nothing does: such a row goes by being forgotten and its pod restarted.'
+      undo_stays:
+        description: 'The undo is kept as a row of its own: the node would get the
+          state back by itself, as the cluster''s default route.'
+        example: false
+        type: boolean
     type: object
   types.DriverReplayStatsDoc:
     properties:
@@ -4501,6 +4520,107 @@ definitions:
         example: localhost/xrd-router:24.4.2-4
         type: string
     type: object
+  types.UndoConfRequestDoc:
+    properties:
+      rows:
+        description: Ids of rows of the namespace's histories, as GET /drivers/history
+          gives them.
+        example:
+        - 12
+        - 15
+        items:
+          type: integer
+        type: array
+    type: object
+  types.UndoConfResponseDoc:
+    properties:
+      configure:
+        allOf:
+        - $ref: '#/definitions/types.ConfigureNetworkRequest'
+        description: The request for POST /network/configure with the undos, in the
+          order to run.
+      forget:
+        description: The rows to delete from the history after it, and the pods to
+          restart then.
+        example:
+        - 17
+        items:
+          type: integer
+        type: array
+      namespace:
+        example: kubendt-test
+        type: string
+      restart:
+        example:
+        - router1-0
+        items:
+          type: string
+        type: array
+      rows:
+        items:
+          $ref: '#/definitions/types.UndoConfRowDoc'
+        type: array
+      takes:
+        description: What else leaves the history.
+        items:
+          $ref: '#/definitions/types.UndoConfTakenDoc'
+        type: array
+    type: object
+  types.UndoConfRowDoc:
+    properties:
+      action:
+        example: ospf_add_network
+        type: string
+      commands:
+        example:
+        - vtysh -c 'configure terminal' -c 'router ospf' -c 'no network 10.0.6.0/24
+          area 0'
+        items:
+          type: string
+        type: array
+      id:
+        example: 12
+        type: integer
+      pod:
+        example: router1-0
+        type: string
+      reason:
+        example: nothing undoes it
+        type: string
+      restart:
+        description: 'Nothing undoes the row: it is forgotten and its pod restarted,
+          for the reason given.'
+        example: false
+        type: boolean
+      undo:
+        allOf:
+        - $ref: '#/definitions/types.ActionEntry'
+        description: Its undo and the commands it runs, when it goes that way.
+      undo_stays:
+        description: The undo is kept as a row of its own.
+        example: false
+        type: boolean
+      with:
+        description: The row whose undo takes this one too, so nothing is sent for
+          it.
+        example: 0
+        type: integer
+    type: object
+  types.UndoConfTakenDoc:
+    properties:
+      action:
+        example: isis_add_interface
+        type: string
+      by:
+        example: 12
+        type: integer
+      id:
+        example: 14
+        type: integer
+      pod:
+        example: router1-0
+        type: string
+    type: object
   types.UpdateFileContentRequest:
     properties:
       content:
@@ -6896,6 +7016,52 @@ paths:
           schema:
             $ref: '#/definitions/types.ErrorResponse'
       summary: Save node positions
+      tags:
+      - network
+  /network/undo-conf/{namespace}:
+    post:
+      consumes:
+      - application/json
+      description: 'Takes rows of the namespace''s histories by id and answers how
+        they are taken away from their nodes. `configure` is the request for `POST
+        /network/configure` with the action that undoes each row, a pod''s last row
+        first so what hangs from a row goes before it. A row nothing undoes, as a
+        MAC or a custom command, is in `forget` and its pod in `restart`: deleted
+        from the history with `DELETE /drivers/history/{id}` and the pod restarted,
+        its replay puts back all but that row. `takes` is what leaves without being
+        asked, as the interfaces of a routing process. Nothing is run or changed.'
+      parameters:
+      - description: Namespace name
+        in: path
+        name: namespace
+        required: true
+        type: string
+      - description: The rows to take away
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/types.UndoConfRequestDoc'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/types.UndoConfResponseDoc'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+      summary: Plan the removal of applied configuration
       tags:
       - network
   /pods/{namespace}:

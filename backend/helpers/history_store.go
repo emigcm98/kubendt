@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"sort"
 	"strings"
@@ -194,6 +195,18 @@ type PodHistory struct {
 	ops       []PersistedDriverOperation
 	changes   []func([]PersistedDriverOperation) []PersistedDriverOperation
 	portsKeep bool
+	// declared is the addresses the pod's links give each interface, read
+	// once per interface, nil for one whose links could not be read. links
+	// is who is asked, the cluster when nil.
+	declared map[string][]netip.Prefix
+	links    func(pod, iface string) (first string, extra []string, known bool)
+}
+
+// WithLinks has the history ask this for what a link declares, as one read
+// of a namespace's links answers for all its pods.
+func (h *PodHistory) WithLinks(links func(pod, iface string) (string, []string, bool)) *PodHistory {
+	h.links = links
+	return h
 }
 
 // Of tells the history which driver its pod runs, for the rule that depends
@@ -224,10 +237,59 @@ func (h *PodHistory) change(m func([]PersistedDriverOperation) []PersistedDriver
 // Save records an action applied now, keeping the last word on its state.
 func (h *PodHistory) Save(driverType string, action types.ActionEntry) {
 	now := time.Now().UTC()
-	namespace, pod, portsKeep := h.Namespace, h.Pod, h.portsKeep
+	namespace, pod, portsKeep, undoGoes := h.Namespace, h.Pod, h.portsKeep, h.undoGoes(action)
 	h.change(func(ops []PersistedDriverOperation) []PersistedDriverOperation {
-		return saveOperation(ops, namespace, pod, driverType, action, now, portsKeep)
+		return saveOperation(ops, namespace, pod, driverType, action, now, portsKeep, undoGoes)
 	})
+}
+
+// Dry is the same history to try changes on: what Save and Delete do to it
+// is seen in its Operations and never written.
+func (h *PodHistory) Dry() *PodHistory {
+	if h.declared == nil {
+		h.declared = map[string][]netip.Prefix{}
+	}
+	return &PodHistory{Namespace: h.Namespace, Pod: h.Pod, ops: slices.Clone(h.ops), portsKeep: h.portsKeep, declared: h.declared, links: h.links}
+}
+
+// linkAddresses is the lookup of what a link declares on an interface, not
+// known with no cluster to read. A variable so a test can say it.
+var linkAddresses = declaredAddresses
+
+// undoGoes says whether the undo of an address leaves no row behind. One
+// that removes what the link declares stays, since the platform would put
+// the address back, and so does any when the links cannot be read. An
+// address an action put is simply gone with it.
+func (h *PodHistory) undoGoes(action types.ActionEntry) bool {
+	state, _, clears, undoPersists := stateOf(action)
+	if state != "address" || !clears || !undoPersists {
+		return false
+	}
+	gone, err := netip.ParsePrefix(strings.TrimSpace(action.CIDR))
+	if err != nil {
+		return false
+	}
+	declared, read := h.declared[action.Iface]
+	if !read {
+		ask := h.links
+		if ask == nil {
+			ask = func(pod, iface string) (string, []string, bool) { return linkAddresses(h.Namespace, pod, iface) }
+		}
+		first, extra, known := ask(h.Pod, action.Iface)
+		if known {
+			declared = []netip.Prefix{}
+			for _, a := range append([]string{first}, extra...) {
+				if p, err := netip.ParsePrefix(strings.TrimSpace(a)); err == nil {
+					declared = append(declared, p)
+				}
+			}
+		}
+		if h.declared == nil {
+			h.declared = map[string][]netip.Prefix{}
+		}
+		h.declared[action.Iface] = declared
+	}
+	return declared != nil && !slices.Contains(declared, gone)
 }
 
 // Touch stamps the operation as applied now, after a successful replay, so
@@ -341,7 +403,7 @@ func nextOperationID(ops []PersistedDriverOperation, now time.Time) int64 {
 // drops nothing and, applied again, keeps its place: what creates an
 // interface stays ahead of the entries on it. One that keeps its place
 // replaces its entry where it stands, a BGP process ahead of its neighbours.
-func saveOperation(ops []PersistedDriverOperation, namespace, pod, driverType string, action types.ActionEntry, now time.Time, portsKeep bool) []PersistedDriverOperation {
+func saveOperation(ops []PersistedDriverOperation, namespace, pod, driverType string, action types.ActionEntry, now time.Time, portsKeep, undoGoes bool) []PersistedDriverOperation {
 	payload := actionPayload(action)
 	same := func(op PersistedDriverOperation) bool {
 		return op.DriverType == driverType && op.ActionType == action.Type && actionPayload(opAction(op)) == payload
@@ -385,7 +447,7 @@ func saveOperation(ops []PersistedDriverOperation, namespace, pod, driverType st
 		if leavesBridge(action) {
 			ops = leftBridge(ops, action, portsKeep)
 		}
-		if clears && !undoPersists {
+		if clears && (!undoPersists || undoGoes) {
 			return ops
 		}
 	}
