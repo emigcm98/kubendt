@@ -357,6 +357,7 @@
 }
 
 .drivers-param em {
+  white-space: normal;
   font-style: normal;
   font-size: 0.78rem;
   color: var(--text-subtle);

@@ -107,17 +107,16 @@ func bfdOption(a types.ActionEntry) (string, error) {
 	return bfdProfileName(a)
 }
 
+// A session's intervals, in milliseconds, and how many missed it takes.
+var (
+	bfdTransmit   = actions.TransmitIval.Between(minBFDInterval, maxBFDInterval).Hinted("milliseconds")
+	bfdReceive    = actions.ReceiveIval.Between(minBFDInterval, maxBFDInterval).Hinted("milliseconds")
+	bfdMultiplier = actions.DetectMult.Between(minBFDMultiplier, maxBFDMultiplier)
+)
+
 func bfdTimers(a types.ActionEntry) (BFDTimers, error) {
 	if a.TransmitInterval == 0 && a.ReceiveInterval == 0 && a.DetectMultiplier == 0 {
 		return BFDTimers{}, fmt.Errorf("%s: needs one of transmit_interval, receive_interval, detect_multiplier", a.Type)
-	}
-	for field, v := range map[string]int{"transmit_interval": a.TransmitInterval, "receive_interval": a.ReceiveInterval} {
-		if v != 0 && (v < minBFDInterval || v > maxBFDInterval) {
-			return BFDTimers{}, fmt.Errorf("%s: %s must be between %d and %d milliseconds, got %d", a.Type, field, minBFDInterval, maxBFDInterval, v)
-		}
-	}
-	if m := a.DetectMultiplier; m != 0 && (m < minBFDMultiplier || m > maxBFDMultiplier) {
-		return BFDTimers{}, fmt.Errorf("%s: detect_multiplier must be between %d and %d, got %d", a.Type, minBFDMultiplier, maxBFDMultiplier, m)
 	}
 	return BFDTimers{Transmit: a.TransmitInterval, Receive: a.ReceiveInterval, Multiplier: a.DetectMultiplier}, nil
 }
@@ -138,7 +137,7 @@ func keyBFDProfile(a types.ActionEntry) string { return a.BFDProfile }
 func init() {
 	actions.Register[BFDCapable](
 		actions.Capability{ID: "BFDCapable", Family: actions.FamilyRouting, Label: "BFD", Description: "Sessions that notice in a second a neighbour that stopped answering: asked for on an OSPF, OSPFv3 or IS-IS interface, a BGP neighbour or a static route. A protocol's session runs on its interface's timers, a neighbour's or a route's on a profile."},
-		actions.Action[BFDCapable]{Type: "bfd_set_interface", Label: "Set interface timers", Params: actions.P(actions.Iface, actions.TransmitIval, actions.ReceiveIval, actions.DetectMult), State: "bfd_interface", Key: keyIface,
+		actions.Action[BFDCapable]{Type: "bfd_set_interface", Label: "Set interface timers", Params: actions.P(actions.Iface, bfdTransmit, bfdReceive, bfdMultiplier), State: "bfd_interface", Key: keyIface,
 			Run: func(c BFDCapable, a types.ActionEntry) ([][]string, error) {
 				t, err := bfdTimers(a)
 				if err != nil {
@@ -148,7 +147,7 @@ func init() {
 			}},
 		actions.Action[BFDCapable]{Type: "bfd_remove_interface", Label: "Remove interface timers", Params: actions.P(actions.Iface), State: "bfd_interface", Key: keyIface, Clears: true,
 			Run: func(c BFDCapable, a types.ActionEntry) ([][]string, error) { return c.BFDRemoveInterface(a.Iface), nil }},
-		actions.Action[BFDCapable]{Type: "bfd_set_profile", Label: "Set profile", Params: actions.P(actions.BFDProfile, actions.TransmitIval, actions.ReceiveIval, actions.DetectMult), State: "bfd_profile", Key: keyBFDProfile,
+		actions.Action[BFDCapable]{Type: "bfd_set_profile", Label: "Set profile", Params: actions.P(actions.BFDProfile, bfdTransmit, bfdReceive, bfdMultiplier), State: "bfd_profile", Key: keyBFDProfile,
 			Run: func(c BFDCapable, a types.ActionEntry) ([][]string, error) {
 				p, err := bfdProfile(a)
 				if err != nil {

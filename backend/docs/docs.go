@@ -6441,6 +6441,31 @@ const docTemplate = `{
         "types.DriverMethodParamEntry": {
             "type": "object",
             "properties": {
+                "choices": {
+                    "description": "Choices is the closed set the value comes from on this driver, absent when it is open.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "broadcast",
+                        "point-to-point"
+                    ]
+                },
+                "hint": {
+                    "description": "Hint is a line on what the value means, a unit for one.",
+                    "type": "string",
+                    "example": "seconds"
+                },
+                "max": {
+                    "type": "integer",
+                    "example": 65535
+                },
+                "min": {
+                    "description": "Min and Max bound a number, and each number of a list. Absent when nothing bounds it.",
+                    "type": "integer",
+                    "example": 1
+                },
                 "name": {
                     "type": "string",
                     "example": "iface"

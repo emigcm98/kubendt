@@ -1,8 +1,6 @@
 package capabilities
 
 import (
-	"fmt"
-
 	"kubendt/actions"
 	"kubendt/types"
 )
@@ -17,35 +15,18 @@ type VLANCapable interface {
 	VLANClearPort(port string) [][]string
 }
 
-func checkVLAN(name string, id int) error {
-	if id < 1 || id > 4094 {
-		return fmt.Errorf("%s must be between 1 and 4094, got %d", name, id)
-	}
-	return nil
-}
+// vlanID is a VLAN's number on a port or a subinterface.
+var vlanID = actions.VLAN.Between(1, 4094)
 
 func init() {
 	actions.Register[VLANCapable](
 		actions.Capability{ID: "VLANCapable", Family: actions.FamilySwitching, Label: "VLANs", Description: "Access and trunk ports on a bridge."},
-		actions.Action[VLANCapable]{Type: "vlan_set_access", Label: "Set access port", Params: actions.P(actions.Iface, actions.VLAN), State: "vlan_port", Key: keyIface, BridgePort: true,
+		actions.Action[VLANCapable]{Type: "vlan_set_access", Label: "Set access port", Params: actions.P(actions.Iface, vlanID), State: "vlan_port", Key: keyIface, BridgePort: true,
 			Run: func(c VLANCapable, a types.ActionEntry) ([][]string, error) {
-				if err := checkVLAN("vlan", a.VLAN); err != nil {
-					return nil, err
-				}
 				return c.VLANSetAccess(a.Iface, a.VLAN), nil
 			}},
-		actions.Action[VLANCapable]{Type: "vlan_set_trunk", Label: "Set trunk port", Params: actions.P(actions.Iface, actions.VLANs, actions.NativeVLAN), State: "vlan_port", Key: keyIface, BridgePort: true,
+		actions.Action[VLANCapable]{Type: "vlan_set_trunk", Label: "Set trunk port", Params: actions.P(actions.Iface, actions.VLANs.Between(1, 4094), actions.NativeVLAN.Between(1, 4094)), State: "vlan_port", Key: keyIface, BridgePort: true,
 			Run: func(c VLANCapable, a types.ActionEntry) ([][]string, error) {
-				for _, v := range a.VLANs {
-					if err := checkVLAN("vlans", v); err != nil {
-						return nil, err
-					}
-				}
-				if a.NativeVLAN != 0 {
-					if err := checkVLAN("native_vlan", a.NativeVLAN); err != nil {
-						return nil, err
-					}
-				}
 				return c.VLANSetTrunk(a.Iface, a.VLANs, a.NativeVLAN), nil
 			}},
 		actions.Action[VLANCapable]{Type: "vlan_clear_port", Label: "Clear port VLANs", Params: actions.P(actions.Iface), State: "vlan_port", Key: keyIface, Clears: true,

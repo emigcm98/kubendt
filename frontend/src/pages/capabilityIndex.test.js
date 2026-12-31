@@ -1,4 +1,10 @@
-import { capabilityIndex, groupCapabilities, groupDrivers, sampleText } from './capabilityIndex';
+import {
+  capabilityIndex,
+  groupCapabilities,
+  groupDrivers,
+  paramTakes,
+  sampleText,
+} from './capabilityIndex';
 
 const families = [
   { id: 'interfaces', label: 'Interfaces and addressing' },
@@ -171,4 +177,61 @@ test('sampleText writes the parameters as a request carries them', () => {
     'iface=eth1  permit=["10.0.0.0/8"]  tc={"delay":"5ms"}'
   );
   expect(sampleText(undefined)).toBe('');
+});
+
+describe('paramTakes', () => {
+  test('a kind alone, and whether it may be left out', () => {
+    expect(paramTakes({ name: 'iface', type: 'iface', required: true })).toBe('iface');
+    expect(paramTakes({ name: 'family', type: 'family', required: false })).toBe(
+      'family, optional'
+    );
+  });
+
+  test('a closed set, a range and the hint with it', () => {
+    expect(
+      paramTakes({ name: 'network_type', type: 'text', choices: ['broadcast', 'point-to-point'] })
+    ).toBe('text, broadcast | point-to-point');
+    expect(paramTakes({ name: 'priority', type: 'number', min: 0, max: 255 })).toBe(
+      'number, 0 to 255'
+    );
+    expect(
+      paramTakes({
+        name: 'interval',
+        type: 'number',
+        required: false,
+        min: 4,
+        max: 1800,
+        hint: 'seconds',
+      })
+    ).toBe('number, optional, 4 to 1800 (seconds)');
+  });
+});
+
+test("a set only one driver gives is not told as every driver's", () => {
+  const stp = (name, modes) => ({
+    name,
+    type: 'switch',
+    capabilities: [
+      {
+        id: 'STPCapable',
+        methods: [
+          {
+            name: 'stp_enable',
+            params: [
+              { name: 'bridge', type: 'text', required: true },
+              { name: 'mode', type: 'text', choices: modes },
+            ],
+          },
+          {
+            name: 'stp_set_bridge_priority',
+            params: [{ name: 'priority', type: 'number', min: 0, max: 65535 }],
+          },
+        ],
+      },
+    ],
+  });
+  const [cap] = capabilityIndex([stp('A', ['stp', 'rstp']), stp('B', ['rstp'])]);
+  const params = Object.fromEntries(cap.actions.flatMap((a) => a.params.map((p) => [p.name, p])));
+  expect(params.mode.choices).toBeUndefined();
+  expect(params.priority).toMatchObject({ min: 0, max: 65535 });
 });

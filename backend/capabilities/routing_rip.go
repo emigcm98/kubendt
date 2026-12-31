@@ -31,15 +31,6 @@ type RIPCapable interface {
 // driver names ospf by family (ospf6 or ospfv3 on the RIPng side).
 var RIPSources = []string{"connected", "static", "ospf", "bgp", "kernel"}
 
-func ripSource(a types.ActionEntry) (string, error) {
-	for _, s := range RIPSources {
-		if a.Redistribute == s {
-			return s, nil
-		}
-	}
-	return "", fmt.Errorf("%s: redistribute must be one of %v, got %q", a.Type, RIPSources, a.Redistribute)
-}
-
 // Timers are bounded by the stricter of FRR (1 to 65535) and VyOS (5 up).
 func ripTimers(a types.ActionEntry) (*types.RIPTimers, error) {
 	t := a.Timers
@@ -81,25 +72,13 @@ func init() {
 			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
 				return c.RIPRemovePassiveInterface(a.Iface, a.Family == "6"), nil
 			}},
-		actions.Action[RIPCapable]{Type: "rip_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute, actions.AddressFamily, actions.Metric), State: "rip_redistribute", Key: keyRedistributeFamily,
+		actions.Action[RIPCapable]{Type: "rip_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute.OneOf(RIPSources...), actions.AddressFamily, actions.Metric.Between(1, int(maxRIPMetric))), State: "rip_redistribute", Key: keyRedistributeFamily,
 			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
-				s, err := ripSource(a)
-				if err != nil {
-					return nil, err
-				}
-				r, err := redistribution(a, s, 1, maxRIPMetric, false)
-				if err != nil {
-					return nil, err
-				}
-				return c.RIPRedistribute(r, a.Family == "6"), nil
+				return c.RIPRedistribute(redistribution(a, false), a.Family == "6"), nil
 			}},
-		actions.Action[RIPCapable]{Type: "rip_remove_redistribute", Label: "Stop redistributing routes", Params: actions.P(actions.Redistribute, actions.AddressFamily), State: "rip_redistribute", Key: keyRedistributeFamily, Clears: true,
+		actions.Action[RIPCapable]{Type: "rip_remove_redistribute", Label: "Stop redistributing routes", Params: actions.P(actions.Redistribute.OneOf(RIPSources...), actions.AddressFamily), State: "rip_redistribute", Key: keyRedistributeFamily, Clears: true,
 			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {
-				s, err := ripSource(a)
-				if err != nil {
-					return nil, err
-				}
-				return c.RIPRemoveRedistribute(s, a.Family == "6"), nil
+				return c.RIPRemoveRedistribute(a.Redistribute, a.Family == "6"), nil
 			}},
 		actions.Action[RIPCapable]{Type: "rip_set_timers", Label: "Set timers", Params: actions.P(actions.Timers, actions.AddressFamily), State: "rip_timers", Key: keyFamily,
 			Run: func(c RIPCapable, a types.ActionEntry) ([][]string, error) {

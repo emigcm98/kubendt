@@ -1,10 +1,6 @@
 package capabilities
 
-import (
-	"fmt"
-
-	"kubendt/types"
-)
+import "kubendt/types"
 
 // Redistribution is a route source taken into a protocol and the metric its
 // routes get there. A driver renders it whole, so a metric left out of a
@@ -22,18 +18,12 @@ const (
 	maxISISMetric int64 = 1<<24 - 1
 )
 
-// redistribution checks the metric of a redistribute action against the
-// range of its protocol. Only OSPF tells two types of external route.
-func redistribution(a types.ActionEntry, source string, minMetric, maxMetric int64, typed bool) (Redistribution, error) {
-	if a.Metric != nil && (int64(*a.Metric) < minMetric || int64(*a.Metric) > maxMetric) {
-		return Redistribution{}, fmt.Errorf("%s: metric must be between %d and %d, got %d", a.Type, minMetric, maxMetric, *a.Metric)
-	}
-	r := Redistribution{Source: source, Metric: a.Metric}
+// redistribution is what a redistribute action asks for. Only OSPF tells two
+// types of external route.
+func redistribution(a types.ActionEntry, typed bool) Redistribution {
+	r := Redistribution{Source: a.Redistribute, Metric: a.Metric}
 	if typed {
-		if a.MetricType < 0 || a.MetricType > 2 {
-			return Redistribution{}, fmt.Errorf("%s: metric_type must be 1 or 2, got %d", a.Type, a.MetricType)
-		}
 		r.MetricType = a.MetricType
 	}
-	return r, nil
+	return r
 }

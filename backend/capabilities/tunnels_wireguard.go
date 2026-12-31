@@ -79,9 +79,6 @@ func wgInterface(a types.ActionEntry) (WGInterface, error) {
 			return WGInterface{}, err
 		}
 	}
-	if a.ListenPort < 0 || a.ListenPort > 65535 {
-		return WGInterface{}, fmt.Errorf("%s: listen_port must be between 1 and 65535, got %d", a.Type, a.ListenPort)
-	}
 	if a.CIDR != "" {
 		if _, _, err := net.ParseCIDR(a.CIDR); err != nil {
 			return WGInterface{}, fmt.Errorf("%s: cidr is the interface's address with its prefix length, like 10.8.0.1/24, got %q", a.Type, a.CIDR)
@@ -135,9 +132,6 @@ func wgPeer(a types.ActionEntry) (WGPeer, error) {
 		seen[s] = true
 	}
 	p.AllowedIPs = a.AllowedIPs
-	if a.Keepalive < 0 || a.Keepalive > 65535 {
-		return fail("keepalive must be between 0 and 65535 seconds, got %d", a.Keepalive)
-	}
 	return p, nil
 }
 
@@ -161,7 +155,7 @@ func init() {
 				}
 				return c.WGRemoveInterface(a.Iface), nil
 			}},
-		actions.Action[WireGuardCapable]{Type: "wg_add_peer", Label: "Add peer", Params: actions.P(actions.Iface, actions.PublicKey, actions.AllowedIPs, actions.Endpoint, actions.Keepalive.Optional(), actions.PresharedKey, actions.PeerName, actions.NoRoute), State: "wg_peer", Key: keyWGPeer,
+		actions.Action[WireGuardCapable]{Type: "wg_add_peer", Label: "Add peer", Params: actions.P(actions.Iface, actions.PublicKey, actions.AllowedIPs, actions.Endpoint, actions.Keepalive.Optional().Between(1, 65535).Hinted("seconds"), actions.PresharedKey, actions.PeerName, actions.NoRoute), State: "wg_peer", Key: keyWGPeer,
 			Run: func(c WireGuardCapable, a types.ActionEntry) ([][]string, error) {
 				p, err := wgPeer(a)
 				if err != nil {

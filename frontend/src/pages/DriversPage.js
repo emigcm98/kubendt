@@ -9,6 +9,7 @@ import {
   capabilityIndex,
   groupCapabilities,
   groupDrivers,
+  paramTakes,
   sampleText,
   typeLabel,
 } from './capabilityIndex';
@@ -301,11 +302,7 @@ const CapabilityCard = ({ cap }) => {
                     {m.params?.length > 0 ? (
                       m.params.map((p) => (
                         <span key={p.name} className="drivers-param">
-                          <code>{p.name}</code>{' '}
-                          <em>
-                            {p.type}
-                            {p.required === false ? ', optional' : ''}
-                          </em>
+                          <code>{p.name}</code> <em>{paramTakes(p)}</em>
                         </span>
                       ))
                     ) : (

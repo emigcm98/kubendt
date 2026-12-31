@@ -130,33 +130,17 @@ const (
 	maxBGPPrefixes       = 50
 )
 
-func bgpAS(a types.ActionEntry, field string, n int) error {
-	if int64(n) < 1 || int64(n) > maxAS {
-		return fmt.Errorf("%s: %s must be between 1 and %d, got %d", a.Type, field, maxAS, n)
-	}
-	return nil
-}
-
-func bgpSource(a types.ActionEntry) (string, error) {
-	for _, s := range BGPSources {
-		if a.Redistribute == s {
-			return s, nil
-		}
-	}
-	return "", fmt.Errorf("%s: redistribute must be one of %v, got %q", a.Type, BGPSources, a.Redistribute)
-}
+// An AS number, and the other 32-bit values a policy sets.
+var (
+	bgpAS      = actions.AS.Between(1, int(maxAS))
+	bgpSources = actions.Redistribute.OneOf(BGPSources...)
+)
 
 // A password ends up in a line of the router's CLI, so nothing a shell or
 // the CLI would read as more than a word. IS-IS keys go by the same rule.
 var bgpPasswordRe = regexp.MustCompile(`^[A-Za-z0-9._@%+=,:~-]{1,80}$`)
 
 func bgpNeighbor(a types.ActionEntry) (BGPNeighbor, error) {
-	if err := bgpAS(a, "remote_as", a.RemoteAS); err != nil {
-		return BGPNeighbor{}, err
-	}
-	if a.Multihop < 0 || a.Multihop > 255 {
-		return BGPNeighbor{}, fmt.Errorf("%s: multihop must be between 1 and 255, got %d", a.Type, a.Multihop)
-	}
 	if a.Password != "" && !bgpPasswordRe.MatchString(a.Password) {
 		return BGPNeighbor{}, fmt.Errorf("%s: password takes up to 80 letters, digits and . _ @ %% + = , : ~ -", a.Type)
 	}
@@ -174,9 +158,6 @@ func bgpNeighbor(a types.ActionEntry) (BGPNeighbor, error) {
 // The keepalive may not pass a third of the holdtime: a router lowers it to
 // that by itself, and what runs would not be what was asked.
 func bgpTimers(a types.ActionEntry) error {
-	if a.Holdtime < 3 || a.Holdtime > 65535 {
-		return fmt.Errorf("%s: holdtime must be between 3 and 65535 seconds, got %d", a.Type, a.Holdtime)
-	}
 	if a.Keepalive < 1 || a.Keepalive > a.Holdtime/3 {
 		return fmt.Errorf("%s: keepalive must be between 1 and a third of the holdtime (%d), got %d", a.Type, a.Holdtime/3, a.Keepalive)
 	}
@@ -200,8 +181,6 @@ func bgpPolicy(a types.ActionEntry, export bool) (BGPPolicy, error) {
 		return BGPPolicy{}, fmt.Errorf("%s: color goes on what the router learns, with bgp_set_import_policy", a.Type)
 	case v6:
 		return BGPPolicy{}, fmt.Errorf("%s: color goes with an IPv4 neighbor, a path ends at an IPv4 address", a.Type)
-	case a.Color < 1 || a.Color > MaxColor:
-		return BGPPolicy{}, fmt.Errorf("%s: color is between 1 and %d, got %d", a.Type, MaxColor, a.Color)
 	}
 	if n := len(a.Permit) + len(a.Deny); n > maxBGPPrefixes {
 		return BGPPolicy{}, fmt.Errorf("%s: permit and deny take up to %d prefixes together, got %d", a.Type, maxBGPPrefixes, n)
@@ -211,18 +190,8 @@ func bgpPolicy(a types.ActionEntry, export bool) (BGPPolicy, error) {
 			return BGPPolicy{}, fmt.Errorf("%s: prefix %s is not of the family of neighbor %s", a.Type, prefix, a.Neighbor)
 		}
 	}
-	for field, v := range map[string]*int{"local_preference": a.LocalPreference, "med": a.MED} {
-		if v != nil && int64(*v) > maxAS {
-			return BGPPolicy{}, fmt.Errorf("%s: %s must be between 0 and %d, got %d", a.Type, field, maxAS, *v)
-		}
-	}
 	if len(a.Prepend) > maxBGPPrepend {
 		return BGPPolicy{}, fmt.Errorf("%s: prepend takes up to %d AS numbers, got %d", a.Type, maxBGPPrepend, len(a.Prepend))
-	}
-	for _, as := range a.Prepend {
-		if err := bgpAS(a, "prepend", as); err != nil {
-			return BGPPolicy{}, err
-		}
 	}
 	return BGPPolicy{Neighbor: a.Neighbor, Export: export, LocalPreference: a.LocalPreference, MED: a.MED, Prepend: a.Prepend, Permit: a.Permit, Deny: a.Deny, Color: a.Color, V6: v6}, nil
 }
@@ -245,7 +214,7 @@ func ASPath(path []int) string {
 }
 
 func init() {
-	policyParams := actions.P(actions.Neighbor, actions.Permit, actions.Deny, actions.LocalPref, actions.MED, actions.Prepend)
+	policyParams := actions.P(actions.Neighbor, actions.Permit, actions.Deny, actions.LocalPref.Between(0, int(maxAS)), actions.MED.Between(0, int(maxAS)), actions.Prepend.Between(1, int(maxAS)))
 	// A policy lives under its neighbour, and both under the process.
 	policies := []string{"bgp_import_policy", "bgp_export_policy"}
 	setPolicy := func(export bool) func(c BGPCapable, a types.ActionEntry) ([][]string, error) {
@@ -269,16 +238,13 @@ func init() {
 	}
 	actions.Register[BGPCapable](
 		actions.Capability{ID: "BGPCapable", Family: actions.FamilyRouting, Label: "BGP Routing", Description: "One BGP process per router: its AS, its neighbours with their policy and the prefixes it announces, IPv4 and IPv6 by the address."},
-		actions.Action[BGPCapable]{Type: "bgp_set_router", Label: "Run BGP in an AS", Params: actions.P(actions.AS, actions.RouterID.Optional()), State: "bgp_router", KeepsPlace: true,
+		actions.Action[BGPCapable]{Type: "bgp_set_router", Label: "Run BGP in an AS", Params: actions.P(bgpAS, actions.RouterID.Optional()), State: "bgp_router", KeepsPlace: true,
 			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) {
-				if err := bgpAS(a, "as", a.AS); err != nil {
-					return nil, err
-				}
 				return c.BGPSetRouter(a.AS, a.RouterID), nil
 			}},
 		actions.Action[BGPCapable]{Type: "bgp_remove_router", Label: "Stop BGP", State: "bgp_router", Clears: true, ClearsAlso: append([]string{"bgp_neighbor", "bgp_network", "bgp_aggregate", "bgp_redistribute", "bgp_timers"}, policies...),
 			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) { return c.BGPRemoveRouter(), nil }},
-		actions.Action[BGPCapable]{Type: "bgp_set_timers", Label: "Set timers", Params: actions.P(actions.Keepalive, actions.Holdtime), State: "bgp_timers",
+		actions.Action[BGPCapable]{Type: "bgp_set_timers", Label: "Set timers", Params: actions.P(actions.Keepalive.Between(1, 65535/3), actions.Holdtime.Between(3, 65535)), State: "bgp_timers",
 			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) {
 				if err := bgpTimers(a); err != nil {
 					return nil, err
@@ -288,7 +254,7 @@ func init() {
 		actions.Action[BGPCapable]{Type: "bgp_remove_timers", Label: "Reset timers", State: "bgp_timers", Clears: true,
 			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) { return c.BGPRemoveTimers(), nil }},
 		actions.Action[BGPCapable]{Type: "bgp_add_neighbor", Label: "Add neighbor", State: "bgp_neighbor", Key: keyNeighbor, KeepsPlace: true,
-			Params: actions.P(actions.Neighbor, actions.RemoteAS, actions.UpdateSource, actions.Multihop, actions.Password, actions.NextHopSelf, actions.RRClient, actions.DefaultOrig, actions.BFD, actions.BFDProfile.Optional()),
+			Params: actions.P(actions.Neighbor, actions.RemoteAS.Between(1, int(maxAS)), actions.UpdateSource, actions.Multihop.Between(1, 255), actions.Password, actions.NextHopSelf, actions.RRClient, actions.DefaultOrig, actions.BFD, actions.BFDProfile.Optional()),
 			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) {
 				n, err := bgpNeighbor(a)
 				if err != nil {
@@ -300,7 +266,7 @@ func init() {
 			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) {
 				return c.BGPRemoveNeighbor(a.Neighbor), nil
 			}},
-		actions.Action[BGPCapable]{Type: "bgp_set_import_policy", Label: "Set import policy", Params: append(append([]actions.Param{}, policyParams...), actions.Color.Optional()), State: "bgp_import_policy", Key: keyNeighbor, Run: setPolicy(false)},
+		actions.Action[BGPCapable]{Type: "bgp_set_import_policy", Label: "Set import policy", Params: append(append([]actions.Param{}, policyParams...), actions.Color.Optional().Between(1, MaxColor)), State: "bgp_import_policy", Key: keyNeighbor, Run: setPolicy(false)},
 		actions.Action[BGPCapable]{Type: "bgp_remove_import_policy", Label: "Remove import policy", Params: actions.P(actions.Neighbor), State: "bgp_import_policy", Key: keyNeighbor, Clears: true, Run: removePolicy(false)},
 		actions.Action[BGPCapable]{Type: "bgp_set_export_policy", Label: "Set export policy", Params: policyParams, State: "bgp_export_policy", Key: keyNeighbor, Run: setPolicy(true)},
 		actions.Action[BGPCapable]{Type: "bgp_remove_export_policy", Label: "Remove export policy", Params: actions.P(actions.Neighbor), State: "bgp_export_policy", Key: keyNeighbor, Clears: true, Run: removePolicy(true)},
@@ -323,25 +289,13 @@ func init() {
 			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) {
 				return c.BGPRemoveAggregate(a.CIDR, IsIPv6(a.CIDR)), nil
 			}},
-		actions.Action[BGPCapable]{Type: "bgp_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute, actions.AddressFamily, actions.Metric), State: "bgp_redistribute", Key: keyRedistributeFamily,
+		actions.Action[BGPCapable]{Type: "bgp_redistribute", Label: "Redistribute routes", Params: actions.P(bgpSources, actions.AddressFamily, actions.Metric.Between(0, int(maxAS))), State: "bgp_redistribute", Key: keyRedistributeFamily,
 			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) {
-				s, err := bgpSource(a)
-				if err != nil {
-					return nil, err
-				}
-				r, err := redistribution(a, s, 0, maxAS, false)
-				if err != nil {
-					return nil, err
-				}
-				return c.BGPRedistribute(r, a.Family == "6"), nil
+				return c.BGPRedistribute(redistribution(a, false), a.Family == "6"), nil
 			}},
-		actions.Action[BGPCapable]{Type: "bgp_remove_redistribute", Label: "Stop redistributing routes", Params: actions.P(actions.Redistribute, actions.AddressFamily), State: "bgp_redistribute", Key: keyRedistributeFamily, Clears: true,
+		actions.Action[BGPCapable]{Type: "bgp_remove_redistribute", Label: "Stop redistributing routes", Params: actions.P(bgpSources, actions.AddressFamily), State: "bgp_redistribute", Key: keyRedistributeFamily, Clears: true,
 			Run: func(c BGPCapable, a types.ActionEntry) ([][]string, error) {
-				s, err := bgpSource(a)
-				if err != nil {
-					return nil, err
-				}
-				return c.BGPRemoveRedistribute(s, a.Family == "6"), nil
+				return c.BGPRemoveRedistribute(a.Redistribute, a.Family == "6"), nil
 			}},
 	)
 }

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"kubendt/actions"
 	"kubendt/types"
 )
 
@@ -29,8 +30,13 @@ func TestFirewallRuleOf(t *testing.T) {
 		"mixed families":     with(func(a *types.ActionEntry) { a.SrcCIDR, a.DstCIDR = "10.0.0.0/8", "fd00::/64" }),
 		"family against":     with(func(a *types.ActionEntry) { a.Family, a.SrcCIDR = "4", "fd00::1" }),
 	}
+	add, _ := actions.Lookup("firewall_add_rule")
 	for name, a := range bad {
-		if _, err := firewallRuleOf(a); err == nil {
+		err := add.Validate(a)
+		if err == nil {
+			_, err = firewallRuleOf(a)
+		}
+		if err == nil {
 			t.Errorf("%s: accepted %+v", name, a)
 		}
 	}

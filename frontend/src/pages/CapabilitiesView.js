@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { iconOf } from '../components/nodeIcons';
 import Tooltip from '../components/Tooltip';
-import { sampleText, typeLabel } from './capabilityIndex';
+import { paramTakes, sampleText, typeLabel } from './capabilityIndex';
 import './CapabilitiesView.css';
 
 // A driver is drawn as its nodes are by default, by its type.
@@ -200,11 +200,7 @@ const ActionCard = ({ action, capability, showCommands }) => (
       {action.params.length > 0 ? (
         action.params.map((p) => (
           <span key={p.name} className="drivers-param">
-            <code>{p.name}</code>{' '}
-            <em>
-              {p.type}
-              {p.required === false ? ', optional' : ''}
-            </em>
+            <code>{p.name}</code> <em>{paramTakes(p)}</em>
           </span>
         ))
       ) : (

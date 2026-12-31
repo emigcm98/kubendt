@@ -611,6 +611,13 @@ type DriverMethodParamEntry struct {
 	Name     string `json:"name" example:"iface"`
 	Type     string `json:"type" example:"iface"`
 	Required bool   `json:"required" example:"true"`
+	// Choices is the closed set the value comes from on this driver, absent when it is open.
+	Choices []string `json:"choices,omitempty" example:"broadcast,point-to-point"`
+	// Min and Max bound a number, and each number of a list. Absent when nothing bounds it.
+	Min *int `json:"min,omitempty" example:"1"`
+	Max *int `json:"max,omitempty" example:"65535"`
+	// Hint is a line on what the value means, a unit for one.
+	Hint string `json:"hint,omitempty" example:"seconds"`
 }
 
 // DriverMethodEntry describes one action a driver supports.

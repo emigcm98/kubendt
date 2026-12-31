@@ -37,6 +37,16 @@ export const sampleText = (params) =>
     .map(([k, v]) => `${k}=${Array.isArray(v) || typeof v === 'object' ? JSON.stringify(v) : v}`)
     .join('  ');
 
+// What a parameter takes, in a line: its kind, whether it may be left out,
+// a closed set or a range, and the hint the backend gives.
+export const paramTakes = (p) => {
+  const parts = [p.type];
+  if (p.required === false) parts.push('optional');
+  if (p.choices?.length) parts.push(p.choices.join(' | '));
+  if (p.min != null && p.max != null) parts.push(`${p.min} to ${p.max}`);
+  return parts.join(', ') + (p.hint ? ` (${p.hint})` : '');
+};
+
 const named = (list, key, make) => {
   let found = list.find((x) => x[key.name] === key.value);
   if (!found) {
@@ -74,6 +84,13 @@ export const capabilityIndex = (drivers) => {
           bare: [],
         }));
         action.drivers.push(d.name);
+        // A set the driver decides is told on its own page, not as everybody's.
+        action.params = action.params.map((p) => {
+          const here = (m.params || []).find((x) => x.name === p.name);
+          const same =
+            here && JSON.stringify(here.choices || []) === JSON.stringify(p.choices || []);
+          return same ? p : { ...p, choices: undefined };
+        });
         if (!m.example) {
           action.bare.push(d.name);
           continue;

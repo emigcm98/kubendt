@@ -114,7 +114,7 @@ func TestRouteAndMetricChecks(t *testing.T) {
 		"a watched one on a Linux node": {L3Base{}, types.ActionEntry{Type: "set_default_route", Gateway: "10.0.0.254", BFD: true}, "bfd needs a router that runs BFD"},
 		"a profile and no bfd":          {L3Base{}, types.ActionEntry{Type: "set_default_route", Gateway: "10.0.0.254", BFDProfile: "fast"}, "bfd_profile needs bfd"},
 		"ospf, metric and type":         {redistStub{}, types.ActionEntry{Type: "ospf_redistribute", Redistribute: "rip", Metric: &zero, MetricType: 1}, ""},
-		"ospf, a type of 3":             {redistStub{}, types.ActionEntry{Type: "ospf_redistribute", Redistribute: "rip", MetricType: 3}, "metric_type must be 1 or 2"},
+		"ospf, a type of 3":             {redistStub{}, types.ActionEntry{Type: "ospf_redistribute", Redistribute: "rip", MetricType: 3}, "metric_type must be between 1 and 2"},
 		"rip, a metric of 1":            {redistStub{}, types.ActionEntry{Type: "rip_redistribute", Redistribute: "ospf", Metric: &one}, ""},
 		"rip, a metric of 0":            {redistStub{}, types.ActionEntry{Type: "rip_redistribute", Redistribute: "ospf", Metric: &zero}, "between 1 and 16"},
 		"rip, a metric of 17":           {redistStub{}, types.ActionEntry{Type: "rip_redistribute", Redistribute: "ospf", Metric: &big}, "between 1 and 16"},

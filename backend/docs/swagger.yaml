@@ -1352,6 +1352,27 @@ definitions:
     type: object
   types.DriverMethodParamEntry:
     properties:
+      choices:
+        description: Choices is the closed set the value comes from on this driver,
+          absent when it is open.
+        example:
+        - broadcast
+        - point-to-point
+        items:
+          type: string
+        type: array
+      hint:
+        description: Hint is a line on what the value means, a unit for one.
+        example: seconds
+        type: string
+      max:
+        example: 65535
+        type: integer
+      min:
+        description: Min and Max bound a number, and each number of a list. Absent
+          when nothing bounds it.
+        example: 1
+        type: integer
       name:
         example: iface
         type: string

@@ -78,7 +78,7 @@ func keySRPrefix(a types.ActionEntry) string {
 func init() {
 	actions.Register[SegmentRoutingCapable](
 		actions.Capability{ID: "SegmentRoutingCapable", Family: actions.FamilyMPLS, Label: "Segment routing", Description: "A node that takes part in segment routing over MPLS, carried by IS-IS. Every router keeps the same block of labels and tells the others the number, the index, that the address of its loopback has in it. What goes to that address crosses with the block's first label plus the index, the same on the whole path, and no protocol hands labels out link by link. Any other network crosses as plain IP."},
-		actions.Action[SegmentRoutingCapable]{Type: "isis_set_segment_routing", Label: "Run segment routing", Params: actions.P(actions.FirstLabel, actions.LastLabel), State: "isis_segment_routing", KeepsPlace: true,
+		actions.Action[SegmentRoutingCapable]{Type: "isis_set_segment_routing", Label: "Run segment routing", Params: actions.P(actions.FirstLabel.Between(MinLabel, MaxLabel), actions.LastLabel.Between(MinLabel, MaxLabel)), State: "isis_segment_routing", KeepsPlace: true,
 			Run: func(c SegmentRoutingCapable, a types.ActionEntry) ([][]string, error) {
 				first, last, err := srBlock(a)
 				if err != nil {
@@ -90,14 +90,11 @@ func init() {
 			Run: func(c SegmentRoutingCapable, a types.ActionEntry) ([][]string, error) {
 				return c.ISISRemoveSegmentRouting(), nil
 			}},
-		actions.Action[SegmentRoutingCapable]{Type: "isis_set_node_index", Label: "Set node index", Params: actions.P(actions.CIDR, actions.Index), State: "isis_node_index", Key: keySRPrefix,
+		actions.Action[SegmentRoutingCapable]{Type: "isis_set_node_index", Label: "Set node index", Params: actions.P(actions.CIDR, actions.Index.Between(1, MaxSRIndex).Hinted("under the size of the block")), State: "isis_node_index", Key: keySRPrefix,
 			Run: func(c SegmentRoutingCapable, a types.ActionEntry) ([][]string, error) {
 				prefix, err := SRPrefix(a)
 				if err != nil {
 					return nil, err
-				}
-				if a.Index > MaxSRIndex {
-					return nil, fmt.Errorf("%s: index is between 1 and %d and under the size of the block, got %d", a.Type, MaxSRIndex, a.Index)
 				}
 				return c.ISISSetNodeIndex(prefix, a.Index), nil
 			}},

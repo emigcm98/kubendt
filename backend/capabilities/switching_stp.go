@@ -27,10 +27,18 @@ type STPInspector interface {
 	STPPorts(namespace, pod string) (Rows, error)
 }
 
+// stpModes is the modes the bridge of a driver runs, its default first.
+func stpModes(driver any) []string {
+	if c, ok := driver.(STPCapable); ok {
+		return c.STPModes()
+	}
+	return nil
+}
+
 func init() {
 	actions.Register[STPCapable](
 		actions.Capability{ID: "STPCapable", Family: actions.FamilySwitching, Label: "Spanning tree", Description: "STP or RSTP on a bridge, its priority, and the cost and priority of its ports."},
-		actions.Action[STPCapable]{Type: "stp_enable", Label: "Enable spanning tree", Params: actions.P(actions.Bridge, actions.Mode), State: "stp", Key: keyBridge,
+		actions.Action[STPCapable]{Type: "stp_enable", Label: "Enable spanning tree", Params: actions.P(actions.Bridge, actions.Mode.OneOfDriver(stpModes)), State: "stp", Key: keyBridge,
 			Run: func(c STPCapable, a types.ActionEntry) ([][]string, error) {
 				modes := c.STPModes()
 				mode := a.Mode
@@ -44,14 +52,11 @@ func init() {
 			}},
 		actions.Action[STPCapable]{Type: "stp_disable", Label: "Disable spanning tree", Params: actions.P(actions.Bridge), State: "stp", Key: keyBridge, Clears: true, ClearsAlso: []string{"stp_priority"},
 			Run: func(c STPCapable, a types.ActionEntry) ([][]string, error) { return c.STPDisable(a.Bridge), nil }},
-		actions.Action[STPCapable]{Type: "stp_set_bridge_priority", Label: "Set bridge priority", Params: actions.P(actions.Bridge, actions.Priority), State: "stp_priority", Key: keyBridge,
+		actions.Action[STPCapable]{Type: "stp_set_bridge_priority", Label: "Set bridge priority", Params: actions.P(actions.Bridge, actions.Priority.Between(0, 65535)), State: "stp_priority", Key: keyBridge,
 			Run: func(c STPCapable, a types.ActionEntry) ([][]string, error) {
-				if *a.Priority > 65535 {
-					return nil, fmt.Errorf("priority must be at most 65535, got %d", *a.Priority)
-				}
 				return c.STPSetBridgePriority(a.Bridge, *a.Priority), nil
 			}},
-		actions.Action[STPCapable]{Type: "stp_set_port", Label: "Set port cost and priority", Params: actions.P(actions.Iface, actions.Cost.Optional(), actions.Priority.Optional()), State: "stp_port", Key: keyIface, BridgePort: true,
+		actions.Action[STPCapable]{Type: "stp_set_port", Label: "Set port cost and priority", Params: actions.P(actions.Iface, actions.Cost.Optional(), actions.Priority.Optional().Between(0, 255)), State: "stp_port", Key: keyIface, BridgePort: true,
 			Run: func(c STPCapable, a types.ActionEntry) ([][]string, error) {
 				priority := -1
 				if a.Priority != nil {
@@ -59,9 +64,6 @@ func init() {
 				}
 				if a.Cost == 0 && priority < 0 {
 					return nil, fmt.Errorf("a cost or a priority is required")
-				}
-				if priority > 255 {
-					return nil, fmt.Errorf("priority must be at most 255, got %d", priority)
 				}
 				return c.STPSetPort(a.Iface, a.Cost, priority), nil
 			}},

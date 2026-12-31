@@ -47,6 +47,8 @@ const (
 	MaxColor = 4294967295
 )
 
+var srColor = actions.Color.Between(1, MaxColor)
+
 func srPolicy(a types.ActionEntry) (SRPolicy, error) {
 	if a.Color < 1 || a.Color > MaxColor {
 		return SRPolicy{}, fmt.Errorf("%s: color is between 1 and %d, got %d", a.Type, MaxColor, a.Color)
@@ -90,7 +92,7 @@ func init() {
 			}},
 		actions.Action[SRPolicyCapable]{Type: "srte_remove_pce", Label: "Remove the PCE", State: "srte_pce", Clears: true,
 			Run: func(c SRPolicyCapable, a types.ActionEntry) ([][]string, error) { return c.SRTERemovePCE(), nil }},
-		actions.Action[SRPolicyCapable]{Type: "srte_add_policy", Label: "Add policy", Params: actions.P(actions.Color, actions.FarEdge, actions.Minimize), State: "srte_policy", Key: keySRPolicy,
+		actions.Action[SRPolicyCapable]{Type: "srte_add_policy", Label: "Add policy", Params: actions.P(srColor, actions.FarEdge, actions.Minimize.OneOf(MinimizeIGP, MinimizeTE).Hinted("igp is the metric IS-IS routes by, te the links' second one")), State: "srte_policy", Key: keySRPolicy,
 			Run: func(c SRPolicyCapable, a types.ActionEntry) ([][]string, error) {
 				p, err := srPolicy(a)
 				if err != nil {
@@ -98,7 +100,7 @@ func init() {
 				}
 				return c.SRTEAddPolicy(p), nil
 			}},
-		actions.Action[SRPolicyCapable]{Type: "srte_remove_policy", Label: "Remove policy", Params: actions.P(actions.Color, actions.FarEdge), State: "srte_policy", Key: keySRPolicy, Clears: true,
+		actions.Action[SRPolicyCapable]{Type: "srte_remove_policy", Label: "Remove policy", Params: actions.P(srColor, actions.FarEdge), State: "srte_policy", Key: keySRPolicy, Clears: true,
 			Run: func(c SRPolicyCapable, a types.ActionEntry) ([][]string, error) {
 				p, err := srPolicy(types.ActionEntry{Type: a.Type, Color: a.Color, Endpoint: a.Endpoint})
 				if err != nil {

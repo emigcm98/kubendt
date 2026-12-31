@@ -59,26 +59,12 @@ var OSPFAreaTypes = []string{"stub", "totally-stub", "nssa", "totally-nssa"}
 // to 8 characters, or MD5 with a key id and a key of up to 16.
 var OSPFAuthTypes = []string{"plain", "md5"}
 
-func ospfOneOf(a types.ActionEntry, field, value string, allowed []string) error {
-	for _, s := range allowed {
-		if value == s {
-			return nil
-		}
-	}
-	return fmt.Errorf("%s: %s must be one of %v, got %q", a.Type, field, allowed, value)
-}
-
-// ospfAuth checks the authentication fields and fills the key id default.
+// ospfAuth fills the key id default and holds the key to the length its
+// type takes.
 func ospfAuth(a types.ActionEntry, withKey bool) (keyID int, err error) {
-	if err := ospfOneOf(a, "auth_type", a.AuthType, OSPFAuthTypes); err != nil {
-		return 0, err
-	}
 	keyID = a.AuthKeyID
 	if keyID == 0 {
 		keyID = 1
-	}
-	if err := ospfRange(a.Type, "auth_key_id", keyID, 1, 255); err != nil {
-		return 0, err
 	}
 	if !withKey {
 		return keyID, nil
@@ -97,33 +83,21 @@ func ospfAuth(a types.ActionEntry, withKey bool) (keyID int, err error) {
 // on a /30 skips the DR election, as a serial line would.
 var OSPFNetworkTypes = []string{"broadcast", "non-broadcast", "point-to-multipoint", "point-to-point"}
 
-func ospfRange(action, field string, n, lo, hi int) error {
-	if n < lo || n > hi {
-		return fmt.Errorf("%s: %s must be between %d and %d, got %d", action, field, lo, hi, n)
-	}
-	return nil
-}
-
-func ospfNetworkType(a types.ActionEntry) (string, error) {
-	for _, t := range OSPFNetworkTypes {
-		if a.NetworkType == t {
-			return t, nil
-		}
-	}
-	return "", fmt.Errorf("%s: network_type must be one of %v, got %q", a.Type, OSPFNetworkTypes, a.NetworkType)
-}
-
 // OSPFSources are the route sources an OSPF process may redistribute.
 var OSPFSources = []string{"connected", "static", "rip", "bgp", "kernel"}
 
-func ospfSource(a types.ActionEntry) (string, error) {
-	for _, s := range OSPFSources {
-		if a.Redistribute == s {
-			return s, nil
-		}
-	}
-	return "", fmt.Errorf("%s: redistribute must be one of %v, got %q", a.Type, OSPFSources, a.Redistribute)
-}
+// The values the fields of OSPF's actions take, the same for OSPFv3.
+var (
+	ospfCost       = actions.Cost.Between(1, 65535)
+	ospfPriority   = actions.Priority.Between(0, 255)
+	ospfHello      = actions.HelloInterval.Between(1, 65535)
+	ospfDead       = actions.DeadInterval.Between(1, 65535)
+	ospfAreaType   = actions.AreaType.OneOf(OSPFAreaTypes...)
+	ospfAuthType   = actions.AuthType.OneOf(OSPFAuthTypes...)
+	ospfAuthKeyID  = actions.AuthKeyID.Between(1, 255)
+	ospfMetric     = actions.Metric.Between(0, int(maxOSPFMetric))
+	ospfMetricType = actions.MetricType.Between(1, 2)
+)
 
 func init() {
 	actions.Register[OSPFCapable](
@@ -180,25 +154,13 @@ func init() {
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
 				return c.OSPFRemoveMTUIgnore(a.Iface), nil
 			}},
-		actions.Action[OSPFCapable]{Type: "ospf_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute, actions.Metric, actions.MetricType), State: "ospf_redistribute", Key: keyRedistribute,
+		actions.Action[OSPFCapable]{Type: "ospf_redistribute", Label: "Redistribute routes", Params: actions.P(actions.Redistribute.OneOf(OSPFSources...), ospfMetric, ospfMetricType), State: "ospf_redistribute", Key: keyRedistribute,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
-				s, err := ospfSource(a)
-				if err != nil {
-					return nil, err
-				}
-				r, err := redistribution(a, s, 0, maxOSPFMetric, true)
-				if err != nil {
-					return nil, err
-				}
-				return c.OSPFRedistribute(r), nil
+				return c.OSPFRedistribute(redistribution(a, true)), nil
 			}},
-		actions.Action[OSPFCapable]{Type: "ospf_remove_redistribute", Label: "Stop redistributing routes", Params: actions.P(actions.Redistribute), State: "ospf_redistribute", Key: keyRedistribute, Clears: true,
+		actions.Action[OSPFCapable]{Type: "ospf_remove_redistribute", Label: "Stop redistributing routes", Params: actions.P(actions.Redistribute.OneOf(OSPFSources...)), State: "ospf_redistribute", Key: keyRedistribute, Clears: true,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
-				s, err := ospfSource(a)
-				if err != nil {
-					return nil, err
-				}
-				return c.OSPFRemoveRedistribute(s), nil
+				return c.OSPFRemoveRedistribute(a.Redistribute), nil
 			}},
 		actions.Action[OSPFCapable]{Type: "ospf_set_bfd", Label: "Watch neighbors with BFD", Params: actions.P(actions.Iface), State: "ospf_bfd", Key: keyIface,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
@@ -209,34 +171,22 @@ func init() {
 			}},
 		actions.Action[OSPFCapable]{Type: "ospf_remove_bfd", Label: "Stop watching with BFD", Params: actions.P(actions.Iface), State: "ospf_bfd", Key: keyIface, Clears: true,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) { return c.OSPFRemoveBFD(a.Iface), nil }},
-		actions.Action[OSPFCapable]{Type: "ospf_set_cost", Label: "Set interface cost", Params: actions.P(actions.Iface, actions.Cost), State: "ospf_cost", Key: keyIface,
+		actions.Action[OSPFCapable]{Type: "ospf_set_cost", Label: "Set interface cost", Params: actions.P(actions.Iface, ospfCost), State: "ospf_cost", Key: keyIface,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
-				if err := ospfRange(a.Type, "cost", a.Cost, 1, 65535); err != nil {
-					return nil, err
-				}
 				return c.OSPFSetCost(a.Iface, a.Cost), nil
 			}},
 		actions.Action[OSPFCapable]{Type: "ospf_remove_cost", Label: "Reset interface cost", Params: actions.P(actions.Iface), State: "ospf_cost", Key: keyIface, Clears: true,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) { return c.OSPFRemoveCost(a.Iface), nil }},
-		actions.Action[OSPFCapable]{Type: "ospf_set_priority", Label: "Set interface priority", Params: actions.P(actions.Iface, actions.Priority), State: "ospf_priority", Key: keyIface,
+		actions.Action[OSPFCapable]{Type: "ospf_set_priority", Label: "Set interface priority", Params: actions.P(actions.Iface, ospfPriority), State: "ospf_priority", Key: keyIface,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
-				if err := ospfRange(a.Type, "priority", *a.Priority, 0, 255); err != nil {
-					return nil, err
-				}
 				return c.OSPFSetPriority(a.Iface, *a.Priority), nil
 			}},
 		actions.Action[OSPFCapable]{Type: "ospf_remove_priority", Label: "Reset interface priority", Params: actions.P(actions.Iface), State: "ospf_priority", Key: keyIface, Clears: true,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
 				return c.OSPFRemovePriority(a.Iface), nil
 			}},
-		actions.Action[OSPFCapable]{Type: "ospf_set_timers", Label: "Set hello and dead intervals", Params: actions.P(actions.Iface, actions.HelloInterval, actions.DeadInterval), State: "ospf_timers", Key: keyIface,
+		actions.Action[OSPFCapable]{Type: "ospf_set_timers", Label: "Set hello and dead intervals", Params: actions.P(actions.Iface, ospfHello, ospfDead), State: "ospf_timers", Key: keyIface,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
-				if err := ospfRange(a.Type, "hello_interval", a.HelloInterval, 1, 65535); err != nil {
-					return nil, err
-				}
-				if err := ospfRange(a.Type, "dead_interval", a.DeadInterval, 1, 65535); err != nil {
-					return nil, err
-				}
 				if a.DeadInterval <= a.HelloInterval {
 					return nil, fmt.Errorf("%s: dead_interval must be longer than hello_interval, got %d and %d", a.Type, a.DeadInterval, a.HelloInterval)
 				}
@@ -244,30 +194,20 @@ func init() {
 			}},
 		actions.Action[OSPFCapable]{Type: "ospf_remove_timers", Label: "Reset hello and dead intervals", Params: actions.P(actions.Iface), State: "ospf_timers", Key: keyIface, Clears: true,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) { return c.OSPFRemoveTimers(a.Iface), nil }},
-		actions.Action[OSPFCapable]{Type: "ospf_set_network_type", Label: "Set interface network type", Params: actions.P(actions.Iface, actions.NetworkType), State: "ospf_network_type", Key: keyIface,
+		actions.Action[OSPFCapable]{Type: "ospf_set_network_type", Label: "Set interface network type", Params: actions.P(actions.Iface, actions.NetworkType.OneOf(OSPFNetworkTypes...)), State: "ospf_network_type", Key: keyIface,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
-				t, err := ospfNetworkType(a)
-				if err != nil {
-					return nil, err
-				}
-				return c.OSPFSetNetworkType(a.Iface, t), nil
+				return c.OSPFSetNetworkType(a.Iface, a.NetworkType), nil
 			}},
 		actions.Action[OSPFCapable]{Type: "ospf_remove_network_type", Label: "Reset interface network type", Params: actions.P(actions.Iface), State: "ospf_network_type", Key: keyIface, Clears: true,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
 				return c.OSPFRemoveNetworkType(a.Iface), nil
 			}},
-		actions.Action[OSPFCapable]{Type: "ospf_set_area_type", Label: "Set area type", Params: actions.P(actions.OSPFArea, actions.AreaType), State: "ospf_area_type", Key: keyArea,
+		actions.Action[OSPFCapable]{Type: "ospf_set_area_type", Label: "Set area type", Params: actions.P(actions.OSPFArea, ospfAreaType), State: "ospf_area_type", Key: keyArea,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
-				if err := ospfOneOf(a, "area_type", a.AreaType, OSPFAreaTypes); err != nil {
-					return nil, err
-				}
 				return c.OSPFSetAreaType(a.OSPFArea, a.AreaType), nil
 			}},
-		actions.Action[OSPFCapable]{Type: "ospf_remove_area_type", Label: "Make area normal again", Params: actions.P(actions.OSPFArea, actions.AreaType), State: "ospf_area_type", Key: keyArea, Clears: true,
+		actions.Action[OSPFCapable]{Type: "ospf_remove_area_type", Label: "Make area normal again", Params: actions.P(actions.OSPFArea, ospfAreaType), State: "ospf_area_type", Key: keyArea, Clears: true,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
-				if err := ospfOneOf(a, "area_type", a.AreaType, OSPFAreaTypes); err != nil {
-					return nil, err
-				}
 				return c.OSPFRemoveAreaType(a.OSPFArea, a.AreaType), nil
 			}},
 		actions.Action[OSPFCapable]{Type: "ospf_add_area_range", Label: "Summarize area", Params: actions.P(actions.OSPFArea, actions.CIDR), State: "ospf_area_range", Key: keyNetworkArea,
@@ -278,7 +218,7 @@ func init() {
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
 				return c.OSPFRemoveAreaRange(a.OSPFArea, a.CIDR), nil
 			}},
-		actions.Action[OSPFCapable]{Type: "ospf_set_authentication", Label: "Authenticate interface", Params: actions.P(actions.Iface, actions.AuthType, actions.AuthKey, actions.AuthKeyID), State: "ospf_auth", Key: keyIface,
+		actions.Action[OSPFCapable]{Type: "ospf_set_authentication", Label: "Authenticate interface", Params: actions.P(actions.Iface, ospfAuthType, actions.AuthKey, ospfAuthKeyID), State: "ospf_auth", Key: keyIface,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
 				keyID, err := ospfAuth(a, true)
 				if err != nil {
@@ -286,7 +226,7 @@ func init() {
 				}
 				return c.OSPFSetAuthentication(a.Iface, a.AuthType, a.AuthKey, keyID), nil
 			}},
-		actions.Action[OSPFCapable]{Type: "ospf_remove_authentication", Label: "Stop authenticating interface", Params: actions.P(actions.Iface, actions.AuthType, actions.AuthKeyID), State: "ospf_auth", Key: keyIface, Clears: true,
+		actions.Action[OSPFCapable]{Type: "ospf_remove_authentication", Label: "Stop authenticating interface", Params: actions.P(actions.Iface, ospfAuthType, ospfAuthKeyID), State: "ospf_auth", Key: keyIface, Clears: true,
 			Run: func(c OSPFCapable, a types.ActionEntry) ([][]string, error) {
 				keyID, err := ospfAuth(a, false)
 				if err != nil {

@@ -54,9 +54,6 @@ func routerAdvert(a types.ActionEntry) (RouterAdvert, error) {
 		}
 		seen[p] = true
 	}
-	if a.Interval != 0 && (a.Interval < minRAInterval || a.Interval > maxRAInterval) {
-		return RouterAdvert{}, fmt.Errorf("%s: interval must be between %d and %d seconds, got %d", a.Type, minRAInterval, maxRAInterval, a.Interval)
-	}
 	if a.Lifetime != 0 {
 		if len(a.Prefixes) == 0 {
 			return RouterAdvert{}, fmt.Errorf("%s: lifetime is that of the addresses made from prefixes, and there are none", a.Type)
@@ -78,7 +75,7 @@ func keyRAInterface(a types.ActionEntry) string { return a.Iface }
 func init() {
 	actions.Register[RouterAdvertCapable](
 		actions.Capability{ID: "RouterAdvertCapable", Family: actions.FamilyServices, Label: "IPv6 router advertisements", Description: "A router that says so on a LAN: its hosts take it as their IPv6 gateway and make an address in each prefix it advertises, with nothing set on them."},
-		actions.Action[RouterAdvertCapable]{Type: "ra_add_interface", Label: "Advertise on an interface", Params: actions.P(actions.Iface, actions.Prefixes, actions.Interval, actions.Lifetime), State: "ra_interface", Key: keyRAInterface,
+		actions.Action[RouterAdvertCapable]{Type: "ra_add_interface", Label: "Advertise on an interface", Params: actions.P(actions.Iface, actions.Prefixes, actions.Interval.Between(minRAInterval, maxRAInterval).Hinted("seconds"), actions.Lifetime), State: "ra_interface", Key: keyRAInterface,
 			Run: func(c RouterAdvertCapable, a types.ActionEntry) ([][]string, error) {
 				ra, err := routerAdvert(a)
 				if err != nil {

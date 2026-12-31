@@ -107,6 +107,8 @@ A driver may need something the catalogue lacks. A capability is an interface in
 
 An action's parameters are fields of `types.ActionEntry` with their JSON names, each with a `Param` in `backend/actions/params.go`. Its `actions.Action` entry names the type, the label, the parameters, the state it sets or clears with the key that tells two pieces of it apart, and the method that builds its commands. It needs a sample in `backend/helpers/action_samples.json`, which the Catalog shows and the expected plans run.
 
+A parameter that takes one of a few words or a number in a range says so where the action is declared, `actions.NetworkType.OneOf(OSPFNetworkTypes...)` or `actions.Cost.Between(1, 65535)`, and `Hinted` adds a line on what the value means. Validation holds requests to it and `GET /drivers` gives it with the parameter, so the action's code only checks what relates two fields. A set the driver decides, as a bridge's spanning tree modes, is `OneOfDriver`.
+
 ## Tests and the rest
 
 - `go test ./drivers/...` runs the contract test: the registry refuses a driver that lacks the capabilities of its type.
