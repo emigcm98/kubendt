@@ -784,9 +784,70 @@ const docTemplate = `{
                 }
             }
         },
+        "/drivers/history/namespace/{namespace}/pod/{podName}/{id}": {
+            "delete": {
+                "description": "Removes a single operation from the history of a pod, by the pod and the operation's ID there. The node keeps what the operation set until it is restarted.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "drivers"
+                ],
+                "summary": "Delete one persisted driver operation of a pod",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Namespace name",
+                        "name": "namespace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Pod name",
+                        "name": "podName",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Operation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.DeleteDriverHistoryByIDResponseDoc"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/drivers/history/{id}": {
             "delete": {
-                "description": "Removes a single persisted driver operation from history using its unique operation ID.",
+                "description": "Removes a single persisted driver operation from history by its ID alone, wherever it is. An ID that the histories of two pods hold, as ones written before v1.24 may, is a 409 with the code ` + "`" + `HISTORY_ID_AMBIGUOUS` + "`" + ` and nothing is deleted: the operation is deleted by its pod.",
                 "produces": [
                     "application/json"
                 ],
@@ -818,6 +879,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/types.ErrorResponse"
                         }
@@ -3144,7 +3211,7 @@ const docTemplate = `{
         },
         "/network/undo-conf/{namespace}": {
             "post": {
-                "description": "Takes rows of the namespace's histories by id and answers how they are taken away from their nodes. ` + "`" + `configure` + "`" + ` is the request for ` + "`" + `POST /network/configure` + "`" + ` with the action that undoes each row, a pod's last row first so what hangs from a row goes before it. A row nothing undoes, as a MAC or a custom command, is in ` + "`" + `forget` + "`" + ` and its pod in ` + "`" + `restart` + "`" + `: deleted from the history with ` + "`" + `DELETE /drivers/history/{id}` + "`" + ` and the pod restarted, its replay puts back all but that row. ` + "`" + `takes` + "`" + ` is what leaves without being asked, as the interfaces of a routing process. Nothing is run or changed.",
+                "description": "Takes rows of the namespace's histories, each by its pod and id, and answers how they are taken away from their nodes. ` + "`" + `configure` + "`" + ` is the request for ` + "`" + `POST /network/configure` + "`" + ` with the action that undoes each row, a pod's last row first so what hangs from a row goes before it. A row nothing undoes, as a MAC or a custom command, is in ` + "`" + `forget` + "`" + ` and its pod in ` + "`" + `restart` + "`" + `: deleted from the history with ` + "`" + `DELETE /drivers/history/namespace/{namespace}/pod/{podName}/{id}` + "`" + ` and the pod restarted, its replay puts back all but that row. ` + "`" + `takes` + "`" + ` is what leaves without being asked, as the interfaces of a routing process. Nothing is run or changed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -6827,6 +6894,19 @@ const docTemplate = `{
                 "version": {
                     "type": "string",
                     "example": "0.1.0-pre"
+                }
+            }
+        },
+        "types.HistoryRowRefDoc": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer",
+                    "example": 12
+                },
+                "pod": {
+                    "type": "string",
+                    "example": "router1-0"
                 }
             }
         },
@@ -10665,15 +10745,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "rows": {
-                    "description": "Ids of rows of the namespace's histories, as GET /drivers/history gives them.",
+                    "description": "Rows of the namespace's histories.",
                     "type": "array",
                     "items": {
-                        "type": "integer"
-                    },
-                    "example": [
-                        12,
-                        15
-                    ]
+                        "$ref": "#/definitions/types.HistoryRowRefDoc"
+                    }
                 }
             }
         },
@@ -10692,11 +10768,8 @@ const docTemplate = `{
                     "description": "The rows to delete from the history after it, and the pods to restart then.",
                     "type": "array",
                     "items": {
-                        "type": "integer"
-                    },
-                    "example": [
-                        17
-                    ]
+                        "$ref": "#/definitions/types.HistoryRowRefDoc"
+                    }
                 },
                 "namespace": {
                     "type": "string",

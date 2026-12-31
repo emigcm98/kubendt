@@ -232,6 +232,8 @@ func SetupRoutes(router *gin.Engine) {
 		driversGroup.DELETE("/history/:id", handlers.DeleteDriverOperationHistory)
 		// Delete persisted driver operations for one pod
 		driversGroup.DELETE("/history/namespace/:namespace/pod/:podName", handlers.DeletePodDriverOperationHistory)
+		// One operation of a pod's history, by the pod and its id
+		driversGroup.DELETE("/history/namespace/:namespace/pod/:podName/:id", handlers.DeletePodDriverOperationHistoryEntry)
 		// Delete persisted driver operations for a whole namespace
 		driversGroup.DELETE("/history/namespace/:namespace", handlers.DeleteNamespaceDriverOperationHistory)
 	}

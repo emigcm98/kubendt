@@ -11,10 +11,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `GET /drivers` says what each parameter of an action takes: its closed set of words or the range of its number. The Catalog shows it.
 - `GET /drivers` says which action undoes each one, and the Catalog shows it on a driver's page.
 - `POST /network/undo-conf/{namespace}` takes rows of the history and answers how they leave their nodes: the configure request with their undos, and what only goes with a restart. `GET /drivers/history` says it per row.
+- `DELETE /drivers/history/namespace/{namespace}/pod/{pod}/{id}` deletes one row of a pod's history.
 
 ### Fixed
 
 - An address an action put and `remove_ip` took off leaves nothing in the history. The removal stayed as a row, as it must only for an address the link declares.
+- Two pods configured at once no longer get history rows with the same id, and `DELETE /drivers/history/{id}` refuses an id two pods hold. It deleted the first it found, in any namespace.
 
 ## [1.23.0] - 2026-12-31
 

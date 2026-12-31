@@ -391,7 +391,7 @@ func swaggerDiffNetwork() {}
 // swaggerUndoConf godoc
 //
 //	@Summary      Plan the removal of applied configuration
-//	@Description  Takes rows of the namespace's histories by id and answers how they are taken away from their nodes. `configure` is the request for `POST /network/configure` with the action that undoes each row, a pod's last row first so what hangs from a row goes before it. A row nothing undoes, as a MAC or a custom command, is in `forget` and its pod in `restart`: deleted from the history with `DELETE /drivers/history/{id}` and the pod restarted, its replay puts back all but that row. `takes` is what leaves without being asked, as the interfaces of a routing process. Nothing is run or changed.
+//	@Description  Takes rows of the namespace's histories, each by its pod and id, and answers how they are taken away from their nodes. `configure` is the request for `POST /network/configure` with the action that undoes each row, a pod's last row first so what hangs from a row goes before it. A row nothing undoes, as a MAC or a custom command, is in `forget` and its pod in `restart`: deleted from the history with `DELETE /drivers/history/namespace/{namespace}/pod/{podName}/{id}` and the pod restarted, its replay puts back all but that row. `takes` is what leaves without being asked, as the interfaces of a routing process. Nothing is run or changed.
 //	@Tags         network
 //	@Accept       json
 //	@Produce      json
@@ -802,16 +802,33 @@ func swaggerGetPodDriverOperationHistory() {}
 // swaggerDeleteDriverOperationHistory godoc
 //
 //	@Summary      Delete one persisted driver operation by ID
-//	@Description  Removes a single persisted driver operation from history using its unique operation ID.
+//	@Description  Removes a single persisted driver operation from history by its ID alone, wherever it is. An ID that the histories of two pods hold, as ones written before v1.24 may, is a 409 with the code `HISTORY_ID_AMBIGUOUS` and nothing is deleted: the operation is deleted by its pod.
 //	@Tags         drivers
 //	@Produce      json
 //	@Param        id   path      int  true  "Operation ID"
 //	@Success      200  {object}  types.DeleteDriverHistoryByIDResponseDoc
 //	@Failure      400  {object}  types.ErrorResponse
 //	@Failure      404  {object}  types.ErrorResponse
+//	@Failure      409  {object}  types.ErrorResponse
 //	@Failure      500  {object}  types.ErrorResponse
 //	@Router       /drivers/history/{id} [delete]
 func swaggerDeleteDriverOperationHistory() {}
+
+// swaggerDeletePodDriverOperationHistoryEntry godoc
+//
+//	@Summary      Delete one persisted driver operation of a pod
+//	@Description  Removes a single operation from the history of a pod, by the pod and the operation's ID there. The node keeps what the operation set until it is restarted.
+//	@Tags         drivers
+//	@Produce      json
+//	@Param        namespace  path      string  true  "Namespace name"
+//	@Param        podName    path      string  true  "Pod name"
+//	@Param        id         path      int     true  "Operation ID"
+//	@Success      200        {object}  types.DeleteDriverHistoryByIDResponseDoc
+//	@Failure      400        {object}  types.ErrorResponse
+//	@Failure      404        {object}  types.ErrorResponse
+//	@Failure      500        {object}  types.ErrorResponse
+//	@Router       /drivers/history/namespace/{namespace}/pod/{podName}/{id} [delete]
+func swaggerDeletePodDriverOperationHistoryEntry() {}
 
 // swaggerDeletePodDriverOperationHistory godoc
 //

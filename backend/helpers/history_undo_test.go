@@ -64,8 +64,12 @@ func TestPlanUndo(t *testing.T) {
 		types.ActionEntry{Type: "custom", Command: json.RawMessage(`"true"`)},
 	)
 	id := func(actionType, word string) int64 { return rowID(t, ops, actionType, word) }
-	plan := func(rows ...int64) helpers.UndoPlan {
+	plan := func(ids ...int64) helpers.UndoPlan {
 		t.Helper()
+		rows := make([]helpers.RowRef, len(ids))
+		for i, id := range ids {
+			rows[i] = helpers.RowRef{Pod: "r1-0", ID: id}
+		}
 		p, err := helpers.PlanUndoOf("lab", ops, rows, driverOf, linkOnEth1)
 		if err != nil {
 			t.Fatal(err)
@@ -134,8 +138,8 @@ func TestPlanUndo(t *testing.T) {
 	if got := undos(p); !slices.Equal(got, []string{"r1-0 ospf_remove_network 10.0.5.0/24"}) {
 		t.Errorf("the one with an undo is still sent: %v", got)
 	}
-	forget := []int64{id("set_mac", "eth2"), id("custom", "")}
-	slices.Sort(forget)
+	forget := []helpers.RowRef{{Pod: "r1-0", ID: id("set_mac", "eth2")}, {Pod: "r1-0", ID: id("custom", "")}}
+	slices.SortFunc(forget, func(a, b helpers.RowRef) int { return int(a.ID - b.ID) })
 	if !slices.Equal(p.Forget, forget) || !slices.Equal(p.Restart, []string{"r1-0"}) {
 		t.Errorf("forget %v and restart %v, want %v and r1-0", p.Forget, p.Restart, forget)
 	}
@@ -145,8 +149,29 @@ func TestPlanUndo(t *testing.T) {
 		}
 	}
 
-	if _, err := helpers.PlanUndoOf("lab", ops, []int64{1, id("set_mac", "eth2")}, driverOf, linkOnEth1); err == nil || !strings.Contains(err.Error(), "no such row in the history of lab: 1") {
-		t.Errorf("a row that is none: %v", err)
+	for name, rows := range map[string][]helpers.RowRef{
+		"an id that is none":         {{Pod: "r1-0", ID: 1}, {Pod: "r1-0", ID: id("set_mac", "eth2")}},
+		"a row asked of another pod": {{Pod: "r2-0", ID: id("set_mac", "eth2")}},
+	} {
+		if _, err := helpers.PlanUndoOf("lab", ops, rows, driverOf, linkOnEth1); err == nil || !strings.Contains(err.Error(), "no such row in the history of lab: ") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// Two pods may hold rows with one id, as histories written before the ids
+// were the backend's alone: each row is its pod's, and only the one asked goes.
+func TestPlanUndoWithAnIDTwoPodsHold(t *testing.T) {
+	registerDrivers.Do(drivers_base.RegisterAllDrivers)
+	frr, _ := drivers_registry.NewByName("FRRRouterDriver")
+	driverOf := func(string) (any, error) { return frr, nil }
+	none := func(string, string) (string, []string, bool) { return "", nil, true }
+	a := historyOf(t, frr, "r1-0", none, types.ActionEntry{Type: "ospf_add_network", CIDR: "10.0.1.0/24", OSPFArea: "0"})
+	b := historyOf(t, frr, "r2-0", none, types.ActionEntry{Type: "ospf_add_network", CIDR: "10.0.2.0/24", OSPFArea: "0"})
+	b[0].ID = a[0].ID
+	p, err := helpers.PlanUndoOf("lab", append(a, b...), []helpers.RowRef{{Pod: "r2-0", ID: a[0].ID}}, driverOf, none)
+	if err != nil || len(p.Configure) != 1 || p.Configure[0].Pod != "r2-0" || p.Configure[0].Actions[0].CIDR != "10.0.2.0/24" || len(p.Takes) != 0 {
+		t.Errorf("the row of the pod asked, and no other: %+v %v", p, err)
 	}
 }
 

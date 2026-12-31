@@ -135,6 +135,7 @@ var routePermissions = []routeRule{
 	{"DELETE", "/files/:namespace/*filename", auth.PermEdit},
 	{"DELETE", "/drivers/history/:id", auth.PermEdit},
 	{"DELETE", "/drivers/history/namespace/:namespace/pod/:podName", auth.PermEdit},
+	{"DELETE", "/drivers/history/namespace/:namespace/pod/:podName/:id", auth.PermEdit},
 	{"DELETE", "/drivers/history/namespace/:namespace", auth.PermEdit},
 
 	// Disposing of it, and what KubeNDT keeps of it in the cluster.

@@ -1,6 +1,7 @@
 package helpers
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"sort"
@@ -125,14 +126,22 @@ type TakenRow struct {
 type UndoPlan struct {
 	Rows      []UndoRow         `json:"rows"`
 	Configure []types.PodConfig `json:"-"`
-	Forget    []int64           `json:"forget"`
+	Forget    []RowRef          `json:"forget"`
 	Restart   []string          `json:"restart"`
 	Takes     []TakenRow        `json:"takes"`
 }
 
-// PlanUndo plans the removal of rows of a namespace's histories, by id.
-// Nothing is run or written.
-func PlanUndo(namespace string, rows []int64, driverOf func(pod string) (any, error)) (UndoPlan, error) {
+// RowRef names a row of a history: an id is its pod's to tell apart, since
+// histories written before ids were the backend's alone may repeat one
+// between two pods.
+type RowRef struct {
+	Pod string `json:"pod"`
+	ID  int64  `json:"id"`
+}
+
+// PlanUndo plans the removal of rows of a namespace's histories, each by its
+// pod and id. Nothing is run or written.
+func PlanUndo(namespace string, rows []RowRef, driverOf func(pod string) (any, error)) (UndoPlan, error) {
 	all, err := ListDriverOperationsForNamespace(namespace)
 	if err != nil {
 		return UndoPlan{}, err
@@ -143,30 +152,30 @@ func PlanUndo(namespace string, rows []int64, driverOf func(pod string) (any, er
 // PlanUndoOf is PlanUndo on rows already read, with who says what a link
 // declares. The rows of a pod go last first, so what hangs from a row is
 // undone before it.
-func PlanUndoOf(namespace string, all []PersistedDriverOperation, rows []int64, driverOf func(pod string) (any, error), links func(pod, iface string) (string, []string, bool)) (UndoPlan, error) {
-	plan := UndoPlan{Rows: []UndoRow{}, Configure: []types.PodConfig{}, Forget: []int64{}, Restart: []string{}, Takes: []TakenRow{}}
+func PlanUndoOf(namespace string, all []PersistedDriverOperation, rows []RowRef, driverOf func(pod string) (any, error), links func(pod, iface string) (string, []string, bool)) (UndoPlan, error) {
+	plan := UndoPlan{Rows: []UndoRow{}, Configure: []types.PodConfig{}, Forget: []RowRef{}, Restart: []string{}, Takes: []TakenRow{}}
 	byPod := map[string][]PersistedDriverOperation{}
-	podOf := map[int64]string{}
 	for _, op := range all {
 		byPod[op.PodName] = append(byPod[op.PodName], op)
-		podOf[op.ID] = op.PodName
 	}
-	asked := map[int64]bool{}
+	askedOf := map[string]map[int64]bool{}
 	var unknown []string
-	for _, id := range rows {
-		asked[id] = true
-		if _, ok := podOf[id]; !ok {
-			unknown = append(unknown, fmt.Sprint(id))
+	for _, row := range rows {
+		if !slices.ContainsFunc(byPod[row.Pod], func(op PersistedDriverOperation) bool { return op.ID == row.ID }) {
+			unknown = append(unknown, fmt.Sprintf("%d of %s", row.ID, row.Pod))
+			continue
 		}
+		if askedOf[row.Pod] == nil {
+			askedOf[row.Pod] = map[int64]bool{}
+		}
+		askedOf[row.Pod][row.ID] = true
 	}
 	if len(unknown) > 0 {
 		return plan, fmt.Errorf("no such row in the history of %s: %s", namespace, strings.Join(unknown, ", "))
 	}
-	pods := []string{}
-	for pod, ops := range byPod {
-		if slices.ContainsFunc(ops, func(op PersistedDriverOperation) bool { return asked[op.ID] }) {
-			pods = append(pods, pod)
-		}
+	pods := make([]string, 0, len(askedOf))
+	for pod := range askedOf {
+		pods = append(pods, pod)
 	}
 	sort.Strings(pods)
 
@@ -176,7 +185,7 @@ func PlanUndoOf(namespace string, all []PersistedDriverOperation, rows []int64, 
 			return plan, fmt.Errorf("pod %s: %w", pod, err)
 		}
 		driverType := HistoryDriverType(driver)
-		ops := byPod[pod]
+		ops, asked := byPod[pod], askedOf[pod]
 		h := DryHistory(namespace, pod, ops, driver).WithLinks(links)
 		var undos []types.ActionEntry
 		goneWith := map[int64]int64{}
@@ -217,10 +226,10 @@ func PlanUndoOf(namespace string, all []PersistedDriverOperation, rows []int64, 
 			_, took, _ := h.remove(nil, driverType, op)
 			row.Restart, row.Reason = true, reason
 			restart = true
-			plan.Forget = append(plan.Forget, op.ID)
+			plan.Forget = append(plan.Forget, RowRef{Pod: pod, ID: op.ID})
 			for _, id := range took {
 				goneWith[id] = op.ID
-				plan.Forget = append(plan.Forget, id)
+				plan.Forget = append(plan.Forget, RowRef{Pod: pod, ID: id})
 			}
 			plan.Rows = append(plan.Rows, row)
 		}
@@ -236,7 +245,12 @@ func PlanUndoOf(namespace string, all []PersistedDriverOperation, rows []int64, 
 			}
 		}
 	}
-	slices.Sort(plan.Forget)
+	slices.SortFunc(plan.Forget, func(a, b RowRef) int {
+		if c := strings.Compare(a.Pod, b.Pod); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
 	plan.Forget = slices.Compact(plan.Forget)
 	return plan, nil
 }

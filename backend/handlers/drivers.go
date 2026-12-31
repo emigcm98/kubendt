@@ -355,11 +355,39 @@ func DeleteDriverOperationHistory(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "operation not found"})
 			return
 		}
+		if errors.Is(err, helpers.ErrOperationAmbiguous) {
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error() + ". Delete it by its pod, DELETE /drivers/history/namespace/{namespace}/pod/{pod}/{id}", "code": "HISTORY_ID_AMBIGUOUS"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "operation deleted", "id": id})
+}
+
+// DELETE /drivers/history/namespace/:namespace/pod/:podName/:id  -> delete one persisted operation of a pod
+func DeletePodDriverOperationHistoryEntry(c *gin.Context) {
+	namespace := c.Param("namespace")
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid operation id"})
+		return
+	}
+	podName, err := helpers.ResolvePodReference(namespace, c.Param("podName"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := helpers.DeletePodDriverOperation(namespace, podName, id); err != nil {
+		if errors.Is(err, helpers.ErrOperationNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "operation not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "operation deleted", "namespace": namespace, "pod": podName, "id": id})
 }
 
 // DELETE /drivers/history/namespace/:namespace/pod/:podName  -> delete persisted operations for one pod

@@ -1893,6 +1893,25 @@ def users():
         ok, det, w = retry(ping(ns, "pc-0", "10.9.0.2"), 60); ex.check("pc-0 ping pc-1", ok, det, w)
         st, r = a.api("POST", f"/network/modify-network/{ns}", body={"scale": [{"name": "pc", "replicas": 4}]}); ex.check("a scale over the pod quota is refused", st == 403 and code(r) == "QUOTA_EXCEEDED", r)
 
+        # What is applied on the lab, its history, is the lab's too: read by who may look, changed by who may edit.
+        route = {"targets": [{"pod": "pc-0", "actions": [{"type": "add_static_route", "dst_cidr": "10.77.0.0/16", "gateway": "10.9.0.2"}]}]}
+        st, r = a.api("POST", f"/network/configure/{ns}", body=route); ex.check("alice puts a route on pc-0", st == 200 and r.get("failures") == 0, r if st != 200 else "")
+        rows = lambda c: [o for o in (c.api("GET", f"/drivers/history/{ns}/pc-0")[1] or {}).get("operations") or [] if o["action_type"] == "add_static_route"]
+        row = (rows(a) or [{}])[0]; ref = {"pod": "pc-0", "id": row.get("id")}
+        ex.check("its row says what undoes it", row.get("undo", {}).get("type") == "remove_static_route", row)
+        history = {"reads the history": ("GET", f"/drivers/history/{ns}/pc-0", None), "reads the namespace's": ("GET", f"/drivers/history/{ns}", None),
+                   "plans the removal of a row": ("POST", f"/network/undo-conf/{ns}", {"rows": [ref]}),
+                   "deletes a row by its pod": ("DELETE", f"/drivers/history/namespace/{ns}/pod/pc-0/{ref['id']}", None),
+                   "deletes a row by its id": ("DELETE", f"/drivers/history/{ref['id']}", None),
+                   "deletes the pod's history": ("DELETE", f"/drivers/history/namespace/{ns}/pod/pc-0", None),
+                   "deletes the namespace's": ("DELETE", f"/drivers/history/namespace/{ns}", None)}
+        changes = [k for k in history if k.startswith(("plans", "deletes"))]
+        def refused(c, which):
+            got = {k: c.api(*history[k][:2], body=history[k][2]) for k in which}
+            return all(st == 403 for st, _ in got.values()), {k: (st, r) for k, (st, r) in got.items() if st != 403}
+        ok, det = refused(b, history); ex.check("bob, who is not in the lab, reads and changes nothing of its history", ok, det)
+        ex.check("and the row is still there", len(rows(a)) == 1, rows(a))
+
         share = lambda level: a.api("PUT", f"/namespaces/access/{ns}", body={"owner": alice, "guests": {bob: level}})
         level_of = lambda: next((n.get("level") for n in (b.api("GET", "/namespaces/")[1].get("namespaces") or []) if n["name"] == ns), None)
         conf = {"targets": [{"pod": "pc-0", "actions": [{"type": "custom", "command": "true"}]}]}
@@ -1906,14 +1925,24 @@ def users():
         st, r = b.api("GET", f"/network/get-network/{ns}"); ex.check("a viewer reads the topology", st == 200, r if st != 200 else "")
         st, r = b.api("GET", f"/trace/run/{ns}/pc-0?dest=10.9.0.2"); ex.check("a viewer runs no tool", st == 403, r)
         st, r = b.api("POST", f"/network/configure/{ns}", body=conf); ex.check("a viewer configures nothing", st == 403, r)
+        ex.check("a viewer reads the history", len(rows(b)) == 1 and rows(b)[0]["id"] == ref["id"], rows(b))
+        ok, det = refused(b, changes); ex.check("and plans or deletes nothing of it", ok and len(rows(a)) == 1, det)
         st, r = share("operator"); ex.check("bob raised to operator", st == 200, r)
         ok, det, w = retry(lambda: (level_of() == "operator", level_of()), 30, every=2); ex.check("bob sees it as an operator", ok, det, w)
         st, r = b.api("GET", f"/files/{ns}/keys/app.env"); ex.check("an operator reads it", st == 200 and "TOKEN=regression" in str(r), st)
         st, r = b.api("GET", f"/trace/run/{ns}/pc-0?dest=10.9.0.2", timeout=180); ex.check("an operator runs a trace", st == 200, r if st != 200 else "")
         st, r = b.api("POST", f"/network/configure/{ns}", body=conf); ex.check("an operator configures nothing", st == 403, r)
+        ok, det = refused(b, changes); ex.check("nor plans or deletes anything of the history", ok and len(rows(a)) == 1, det)
         st, r = share("editor"); ex.check("bob raised to editor", st == 200, r)
         ok, det, w = retry(lambda: (level_of() == "editor", level_of()), 30, every=2); ex.check("bob sees it as an editor", ok, det, w)
         st, r = b.api("POST", f"/network/configure/{ns}", body=conf); ex.check("an editor configures", st == 200 and r.get("failures") == 0, r if st != 200 else "")
+        st, plan = b.api("POST", f"/network/undo-conf/{ns}", body={"rows": [ref]})
+        ex.check("an editor plans the removal of the route", st == 200 and [x["type"] for t in plan["configure"]["targets"] for x in t["actions"]] == ["remove_static_route"] and not plan["restart"], plan)
+        st, r = b.api("POST", f"/network/configure/{ns}", body=plan["configure"]) if st == 200 else (st, plan)
+        ex.check("and takes it away with what the plan says", st == 200 and r.get("failures") == 0 and not rows(a) and "10.77.0.0/16" not in kexec(ns, "pc-0", "ip route")[1], r if st != 200 else rows(a))
+        custom = next((o["id"] for o in (b.api("GET", f"/drivers/history/{ns}/pc-0")[1] or {}).get("operations") or [] if o["action_type"] == "custom"), 0)
+        st, r = b.api("DELETE", f"/drivers/history/namespace/{ns}/pod/pc-1/{custom}"); ex.check("a row asked of another pod is not there", st == 404, r)
+        st, r = b.api("DELETE", f"/drivers/history/namespace/{ns}/pod/pc-0/{custom}"); ex.check("an editor deletes a row by its pod", st == 200, r)
         # A port on the workers has no login, so it is the admins' unless the platform says otherwise.
         port = {"port": 80}
         st, r = b.api("POST", f"/pods/expose/{ns}/pc-0", body=port); ex.check("an editor opens no port on the workers", st == 403 and code(r) == "EXPOSE_REFUSED", r)
@@ -1935,6 +1964,7 @@ def users():
         ex.check("the owner sees whose it is and may end it", (lock(a) or {}).get("by") == bob and lock(a).get("may_end") is True and "id" not in lock(a), lock(a))
         st, r = a.api("POST", f"/namespaces/edit/{ns}"); ex.check("a second edit is refused with the first's name", st == 409 and code(r) == "BEING_EDITED" and r.get("edited_by") == bob, r)
         waits = {"a modify": ("POST", f"/network/modify-network/{ns}", scale), "a configure": ("POST", f"/network/configure/{ns}", conf),
+                 "a row of the history": ("DELETE", f"/drivers/history/namespace/{ns}/pod/pc-0/1", None),
                  "a restart": ("PATCH", f"/pods/restart/{ns}/pc-0", None), "a folder": ("POST", f"/file-ops/{ns}/folder", {"path": "late"}),
                  "a clear": ("DELETE", f"/network/clear-topology/{ns}", None), "the namespace's deletion": ("DELETE", f"/namespaces/{ns}", None)}
         got = {k: a.api(m, p, body=body) for k, (m, p, body) in waits.items()}
@@ -1942,6 +1972,7 @@ def users():
         st, r = b.api("POST", f"/network/modify-network/{ns}", body=scale); ex.check("so does what the editor sends outside the edit", st == 409 and code(r) == "BEING_EDITED", r)
         st, net = a.api("GET", f"/network/get-network/{ns}"); st2, r = a.api("POST", f"/network/diff-network/{ns}", body=net)
         ex.check("the lab is read and compared meanwhile", st == 200 and st2 == 200, r if st2 != 200 else "")
+        st, r = a.api("POST", f"/network/undo-conf/{ns}", body={"rows": [{"pod": "pc-0", "id": 1}]}); ex.check("and the removal of a row planned, which changes nothing", st == 400 and "no such row" in str(r), r)
         st, r = a.api("GET", f"/trace/run/{ns}/pc-0?dest=10.9.0.2", timeout=180); ex.check("and traced", st == 200, r if st != 200 else "")
         b.edit = first_edit
         st, r = b.api("PUT", f"/namespaces/edit/{ns}"); ex.check("the edit is kept", st == 200 and r.get("expires_in_seconds", 0) > 60, r)
