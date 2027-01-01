@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { emptyDraft, isEmpty, sameDraft } from './draft';
+import { emptyDraft, isEmpty, sameDraft, withRowsOf } from './draft';
 
 const STEPS = 100;
 const keyOf = (namespace) => `kubendt.draft.${namespace}`;
@@ -8,10 +8,15 @@ const keyOf = (namespace) => `kubendt.draft.${namespace}`;
 // was drawn on, null for none. Storage may be off or hold something else.
 const stored = (namespace) => {
   try {
-    const { base = '', ...draft } = JSON.parse(localStorage.getItem(keyOf(namespace)));
+    const { base = '', ...kept } = JSON.parse(localStorage.getItem(keyOf(namespace)));
     const whole =
-      ['nodes', 'links', 'externals', 'annotations'].every((f) => Array.isArray(draft[f])) &&
-      typeof draft.positions === 'object';
+      ['nodes', 'links', 'externals', 'annotations'].every((f) => Array.isArray(kept[f])) &&
+      typeof kept.positions === 'object';
+    // One kept before the editor took configuration away has no marks.
+    const removed = (Array.isArray(kept.removed) ? kept.removed : []).filter(
+      (r) => typeof r?.pod === 'string' && Number.isSafeInteger(r.id)
+    );
+    const draft = { ...kept, removed };
     return whole && !isEmpty(draft) ? { draft, base } : null;
   } catch {
     return null;
@@ -82,14 +87,21 @@ export const useDraft = (namespace) => {
   }, [put]);
 
   // Takes what the namespace has now. With nothing drawn the draft is that, or
-  // first, which is that with what was not saved of the graph.
+  // first, which is that with what was not saved of the graph. The rows that
+  // are not applied any more are no marks of what is drawn, whichever step.
   const open = useCallback(
     (start, first = start.draft) => {
-      const { start: had, now } = ref.current;
+      const { start: had, now, past, future } = ref.current;
       const drawn = had ? !sameDraft(now, had.draft) : !isEmpty(now);
-      if (!drawn) put({ start, base: start.base, past: [], now: first, future: [] });
-      else if (!start.runs || sameDraft(now, start.draft)) put({ start, base: start.base });
-      else put({ start });
+      if (!drawn) {
+        put({ start, base: start.base, past: [], now: first, future: [] });
+        return;
+      }
+      const left = (draft) => withRowsOf(draft, start.rows);
+      const steps = { past: past.map(left), now: left(now), future: future.map(left) };
+      if (!start.runs || sameDraft(steps.now, start.draft))
+        put({ start, base: start.base, ...steps });
+      else put({ start, ...steps });
     },
     [put]
   );

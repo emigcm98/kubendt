@@ -139,9 +139,16 @@ type RowRef struct {
 	ID  int64  `json:"id"`
 }
 
+// RowAsk is a row asked to go. Restart has it forgotten and its pod made
+// again though an action undoes it, for an undo the node refuses.
+type RowAsk struct {
+	RowRef
+	Restart bool `json:"restart,omitempty"`
+}
+
 // PlanUndo plans the removal of rows of a namespace's histories, each by its
 // pod and id. Nothing is run or written.
-func PlanUndo(namespace string, rows []RowRef, driverOf func(pod string) (any, error)) (UndoPlan, error) {
+func PlanUndo(namespace string, rows []RowAsk, driverOf func(pod string) (any, error)) (UndoPlan, error) {
 	all, err := ListDriverOperationsForNamespace(namespace)
 	if err != nil {
 		return UndoPlan{}, err
@@ -152,13 +159,14 @@ func PlanUndo(namespace string, rows []RowRef, driverOf func(pod string) (any, e
 // PlanUndoOf is PlanUndo on rows already read, with who says what a link
 // declares. The rows of a pod go last first, so what hangs from a row is
 // undone before it.
-func PlanUndoOf(namespace string, all []PersistedDriverOperation, rows []RowRef, driverOf func(pod string) (any, error), links func(pod, iface string) (string, []string, bool)) (UndoPlan, error) {
+func PlanUndoOf(namespace string, all []PersistedDriverOperation, rows []RowAsk, driverOf func(pod string) (any, error), links func(pod, iface string) (string, []string, bool)) (UndoPlan, error) {
 	plan := UndoPlan{Rows: []UndoRow{}, Configure: []types.PodConfig{}, Forget: []RowRef{}, Restart: []string{}, Takes: []TakenRow{}}
 	byPod := map[string][]PersistedDriverOperation{}
 	for _, op := range all {
 		byPod[op.PodName] = append(byPod[op.PodName], op)
 	}
 	askedOf := map[string]map[int64]bool{}
+	byRestart := map[RowRef]bool{}
 	var unknown []string
 	for _, row := range rows {
 		if !slices.ContainsFunc(byPod[row.Pod], func(op PersistedDriverOperation) bool { return op.ID == row.ID }) {
@@ -169,6 +177,7 @@ func PlanUndoOf(namespace string, all []PersistedDriverOperation, rows []RowRef,
 			askedOf[row.Pod] = map[int64]bool{}
 		}
 		askedOf[row.Pod][row.ID] = true
+		byRestart[row.RowRef] = byRestart[row.RowRef] || row.Restart
 	}
 	if len(unknown) > 0 {
 		return plan, fmt.Errorf("no such row in the history of %s: %s", namespace, strings.Join(unknown, ", "))
@@ -203,7 +212,17 @@ func PlanUndoOf(namespace string, all []PersistedDriverOperation, rows []RowRef,
 			}
 			// An undo the driver cannot plan is no undo: the row goes by a restart.
 			reason := "nothing undoes it"
-			if u, ok := undoOn(driver, opAction(op)); ok {
+			var with []int64
+			if u, ok := undoOn(driver, opAction(op)); ok && byRestart[RowRef{Pod: pod, ID: op.ID}] {
+				reason = fmt.Sprintf("a restart was asked for in place of its undo, %s", u.Type)
+				// What its undo would take stands on it, and is forgotten with it.
+				_, with, _ = h.Dry().remove(driver, driverType, op)
+				gone := make(map[int64]bool, len(with))
+				for _, id := range with {
+					gone[id] = true
+				}
+				h.ops = withoutIDs(h.ops, gone)
+			} else if ok {
 				if _, commands, err := ResolveDriverExecutionPlanForPod(namespace, pod, driver, u); err != nil {
 					reason = fmt.Sprintf("its undo, %s, is refused: %v", u.Type, err)
 					h.ops = withoutIDs(h.ops, map[int64]bool{op.ID: true})
@@ -224,6 +243,7 @@ func PlanUndoOf(namespace string, all []PersistedDriverOperation, rows []RowRef,
 				}
 			}
 			_, took, _ := h.remove(nil, driverType, op)
+			took = append(took, with...)
 			row.Restart, row.Reason = true, reason
 			restart = true
 			plan.Forget = append(plan.Forget, RowRef{Pod: pod, ID: op.ID})

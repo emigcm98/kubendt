@@ -3,7 +3,9 @@ package handlers
 
 import (
 	"errors"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -163,10 +165,8 @@ func buildDriverOperationHistoryEntries(namespace string, ops []helpers.Persiste
 	}
 	pods := map[string]pod{}
 	links := helpers.DeclaredAddresses(namespace)
-	for name, rows := range byPod {
-		if driver, err := helpers.GetDriverForPod(namespace, name); err == nil {
-			pods[name] = pod{driver: driver, history: helpers.DryHistory(namespace, name, rows, driver).WithLinks(links)}
-		}
+	for name, driver := range helpers.DriversForPods(namespace, slices.Collect(maps.Keys(byPod))) {
+		pods[name] = pod{driver: driver, history: helpers.DryHistory(namespace, name, byPod[name], driver).WithLinks(links)}
 	}
 	entries := make([]DriverOperationHistoryEntry, 0, len(ops))
 	for _, op := range ops {

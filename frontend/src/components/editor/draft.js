@@ -10,6 +10,8 @@
 //              until it is put on the map
 //   placement  how the pods are shared out, '' for the platform's default
 //   annotations  the notes and shapes drawn on it, as the layout keeps them
+//   removed    the rows of the pods' applied configuration to take away,
+//              {pod, id}, with restart for one to go by a restart of its pod
 import { fitsNaming, nextInterface } from '../linkForm';
 import { generateNodePositionsForce, generateNodePositionsForceAnchored } from '../graphLayout';
 import { specType } from '../nodeIcons';
@@ -24,6 +26,7 @@ export const emptyDraft = () => ({
   positions: {},
   placement: '',
   annotations: [],
+  removed: [],
 });
 
 export const isEmpty = (draft) =>
@@ -242,15 +245,18 @@ const baseOf = ({ nodes, links, layout }) =>
 // What the editor starts from, the topology of the namespace as get-network
 // answers it with its layout. runs says whether there is one, base which, placed
 // where its layout has things. seen is where the graph shows what has no place
-// saved.
-export const startOf = (topology, drivers, seen = {}) => {
-  if (!topology?.nodes?.length) return { runs: false, base: '', placed: {}, draft: emptyDraft() };
+// saved, and rows the configuration applied on its pods, as the history gives it.
+export const startOf = (topology, drivers, seen = {}, rows = []) => {
+  if (!topology?.nodes?.length) {
+    return { runs: false, base: '', placed: {}, rows: [], draft: emptyDraft() };
+  }
   const placed = topology.layout?.positions || {};
   const layout = { ...topology.layout, positions: { ...seen, ...placed } };
   return {
     runs: true,
     base: baseOf(topology),
     placed,
+    rows,
     draft: fromTopology({ ...topology, layout }, drivers),
   };
 };
@@ -263,6 +269,7 @@ const plain = (draft) =>
     draft.positions,
     draft.placement,
     draft.annotations,
+    (draft.removed || []).map((r) => `${rowKey(r)}${r.restart ? ' restart' : ''}`).sort(),
   ]);
 
 export const sameDraft = (a, b) => a === b || plain(a) === plain(b);
@@ -270,10 +277,12 @@ export const sameDraft = (a, b) => a === b || plain(a) === plain(b);
 const samePlace = (a, b) => a?.x === b?.x && a?.y === b?.y;
 
 // The topology to compare the lab with. Where things are drawn is a change of a
-// lab that runs, for what was moved or had no place saved.
+// lab that runs, for what was moved or had no place saved. Configuration to take
+// away is no change of the topology, and brings no place along.
 export const wantedOf = (draft, start) => {
   const { layout, ...topology } = toTopology(draft);
-  if (!start.runs || sameDraft(draft, start.draft)) return topology;
+  const drawn = { ...draft, removed: start.draft.removed };
+  if (!start.runs || sameDraft(drawn, start.draft)) return topology;
   const positions = Object.fromEntries(
     Object.entries(layout.positions).filter(
       ([id]) => !start.placed[id] || !samePlace(draft.positions[id], start.draft.positions[id])
@@ -676,6 +685,74 @@ export const listed = (counts) =>
     .map(([n, one]) => many(n, one))
     .join(', ')
     .replace(/, ([^,]*)$/, ' and $1');
+
+// ---------- applied configuration ----------
+
+// A row of a pod's history, by what tells it from any other.
+export const rowKey = ({ pod, id }) => `${pod} ${id}`;
+const rowOf = (entry) => ({ pod: entry.pod_name, id: entry.id });
+
+// The actions that shape an interface. On the end of a link they are the
+// link's, as the backend has it, and not part of the node's configuration.
+const SHAPING = new Set(['add_qdisc', 'del_qdisc']);
+
+// The rows applied on a pod that are its configuration, and how many more
+// are the shaping of its links.
+export const rowsOf = (start, pod) => {
+  const all = (start?.rows || []).filter((r) => r.pod_name === pod);
+  const ends = usedOn(start.draft, pod);
+  const rows = all.filter(
+    (r) => !SHAPING.has(r.action_type) || !r.action?.iface || !ends.has(r.action.iface)
+  );
+  return { rows, ofLinks: all.length - rows.length };
+};
+
+// Whether a pod that runs keeps its configuration in the draft: it is still
+// there, and with the driver it has. Another driver starts with none.
+export const keepsRows = (draft, start, pod, drivers) => {
+  const was = start?.runs ? nodeOfPod(start.draft, pod) : null;
+  const now = nodeOfPod(draft, pod);
+  return !!was && !!now && driverOf(drivers, was)?.name === driverOf(drivers, now)?.name;
+};
+
+// The marks of a draft that count: of rows that are there, on pods that keep
+// their configuration.
+export const takenOf = (draft, start, drivers) => {
+  if (!start?.runs || !draft.removed?.length) return [];
+  const there = new Set(
+    podsOf(start.draft).flatMap((p) => rowsOf(start, p.name).rows.map((r) => rowKey(rowOf(r))))
+  );
+  const kept = new Map();
+  const keeps = (pod) => {
+    if (!kept.has(pod)) kept.set(pod, keepsRows(draft, start, pod, drivers));
+    return kept.get(pod);
+  };
+  return draft.removed.filter((r) => there.has(rowKey(r)) && keeps(r.pod));
+};
+
+// Marks rows to be taken away, or takes the marks back. restart marks them
+// to go by a restart of their pod, whatever undoes them.
+export const markRows = (draft, rows, on, restart = false) => {
+  const keys = new Set(rows.map(rowKey));
+  const had = draft.removed || [];
+  const rest = had.filter((r) => !keys.has(rowKey(r)));
+  if (!on) return rest.length === had.length ? draft : { ...draft, removed: rest };
+  const marks = rows.map(({ pod, id }) => (restart ? { pod, id, restart: true } : { pod, id }));
+  const same =
+    rest.length + marks.length === had.length &&
+    marks.every((m) => had.some((r) => rowKey(r) === rowKey(m) && !!r.restart === !!m.restart));
+  return same ? draft : { ...draft, removed: [...rest, ...marks] };
+};
+
+// The draft without the marks of rows that are not there any more, itself
+// when it had none.
+export const withRowsOf = (draft, rows) => {
+  const had = draft.removed || [];
+  const there = new Set((rows || []).map((r) => rowKey(rowOf(r))));
+  const left = had.filter((r) => there.has(rowKey(r)));
+  if (left.length === had.length && draft.removed) return draft;
+  return { ...draft, removed: left };
+};
 
 // ---------- links ----------
 

@@ -3211,7 +3211,7 @@ const docTemplate = `{
         },
         "/network/undo-conf/{namespace}": {
             "post": {
-                "description": "Takes rows of the namespace's histories, each by its pod and id, and answers how they are taken away from their nodes. ` + "`" + `configure` + "`" + ` is the request for ` + "`" + `POST /network/configure` + "`" + ` with the action that undoes each row, a pod's last row first so what hangs from a row goes before it. A row nothing undoes, as a MAC or a custom command, is in ` + "`" + `forget` + "`" + ` and its pod in ` + "`" + `restart` + "`" + `: deleted from the history with ` + "`" + `DELETE /drivers/history/namespace/{namespace}/pod/{podName}/{id}` + "`" + ` and the pod restarted, its replay puts back all but that row. ` + "`" + `takes` + "`" + ` is what leaves without being asked, as the interfaces of a routing process. Nothing is run or changed.",
+                "description": "Takes rows of the namespace's histories, each by its pod and id, and answers how they are taken away from their nodes. ` + "`" + `configure` + "`" + ` is the request for ` + "`" + `POST /network/configure` + "`" + ` with the action that undoes each row, a pod's last row first so what hangs from a row goes before it. A row nothing undoes, as a MAC or a custom command, is in ` + "`" + `forget` + "`" + ` and its pod in ` + "`" + `restart` + "`" + `: deleted from the history with ` + "`" + `DELETE /drivers/history/namespace/{namespace}/pod/{podName}/{id}` + "`" + ` and the pod restarted, its replay puts back all but that row. A row sent with ` + "`" + `restart` + "`" + ` goes that way though an action undoes it, for an undo the node refuses. ` + "`" + `takes` + "`" + ` is what leaves without being asked, as the interfaces of a routing process. Nothing is run or changed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10741,6 +10741,24 @@ const docTemplate = `{
                 }
             }
         },
+        "types.UndoConfAskDoc": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer",
+                    "example": 12
+                },
+                "pod": {
+                    "type": "string",
+                    "example": "router1-0"
+                },
+                "restart": {
+                    "description": "Forget it and restart its pod though an action undoes it, for an undo the node refuses.",
+                    "type": "boolean",
+                    "example": false
+                }
+            }
+        },
         "types.UndoConfRequestDoc": {
             "type": "object",
             "properties": {
@@ -10748,7 +10766,7 @@ const docTemplate = `{
                     "description": "Rows of the namespace's histories.",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/types.HistoryRowRefDoc"
+                        "$ref": "#/definitions/types.UndoConfAskDoc"
                     }
                 }
             }
@@ -10828,7 +10846,7 @@ const docTemplate = `{
                     "example": "nothing undoes it"
                 },
                 "restart": {
-                    "description": "Nothing undoes the row: it is forgotten and its pod restarted, for the reason given.",
+                    "description": "The row is forgotten and its pod restarted, for the reason given: nothing undoes it, or a restart was asked for.",
                     "type": "boolean",
                     "example": false
                 },

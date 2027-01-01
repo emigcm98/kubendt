@@ -8,7 +8,7 @@
    <a href="https://doi.org/10.5281/zenodo.21276320"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.21276320.svg" alt="DOI" /></a>
 </p>
 
-> Last reviewed: 31 Dec 2026
+> Last reviewed: 1 Jan 2027
 
 **KubeNDT** is a platform for deploying and operating virtual network topologies on Kubernetes.
 
@@ -41,7 +41,7 @@ KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRI
 ### Core Capabilities
 
 - **Real-time topology visualization** using React Flow with drag-and-drop node positioning
-- **Topology editor** - switch a namespace to Edit to draw a lab from nothing or change the one that runs: nodes, links, their settings and notes, with what the backend would refuse said as it is drawn. A running lab gets all the changes at once, after a summary of what they do to each pod
+- **Topology editor** - switch a namespace to Edit to draw a lab from nothing or change the one that runs: nodes, links, their settings and notes, with what the backend would refuse said as it is drawn. A running lab gets all the changes at once, after a summary of what they do to each pod, and the configuration applied on a node is taken away there too
 - **Multi-instance nodes** via StatefulSets with configurable replicas (e.g., 3 routers running simultaneously)
 - **Virtual networking overlays** powered by Meshnet CNI for custom L2/L3 connectivity
 - **Meshnet health awareness** - the dashboard shows whether the Meshnet dataplane is running (per cluster and per node) and which Meshnet it is, the stock one or KubeNDT Meshnet (our fork, [emigcm98/meshnet-cni](https://github.com/emigcm98/meshnet-cni)) with its version, and blocks a deploy when it is missing so topologies don't come up with unwired links

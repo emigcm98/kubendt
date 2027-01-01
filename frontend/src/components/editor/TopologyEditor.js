@@ -22,6 +22,7 @@ import {
   annotationOf,
   deletable,
   driverNamed,
+  driverOf,
   duplicateNode,
   emptyDraft,
   endProblem,
@@ -29,9 +30,11 @@ import {
   fromTopology,
   gapsOf,
   isEmpty,
+  keepsRows,
   labelOf,
   linksPast,
   lossOf,
+  markRows,
   moveTo,
   nameOfPicked,
   nextName,
@@ -42,7 +45,9 @@ import {
   podsOf,
   remove,
   replicasOf,
+  rowsOf,
   startOf,
+  takenOf,
   toTopology,
   typeOf,
   unplacedOf,
@@ -59,6 +64,7 @@ import { PointerGhost } from './Ghost';
 import LinkPanel from './LinkPanel';
 import NodePanel from './NodePanel';
 import Palette from './Palette';
+import { removedOf, standingOf } from './rows';
 import {
   AnnotationPanel,
   ApplyQuestion,
@@ -107,13 +113,20 @@ const typing = (e) =>
   e.target.isContentEditable ||
   !!document.querySelector('.dlg-overlay');
 
-// The topology the namespace has now, with its layout.
-const readLab = async (namespace) => {
-  const res = await fetch(`${API_BASE_URL}/network/get-network/${namespace}?layout=true`);
+const read = async (path) => {
+  const res = await fetch(`${API_BASE_URL}${path}`);
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
   return data;
 };
+
+// The topology the namespace has now, with its layout, and the configuration
+// applied on its pods.
+const readLab = (namespace) =>
+  Promise.all([
+    read(`/network/get-network/${namespace}?layout=true`),
+    read(`/drivers/history/${namespace}`),
+  ]);
 
 // A lab as the graph shows it, what was moved or drawn there and not saved
 // included.
@@ -149,7 +162,9 @@ const Editor = ({ namespace, outside, seen, onLeave, onDeploy, onApplied }) => {
     [runs, start]
   );
   const wanted = useMemo(() => start && wantedOf(draft, start), [draft, start]);
-  const { applying, failure, apply, forget } = useApply(namespace, edit);
+  // The rows of the pods' configuration that go with the next Apply.
+  const taking = useMemo(() => takenOf(draft, start, drivers), [draft, start, drivers]);
+  const { applying, step, failure, apply, forget } = useApply(namespace, edit);
   const { fitView, screenToFlowPosition } = useReactFlow();
 
   // What the namespace has is read with the edit open, so nobody changes it
@@ -158,6 +173,8 @@ const Editor = ({ namespace, outside, seen, onLeave, onDeploy, onApplied }) => {
   const [reading, setReading] = useState(0);
   const [picked, setPicked] = useState(NOTHING);
   const toPick = useRef(seen?.picked);
+  // The pod whose configuration opens unfolded, the one Operate sent here for it.
+  const unfolded = useRef(seen?.picked?.section === 'configuration' ? seen.picked.node : null);
   const readAgain = useCallback(() => setReading((n) => n + 1), []);
   // Whether the lab read next is another because of what was applied from here,
   // which is so of all that changes it while the edit is held.
@@ -166,18 +183,23 @@ const Editor = ({ namespace, outside, seen, onLeave, onDeploy, onApplied }) => {
     ours.current = true;
     readAgain();
   }, [readAgain]);
-  const check = useCheck(namespace, wanted, start, outside, readOurs);
+  const check = useCheck(namespace, wanted, start, outside, readOurs, taking);
   const { loaded } = catalogue;
   useEffect(() => {
     if (edit.phase !== 'open' || !loaded) return undefined;
     let over = false;
     setUnread('');
     readLab(namespace).then(
-      (topology) => {
+      ([topology, history]) => {
         if (over) return;
         // What has no place saved is where the graph has it, and a change if
         // somebody put it there.
-        const lab = startOf(topology, drivers, seen?.moved ? {} : seen?.positions);
+        const lab = startOf(
+          topology,
+          drivers,
+          seen?.moved ? {} : seen?.positions,
+          history?.operations || []
+        );
         open(lab, lab.runs && seen ? asSeen(lab, seen) : lab.draft);
         if (ours.current) adopt();
         ours.current = false;
@@ -440,9 +462,11 @@ const Editor = ({ namespace, outside, seen, onLeave, onDeploy, onApplied }) => {
     onDeploy(toTopology(placeMissing(current(), drivers)));
   };
   // A change is sent from here, so what does not go through is still drawn.
-  const applyThis = async (modify, force) => {
+  // plan is the modify, none when the topology stays, and the undo of the
+  // configuration taken away.
+  const applyThis = async (plan, again) => {
     setConfirming(false);
-    const done = await apply(modify, force);
+    const done = await apply(plan, again);
     if (done) {
       dropDraft(namespace);
       await edit.finish();
@@ -471,9 +495,23 @@ const Editor = ({ namespace, outside, seen, onLeave, onDeploy, onApplied }) => {
   const annotation = one && selection.ids.length ? annotationOf(draft, selection.ids[0]) : null;
   const link = one ? draft.links.find((l) => l.key === selection.links[0]) : null;
 
+  // How the graph calls a pod, and the driver its configuration was applied with.
+  const calledOf = (pod) => {
+    const of = nodeOfPod(start.draft, pod);
+    return of ? labelOf({ name: pod, node: of }) : pod;
+  };
+  const driverRunning = (pod) => driverOf(drivers, nodeOfPod(start.draft, pod));
+  const removed = useMemo(
+    () => (start && check.undo ? removedOf(check.undo, start.rows, driverRunning, calledOf) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [check.undo, start, drivers]
+  );
+
   const panel = () => {
     if (node) {
-      const index = Number(selection.ids[0].slice(node.name.length + 1));
+      const pod = selection.ids[0];
+      const index = Number(pod.slice(node.name.length + 1));
+      const applied = running.has(pod) ? rowsOf(start, pod) : null;
       return (
         <NodePanel
           key={draft.nodes.indexOf(node)}
@@ -482,6 +520,27 @@ const Editor = ({ namespace, outside, seen, onLeave, onDeploy, onApplied }) => {
           node={node}
           running={running.has(`${node.name}-0`)}
           catalogue={catalogue}
+          configuration={
+            applied && {
+              pod,
+              called: labelOf({ name: pod, node }),
+              several: replicasOf(node) > 1,
+              rows: applied.rows,
+              ofLinks: applied.ofLinks,
+              driver: driverRunning(pod),
+              kept: keepsRows(draft, start, pod, drivers),
+              standing: standingOf(pod, applied.rows, taking, check.undo),
+              open: unfolded.current === pod,
+              onTake: (rows, on) =>
+                change((d) =>
+                  markRows(
+                    d,
+                    rows.map((r) => ({ pod, id: r.id })),
+                    on
+                  )
+                ),
+            }
+          }
           headers={edit.headers}
           onUpdate={(patch) => updatePicked(node, patch, index)}
           onDuplicate={() => {
@@ -803,7 +862,7 @@ const Editor = ({ namespace, outside, seen, onLeave, onDeploy, onApplied }) => {
       </EditorCanvas>
       <aside className="editor-side" aria-label="What is picked">
         <div className="editor-side-body">{panel()}</div>
-        <CheckBox check={check} start={start} onPick={show}>
+        <CheckBox check={check} start={start} removed={removed} onPick={show}>
           <Gaps
             draft={draft}
             was={start.draft}
@@ -826,7 +885,8 @@ const Editor = ({ namespace, outside, seen, onLeave, onDeploy, onApplied }) => {
         semanticValidator={(json) => fromTopology(json, drivers)}
         onClose={() => setAsJson(false)}
         onSubmit={(json) => {
-          change(fromTopology(json, drivers));
+          // The configuration to take away is no part of a topology, and stays.
+          change((d) => ({ ...fromTopology(json, drivers), removed: d.removed }));
           setPicked(NOTHING);
           setAsJson(false);
           setTimeout(() => fitView({ padding: 0.25, maxZoom: 1.5, duration: 400 }), 100);
@@ -838,7 +898,13 @@ const Editor = ({ namespace, outside, seen, onLeave, onDeploy, onApplied }) => {
           draft={draft}
           start={start}
           check={check}
-          onApply={() => applyThis(withPlaces(check.modify, current(), drivers))}
+          removed={removed}
+          onApply={() =>
+            applyThis({
+              modify: check.same ? null : withPlaces(check.modify, current(), drivers),
+              undo: check.undo,
+            })
+          }
           onCancel={() => setConfirming(false)}
         />
       )}
@@ -884,6 +950,22 @@ const Editor = ({ namespace, outside, seen, onLeave, onDeploy, onApplied }) => {
         title={failure?.title}
         details={failure?.error}
         note={failure?.logs}
+        // A node that does not take an undo is left without the row by
+        // starting again.
+        action={
+          failure?.refused?.length
+            ? {
+                label:
+                  failure.refused.length === 1
+                    ? 'Take it away with a restart'
+                    : 'Take them away with a restart',
+                onClick: () => {
+                  change((d) => markRows(d, failure.refused, true, true));
+                  forget();
+                },
+              }
+            : null
+        }
         onClose={forget}
       />
       <AlertModal
@@ -892,11 +974,11 @@ const Editor = ({ namespace, outside, seen, onLeave, onDeploy, onApplied }) => {
         title="Meshnet not detected"
         message="The Meshnet CNI dataplane was not found in this cluster. This change creates or restarts pods that will not come up correctly wired until Meshnet is running. Apply anyway?"
         confirmText="Apply anyway"
-        onConfirm={() => applyThis(failure.modify, true)}
+        onConfirm={() => applyThis(failure.plan, { force: true, done: failure.done })}
         onCancel={forget}
       />
       {gates}
-      {applying && <LoadingOverlay variant="modify" message="Applying topology changes..." />}
+      {applying && <LoadingOverlay variant="modify" message={step} />}
     </div>
   );
 };

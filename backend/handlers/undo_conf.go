@@ -11,9 +11,9 @@ import (
 )
 
 // UndoConfRequest names rows of the namespace's histories, each by its pod
-// and its id there.
+// and its id there, and whether it is to go by a restart.
 type UndoConfRequest struct {
-	Rows []helpers.RowRef `json:"rows"`
+	Rows []helpers.RowAsk `json:"rows"`
 }
 
 // UndoConfResponse is what taking those rows away comes to.
