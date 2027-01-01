@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LinkOffer } from './Cable';
+import Configuration from './Configuration';
 import LinkPanel from './LinkPanel';
 import NodePanel from './NodePanel';
 import { offersFor } from './ImagePicker';
@@ -430,4 +431,229 @@ test('a lab that runs keeps its placement', () => {
   expect(screen.getByLabelText('Placement')).not.toBeDisabled();
   rerender(<LabPanel draft={lab()} runs onPlacement={() => {}} />);
   expect(screen.getByLabelText('Placement')).toBeDisabled();
+});
+
+// What is applied on r1: two addresses, a process with its interface, a MAC.
+const frr = {
+  name: 'FRRRouterDriver',
+  capabilities: [
+    {
+      id: 'L3Capable',
+      label: 'Level 3: IP addressing',
+      methods: [
+        { name: 'set_ip', label: 'Add IP address' },
+        { name: 'remove_ip', label: 'Remove IP address' },
+      ],
+    },
+    {
+      id: 'ISISCapable',
+      label: 'IS-IS Routing',
+      methods: [
+        { name: 'isis_set_router', label: 'Run IS-IS' },
+        { name: 'isis_add_interface', label: 'Add interface' },
+      ],
+    },
+    { id: 'L2Capable', label: 'Level 2: links', methods: [{ name: 'set_mac', label: 'Set MAC' }] },
+  ],
+};
+const applied = [
+  ['set_ip', { iface: 'eth2', cidr: '10.0.2.1/24' }, { undo: { type: 'remove_ip' } }],
+  ['set_ip', { iface: 'eth2', cidr: '10.0.3.1/24' }, { undo: { type: 'remove_ip' } }],
+  ['isis_set_router', { net: '49.0001.00' }, { undo: { type: 'isis_remove_router' } }],
+  ['isis_add_interface', { iface: 'eth1' }, { undo: { type: 'isis_remove_interface' } }],
+  ['set_mac', { iface: 'eth1', mac: '02:00:00:00:00:01' }, { commands: ['ip link set eth1 x'] }],
+].map(([type, action, more], i) => ({
+  id: i + 1,
+  pod_name: 'r1-0',
+  action_type: type,
+  action: { type, ...action },
+  ...more,
+}));
+const configuration = (props = {}) => {
+  const onTake = jest.fn();
+  const view = render(
+    <Configuration
+      pod="r1-0"
+      called="r1"
+      rows={applied}
+      ofLinks={0}
+      driver={frr}
+      kept
+      standing={new Map()}
+      onTake={onTake}
+      {...props}
+    />
+  );
+  return { onTake, ...view };
+};
+const rowOf = (text) => screen.getByText(text).closest('li');
+
+test('what is applied on a pod is listed by capability, each with what it names', () => {
+  const { container } = configuration({ open: true, ofLinks: 2 });
+  expect(container.querySelector('summary').textContent).toBe('Configuration · 5');
+  expect(container.querySelector('details').open).toBe(true);
+  expect(
+    [...container.querySelectorAll('section')].map((g) => g.getAttribute('aria-label'))
+  ).toEqual(['Level 3: IP addressing', 'IS-IS Routing', 'Level 2: links']);
+  expect(rowOf('eth2 · 10.0.3.1/24').textContent).toBe('Add IP addresseth2 · 10.0.3.1/24');
+  expect(screen.getByText('The shaping of its links is set on each link.')).toBeInTheDocument();
+  // Its eye shows the parameters, what it runs and how it goes.
+  fireEvent.click(screen.getByLabelText('What Set MAC eth1 · 02:00:00:00:00:01 runs'));
+  expect(rowOf('eth1 · 02:00:00:00:00:01').textContent).toContain('ip link set eth1 x');
+  expect(rowOf('eth1 · 02:00:00:00:00:01').textContent).toContain('Nothing undoes it.');
+  fireEvent.click(screen.getByLabelText('What Add IP address eth2 · 10.0.2.1/24 runs'));
+  expect(rowOf('eth2 · 10.0.2.1/24').textContent).toContain('Taken away with Remove IP address.');
+});
+
+test('a row is taken away or kept on its own line, and a group all at once', () => {
+  const { onTake, rerender } = configuration();
+  fireEvent.click(screen.getByLabelText('Take away Add IP address eth2 · 10.0.3.1/24'));
+  expect(onTake).toHaveBeenLastCalledWith([applied[1]], true);
+  fireEvent.click(screen.getAllByText('Take all away')[0]);
+  expect(onTake).toHaveBeenLastCalledWith([applied[0], applied[1]], true);
+  // A group of one has no button for all.
+  expect(screen.getAllByText('Take all away')).toHaveLength(2);
+
+  // The process asked takes its interface, and the MAC starts the pod again.
+  const standing = new Map([
+    [2, { asked: true, restart: false }],
+    [3, { asked: true, restart: false }],
+    [4, { asked: false, by: 3 }],
+    [5, { asked: true, restart: true }],
+  ]);
+  rerender(
+    <Configuration
+      pod="r1-0"
+      called="r1"
+      rows={applied}
+      ofLinks={0}
+      driver={frr}
+      kept
+      standing={standing}
+      onTake={onTake}
+    />
+  );
+  expect(screen.getByText(/^Configuration/).textContent).toBe('Configuration · 5, 4 going');
+  expect(rowOf('eth2 · 10.0.3.1/24').textContent).toContain('Goes on Apply.');
+  expect(rowOf('eth1').textContent).toContain('Goes with Run IS-IS.');
+  expect(rowOf('eth1 · 02:00:00:00:00:01').textContent).toContain(
+    'Goes on Apply, r1 starts again.'
+  );
+  expect(rowOf('eth1').querySelectorAll('button')).toHaveLength(1);
+  fireEvent.click(screen.getByLabelText('Keep Add IP address eth2 · 10.0.3.1/24'));
+  expect(onTake).toHaveBeenLastCalledWith([applied[1]], false);
+  // What is left of a group is taken, and one all asked is kept.
+  fireEvent.click(screen.getByText('Take all away'));
+  expect(onTake).toHaveBeenLastCalledWith([applied[0]], true);
+  fireEvent.click(screen.getByText('Keep all'));
+  expect(onTake).toHaveBeenLastCalledWith([applied[2]], false);
+});
+
+test('a pod with none says so, a replica says whose it is, and another driver starts with none', () => {
+  const { container, rerender, onTake } = configuration({ rows: [], ofLinks: 1 });
+  expect(container.querySelector('details').open).toBe(false);
+  expect(container.textContent).toBe(
+    'ConfigurationNothing applied on it. Configuration is loaded from Operate.The shaping of its links is set on each link.'
+  );
+  rerender(
+    <Configuration
+      pod="h-1"
+      called="h-1"
+      several
+      rows={applied}
+      ofLinks={0}
+      driver={frr}
+      kept={false}
+      standing={new Map([[2, { asked: true }]])}
+      onTake={onTake}
+    />
+  );
+  expect(container.querySelector('summary').textContent).toBe('Configuration of h-1 · 5, 1 going');
+  expect(screen.getByText('With another driver it starts with none of this.')).toBeInTheDocument();
+  expect(screen.queryByText('Take all away')).toBeNull();
+  expect(screen.queryByLabelText(/^(Take away|Keep) /)).toBeNull();
+  expect(container.textContent).not.toContain('Goes on Apply');
+});
+
+test('the node panel shows the configuration of a pod that runs, and of no other', () => {
+  const draft = lab();
+  const props = {
+    namespace: 'lab',
+    draft,
+    node: draft.nodes[0],
+    catalogue,
+    onUpdate: () => {},
+    onDuplicate: () => {},
+    onDelete: () => {},
+    headers: () => ({}),
+  };
+  const { rerender } = render(<NodePanel {...props} />);
+  expect(screen.queryByText(/^Configuration/)).toBeNull();
+  rerender(
+    <NodePanel
+      {...props}
+      configuration={{
+        pod: 'r1-0',
+        called: 'r1',
+        rows: applied,
+        ofLinks: 0,
+        driver: frr,
+        kept: true,
+        standing: new Map(),
+        onTake: () => {},
+      }}
+    />
+  );
+  expect(screen.getByText(/^Configuration/).textContent).toBe('Configuration · 5');
+});
+
+test('the configuration that goes is asked about and told at the foot, with the pods it restarts', () => {
+  const start = started();
+  const removed = ['r1: Add IP address eth2 · 10.0.3.1/24', 'h1: Set MAC eth1, with a restart'];
+  const alone = {
+    phase: 'ok',
+    told: true,
+    same: true,
+    modify: {},
+    pods: [],
+    warnings: [],
+    undo: { restart: ['h1-0'] },
+  };
+  const onPick = jest.fn();
+  const { rerender } = render(
+    <CheckBox check={alone} start={start} removed={removed} onPick={onPick} />
+  );
+  expect(screen.getByRole('status').textContent).toMatch(
+    /^Ready to apply2 actions of the configuration go\.h1-0 starts again\. Show$/
+  );
+  fireEvent.click(screen.getByText('Show'));
+  expect(onPick).toHaveBeenCalledWith(['h1-0']);
+  // With a change of the topology, a pod that starts again for both is shown once.
+  rerender(
+    <CheckBox
+      check={{ ...change, undo: { restart: ['r1-0'] } }}
+      start={start}
+      removed={removed}
+      onPick={onPick}
+    />
+  );
+  expect(screen.getByRole('status').textContent).toMatch(
+    /^Ready to apply1 node changes\. 2 actions of the configuration go\.r1-0 starts again\. Show$/
+  );
+  rerender(
+    <ApplyQuestion
+      namespace="lab"
+      draft={start.draft}
+      start={start}
+      check={alone}
+      removed={removed}
+      onApply={() => {}}
+      onCancel={() => {}}
+    />
+  );
+  const said = screen.getByRole('alertdialog').textContent;
+  expect(said).toContain('2 actions of the configuration go.');
+  expect(said).toContain('Configuration taken awayr1: Add IP address eth2 · 10.0.3.1/24');
+  expect(said).toContain('h1-0 starts again (configuration that goes with a restart).');
+  expect(said).toContain('The rest of their configuration is put back.');
 });

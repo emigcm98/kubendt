@@ -225,12 +225,13 @@ export const DeployQuestion = ({ namespace, draft, warnings, onDeploy, onCancel 
   );
 };
 
-// What a modify does to the pods that run. onPick shows the ones that start
+// What an edit does to the pods that run, restarts being the ones that start
+// again for the configuration taken away. onPick shows the ones that start
 // again on the graph, and without it all is told in full.
-const Effects = ({ pods, onPick }) => {
-  const { again, lost } = effectsOf(pods);
+const Effects = ({ pods, restarts, onPick }) => {
+  const { again, lost } = effectsOf(pods, restarts);
+  const starting = [...new Set(again.flatMap((a) => a.pods))];
   if (onPick) {
-    const starting = again.flatMap((a) => a.pods);
     if (!starting.length) return null;
     return (
       <Gap action="Show" onAct={() => onPick(starting)}>
@@ -264,9 +265,10 @@ const Effects = ({ pods, onPick }) => {
   );
 };
 
-// Asked before the lab is changed, with all that changes.
-export const ApplyQuestion = ({ namespace, draft, start, check, onApply, onCancel }) => {
-  const changes = changesOf(check.modify, start);
+// Asked before the lab is changed, with all that changes. removed is the
+// configuration that goes, a line each.
+export const ApplyQuestion = ({ namespace, draft, start, check, removed, onApply, onCancel }) => {
+  const changes = changesOf(check.modify, start, removed);
   const doubts =
     check.warnings.length > 0 || Object.values(gapsOf(draft, start.draft)).some((g) => g.length);
   return (
@@ -283,15 +285,16 @@ export const ApplyQuestion = ({ namespace, draft, start, check, onApply, onCance
                 <div key={what}>
                   <dt>{what}</dt>
                   <dd>
-                    {items.map((item) => (
-                      <span key={item}>{item}</span>
+                    {items.map((item, i) => (
+                      // eslint-disable-next-line react/no-array-index-key
+                      <span key={`${i} ${item}`}>{item}</span>
                     ))}
                   </dd>
                 </div>
               ))}
             </dl>
           )}
-          <Effects pods={check.pods} />
+          <Effects pods={check.pods} restarts={check.undo?.restart} />
           {doubts && <Warnings warnings={check.warnings} />}
           {doubts && <Gaps draft={draft} was={start.draft} />}
         </div>
@@ -307,8 +310,8 @@ export const ApplyQuestion = ({ namespace, draft, start, check, onApply, onCance
 
 // What the backend says of the lab as it is drawn, in sight whatever is
 // picked, and under it what the drawing lacks. start is what the namespace has,
-// and onPick shows pods on the graph.
-export const CheckBox = ({ check, start, onPick, children }) => {
+// removed the configuration that goes, and onPick shows pods on the graph.
+export const CheckBox = ({ check, start, removed, onPick, children }) => {
   if (check.phase === 'empty') return null;
   const { runs } = start;
   const [Icon, title] = {
@@ -329,8 +332,8 @@ export const CheckBox = ({ check, start, onPick, children }) => {
       {check.phase === 'wrong' && <p>{check.error}</p>}
       {runs && check.told && (
         <>
-          <p>{changesLine(changesOf(check.modify, start))}</p>
-          <Effects pods={check.pods} onPick={onPick} />
+          <p>{changesLine(changesOf(check.modify, start, removed))}</p>
+          <Effects pods={check.pods} restarts={check.undo?.restart} onPick={onPick} />
         </>
       )}
       <Warnings warnings={check.warnings} />

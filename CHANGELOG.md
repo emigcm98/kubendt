@@ -12,6 +12,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `GET /drivers` says which action undoes each one, and the Catalog shows it on a driver's page.
 - `POST /network/undo-conf/{namespace}` takes rows of the history and answers how they leave their nodes: the configure request with their undos, and what only goes with a restart. `GET /drivers/history` says it per row.
 - `DELETE /drivers/history/namespace/{namespace}/pod/{pod}/{id}` deletes one row of a pod's history.
+- **Edit** lists the configuration applied on each running pod and takes away what is marked with Apply, by its undo or by a restart of the pod.
+
+### Changed
+
+- The **Config** tab of a node in **Operate** only reads. What it deleted from the history is now taken away in **Edit**, from the node too.
 
 ### Fixed
 

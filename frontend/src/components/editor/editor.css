@@ -355,6 +355,117 @@
   color: var(--text-muted);
 }
 
+/* ── What is applied on a pod, and what of it goes ── */
+.editor-conf-group {
+  margin-top: 10px;
+}
+
+.editor-conf-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.editor-conf-group ul {
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.editor-conf-row {
+  padding: 3px 0;
+  border-top: 1px solid var(--border-light);
+}
+
+.editor-conf-line {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.editor-conf-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.editor-conf-label {
+  color: var(--text-heading);
+}
+
+.editor-conf-names {
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-conf-gone .editor-conf-text {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+.editor-conf-note {
+  margin: 0 0 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.editor-conf-restarts {
+  color: var(--warning-text);
+}
+
+.editor-conf-more {
+  display: grid;
+  gap: 4px;
+  margin: 2px 0 6px;
+  font-size: 12px;
+}
+
+.editor-conf-more dl {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+
+.editor-conf-more dl div {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  gap: 6px;
+}
+
+.editor-conf-more dt {
+  color: var(--text-muted);
+}
+
+.editor-conf-more dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+}
+
+.editor-conf-more code {
+  display: block;
+  padding: 4px 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-body);
+  background: var(--panel-from);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.editor-conf-more .dlg-hint {
+  margin: 0;
+}
+
 .editor-row {
   display: flex;
   align-items: center;

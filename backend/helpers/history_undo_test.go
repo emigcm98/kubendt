@@ -36,6 +36,10 @@ func rowID(t *testing.T, ops []helpers.PersistedDriverOperation, actionType, wor
 }
 
 // The link gives eth1 an address of its own, and nothing to any other.
+func ask(pod string, id int64) helpers.RowAsk {
+	return helpers.RowAsk{RowRef: helpers.RowRef{Pod: pod, ID: id}}
+}
+
 func linkOnEth1(_, iface string) (string, []string, bool) {
 	if iface == "eth1" {
 		return "10.0.0.1/24", nil, true
@@ -66,9 +70,9 @@ func TestPlanUndo(t *testing.T) {
 	id := func(actionType, word string) int64 { return rowID(t, ops, actionType, word) }
 	plan := func(ids ...int64) helpers.UndoPlan {
 		t.Helper()
-		rows := make([]helpers.RowRef, len(ids))
+		rows := make([]helpers.RowAsk, len(ids))
 		for i, id := range ids {
-			rows[i] = helpers.RowRef{Pod: "r1-0", ID: id}
+			rows[i] = ask("r1-0", id)
 		}
 		p, err := helpers.PlanUndoOf("lab", ops, rows, driverOf, linkOnEth1)
 		if err != nil {
@@ -149,9 +153,31 @@ func TestPlanUndo(t *testing.T) {
 		}
 	}
 
-	for name, rows := range map[string][]helpers.RowRef{
-		"an id that is none":         {{Pod: "r1-0", ID: 1}, {Pod: "r1-0", ID: id("set_mac", "eth2")}},
-		"a row asked of another pod": {{Pod: "r2-0", ID: id("set_mac", "eth2")}},
+	// Asked to go by a restart, a row with an undo is forgotten with what
+	// stands on it, and nothing is sent for it.
+	rows := []helpers.RowAsk{ask("r1-0", id("isis_set_router", "")), ask("r1-0", id("ospf_add_network", "10.0.6.0/24"))}
+	rows[0].Restart = true
+	p, err = helpers.PlanUndoOf("lab", ops, rows, driverOf, linkOnEth1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := undos(p); !slices.Equal(got, []string{"r1-0 ospf_remove_network 10.0.6.0/24"}) {
+		t.Errorf("only the other row is undone: %v", got)
+	}
+	forget = []helpers.RowRef{{Pod: "r1-0", ID: id("isis_set_router", "")}, {Pod: "r1-0", ID: id("isis_add_interface", "eth1")}, {Pod: "r1-0", ID: id("isis_add_interface", "eth2")}, {Pod: "r1-0", ID: id("isis_set_metric", "eth2")}}
+	slices.SortFunc(forget, func(a, b helpers.RowRef) int { return int(a.ID - b.ID) })
+	if !slices.Equal(p.Forget, forget) || !slices.Equal(p.Restart, []string{"r1-0"}) || len(p.Takes) != 3 {
+		t.Errorf("forget %v, restart %v and takes %v, want %v, r1-0 and the three rows of IS-IS", p.Forget, p.Restart, p.Takes, forget)
+	}
+	for _, row := range p.Rows {
+		if row.Action == "isis_set_router" && (!row.Restart || !strings.Contains(row.Reason, "isis_remove_router") || row.Undo != nil) {
+			t.Errorf("a row asked to go by a restart: %+v", row)
+		}
+	}
+
+	for name, rows := range map[string][]helpers.RowAsk{
+		"an id that is none":         {ask("r1-0", 1), ask("r1-0", id("set_mac", "eth2"))},
+		"a row asked of another pod": {ask("r2-0", id("set_mac", "eth2"))},
 	} {
 		if _, err := helpers.PlanUndoOf("lab", ops, rows, driverOf, linkOnEth1); err == nil || !strings.Contains(err.Error(), "no such row in the history of lab: ") {
 			t.Errorf("%s: %v", name, err)
@@ -169,7 +195,7 @@ func TestPlanUndoWithAnIDTwoPodsHold(t *testing.T) {
 	a := historyOf(t, frr, "r1-0", none, types.ActionEntry{Type: "ospf_add_network", CIDR: "10.0.1.0/24", OSPFArea: "0"})
 	b := historyOf(t, frr, "r2-0", none, types.ActionEntry{Type: "ospf_add_network", CIDR: "10.0.2.0/24", OSPFArea: "0"})
 	b[0].ID = a[0].ID
-	p, err := helpers.PlanUndoOf("lab", append(a, b...), []helpers.RowRef{{Pod: "r2-0", ID: a[0].ID}}, driverOf, none)
+	p, err := helpers.PlanUndoOf("lab", append(a, b...), []helpers.RowAsk{ask("r2-0", a[0].ID)}, driverOf, none)
 	if err != nil || len(p.Configure) != 1 || p.Configure[0].Pod != "r2-0" || p.Configure[0].Actions[0].CIDR != "10.0.2.0/24" || len(p.Takes) != 0 {
 		t.Errorf("the row of the pod asked, and no other: %+v %v", p, err)
 	}

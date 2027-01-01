@@ -2704,7 +2704,7 @@ const NetworkGraph = ({
     if (!applied || initialLoading || appliedRef.current === applied) return;
     appliedRef.current = applied;
     showOperationSuccessModal(
-      'Topology modified',
+      applied.title || 'Topology modified',
       applied.message || 'The changes are in the lab.',
       applied.took_time,
       applied.warnings
@@ -3767,6 +3767,8 @@ const NetworkGraph = ({
             onUpdateInterface={updateInterfaceStatus}
             onOpenTrafficControl={openTC}
             onStartCapture={openCapture}
+            onEdit={canEdit && onEdit ? askToEdit : null}
+            editNote={editNote}
           />
         ))}
 

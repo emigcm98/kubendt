@@ -10,6 +10,7 @@ import (
 	"kubendt/executor"
 	"kubendt/kubeclient"
 	"kubendt/types"
+	"slices"
 	"strings"
 
 	v1 "k8s.io/api/core/v1"
@@ -81,6 +82,35 @@ func GetDriverForPod(namespace, podName string) (interface{}, error) {
 	}
 
 	return GetDriverForListedPod(pod)
+}
+
+// DriversForPods is the driver of each pod named that has one. Several pods
+// are read with one list of the namespace.
+func DriversForPods(namespace string, pods []string) map[string]any {
+	out := make(map[string]any, len(pods))
+	if len(pods) == 1 {
+		if driver, err := GetDriverForPod(namespace, pods[0]); err == nil {
+			out[pods[0]] = driver
+		}
+		return out
+	}
+	if len(pods) == 0 {
+		return out
+	}
+	list, err := kubeclient.Clientset.CoreV1().Pods(namespace).List(context.TODO(), metav1.ListOptions{})
+	if err != nil {
+		return out
+	}
+	for i := range list.Items {
+		pod := &list.Items[i]
+		if !slices.Contains(pods, pod.Name) {
+			continue
+		}
+		if driver, err := GetDriverForListedPod(pod); err == nil {
+			out[pod.Name] = driver
+		}
+	}
+	return out
 }
 
 func GetDriverForListedPod(pod *v1.Pod) (interface{}, error) {

@@ -8,6 +8,7 @@ import { ReactComponent as WarningIcon } from '../../assets/images/icons/warning
 import { driverOf, nameProblem, typeOf } from './draft';
 import { commandOf, commandText, driverLabel } from './names';
 import { RowsField, SelectField, TextField } from './fields';
+import Configuration from './Configuration';
 import ImageField from './ImageField';
 import SidePanel from './SidePanel';
 
@@ -90,6 +91,8 @@ const NodePanel = ({
   node,
   running,
   catalogue,
+  // What is applied on the pod picked when it runs, as Configuration takes it.
+  configuration,
   onUpdate,
   onDuplicate,
   onDelete,
@@ -368,6 +371,7 @@ const NodePanel = ({
           )}
         </RowsField>
       </details>
+      {configuration && <Configuration {...configuration} />}
       {others.length > 0 && (
         <p className="dlg-hint">Also set, in the JSON only: {others.join(', ')}.</p>
       )}

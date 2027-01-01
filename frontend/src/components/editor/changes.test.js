@@ -90,3 +90,25 @@ test('the pods that start again go by why, and the ones that lose something are 
     lost: [pods[1], pods[3]],
   });
 });
+
+test('the configuration that goes is a kind of its own, counted apart from the topology', () => {
+  const removed = ['r1: Advertise network 10.0.4.0/24', 'r1: Add interface eth1, with Run IS-IS'];
+  const alone = changesOf(undefined, start, removed);
+  expect(alone).toEqual([{ what: 'Configuration taken away', items: removed }]);
+  expect(changesLine(alone)).toBe('2 actions of the configuration go.');
+  expect(changesLine(changesOf({}, start, removed.slice(0, 1)))).toBe(
+    '1 action of the configuration goes.'
+  );
+  const both = changesOf({ delete: { nodes: ['r1'] } }, start, removed);
+  expect(both.map((c) => c.what)).toEqual(['Deleted nodes', 'Configuration taken away']);
+  expect(changesLine(both)).toBe('1 node changes. 2 actions of the configuration go.');
+});
+
+test('a pod that starts again for what is taken from it is told with the rest', () => {
+  const pods = [{ pod: 'a-0', change: 'recreated', why: 'a link of it goes' }];
+  expect(effectsOf(pods, ['h2-0', 'a-0']).again).toEqual([
+    { why: 'a link of it goes', pods: ['a-0'] },
+    { why: 'configuration that goes with a restart', pods: ['h2-0', 'a-0'] },
+  ]);
+  expect(effectsOf([], []).again).toEqual([]);
+});

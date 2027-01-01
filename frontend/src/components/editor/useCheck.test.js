@@ -19,9 +19,10 @@ const settled = (ms = 600) =>
 const asked = async (start, ...answers) => {
   global.fetch = jest.fn();
   answers.forEach((a) => global.fetch.mockResolvedValueOnce(a));
-  const hook = renderHook(({ s, wanted }) => useCheck('lab', wanted, s, true, onBusy), {
-    initialProps: { s: start, wanted: drawn },
-  });
+  const hook = renderHook(
+    ({ s, wanted, taking }) => useCheck('lab', wanted, s, true, onBusy, taking),
+    { initialProps: { s: start, wanted: drawn, taking: undefined } }
+  );
   expect(hook.result.current.phase).toBe('checking');
   await settled();
   return hook;
@@ -31,7 +32,15 @@ test('a lab that runs is ready with its modify and what it does to the pods', as
   const modify = { add: { nodes: [{ name: 'r1' }] } };
   const pods = [{ pod: 'r1-0', change: 'created' }];
   const { result } = await asked(lab, answer(200, { same: false, modify, pods, warnings: null }));
-  expect(result.current).toEqual({ phase: 'ok', told: true, modify, pods, warnings: [] });
+  expect(result.current).toEqual({
+    phase: 'ok',
+    told: true,
+    same: false,
+    modify,
+    pods,
+    warnings: [],
+    undo: null,
+  });
   const same = await asked(lab, answer(200, { same: true, modify: {}, pods: [], warnings: [] }));
   expect(same.result.current).toMatchObject({ phase: 'same', told: false });
 });
@@ -84,4 +93,50 @@ test('a lab is not emptied from here, a drawing with nothing on it is just that'
     phase: 'wrong',
     error: expect.stringMatching(/needs a node/),
   });
+});
+
+test('the rows to take away are planned beside it, and are a change by themselves', async () => {
+  const rows = [{ pod: 'r1-0', id: 7 }];
+  const plan = { rows: [{ id: 7, pod: 'r1-0', action: 'set_ip' }], restart: [], takes: [] };
+  const same = answer(200, { same: true, modify: {}, pods: [], warnings: [] });
+  const { result, rerender } = await asked(lab, same, same, answer(200, plan), same);
+  expect(result.current).toMatchObject({ phase: 'same', undo: null });
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+
+  rerender({ s: lab, wanted: drawn, taking: rows });
+  expect(result.current.phase).toBe('checking');
+  await settled();
+  expect(result.current).toMatchObject({ phase: 'ok', told: true, same: true, undo: plan });
+  const [url, { body }] = global.fetch.mock.calls[2];
+  expect(url).toMatch(/undo-conf\/lab$/);
+  expect(JSON.parse(body)).toEqual({ rows });
+
+  // The same rows in another list ask nothing again, and none ask no plan.
+  rerender({ s: lab, wanted: drawn, taking: [...rows] });
+  expect(result.current.phase).toBe('ok');
+  rerender({ s: lab, wanted: drawn, taking: [] });
+  await settled();
+  expect(result.current).toMatchObject({ phase: 'same', told: false, undo: null });
+  expect(global.fetch).toHaveBeenCalledTimes(4);
+});
+
+test('a plan that is refused is wrong, and an empty namespace asks for none', async () => {
+  const rows = [{ pod: 'r1-0', id: 7 }];
+  const change = answer(200, { same: false, modify: {}, pods: [], warnings: [] });
+  global.fetch = jest.fn();
+  [change, answer(400, { error: 'no such row in the history of lab: 7 of r1-0' })].forEach((a) =>
+    global.fetch.mockResolvedValueOnce(a)
+  );
+  const { result } = renderHook(() => useCheck('lab', drawn, lab, true, onBusy, rows));
+  await settled();
+  expect(result.current).toMatchObject({
+    phase: 'wrong',
+    error: expect.stringMatching(/no such row/),
+  });
+
+  global.fetch = jest.fn().mockResolvedValueOnce(answer(200, { same: false, deploy: true }));
+  const none = renderHook(() => useCheck('lab', drawn, empty, true, onBusy, rows));
+  await settled();
+  expect(none.result.current.phase).toBe('ok');
+  expect(global.fetch).toHaveBeenCalledTimes(1);
 });

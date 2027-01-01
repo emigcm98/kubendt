@@ -1,12 +1,14 @@
 import React from 'react';
 import { groupHistoryByCapability } from './history';
 import { ReactComponent as RefreshIcon } from '../../assets/images/icons/refresh.svg';
-import { ReactComponent as TrashIcon } from '../../assets/images/icons/trash.svg';
+import { ReactComponent as EditIcon } from '../../assets/images/icons/edit.svg';
 import { ReactComponent as EyeIcon } from '../../assets/images/icons/eye.svg';
 import { ReactComponent as BookIcon } from '../../assets/images/icons/book.svg';
 
 // What the node has been configured with: its history grouped by the
 // capability of each action, with a link to the driver's page at the bottom.
+// It only reads: what is applied is taken away in Edit, where onEdit goes, and
+// editNote says why it cannot go now.
 const ConfigTab = ({
   driverDisplay,
   driverName,
@@ -14,12 +16,9 @@ const ConfigTab = ({
   driverHistory,
   loadingDriverHistory,
   errorDriverHistory,
-  deletingHistoryId,
-  clearingPodHistory,
   onReloadHistory,
-  onDeleteEntry,
-  onDeleteEntries,
-  onDeletePodHistory,
+  onEdit,
+  editNote,
   onShowEntry,
   formatHistoryDate,
 }) => {
@@ -37,14 +36,6 @@ const ConfigTab = ({
           <RefreshIcon className="app-icon" />
         </button>
         <span className="driver-title">{driverDisplay}</span>
-        <button
-          className="driver-history-clear-pod-btn"
-          onClick={onDeletePodHistory}
-          disabled={clearingPodHistory || driverHistory.length === 0}
-          title="Delete every operation of this pod"
-        >
-          {clearingPodHistory ? '…' : <TrashIcon className="app-icon" />}
-        </button>
       </div>
 
       <div className="config-body">
@@ -62,19 +53,6 @@ const ConfigTab = ({
                   {group.id === 'other' ? 'Other' : group.id}
                 </span>
                 <span className="state-count">{group.entries.length}</span>
-                <button
-                  className="config-group-clear"
-                  title={`Delete the ${group.entries.length} operations of ${group.label}`}
-                  onClick={() =>
-                    onDeleteEntries(
-                      group.entries.map((e) => e.id),
-                      group.label
-                    )
-                  }
-                  disabled={clearingPodHistory}
-                >
-                  clear
-                </button>
               </div>
               {group.entries.map((entry) => (
                 <div className="driver-history-item" key={entry.id}>
@@ -90,14 +68,6 @@ const ConfigTab = ({
                       >
                         <EyeIcon className="app-icon" />
                       </button>
-                      <button
-                        className="driver-history-delete-btn"
-                        title={`Delete operation #${entry.id}`}
-                        onClick={() => onDeleteEntry(entry.id)}
-                        disabled={deletingHistoryId === entry.id || clearingPodHistory}
-                      >
-                        {deletingHistoryId === entry.id ? '…' : <TrashIcon className="app-icon" />}
-                      </button>
                     </div>
                   </div>
                   <div className="driver-history-date">{formatHistoryDate(entry.executed_at)}</div>
@@ -106,6 +76,18 @@ const ConfigTab = ({
             </div>
           ))}
 
+        {onEdit && driverHistory.length > 0 && (
+          <button
+            type="button"
+            className="config-reference-link"
+            onClick={onEdit}
+            disabled={Boolean(editNote)}
+            title={editNote || 'What is applied is taken away from the node in Edit'}
+          >
+            <EditIcon className="app-icon" aria-hidden="true" />
+            Take away in Edit
+          </button>
+        )}
         <button
           type="button"
           className="config-reference-link"

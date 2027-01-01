@@ -677,10 +677,18 @@ type HistoryRowRefDoc struct {
 	ID  int64  `json:"id" example:"12"`
 }
 
+// UndoConfAskDoc is a row asked to go, by its pod and its id there.
+type UndoConfAskDoc struct {
+	Pod string `json:"pod" example:"router1-0"`
+	ID  int64  `json:"id" example:"12"`
+	// Forget it and restart its pod though an action undoes it, for an undo the node refuses.
+	Restart bool `json:"restart,omitempty" example:"false"`
+}
+
 // UndoConfRequestDoc is the body of POST /network/undo-conf/:ns.
 type UndoConfRequestDoc struct {
 	// Rows of the namespace's histories.
-	Rows []HistoryRowRefDoc `json:"rows"`
+	Rows []UndoConfAskDoc `json:"rows"`
 }
 
 // UndoConfRowDoc is one row asked to go and how it does.
@@ -693,7 +701,7 @@ type UndoConfRowDoc struct {
 	Commands []string     `json:"commands,omitempty" example:"vtysh -c 'configure terminal' -c 'router ospf' -c 'no network 10.0.6.0/24 area 0'"`
 	// The row whose undo takes this one too, so nothing is sent for it.
 	With int64 `json:"with,omitempty" example:"0"`
-	// Nothing undoes the row: it is forgotten and its pod restarted, for the reason given.
+	// The row is forgotten and its pod restarted, for the reason given: nothing undoes it, or a restart was asked for.
 	Restart bool   `json:"restart,omitempty" example:"false"`
 	Reason  string `json:"reason,omitempty" example:"nothing undoes it"`
 	// The undo is kept as a row of its own.

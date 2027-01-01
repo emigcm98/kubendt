@@ -12,7 +12,8 @@ Modal.setAppElement('#root');
 // message: short human intro (optional). details: raw error shown in a copyable
 // monospace box (optional). note: calm follow-up line below the box (optional,
 // e.g. a rollback notice). Callers passing only `message` keep the old layout.
-const ErrorModal = ({ isOpen, message, details, note, onClose, title = 'Error' }) => {
+// action: a way on from the error, {label, onClick}, beside Close (optional).
+const ErrorModal = ({ isOpen, message, details, note, onClose, title = 'Error', action }) => {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -55,6 +56,11 @@ const ErrorModal = ({ isOpen, message, details, note, onClose, title = 'Error' }
       </div>
 
       <div className="dlg-foot">
+        {action && (
+          <button className="dlg-btn dlg-btn-quiet" onClick={action.onClick}>
+            {action.label}
+          </button>
+        )}
         <button className="dlg-btn dlg-btn-primary" onClick={onClose}>
           Close
         </button>

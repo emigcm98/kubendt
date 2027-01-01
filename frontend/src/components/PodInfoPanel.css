@@ -864,9 +864,7 @@
 
 /* The quiet square icon buttons of the tab and of each operation. */
 .driver-nav-btn,
-.driver-history-clear-pod-btn,
-.driver-history-info-btn,
-.driver-history-delete-btn {
+.driver-history-info-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -888,20 +886,12 @@
   background: var(--info-bg);
 }
 
-.driver-history-clear-pod-btn:hover:not(:disabled),
-.driver-history-delete-btn:hover:not(:disabled) {
-  color: var(--danger);
-  background: var(--danger-bg);
-}
-
-.driver-nav-btn:disabled,
-.driver-history-clear-pod-btn:disabled,
-.driver-history-delete-btn:disabled {
+.driver-nav-btn:disabled {
   color: var(--text-subtle);
   cursor: default;
 }
 
-/* An operation: its action, when it ran, and its two buttons. */
+/* An operation: its action, when it ran, and the button that shows it. */
 .driver-history-item {
   padding: 6px 6px 6px 10px;
   background: var(--surface);
@@ -1291,25 +1281,16 @@
   cursor: pointer;
 }
 
-.config-reference-link:hover {
+.config-reference-link + .config-reference-link {
+  margin-top: 0;
+}
+
+.config-reference-link:hover:not(:disabled) {
   background: var(--panel-header-from);
   color: var(--text-heading);
 }
 
-.config-group-clear {
-  border: none;
-  background: none;
-  color: var(--text-muted);
-  font-size: 0.74rem;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 0 0.2rem;
-}
-.config-group-clear:hover:not(:disabled) {
-  color: var(--danger);
-  text-decoration: underline;
-}
-.config-group-clear:disabled {
-  opacity: 0.6;
+.config-reference-link:disabled {
+  color: var(--text-subtle);
   cursor: default;
 }

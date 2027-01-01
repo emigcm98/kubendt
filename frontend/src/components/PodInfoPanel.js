@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import './Dialog.css';
 import './PodInfoPanel.css';
-import AlertModal from './AlertModal';
 import InterfaceContextMenu from './InterfaceContextMenu';
 import usePanelClose from './usePanelClose';
 import { API_BASE_URL } from '../config';
@@ -49,6 +48,8 @@ const PodInfoPanel = ({
   onUpdateInterface,
   onOpenTrafficControl,
   onStartCapture,
+  onEdit,
+  editNote,
   isBusy = false,
 }) => {
   const navigate = useNavigate();
@@ -113,18 +114,6 @@ const PodInfoPanel = ({
   const [loadingDriverHistory, setLoadingDriverHistory] = useState(false);
   const [errorDriverHistory, setErrorDriverHistory] = useState(null);
   const [selectedHistoryEntry, setSelectedHistoryEntry] = useState(null);
-  const [deletingHistoryId, setDeletingHistoryId] = useState(null);
-  const [clearingPodHistory, setClearingPodHistory] = useState(false);
-  const [historyAlert, setHistoryAlert] = useState({
-    isOpen: false,
-    type: 'info',
-    title: '',
-    message: '',
-    onConfirm: null,
-    onCancel: null,
-    confirmText: 'Accept',
-    cancelText: 'Cancel',
-  });
 
   const displayName = pod.replicaCount > 1 ? pod.name : pod.baseName;
   // What the node runs on, and what that means for the driver and the tools.
@@ -307,138 +296,6 @@ const PodInfoPanel = ({
     } finally {
       setLoadingDriverHistory(false);
     }
-  };
-
-  const showHistoryError = (title, message) =>
-    setHistoryAlert({
-      isOpen: true,
-      type: 'error',
-      title,
-      message,
-      confirmText: 'Accept',
-      cancelText: 'Cancel',
-      onConfirm: () => setHistoryAlert((prev) => ({ ...prev, isOpen: false })),
-      onCancel: null,
-    });
-
-  const deleteOne = async (operationId) => {
-    const res = await fetch(`${API_BASE_URL}/drivers/history/${operationId}`, { method: 'DELETE' });
-    if (!res.ok) {
-      let message = `Error ${res.status}`;
-      try {
-        const data = await res.json();
-        if (data?.error) message = data.error;
-      } catch {
-        // ignore response parsing errors
-      }
-      throw new Error(message);
-    }
-    setDriverHistory((prev) => prev.filter((entry) => entry.id !== operationId));
-    setSelectedHistoryEntry((prev) => (prev?.id === operationId ? null : prev));
-  };
-
-  const deleteDriverHistoryEntry = (operationId) => {
-    if (!operationId) return;
-    setHistoryAlert({
-      isOpen: true,
-      type: 'confirm',
-      title: 'Delete operation',
-      message: `Delete operation #${operationId}?`,
-      confirmText: 'Delete',
-      cancelText: 'Cancel',
-      onConfirm: async () => {
-        setHistoryAlert((prev) => ({ ...prev, isOpen: false }));
-        setDeletingHistoryId(operationId);
-        try {
-          await deleteOne(operationId);
-        } catch (err) {
-          console.error('❌ Error deleting driver operation history entry:', err);
-          showHistoryError(
-            'Delete failed',
-            `Error deleting operation #${operationId}: ${err.message}`
-          );
-        } finally {
-          setDeletingHistoryId(null);
-        }
-      },
-      onCancel: () => setHistoryAlert((prev) => ({ ...prev, isOpen: false })),
-    });
-  };
-
-  // The operations of one capability, deleted one by one in order.
-  const deleteDriverHistoryEntries = (ids, label) => {
-    if (!ids?.length) return;
-    setHistoryAlert({
-      isOpen: true,
-      type: 'confirm',
-      title: `Delete ${label} operations`,
-      message: `Delete the ${ids.length} ${label} operations of ${pod.name}?`,
-      confirmText: 'Delete',
-      cancelText: 'Cancel',
-      onConfirm: async () => {
-        setHistoryAlert((prev) => ({ ...prev, isOpen: false }));
-        setClearingPodHistory(true);
-        try {
-          for (const id of ids) {
-            // eslint-disable-next-line no-await-in-loop
-            await deleteOne(id);
-          }
-        } catch (err) {
-          console.error('❌ Error deleting driver operations:', err);
-          showHistoryError('Delete failed', `Error deleting ${label} operations: ${err.message}`);
-        } finally {
-          setClearingPodHistory(false);
-        }
-      },
-      onCancel: () => setHistoryAlert((prev) => ({ ...prev, isOpen: false })),
-    });
-  };
-
-  const deletePodDriverHistory = async () => {
-    if (!namespace || !pod?.name) return;
-    setHistoryAlert({
-      isOpen: true,
-      type: 'confirm',
-      title: 'Delete pod history',
-      message: `Delete ALL driver operations for pod ${pod.name}?`,
-      confirmText: 'Delete',
-      cancelText: 'Cancel',
-      onConfirm: async () => {
-        setHistoryAlert((prev) => ({ ...prev, isOpen: false }));
-
-        setClearingPodHistory(true);
-        try {
-          const res = await fetch(
-            `${API_BASE_URL}/drivers/history/namespace/${encodeURIComponent(namespace)}/pod/${encodeURIComponent(pod.name)}`,
-            {
-              method: 'DELETE',
-            }
-          );
-
-          if (!res.ok) {
-            let message = `Error ${res.status}`;
-            try {
-              const data = await res.json();
-              if (data?.error) message = data.error;
-            } catch {
-              // ignore response parsing errors
-            }
-            throw new Error(message);
-          }
-
-          setDriverHistory([]);
-          setSelectedHistoryEntry(null);
-          setErrorDriverHistory(null);
-          loadDriverHistory();
-        } catch (err) {
-          console.error('❌ Error deleting pod driver history:', err);
-          showHistoryError('Delete failed', `Error deleting pod history: ${err.message}`);
-        } finally {
-          setClearingPodHistory(false);
-        }
-      },
-      onCancel: () => setHistoryAlert((prev) => ({ ...prev, isOpen: false })),
-    });
   };
 
   // The capabilities serve four tabs: read them once per node, the first
@@ -664,12 +521,13 @@ const PodInfoPanel = ({
               driverHistory={driverHistory}
               loadingDriverHistory={loadingDriverHistory}
               errorDriverHistory={errorDriverHistory}
-              deletingHistoryId={deletingHistoryId}
-              clearingPodHistory={clearingPodHistory}
               onReloadHistory={loadDriverHistory}
-              onDeleteEntry={deleteDriverHistoryEntry}
-              onDeleteEntries={deleteDriverHistoryEntries}
-              onDeletePodHistory={deletePodDriverHistory}
+              onEdit={
+                onEdit
+                  ? () => onEdit({ node: pod.name, section: 'configuration' }, displayName)
+                  : null
+              }
+              editNote={editNote}
               onShowEntry={setSelectedHistoryEntry}
               formatHistoryDate={formatHistoryDate}
             />
@@ -801,17 +659,6 @@ const PodInfoPanel = ({
             />,
             document.body
           )}
-
-        <AlertModal
-          isOpen={historyAlert.isOpen}
-          type={historyAlert.type}
-          title={historyAlert.title}
-          message={historyAlert.message}
-          onConfirm={historyAlert.onConfirm}
-          onCancel={historyAlert.onCancel}
-          confirmText={historyAlert.confirmText}
-          cancelText={historyAlert.cancelText}
-        />
       </div>
     </div>
   );

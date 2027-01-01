@@ -73,6 +73,8 @@ The UI shows a namespace in two modes. **Operate** works on the lab as it runs, 
 - On a namespace with no topology, Deploy ends the edit and sends a plain deploy, with the positions the nodes were drawn at.
 - On a lab that runs, the editor starts from `get-network` with its layout. Apply shows what the difference does to each pod and sends its `modify` under the edit's id. When that fails, the editor stays open, reads the lab again and asks for the difference that is left.
 - A draft keeps which lab it was drawn on. If the lab is another when it is opened again, the editor asks whether to start from the lab or go on with the draft.
+- The panel of a pod that runs lists the configuration applied on it, from its history, and marks what is to be taken away. Apply then sends three things under the edit's id: the undos that `undo-conf` planned as one Configure, the `modify`, and for each pod that has to start again its rows deleted right before its Restart. The shaping of a link is the link's and is changed on it.
+- **Operate** only reads the history. What it applied is taken away in **Edit**, so the node and its history go together.
 
 An image written in the editor is looked up with `GET /network/image/{namespace}`. The backend asks its registry, with the credential of a private one the namespace may use, or with none on the well-known public ones. It asks no other host, and answers `unknown` when it cannot reach one.
 
@@ -90,7 +92,7 @@ An image written in the editor is looked up with `GET /network/image/{namespace}
 
 1. A row of `GET /drivers/history/{namespace}` carries the action that undoes it, the rows that leave with it and whether that undo is kept as a row, as for the cluster's default route. The undo of an address stays only when the pod's link declares that address.
 2. The request names rows, each by its pod and its id there. Its answer has `configure`, the request for Configure with their undos, a pod's last row first, so what hangs from a row goes before it.
-3. A row nothing undoes, a MAC or a custom command, is in `forget` with its pod in `restart`: deleted from the history by its pod (`DELETE /drivers/history/namespace/{namespace}/pod/{pod}/{id}`) and the pod restarted, the replay puts back all but that row.
+3. A row nothing undoes, a MAC or a custom command, is in `forget` with its pod in `restart`: deleted from the history by its pod (`DELETE /drivers/history/namespace/{namespace}/pod/{pod}/{id}`) and the pod restarted, the replay puts back all but that row. A row sent with `restart` goes that way too, with what stands on it, for an undo its node refuses.
 4. `takes` is what leaves though nobody asked, the interfaces of a routing process removed.
 5. An id is the backend's to give, so no two pods share one. Histories written before v1.24 may, and a delete by the id alone of such a row answers 409 `HISTORY_ID_AMBIGUOUS`.
 

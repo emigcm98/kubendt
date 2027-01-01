@@ -39,10 +39,13 @@ const linkKey = (l) =>
     .sort()
     .join(' ');
 
+// What a group of the changes is called when it is the configuration.
+const CONFIGURATION = 'Configuration taken away';
+
 // The changes by kind, {what, items}, only the kinds there are. start is what
-// the lab was drawn from.
-export const changesOf = (modify, start) => {
-  const { add = {}, delete: gone = {}, update = {}, scale = [], positions = {} } = modify;
+// the lab was drawn from, and removed the configuration that goes, a line each.
+export const changesOf = (modify, start, removed = []) => {
+  const { add = {}, delete: gone = {}, update = {}, scale = [], positions = {} } = modify || {};
   const replicas = new Map(start.draft.nodes.map((n) => [n.name, n.replicas || 1]));
 
   const nodes = new Map((update.nodes || []).map((n) => [n.name, fieldsOf(n)]));
@@ -72,6 +75,7 @@ export const changesOf = (modify, start) => {
         (l) => `${linkText(l)} (${fieldsOf(l, 'name' in l ? ['name'] : []).join(', ')})`
       ),
     ],
+    [CONFIGURATION, removed],
     [
       'Drawing',
       moved + drawn
@@ -95,22 +99,35 @@ export const changesLine = (changes) => {
       .filter((c) => c.what.toLowerCase().includes(word))
       .reduce((n, c) => n + c.items.length, 0);
   const [nodes, links] = [count('nodes'), count('links')];
-  if (!nodes && !links) return 'Only the drawing changes.';
+  const rows = count(CONFIGURATION.toLowerCase());
+  if (!nodes && !links && !rows) return 'Only the drawing changes.';
   const what = listed([
     [nodes, 'node'],
     [links, 'link'],
   ]);
-  return `${what} ${nodes + links === 1 ? 'changes' : 'change'}.`;
+  return [
+    nodes + links ? `${what} ${nodes + links === 1 ? 'changes' : 'change'}.` : '',
+    rows
+      ? `${rows} ${rows === 1 ? 'action' : 'actions'} of the configuration ${rows === 1 ? 'goes' : 'go'}.`
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 };
 
+// Why a pod starts again for the configuration taken away from it.
+const BY_RESTART = 'configuration that goes with a restart';
+
 // What happens to the pods that are there: the ones that start again, by why,
-// and the ones that lose configuration.
-export const effectsOf = (pods) => {
+// and the ones that lose configuration. restarts is the pods that start again
+// for what is taken away of theirs.
+export const effectsOf = (pods, restarts = []) => {
   const again = new Map();
   for (const p of pods.filter((x) => x.change === 'recreated')) {
     const why = whyText(p.why);
     again.set(why, [...(again.get(why) || []), p.pod]);
   }
+  if (restarts.length) again.set(BY_RESTART, restarts);
   return {
     again: [...again].map(([why, names]) => ({ why, pods: names })),
     lost: pods.filter((p) => p.forgets?.length && p.change !== 'deleted'),

@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
-import { emptyDraft, startOf } from './draft';
+import { emptyDraft, markRows, startOf } from './draft';
 import { dropDraft, storedDraft, useDraft } from './useDraft';
 
 const withNode = (name) => (d) => ({ ...d, nodes: [...d.nodes, { name }] });
@@ -120,4 +120,71 @@ test('what was moved on the graph and not saved is a change from the first momen
     result.current.open(start, { ...start.draft, positions: { 'r1-0': { x: 900, y: 1 } } })
   );
   expect(result.current).toMatchObject({ changed: true, strange: false, canUndo: false });
+});
+
+const row = (id) => ({ id, pod_name: 'r1-0', action_type: 'set_ip', action: { type: 'set_ip' } });
+const labWith = (...ids) =>
+  startOf(
+    { nodes: [{ name: 'r1', image: 'x:1' }], links: [], layout: { positions: {} } },
+    [],
+    {},
+    ids.map(row)
+  );
+const mark = (id) => (d) => markRows(d, [{ pod: 'r1-0', id }], true);
+
+test('rows marked to go are a change, kept in the browser and undone like any other', () => {
+  const { result, unmount } = renderHook(() => useDraft('lab'));
+  act(() => result.current.open(labWith(1, 2)));
+  expect(result.current.changed).toBe(false);
+  act(() => result.current.change(mark(1)));
+  act(() => result.current.change(mark(2)));
+  expect(result.current.changed).toBe(true);
+  expect(storedDraft('lab').removed).toEqual([
+    { pod: 'r1-0', id: 1 },
+    { pod: 'r1-0', id: 2 },
+  ]);
+  act(() => result.current.undo());
+  expect(result.current.draft.removed).toEqual([{ pod: 'r1-0', id: 1 }]);
+  act(() => result.current.undo());
+  expect(result.current.changed).toBe(false);
+  expect(storedDraft('lab')).toBeNull();
+  act(() => result.current.redo());
+  unmount();
+  const again = renderHook(() => useDraft('lab'));
+  act(() => again.result.current.open(labWith(1, 2)));
+  expect(again.result.current.draft.removed).toEqual([{ pod: 'r1-0', id: 1 }]);
+  expect(again.result.current.strange).toBe(false);
+});
+
+test('the rows that went meanwhile are no marks, in any step of the undo', () => {
+  const { result } = renderHook(() => useDraft('lab'));
+  act(() => result.current.open(labWith(1, 2, 3)));
+  act(() => result.current.change(mark(1)));
+  act(() => result.current.change(mark(2)));
+  act(() => result.current.change(mark(3)));
+  act(() => result.current.undo());
+  // Rows 1 and 3 were taken away, by this edit or from outside.
+  act(() => result.current.open(labWith(2)));
+  expect(result.current.draft.removed).toEqual([{ pod: 'r1-0', id: 2 }]);
+  act(() => result.current.redo());
+  expect(result.current.draft.removed).toEqual([{ pod: 'r1-0', id: 2 }]);
+  act(() => result.current.undo());
+  act(() => result.current.undo());
+  expect(result.current.draft.removed).toEqual([]);
+  expect(result.current.changed).toBe(false);
+  // With all of them gone nothing is left to apply, nor kept.
+  act(() => result.current.redo());
+  act(() => result.current.open(labWith()));
+  expect(result.current.changed).toBe(false);
+  expect(storedDraft('lab')).toBeNull();
+});
+
+test('a draft kept before there were marks has none, and odd ones are left out', () => {
+  const kept = { ...labWith(1).draft, nodes: [{ name: 'r1', image: 'x:2' }] };
+  delete kept.removed;
+  localStorage.setItem('kubendt.draft.lab', JSON.stringify(kept));
+  expect(storedDraft('lab').removed).toEqual([]);
+  const odd = [{ pod: 'r1-0', id: 1 }, { pod: 'r1-0' }, { id: 2 }, null, { pod: 'r1-0', id: 1.5 }];
+  localStorage.setItem('kubendt.draft.lab', JSON.stringify({ ...kept, removed: odd }));
+  expect(storedDraft('lab').removed).toEqual([{ pod: 'r1-0', id: 1 }]);
 });

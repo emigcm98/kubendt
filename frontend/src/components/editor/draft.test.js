@@ -11,8 +11,10 @@ import {
   gapsOf,
   imageFor,
   isEmpty,
+  keepsRows,
   linksPast,
   lossOf,
+  markRows,
   moveTo,
   nameOfPicked,
   nameProblem,
@@ -21,8 +23,10 @@ import {
   pickedOn,
   placeMissing,
   remove,
+  rowsOf,
   sameDraft,
   startOf,
+  takenOf,
   toTopology,
   unplacedOf,
   updateAnnotation,
@@ -31,6 +35,7 @@ import {
   updateNode,
   wantedOf,
   withPlaces,
+  withRowsOf,
 } from './draft';
 
 const drivers = [
@@ -448,4 +453,138 @@ test('annotations that are none are refused, and one with no id gets it', () => 
   }
   const d = fromTopology({ nodes, layout: { annotations: [{ type: 'note' }] } }, drivers);
   expect(d.annotations[0].id).toBeTruthy();
+});
+
+// A lab that runs with rows on its pods: two of r1's own, the shaping of its
+// link on both ends, a shaping that is no link's, and one of a replica.
+const row = (pod, id, type, action = {}) => ({
+  id,
+  pod_name: pod,
+  action_type: type,
+  action: { type, ...action },
+});
+const applied = [
+  row('r1-0', 1, 'add_qdisc', { iface: 'eth1' }),
+  row('h-0', 2, 'add_qdisc', { iface: 'eth1' }),
+  row('r1-0', 3, 'set_ip', { iface: 'eth1', cidr: '10.0.0.1/24' }),
+  row('r1-0', 4, 'ospf_add_network', { cidr: '10.0.0.0/24' }),
+  row('r1-0', 5, 'add_qdisc', { iface: 'lo' }),
+  row('h-1', 6, 'set_default_route', { gateway: '10.0.0.1' }),
+];
+const labWithRows = () =>
+  startOf(
+    {
+      nodes: [
+        { name: 'r1', image: 'quay.io/frrouting/frr:10.7.1', driver: 'FRRRouterDriver' },
+        { name: 'h', image: 'alpine:3.24.2', replicas: 2 },
+      ],
+      links: [{ node: 'r1', localIntf: 'eth1', peerNode: 'h-0', peerIntf: 'eth1', delay: '5ms' }],
+      layout: { positions: {} },
+    },
+    drivers,
+    {},
+    applied
+  );
+
+test('the rows of a pod are its configuration, without the shaping of its links', () => {
+  const start = labWithRows();
+  expect(rowsOf(start, 'r1-0')).toEqual({
+    rows: [applied[2], applied[3], applied[4]],
+    ofLinks: 1,
+  });
+  expect(rowsOf(start, 'h-0')).toEqual({ rows: [], ofLinks: 1 });
+  expect(rowsOf(start, 'h-1')).toEqual({ rows: [applied[5]], ofLinks: 0 });
+  expect(startOf({ nodes: [] }, drivers, {}, applied).rows).toEqual([]);
+});
+
+test('rows are marked and kept one step each, and a mark is part of the draft', () => {
+  const { draft } = labWithRows();
+  const one = markRows(draft, [{ pod: 'r1-0', id: 3 }], true);
+  expect(one.removed).toEqual([{ pod: 'r1-0', id: 3 }]);
+  expect(sameDraft(one, draft)).toBe(false);
+  // Said again it is no change, and neither is keeping what was not marked.
+  expect(markRows(one, [{ pod: 'r1-0', id: 3 }], true)).toBe(one);
+  expect(markRows(draft, [{ pod: 'r1-0', id: 3 }], false)).toBe(draft);
+  const two = markRows(
+    one,
+    [
+      { pod: 'r1-0', id: 3 },
+      { pod: 'h-1', id: 6 },
+    ],
+    true
+  );
+  expect(two.removed).toHaveLength(2);
+  // The same id on another pod is another row.
+  expect(markRows(two, [{ pod: 'h-0', id: 3 }], false)).toBe(two);
+  expect(sameDraft(markRows(two, [{ pod: 'h-1', id: 6 }], false), one)).toBe(true);
+  // By a restart it is another mark of the same row.
+  const hard = markRows(one, [{ pod: 'r1-0', id: 3 }], true, true);
+  expect(hard.removed).toEqual([{ pod: 'r1-0', id: 3, restart: true }]);
+  expect(sameDraft(hard, one)).toBe(false);
+  expect(markRows(hard, [{ pod: 'r1-0', id: 3 }], true, true)).toBe(hard);
+  // In whichever order they were marked.
+  const [a, b] = [
+    { pod: 'r1-0', id: 3 },
+    { pod: 'r1-0', id: 4 },
+  ];
+  expect(
+    sameDraft(markRows(markRows(draft, [a], true), [b], true), markRows(draft, [b, a], true))
+  ).toBe(true);
+  expect(toTopology(two).removed).toBeUndefined();
+  // And no change of the topology: it brings no place along to be saved.
+  const start = labWithRows();
+  expect(wantedOf(markRows(start.draft, [a], true), start)).toEqual(wantedOf(start.draft, start));
+  expect(wantedOf(start.draft, start).layout).toBeUndefined();
+});
+
+test('a mark counts while its row is there and its pod keeps its configuration', () => {
+  const start = labWithRows();
+  const marks = [
+    { pod: 'r1-0', id: 3 },
+    { pod: 'r1-0', id: 1 },
+    { pod: 'r1-0', id: 99 },
+    { pod: 'h-1', id: 6 },
+    { pod: 'h-0', id: 6 },
+  ];
+  const marked = markRows(start.draft, marks, true);
+  // Not the shaping of a link, a row that is none, nor one of another pod.
+  expect(takenOf(marked, start, drivers)).toEqual([marks[0], marks[3]]);
+  expect(takenOf(start.draft, start, drivers)).toEqual([]);
+  expect(takenOf(marked, null, drivers)).toEqual([]);
+  expect(keepsRows(marked, start, 'r1-0', drivers)).toBe(true);
+
+  // Another driver starts with none, and back to its own it keeps them again.
+  const other = updateNode(marked, 'r1', { driver: 'LinuxRouterDriver' }, { drivers });
+  expect(keepsRows(other, start, 'r1-0', drivers)).toBe(false);
+  expect(takenOf(other, start, drivers)).toEqual([marks[3]]);
+  const back = updateNode(other, 'r1', { driver: 'FRRRouterDriver' }, { drivers });
+  expect(takenOf(back, start, drivers)).toEqual([marks[0], marks[3]]);
+  // Another image is the same node.
+  expect(keepsRows(updateNode(marked, 'r1', { image: 'x:2' }), start, 'r1-0', drivers)).toBe(true);
+
+  // A replica that goes, a node renamed and one deleted take their marks along.
+  expect(takenOf(updateNode(marked, 'h', { replicas: 1 }), start, drivers)).toEqual([marks[0]]);
+  expect(takenOf(updateNode(marked, 'r1', { name: 'r9' }), start, drivers)).toEqual([marks[3]]);
+  expect(takenOf(remove(marked, { ids: ['h-0'] }), start, drivers)).toEqual([marks[0]]);
+  expect(keepsRows(marked, start, 'new-0', drivers)).toBe(false);
+});
+
+test('the marks of rows that went are dropped, and a draft with none is itself', () => {
+  const { draft } = labWithRows();
+  expect(withRowsOf(draft, applied)).toBe(draft);
+  const marked = markRows(
+    draft,
+    [
+      { pod: 'r1-0', id: 3 },
+      { pod: 'r1-0', id: 4 },
+    ],
+    true
+  );
+  expect(withRowsOf(marked, applied)).toBe(marked);
+  expect(withRowsOf(marked, [applied[3]]).removed).toEqual([{ pod: 'r1-0', id: 4 }]);
+  expect(withRowsOf(marked, []).removed).toEqual([]);
+  // One kept before there were marks gets none.
+  const { removed, ...old } = draft;
+  expect(withRowsOf(old, applied).removed).toEqual([]);
+  expect(sameDraft(old, draft)).toBe(true);
 });

@@ -4529,12 +4529,26 @@ definitions:
         example: localhost/xrd-router:24.4.2-4
         type: string
     type: object
+  types.UndoConfAskDoc:
+    properties:
+      id:
+        example: 12
+        type: integer
+      pod:
+        example: router1-0
+        type: string
+      restart:
+        description: Forget it and restart its pod though an action undoes it, for
+          an undo the node refuses.
+        example: false
+        type: boolean
+    type: object
   types.UndoConfRequestDoc:
     properties:
       rows:
         description: Rows of the namespace's histories.
         items:
-          $ref: '#/definitions/types.HistoryRowRefDoc'
+          $ref: '#/definitions/types.UndoConfAskDoc'
         type: array
     type: object
   types.UndoConfResponseDoc:
@@ -4591,8 +4605,8 @@ definitions:
         example: nothing undoes it
         type: string
       restart:
-        description: 'Nothing undoes the row: it is forgotten and its pod restarted,
-          for the reason given.'
+        description: 'The row is forgotten and its pod restarted, for the reason given:
+          nothing undoes it, or a restart was asked for.'
         example: false
         type: boolean
       undo:
@@ -7080,9 +7094,10 @@ paths:
         a pod''s last row first so what hangs from a row goes before it. A row nothing
         undoes, as a MAC or a custom command, is in `forget` and its pod in `restart`:
         deleted from the history with `DELETE /drivers/history/namespace/{namespace}/pod/{podName}/{id}`
-        and the pod restarted, its replay puts back all but that row. `takes` is what
-        leaves without being asked, as the interfaces of a routing process. Nothing
-        is run or changed.'
+        and the pod restarted, its replay puts back all but that row. A row sent with
+        `restart` goes that way though an action undoes it, for an undo the node refuses.
+        `takes` is what leaves without being asked, as the interfaces of a routing
+        process. Nothing is run or changed.'
       parameters:
       - description: Namespace name
         in: path
