@@ -123,8 +123,18 @@ func LookUpImage(ctx context.Context, namespace, given string) (types.ImageLooku
 	host, repo, _ := strings.Cut(name, "/")
 	cover := coverImage(imagesOfDrivers(), image)
 	out := types.ImageLookup{Image: image, Host: host, State: ImageUnknown, Versions: []string{}, Drivers: cover.Drivers, Tried: cover.Tried}
+	// What its driver says of it goes with it wherever it is pulled from.
+	for _, driver := range cover.Drivers {
+		if source := imageSourceOf(driver); source != nil {
+			out.Built, out.Terms = source.Built, source.Terms
+			break
+		}
+	}
 	if siteBuilt(name) {
 		out.State = ImageOnWorkers
+		if have, lack, ok := WorkersWith(ctx, image, nil); ok {
+			out.Workers = &types.ImageWorkers{Have: have, Lack: lack}
+		}
 		return out, nil
 	}
 	registries, err := readRegistries()

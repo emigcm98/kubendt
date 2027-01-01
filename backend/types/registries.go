@@ -96,9 +96,10 @@ type ImageLookup struct {
 	Host string `json:"host" example:"quay.io"`
 	// Registry is the private one it is in.
 	Registry string `json:"registry,omitempty" example:"campus"`
-	// State is workers for one built on site, which no registry has, and refused
-	// for one of a private registry the namespace may not use. A missing one may
-	// be somebody's private one. Detail says why it is unknown.
+	// State is workers for one built on site, which no registry has and whose
+	// Workers says where it is, and refused for one of a private registry the
+	// namespace may not use. A missing one may be somebody's private one.
+	// Detail says why it is unknown.
 	State  string `json:"state" example:"found" enums:"found,missing,unknown,workers,refused"`
 	Detail string `json:"detail,omitempty" example:"quay.io did not answer"`
 	// Page is where to read about it, for a registry with pages.
@@ -107,6 +108,20 @@ type ImageLookup struct {
 	Versions []string     `json:"versions" example:"10.7.1"`
 	Drivers  []string     `json:"drivers" example:"FRRRouterDriver"`
 	Tried    []TriedImage `json:"tried"`
+	// Workers is, for an image built on site, the workers that report having
+	// it and the ones that do not. Left out when the cluster cannot be asked.
+	Workers *ImageWorkers `json:"workers,omitempty"`
+	// Built is the folder of the repository an image built on site comes from
+	// and Terms whose software it is, as its driver says them.
+	Built string `json:"built,omitempty" example:"deploy/custom_images/vyos"`
+	Terms string `json:"terms,omitempty" example:"XRd is Cisco's software under Cisco's terms."`
+}
+
+// ImageWorkers is where an image built on site is, as far as the workers
+// report: each lists its largest images, so one not listed may still be there.
+type ImageWorkers struct {
+	Have []string `json:"have" example:"k8s-worker1"`
+	Lack []string `json:"lack" example:"k8s-worker2"`
 }
 
 // NamespaceImagesResponse is returned by GET /network/images/{namespace}.

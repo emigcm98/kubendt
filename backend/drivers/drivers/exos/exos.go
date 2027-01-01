@@ -169,6 +169,13 @@ func (EXOSSwitchDriver) GuestMTUCommands(iface string, mtu int) [][]string { ret
 
 func (EXOSSwitchDriver) KnownImages() []string { return []string{"localhost/exos-switch:dev"} }
 
+var _ drivers_meta.ImageSourceProvider = (*EXOSSwitchDriver)(nil)
+
+func (EXOSSwitchDriver) ImageSource() drivers_meta.ImageSource {
+	return drivers_meta.ImageSource{Built: "deploy/custom_images/exos",
+		Terms: "EXOS is Extreme's software. Its VM image is one Extreme publishes for lab use, with no support."}
+}
+
 // --- L2 ---
 
 func (EXOSSwitchDriver) LinkUp(port string) [][]string { return [][]string{{"enable ports " + port}} }

@@ -15,6 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Edit** lists the configuration applied on each running pod and takes away what is marked with Apply, by its undo or by a restart of the pod.
 - The owner of a namespace can turn configuring through KubeNDT off in it, with `PUT /namespaces/configuration/{namespace}`. Driver actions and custom commands are then refused to everybody, shaping and the tools go on.
 - `POST /namespaces/` takes the guests and the options a namespace starts with.
+- A node on an image built on site warns with `image_not_on_workers` when a worker does not report having it, and the editor's image picker says which do.
+- `GET /drivers` says where a driver's site-built image is built from and whose software it is. The editor shows it where the image is chosen.
 
 ### Changed
 

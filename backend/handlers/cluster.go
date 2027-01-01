@@ -289,20 +289,6 @@ func meshnetWarnings(m MeshnetStatus) []string {
 	return w
 }
 
-// nodeSchedulable says whether the scheduler would place a lab pod, which
-// tolerates nothing, on the node. A pod pinned with nodeName skips it.
-func nodeSchedulable(node *v1.Node) bool {
-	if node.Spec.Unschedulable {
-		return false
-	}
-	for _, t := range node.Spec.Taints {
-		if t.Effect == v1.TaintEffectNoSchedule || t.Effect == v1.TaintEffectNoExecute {
-			return false
-		}
-	}
-	return true
-}
-
 // MeshnetPodInfo is the Meshnet pod of one node, for the node panel.
 type MeshnetPodInfo struct {
 	Name     string `json:"name"`
@@ -631,7 +617,7 @@ func GetClusterStatus(c *gin.Context) {
 			MemoryPercentage: memPercentage,
 			KubeletVersion:   kubeletVersion,
 			Meshnet:          nodeMeshnet,
-			Schedulable:      nodeSchedulable(&node),
+			Schedulable:      helpers.NodeSchedulable(&node),
 			VXLANMTU:         nodeMTUs[node.Name],
 			Pods:             podCount,
 			PodsAllowed:      node.Status.Allocatable.Pods().Value(),
@@ -901,7 +887,7 @@ func GetClusterNodeDetail(c *gin.Context) {
 		MemoryBytesUsage: memBytesUsage,
 		CPUPercentage:    cpuPct,
 		MemoryPercentage: memPct,
-		Schedulable:      nodeSchedulable(node),
+		Schedulable:      helpers.NodeSchedulable(node),
 		Meshnet:          meshnetState,
 		MeshnetPod:       meshnetPod,
 		VXLANMTU:         vxlanMTU,

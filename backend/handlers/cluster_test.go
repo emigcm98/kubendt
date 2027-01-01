@@ -26,7 +26,7 @@ func TestNodeSchedulable(t *testing.T) {
 		"a soft taint":               {v1.Node{Spec: v1.NodeSpec{Taints: []v1.Taint{taint("spot", v1.TaintEffectPreferNoSchedule)}}}, true},
 		"an evicting taint":          {v1.Node{Spec: v1.NodeSpec{Taints: []v1.Taint{taint("node.kubernetes.io/unreachable", v1.TaintEffectNoExecute)}}}, false},
 	} {
-		if got := nodeSchedulable(&tc.node); got != tc.want {
+		if got := helpers.NodeSchedulable(&tc.node); got != tc.want {
 			t.Errorf("%s: schedulable %v, want %v", name, got, tc.want)
 		}
 	}

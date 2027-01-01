@@ -76,7 +76,7 @@ The UI shows a namespace in two modes. **Operate** works on the lab as it runs, 
 - The panel of a pod that runs lists the configuration applied on it, from its history, and marks what is to be taken away. Apply then sends three things under the edit's id: the undos that `undo-conf` planned as one Configure, the `modify`, and for each pod that has to start again its rows deleted right before its Restart. The shaping of a link is the link's and is changed on it.
 - **Operate** only reads the history. What it applied is taken away in **Edit**, so the node and its history go together.
 
-An image written in the editor is looked up with `GET /network/image/{namespace}`. The backend asks its registry, with the credential of a private one the namespace may use, or with none on the well-known public ones. It asks no other host, and answers `unknown` when it cannot reach one.
+An image written in the editor is looked up with `GET /network/image/{namespace}`. The backend asks its registry, with the credential of a private one the namespace may use, or with none on the well-known public ones. It asks no other host, and answers `unknown` when it cannot reach one. An image built on site, `localhost/...`, is on no registry: the answer names the workers that report having it in their status and the ones that do not. A kubelet lists its largest images only, so it is a warning and never a refusal.
 
 **Configure** (`POST /network/configure/{namespace}`) applies actions to running pods. It takes no lock of the namespace.
 

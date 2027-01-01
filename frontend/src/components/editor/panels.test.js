@@ -175,6 +175,63 @@ test('one that is not there says so and may be used, and Esc keeps the one there
   expect(onUpdate).not.toHaveBeenCalled();
 });
 
+test('an image built on site says which workers report it', async () => {
+  const image = 'localhost/vyos-router:dev';
+  const looked = (found) => {
+    const view = pickImage(lab(), jest.fn(), {
+      image,
+      host: 'localhost',
+      state: 'workers',
+      built: 'deploy/custom_images/vyos',
+      ...found,
+    });
+    fireEvent.change(screen.getByLabelText('Image'), { target: { value: image } });
+    return view;
+  };
+  let view = looked({ workers: { have: ['w1', 'w2'], lack: [] } });
+  expect(await screen.findByText('Built on site, and every worker has it.')).toBeInTheDocument();
+  view.unmount();
+  view = looked({ workers: { have: ['w1'], lack: ['w2', 'w3'] } });
+  expect(
+    await screen.findByText(
+      'Built on site, and only w1 reports having it. A pod placed on w2 or w3 does not start.'
+    )
+  ).toBeInTheDocument();
+  view.unmount();
+  view = looked({ workers: { have: [], lack: ['w1', 'w2'] } });
+  expect(
+    await screen.findByText(
+      'Built on site, and no worker reports having it. Build it from deploy/custom_images/vyos and import it on each worker, or push it to a private registry.'
+    )
+  ).toBeInTheDocument();
+  // It is a warning and the image may still be used.
+  screen.getAllByRole('button', { name: /^Use it/ }).forEach((b) => expect(b).toBeEnabled());
+  view.unmount();
+  // Somebody's own, with no folder to name, and a cluster that was not asked.
+  view = looked({ built: '', workers: { have: [], lack: ['w1'] } });
+  expect(
+    await screen.findByText(
+      'Built on site, and no worker reports having it. Import it on each worker, or push it to a private registry.'
+    )
+  ).toBeInTheDocument();
+  view.unmount();
+  looked({});
+  expect(
+    await screen.findByText(
+      'Built on site and imported on each worker, so it cannot be looked up from here.'
+    )
+  ).toBeInTheDocument();
+});
+
+test('whose software an image is goes with it, in a registry too', async () => {
+  const terms = "XRd is Cisco's software under Cisco's terms.";
+  const image = 'reg.example/lab/xrd-router:24.4.2-4';
+  pickImage(lab(), jest.fn(), { image, host: 'reg.example', registry: 'campus', terms });
+  fireEvent.change(screen.getByLabelText('Image'), { target: { value: image } });
+  expect(await screen.findByText(/It is in your private registry campus/)).toBeInTheDocument();
+  expect(screen.getByText(terms)).toBeInTheDocument();
+});
+
 test('a plain host starts with the images of the plain router', () => {
   const plain = { name: 'LinuxRouterDriver', type: 'router', isDefault: true };
   const offers = offersFor(drivers[0], [...drivers, { ...plain, knownImages: ['alpine:3'] }], []);

@@ -213,6 +213,15 @@ const DriverDetail = ({ driver, families }) => {
             <span className="drivers-muted">any image</span>
           )}
         </dd>
+        {driver.imageSource && (
+          <>
+            <dt>Built on site</dt>
+            <dd>
+              From <code>{driver.imageSource.built}</code>, no registry carries it.
+              {driver.imageSource.terms && ` ${driver.imageSource.terms}`}
+            </dd>
+          </>
+        )}
         <dt>Tools</dt>
         <dd>
           {driver.tools?.length > 0 ? (

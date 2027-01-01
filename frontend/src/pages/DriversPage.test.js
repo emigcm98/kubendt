@@ -64,6 +64,7 @@ const drivers = [
     isDefault: false,
     tools: [],
     knownImages: ['quay.io/frrouting/frr:10.7.1'],
+    imageSource: { built: 'deploy/custom_images/frr', terms: 'Somebody’s software.' },
     shells: [{ mode: 'vtysh', label: 'vtysh console' }],
     aliases: ['OldFRRDriver'],
     capabilities: [
@@ -111,6 +112,10 @@ describe('DriversPage', () => {
     expect(screen.getByText('bgp_set_router')).toBeInTheDocument();
     expect(screen.getByText('vtysh console')).toBeInTheDocument();
     expect(screen.getByText(/also answers to OldFRRDriver/)).toBeInTheDocument();
+    // A driver whose image each site builds says from where, and whose it is.
+    expect(screen.getByText('Built on site').nextSibling).toHaveTextContent(
+      'From deploy/custom_images/frr, no registry carries it. Somebody’s software.'
+    );
     expect(screen.getByRole('heading', { name: 'Routing protocols 1' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'On every node' })).toBeInTheDocument();
   });
