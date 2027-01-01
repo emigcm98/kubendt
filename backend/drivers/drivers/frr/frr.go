@@ -581,8 +581,10 @@ func (FRRRouterDriver) SRTESetPCE(pce, local string) [][]string {
 	}
 }
 
+// With the PCE goes the topology it was fed from, which only SRTESetPCE
+// turns on. The block is gone from the configuration once it is empty.
 func (FRRRouterDriver) SRTERemovePCE() [][]string {
-	return [][]string{{"sh", "-c", frrSRTE + " -c 'no pcep'"}}
+	return [][]string{{"sh", "-c", frrSRTE + " -c 'no pcep' -c 'no mpls-te import' -c 'no mpls-te on'"}}
 }
 
 func frrPolicy(color int, endpoint string) string {
@@ -1450,8 +1452,9 @@ func (FRRRouterDriver) ISISSetBFD(iface string) [][]string {
 			"{ echo '" + iface + " is not in IS-IS'; exit 1; }; " + set}}
 }
 
+// The profile line first: isisd keeps it when only the bfd line goes.
 func (FRRRouterDriver) ISISRemoveBFD(iface string) [][]string {
-	return frrISISIface(iface, "no isis bfd")
+	return frrISISIface(iface, "no isis bfd profile "+capabilities.BFDInterfaceProfile(iface), "no isis bfd")
 }
 
 // Without the lab's map: isisd has no match by interface, the map would

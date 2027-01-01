@@ -91,9 +91,10 @@ An image written in the editor is looked up with `GET /network/image/{namespace}
 **Taking configuration away** (`POST /network/undo-conf/{namespace}`) answers how rows of the history leave their nodes. It changes nothing, and is refused like Configure where configuring is off.
 
 1. A row of `GET /drivers/history/{namespace}` carries the action that undoes it, the rows that leave with it and whether that undo is kept as a row, as for the cluster's default route. The undo of an address stays only when the pod's link declares that address.
-2. The request names rows, each by its pod and its id there. Its answer has `configure`, the request for Configure with their undos, a pod's last row first, so what hangs from a row goes before it.
+2. The request names rows, each by its pod and its id there. Its answer has `configure`, the request for Configure with their undos, a pod's last row first. A row that the undo of another asked row takes has none of its own and goes with that one, so a process asked with its interfaces is one action: some nodes refuse a process left with none.
 3. A row nothing undoes, a MAC or a custom command, is in `forget` with its pod in `restart`: deleted from the history by its pod (`DELETE /drivers/history/namespace/{namespace}/pod/{pod}/{id}`) and the pod restarted, the replay puts back all but that row. A row sent with `restart` goes that way too, with what stands on it, for an undo its node refuses.
 4. `takes` is what leaves though nobody asked, the interfaces of a routing process removed.
+5. An undo takes back what its action wrote. What a first action of a kind turned on to be taken, an empty routing process or VLAN filtering on a bridge, stays on the node until its pod starts again.
 5. An id is the backend's to give, so no two pods share one. Histories written before v1.24 may, and a delete by the id alone of such a row answers 409 `HISTORY_ID_AMBIGUOUS`.
 
 **Restart** (`PATCH /pods/restart/{namespace}/{pod}`) recreates one pod and puts back what it carried.

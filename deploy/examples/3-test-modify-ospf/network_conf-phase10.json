@@ -1,0 +1,10 @@
+{
+  "targets": [
+    {
+      "pod": "frr-router-0",
+      "actions": [
+        { "type": "ospf_add_network", "cidr": "10.0.1.0/24", "ospf_area": "0" }
+      ]
+    }
+  ]
+}

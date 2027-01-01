@@ -305,7 +305,7 @@
   "isis_remove_bfd": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","interface eth1","-c","no isis bfd"]
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","no isis bfd profile kubendt-if-eth1","-c","no isis bfd"]
     ]
   },
   "isis_remove_interface": {
@@ -1103,7 +1103,7 @@
   "srte_remove_pce": {
     "executor": "kubectl",
     "commands": [
-      ["sh","-c","vtysh -c 'configure terminal' -c 'segment-routing' -c 'traffic-eng' -c 'no pcep'"]
+      ["sh","-c","vtysh -c 'configure terminal' -c 'segment-routing' -c 'traffic-eng' -c 'no pcep' -c 'no mpls-te import' -c 'no mpls-te on'"]
     ]
   },
   "srte_remove_policy": {

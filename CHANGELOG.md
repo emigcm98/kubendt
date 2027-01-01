@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `POST /namespaces/` takes the guests and the options a namespace starts with.
 - A node on an image built on site warns with `image_not_on_workers` when a worker does not report having it, and the editor's image picker says which do.
 - `GET /drivers` says where a driver's site-built image is built from and whose software it is. The editor shows it where the image is chosen.
+- Example 3 has a tenth phase: an OSPF network taken away in **Edit** and put back.
 
 ### Changed
 
@@ -27,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - An address an action put and `remove_ip` took off leaves nothing in the history. The removal stayed as a row, as it must only for an address the link declares.
 - Two pods configured at once no longer get history rows with the same id, and `DELETE /drivers/history/{id}` refuses an id two pods hold. It deleted the first it found, in any namespace.
+- Taking away IS-IS BFD on FRR and OpenWrt, a PCE on FRR or a controller on Open vSwitch no longer leaves a line of theirs on the node.
 
 ## [1.23.0] - 2026-12-31
 

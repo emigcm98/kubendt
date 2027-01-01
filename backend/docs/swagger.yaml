@@ -7246,9 +7246,10 @@ paths:
       description: 'Takes rows of the namespace''s histories, each by its pod and
         id, and answers how they are taken away from their nodes. `configure` is the
         request for `POST /network/configure` with the action that undoes each row,
-        a pod''s last row first so what hangs from a row goes before it. A row nothing
-        undoes, as a MAC or a custom command, is in `forget` and its pod in `restart`:
-        deleted from the history with `DELETE /drivers/history/namespace/{namespace}/pod/{podName}/{id}`
+        a pod''s last row first. A row that the undo of another asked row takes has
+        no action of its own and says `with` that row. A row nothing undoes, as a
+        MAC or a custom command, is in `forget` and its pod in `restart`: deleted
+        from the history with `DELETE /drivers/history/namespace/{namespace}/pod/{podName}/{id}`
         and the pod restarted, its replay puts back all but that row. A row sent with
         `restart` goes that way though an action undoes it, for an undo the node refuses.
         `takes` is what leaves without being asked, as the interfaces of a routing

@@ -157,8 +157,7 @@ func PlanUndo(namespace string, rows []RowAsk, driverOf func(pod string) (any, e
 }
 
 // PlanUndoOf is PlanUndo on rows already read, with who says what a link
-// declares. The rows of a pod go last first, so what hangs from a row is
-// undone before it.
+// declares. The rows of a pod go last first.
 func PlanUndoOf(namespace string, all []PersistedDriverOperation, rows []RowAsk, driverOf func(pod string) (any, error), links func(pod, iface string) (string, []string, bool)) (UndoPlan, error) {
 	plan := UndoPlan{Rows: []UndoRow{}, Configure: []types.PodConfig{}, Forget: []RowRef{}, Restart: []string{}, Takes: []TakenRow{}}
 	byPod := map[string][]PersistedDriverOperation{}
@@ -197,7 +196,33 @@ func PlanUndoOf(namespace string, all []PersistedDriverOperation, rows []RowAsk,
 		ops, asked := byPod[pod], askedOf[pod]
 		h := DryHistory(namespace, pod, ops, driver).WithLinks(links)
 		var undos []types.ActionEntry
+		// A row that the undo of another asked row takes goes with that one
+		// and has no undo of its own: a node may refuse them one by one, as
+		// VyOS does an IS-IS process left with no interface.
 		goneWith := map[int64]int64{}
+		for _, op := range ops {
+			if _, taken := goneWith[op.ID]; taken || !asked[op.ID] {
+				continue
+			}
+			u, ok := undoOn(driver, opAction(op))
+			if !ok {
+				continue
+			}
+			_, took, _ := h.Dry().remove(driver, driverType, op)
+			took = slices.DeleteFunc(took, func(id int64) bool { return !asked[id] })
+			if len(took) == 0 {
+				continue
+			}
+			// Only an undo that is going to run, or a restart asked in its place.
+			if !byRestart[RowRef{Pod: pod, ID: op.ID}] {
+				if _, _, err := ResolveDriverExecutionPlanForPod(namespace, pod, driver, u); err != nil {
+					continue
+				}
+			}
+			for _, id := range took {
+				goneWith[id] = op.ID
+			}
+		}
 		restart := false
 		for i := len(ops) - 1; i >= 0; i-- {
 			op := ops[i]

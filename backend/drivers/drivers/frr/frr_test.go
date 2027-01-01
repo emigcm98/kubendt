@@ -635,7 +635,7 @@ func TestFRRBFD(t *testing.T) {
 		{"ospf6, a subinterface's profile with no dot", d.OSPF6SetBFD("eth1.10"), iface("eth1.10", "ipv6 ospf6 bfd", "ipv6 ospf6 bfd profile kubendt-if-eth1_10")},
 		{"no ospf6 bfd", d.OSPF6RemoveBFD("eth1"), iface("eth1", "no ipv6 ospf6 bfd")},
 		{"isis, only on an interface that is in it", d.ISISSetBFD("eth1"), inISIS("eth1", "isis bfd", "isis bfd profile kubendt-if-eth1")},
-		{"no isis bfd", d.ISISRemoveBFD("eth1"), iface("eth1", "no isis bfd")},
+		{"no isis bfd, its profile line first since isisd keeps it", d.ISISRemoveBFD("eth1"), iface("eth1", "no isis bfd profile kubendt-if-eth1", "no isis bfd")},
 		{"a profile, whole", d.BFDSetProfile(capabilities.BFDProfile{Name: "fast", Transmit: 100, Receive: 100, Multiplier: 3}),
 			[][]string{{"vtysh", "-c", "configure terminal", "-c", "bfd", "-c", "profile fast", "-c", "transmit-interval 100", "-c", "receive-interval 100", "-c", "detect-multiplier 3"}}},
 		{"a profile with one value clears the others", d.BFDSetProfile(capabilities.BFDProfile{Name: "fast", Multiplier: 5}),

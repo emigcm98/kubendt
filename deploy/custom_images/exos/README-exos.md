@@ -2,7 +2,7 @@
 
 Extreme Networks' Switch Engine (EXOS) VM running as a QEMU/KVM guest inside a pod: a vendor switch with its own CLI and API next to VyOS, the vendor router. A simple lab switch, VLANs and spanning tree with a real CLI: the VM has no OpenFlow and its link aggregation does not come up, so the SDN and LACP labs stay on Open vSwitch. The wiring is the VyOS node's, taps and tc redirects, and the control channel is a loopback hostfwd to the guest's API, see [README-vyos.md](../vyos/README-vyos.md) for the deep dive on the QEMU wiring; this file covers what differs.
 
-> Last reviewed: 28 Dec 2026
+> Last reviewed: 1 Jan 2027
 
 ## What the image is
 
@@ -68,7 +68,7 @@ Environment knobs, with their defaults: `RAM_MB=1024`, `CPU_CORES=2`, `NIC_MODEL
 | --- | --- |
 | `L2Capable` | `enable ports N`, `disable ports N` |
 | `SwitchCapable` | A bridge is a VLAN: `create vlan <name>` and the ports added untagged, which moves them out of `Default`; `delete vlan` leaves them in no VLAN, forwarding nothing, as the ports of a deleted Linux bridge |
-| `VLANCapable` | A VLAN per tag named `v<tag>`, `configure vlan v10 add ports N untagged` for an access port, `tagged` for a trunk, the native VLAN untagged. A port's membership is rewritten whole: the wrapper's `@clear-port N` takes it out of every VLAN first, since EXOS has no command for that, and `-create vlan` may find the VLAN there |
+| `VLANCapable` | A VLAN per tag named `v<tag>`, `configure vlan v10 add ports N untagged` for an access port, `tagged` for a trunk, the native VLAN untagged. A port's membership is rewritten whole: the wrapper's `@clear-port N` takes it out of every VLAN first, since EXOS has no command for that, and `-create vlan` may find the VLAN there. A cleared port is left untagged in `Default`, where every port starts, and not in the bridge it was a port of: `add_interface_to_bridge` puts it back |
 | `STPCapable` | The one domain `s0`, which the bridge (a VLAN) joins with `enable stpd s0 auto-bind vlan <name>`; `rstp` is `dot1w` and the default, `stp` is `dot1d`, and the mode is the domain's, so the last enable sets it for every VLAN in it. Priority with `configure stpd s0 priority`, port cost and priority with `configure stpd s0 ports cost|port-priority` |
 
 The inspections read `show ports vlan` (port, VLAN and tag status per membership), `show stpd s0` (the domain's mode, priority, bridge and root ids) and the table of `show stpd s0 ports` (role, state, cost and priority per port), each row under the pod's name for the port, `port3` for port 3.
