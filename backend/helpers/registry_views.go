@@ -111,6 +111,21 @@ func ShowRegistries() ([]types.RegistryView, error) {
 	return out, nil
 }
 
+// NamespaceRegistries names the private registries a namespace may use.
+func NamespaceRegistries(access NamespaceAccess) ([]string, error) {
+	registries, err := readRegistries()
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, r := range registries {
+		if r.mayUse(access) {
+			out = append(out, r.Name)
+		}
+	}
+	return out, nil
+}
+
 // NamespaceImages lists the images of the registries a namespace may use. One
 // the backend cannot reach offers the ones written with their version.
 func NamespaceImages(namespace string) ([]types.RegistryImage, error) {

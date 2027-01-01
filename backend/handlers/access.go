@@ -143,6 +143,7 @@ var routePermissions = []routeRule{
 	{"GET", "/state/:namespace/:kind/:name", auth.PermOwn},
 	{"DELETE", "/namespaces/:namespace", auth.PermOwn},
 	{"PUT", "/namespaces/access/:namespace", auth.PermOwn},
+	{"PUT", "/namespaces/configuration/:namespace", auth.PermOwn},
 	{"DELETE", "/network/clear-topology/:namespace", auth.PermOwn},
 }
 

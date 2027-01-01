@@ -327,7 +327,11 @@ The image is of a private registry the namespace may not use. An admin gives acc
 
 ## A deploy or a modify is refused with `EXTERNAL_REFUSED`
 
-The topology links a node to the external network, which is turned off in this namespace. An admin turns it on from the **Namespace** menu, or the link comes out of the topology. See [USERS.md](USERS.md#the-external-network).
+The topology links a node to the external network, which is turned off in this namespace. An admin turns it on in the namespace's **Options**, or the link comes out of the topology. See [USERS.md](USERS.md#the-external-network).
+
+## A configure is refused with `CONFIGURATION_OFF`
+
+The owner of the namespace turned configuring through KubeNDT off, so a driver's action or a custom command is refused to everybody, and the whole request with it. The nodes are configured on their own command lines, or the owner turns it on in the namespace's **Options**. See [USERS.md](USERS.md#configuring-through-kubendt).
 
 ## A deploy fails with `ErrImagePull` or `ImagePullBackOff`
 

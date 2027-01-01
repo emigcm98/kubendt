@@ -1085,9 +1085,17 @@ type NamespaceOperationConflictResponse struct {
 
 // ─── Namespace / simple requests ─────────────────────────────────────────────
 
-// CreateNamespaceRequest is the body for POST /namespaces/.
+// CreateNamespaceRequest is the body for POST /namespaces/. The name alone
+// makes a namespace with nobody else in it and every option as it comes.
 type CreateNamespaceRequest struct {
 	Namespace string `json:"namespace" example:"prueba"`
+	// Guests are the accounts let in from the start, each with its level.
+	Guests map[string]string `json:"guests,omitempty" example:"bob:editor,carol:viewer"`
+	// Configuration false turns configuring through KubeNDT off in it.
+	Configuration *bool `json:"configuration,omitempty" example:"false"`
+	// External says whether its nodes may link to the external network, for
+	// an admin to send. Left out it is what KUBENDT_EXTERNAL_LINKS says.
+	External *bool `json:"external,omitempty" example:"true"`
 }
 
 // ─── Auth ─────────────────────────────────────────────────────────────────────
@@ -1237,6 +1245,21 @@ type NamespaceAccessDoc struct {
 	Guests    map[string]string `json:"guests" example:"bob:editor,carol:viewer"`
 	// External says whether its nodes may link to the external network.
 	External bool `json:"external" example:"true"`
+	// Configuration says whether its nodes are configured through KubeNDT.
+	Configuration bool `json:"configuration" example:"true"`
+	// Registries names the private registries it may use.
+	Registries []string `json:"registries" example:"lab-images"`
+}
+
+// NamespaceConfigurationRequest is the body for PUT /namespaces/configuration/{namespace}.
+type NamespaceConfigurationRequest struct {
+	Configuration *bool `json:"configuration" example:"false"`
+}
+
+// NamespaceConfigurationResponse is what it is left at.
+type NamespaceConfigurationResponse struct {
+	Namespace     string `json:"namespace" example:"lab"`
+	Configuration bool   `json:"configuration" example:"false"`
 }
 
 // NamespaceExternalRequest is the body for PUT /namespaces/external/{namespace}.

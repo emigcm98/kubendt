@@ -164,6 +164,8 @@ func SetupRoutes(router *gin.Engine) {
 		nsGroup.PUT("/access/:namespace", handlers.PutNamespaceAccess)
 		// Whether its nodes may link to the external network, an admin's word
 		nsGroup.PUT("/external/:namespace", handlers.PutNamespaceExternal)
+		// Whether its nodes are configured through KubeNDT, its owner's word
+		nsGroup.PUT("/configuration/:namespace", handlers.PutNamespaceConfiguration)
 	}
 
 	netGroup := router.Group("/network")

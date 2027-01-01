@@ -1,4 +1,4 @@
-import { age, matchesFilter, peopleOf, shortDate } from './homeRows';
+import { age, matchesFilter, namespaceStart, peopleOf, shortDate } from './homeRows';
 
 const crowd = Object.fromEntries(
   ['bob', 'carol', 'dave', 'erin', 'frank', 'grace', 'heidi'].map((n) => [n, 'viewer'])
@@ -40,4 +40,18 @@ test('dates read short and ages round to the unit that matters', () => {
   expect(age(new Date('2026-11-25T10:00:00Z'), now)).toBe('2 hours');
   expect(age(new Date('2026-11-20T12:00:00Z'), now)).toBe('5 days');
   expect(age(new Date('2026-10-14T12:00:00Z'), now)).toBe('6 weeks');
+});
+
+test('a namespace is asked for with its name and only what was changed', () => {
+  expect(namespaceStart('lab', {})).toEqual({ namespace: 'lab' });
+  expect(
+    namespaceStart('lab', { guests: { bob: 'editor' }, configuration: false, site: true })
+  ).toEqual({ namespace: 'lab', guests: { bob: 'editor' }, configuration: false });
+  // Its external network is sent when an admin turned it from the site's word.
+  expect(namespaceStart('lab', { external: true, site: true })).toEqual({ namespace: 'lab' });
+  expect(namespaceStart('lab', { external: false, site: true })).toEqual({
+    namespace: 'lab',
+    external: false,
+  });
+  expect(namespaceStart('lab', { external: true, site: false }).external).toBe(true);
 });

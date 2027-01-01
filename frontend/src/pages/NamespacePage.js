@@ -130,7 +130,7 @@ function NamespacePage() {
   }, [namespace]);
 
   const [edit, readEdit] = useEditLock(namespace);
-  const { access, readAccess, turnExternal } = useNamespaceAccess(namespace);
+  const { access, readAccess } = useNamespaceAccess(namespace);
 
   // Whether the editor is in the graph's place, how the graph showed the lab
   // when it opened, and what it left for the graph: a topology to deploy, or
@@ -169,7 +169,6 @@ function NamespacePage() {
         level={level}
         access={access}
         onReadAccess={readAccess}
-        onExternal={turnExternal}
         onDelete={handleDeleteNamespace}
         onDeleteHistory={handleDeleteNamespaceHistory}
         onRefresh={() => {
@@ -185,6 +184,7 @@ function NamespacePage() {
           key={namespace}
           namespace={namespace}
           outside={access?.external !== false}
+          configurable={access?.configuration !== false}
           seen={seen}
           onLeave={() => leaveEditor()}
           onDeploy={(drawn) => leaveEditor({ drawn })}
@@ -201,6 +201,7 @@ function NamespacePage() {
             refreshTrigger={refreshTrigger}
             onTopologyStats={setTopologyStats}
             beingEdited={!!edit}
+            configurable={access?.configuration !== false}
             onEdit={openEditor}
             drawn={left.drawn}
             applied={left.applied}

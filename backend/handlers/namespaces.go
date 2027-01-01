@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"kubendt/applog"
+	"kubendt/auth"
 	"kubendt/helpers"
 	"kubendt/kubeclient"
+	"kubendt/types"
 
 	"github.com/gin-gonic/gin"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -90,9 +92,7 @@ func ListNamespaces(c *gin.Context) {
 var reservedNamespaceNames = map[string]bool{"drivers": true, "users": true, "state": true, "cluster": true, "profile": true, "settings": true}
 
 func CreateNamespace(c *gin.Context) {
-	var request struct {
-		Namespace string `json:"namespace"`
-	}
+	var request types.CreateNamespaceRequest
 
 	if err := c.ShouldBindJSON(&request); err != nil {
 		applog.Errorf("Invalid JSON in the request: %v", err)
@@ -106,8 +106,14 @@ func CreateNamespace(c *gin.Context) {
 		return
 	}
 
+	// Its external network is an admin's to say, here as after.
+	p := PrincipalOf(c)
+	if request.External != nil && auth.Enabled() && (p == nil || !p.IsAdmin()) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "The external network of a namespace is an admin's to set.", "code": "FORBIDDEN"})
+		return
+	}
 	owner := ""
-	if p := PrincipalOf(c); p != nil {
+	if p != nil {
 		owner = p.Identity
 		if err := helpers.CheckNamespaceQuota(owner); err != nil {
 			if errors.Is(err, helpers.ErrQuotaExceeded) {
@@ -118,7 +124,14 @@ func CreateNamespace(c *gin.Context) {
 			return
 		}
 	}
-	err := helpers.CreateNamespace(namespace, owner)
+	if request.Guests == nil {
+		request.Guests = map[string]string{}
+	}
+	if guestsRefused(c, owner, request.Guests) {
+		return
+	}
+	err := helpers.CreateNamespace(namespace, helpers.NamespaceStart{Owner: owner, Guests: request.Guests,
+		External: request.External, Configuration: request.Configuration})
 	if err != nil {
 		switch {
 		case errors.Is(err, helpers.ErrNamespaceHasResources):

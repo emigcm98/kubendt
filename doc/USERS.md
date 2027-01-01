@@ -23,11 +23,11 @@ The owner of a namespace invites other accounts and gives each a level. An admin
 | `viewer` | See the lab: topology, pods, links, files, history. Not its secrets: the keys and passwords of an action come masked, a file marked sensitive is not served. |
 | `operator` | Also work on the pods without changing the lab: shells, captures, traces, throughput tests. |
 | `editor` | Also change the lab: deploy, modify, configure, restart, files, layout, icons, history. |
-| owner | Also delete the namespace, clear it, share it and hand it over, and open its state browser. |
+| owner | Also delete the namespace, clear it, share it and hand it over, turn configuring off in it, and open its state browser. |
 
 An operator has a shell, so it can change a node by hand. What it cannot do is change the lab through KubeNDT, so nothing it types is kept or replayed.
 
-Sharing is `PUT /namespaces/access/{namespace}` with the owner and the guests, or the share dialog, from a namespace's row on the Home and from the namespace menu. Handing a namespace over names a new owner, and the old one stays as an editor. A deleted account leaves every guest list, and its namespaces pass to the account the delete names, or to the admins.
+Sharing is `PUT /namespaces/access/{namespace}` with the owner and the guests, or the **Options** dialog, from a namespace's row on the Home and from the namespace menu. A namespace can be made with its guests already, under **Options** in **New namespace** or as `guests` in `POST /namespaces/`. Handing a namespace over names a new owner, and the old one stays as an editor. A deleted account leaves every guest list, and its namespaces pass to the account the delete names, or to the admins.
 
 ## Quotas
 
@@ -39,9 +39,21 @@ A node's port opened on the workers is a NodePort with no login, so editing a na
 
 With `KUBENDT_POD_CPU_REQUEST`, `KUBENDT_POD_MEMORY_REQUEST`, `KUBENDT_POD_CPU_LIMIT` and `KUBENDT_POD_MEMORY_LIMIT` set, every new lab namespace gets a LimitRange with those defaults, so the scheduler counts the pods and one lab cannot starve a worker.
 
-## The external network
+## The options of a namespace
 
-A link to `external` puts a node on an interface of its worker, and so on the network the worker is on. An admin turns those links off in a namespace, and on again, from the **Namespace** menu or with `PUT /namespaces/external/{namespace}`. The namespace's owner cannot.
+A level says what an account may do in a lab. An option says what the lab lets anybody do, its owner and the admins too. Both are in the **Options** dialog of the namespace, which its guests read, and a new namespace can be made with them set.
+
+### Configuring through KubeNDT
+
+The owner of a namespace turns it off, and on again, in the dialog or with `PUT /namespaces/configuration/{namespace}`. It is for a lab worked on the nodes' own command lines.
+
+Off, `POST /network/configure` refuses a driver's action or a custom command with `403` and the code `CONFIGURATION_OFF`, whoever asks. **Load network conf** is off, and **Edit** lists what is applied without taking any of it away. An interface is still taken down and brought up, a link shaped and its kind changed, and shells, captures, traces, deploy, modify and restart work as before.
+
+What was applied before stays on the nodes and in the history, and a restart puts it back. **Delete history** is there for a lab that is to start again with none.
+
+### The external network
+
+A link to `external` puts a node on an interface of its worker, and so on the network the worker is on. An admin turns those links off in a namespace, and on again, in the dialog or with `PUT /namespaces/external/{namespace}`. The namespace's owner cannot.
 
 Off, a deploy or a modify that adds one is refused to everybody, admins too, with `403` and the code `EXTERNAL_REFUSED`, and the editor does not offer it. The links a lab has already stay as they are. The pods still reach what the cluster's network lets them, through `eth0`.
 
@@ -111,7 +123,7 @@ Alice has an account that may create namespaces. Bob has a plain one.
 
 1. The admin opens **Accounts**, creates `alice` with "May create namespaces" and `bob` without, and passes each the password shown.
 2. Alice signs in, sets her password, creates the namespace `ospf-lab` and deploys a topology into it. Bob signs in and sees no namespaces.
-3. Alice opens the namespace menu, picks **Share or hand over** and invites `bob` as a `viewer`. Bob now sees `ospf-lab` with its level, opens it, and finds the toolbar disabled.
+3. Alice opens the namespace menu, picks **Options** and invites `bob` as a `viewer`. Bob now sees `ospf-lab` with its level, opens it, and finds the toolbar disabled.
 4. Alice raises Bob to `operator`. He opens shells, captures on a link and runs a trace, but a configure is refused.
 5. Alice raises Bob to `editor`. He applies a configuration and restarts a router. Deleting the namespace is still Alice's.
 

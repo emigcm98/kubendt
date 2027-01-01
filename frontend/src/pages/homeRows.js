@@ -64,3 +64,17 @@ export const age = (d, now = new Date()) => {
   if (days < 730) return plural(Math.floor(days / 30), 'month');
   return plural(Math.floor(days / 365), 'year');
 };
+
+// The request that makes a namespace: its name, and of what it starts with
+// only what is not what it would have anyway. external is null until somebody
+// turns it, site what the site starts a namespace with.
+export const namespaceStart = (
+  name,
+  { guests = {}, configuration = true, external = null, site }
+) => {
+  const start = { namespace: name };
+  if (Object.keys(guests).length > 0) start.guests = guests;
+  if (!configuration) start.configuration = false;
+  if (external !== null && external !== site) start.external = external;
+  return start;
+};

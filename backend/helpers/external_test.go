@@ -66,7 +66,7 @@ func TestExternalOffInANamespace(t *testing.T) {
 func TestExternalOfANewNamespace(t *testing.T) {
 	for value, on := range map[string]bool{"": true, "on": true, " On ": true, "off": false, "false": false} {
 		t.Setenv(ExternalEnv, value)
-		access := ParseNamespaceAccess(newNamespace("lab", "alice"))
+		access := ParseNamespaceAccess(newNamespace("lab", NamespaceStart{Owner: "alice"}))
 		if access.External != on || access.Owner != "alice" {
 			t.Errorf("%q: %+v, want %v", value, access, on)
 		}

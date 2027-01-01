@@ -488,6 +488,31 @@ const configuration = (props = {}) => {
 };
 const rowOf = (text) => screen.getByText(text).closest('li');
 
+test('where configuring is off what is applied is only read', () => {
+  const standing = new Map([[1, { asked: true }]]);
+  const { container } = configuration({ off: true, standing });
+  expect(container.querySelector('summary').textContent).toBe('Configuration · 5');
+  expect(
+    screen.getByText(
+      'Configuring through KubeNDT is off in this namespace. What is applied stays as it is.'
+    )
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Take away/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Keep/ })).toBeNull();
+  expect(screen.queryByText('Take all away')).toBeNull();
+  expect(screen.queryByText('Goes on Apply.')).toBeNull();
+  expect(screen.queryByText('With another driver it starts with none of this.')).toBeNull();
+  // What each runs is still there to read.
+  expect(screen.getAllByRole('button', { name: /^What .* runs$/ })).toHaveLength(5);
+});
+
+test('a pod with nothing applied says so where configuring is off', () => {
+  configuration({ off: true, rows: [] });
+  expect(
+    screen.getByText('Nothing applied on it. Configuring through KubeNDT is off in this namespace.')
+  ).toBeInTheDocument();
+});
+
 test('what is applied on a pod is listed by capability, each with what it names', () => {
   const { container } = configuration({ open: true, ofLinks: 2 });
   expect(container.querySelector('summary').textContent).toBe('Configuration · 5');

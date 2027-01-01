@@ -1,0 +1,250 @@
+/* The options of a namespace, who is in it and what its lab lets anybody do,
+   on the common dialog look. */
+.dlg.nsopt-modal {
+  max-width: 480px;
+}
+
+.nsopt-ns {
+  padding: 1px 6px;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 600;
+  background: var(--panel-from);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+}
+
+.nsopt-owner {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.nsopt-owner .dlg-label {
+  margin: 0;
+}
+
+.nsopt-owner strong {
+  color: var(--text-heading);
+}
+
+.nsopt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  margin-bottom: 12px;
+  overflow-y: auto;
+}
+
+.nsopt-empty {
+  padding: 12px;
+  font-size: 13px;
+  text-align: center;
+  color: var(--text-muted);
+  background: var(--panel-from);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+}
+
+.nsopt-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  background: var(--panel-from);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+}
+
+.nsopt-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-heading);
+}
+
+.nsopt-level {
+  padding: 1px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--primary);
+  background: var(--info-bg);
+  border-radius: var(--radius-pill);
+}
+
+.nsopt-row .nsopt-level-select {
+  width: auto;
+  height: 30px;
+  font-size: 13px;
+}
+
+.nsopt-remove {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.nsopt-remove:hover:not(:disabled) {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.nsopt-remove:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.nsopt-invite .dlg-btn,
+.nsopt-modal .dlg-inline .dlg-btn {
+  height: 36px;
+}
+
+/* One option of the lab: what it is, how it stands, and its switch. */
+.nsopt-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--panel-from);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.nsopt-option + .nsopt-option,
+.nsopt-option + .nsopt-registries {
+  margin-top: 6px;
+}
+
+.nsopt-option-fixed {
+  cursor: default;
+}
+
+.nsopt-option-text,
+.nsopt-registries {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.nsopt-option-text {
+  flex: 1;
+}
+
+.nsopt-option-text strong,
+.nsopt-registries strong {
+  font-size: 13px;
+  color: var(--text-heading);
+}
+
+.nsopt-registries {
+  padding: 8px 12px;
+}
+
+.nsopt-option-state {
+  flex: none;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.nsopt-option input {
+  position: absolute;
+  width: 0;
+  height: 0;
+  opacity: 0;
+}
+
+.nsopt-option-track {
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 16px;
+  background: var(--text-subtle);
+  border-radius: var(--radius-md);
+  transition: background 0.15s ease;
+}
+
+.nsopt-option-track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  background: var(--surface);
+  border-radius: 50%;
+  transition: left 0.15s ease;
+}
+
+.nsopt-option input:checked + .nsopt-option-track {
+  background: var(--primary-fill);
+}
+
+.nsopt-option input:checked + .nsopt-option-track::after {
+  left: 14px;
+}
+
+.nsopt-option input:focus-visible + .nsopt-option-track {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.nsopt-option input:disabled + .nsopt-option-track {
+  opacity: 0.5;
+}
+
+/* Where a namespace is made, the options wait folded under its name. */
+.nsopt-start {
+  margin-top: 14px;
+  border-top: 1px solid var(--border-light);
+}
+
+.nsopt-start > summary {
+  padding: 10px 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.nsopt-start > summary:hover {
+  color: var(--text-heading);
+}
+
+.nsopt-start .nsopt-list {
+  max-height: 150px;
+}
+
+.nsopt-error {
+  margin-top: 12px;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--danger-strong);
+  background: var(--danger-bg);
+  border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
+  border-radius: var(--radius-md);
+}
+
+.nsopt-saved {
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--success);
+}

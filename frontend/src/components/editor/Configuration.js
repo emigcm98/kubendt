@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ReactComponent as EyeIcon } from '../../assets/images/icons/eye.svg';
 import { ReactComponent as TrashIcon } from '../../assets/images/icons/trash.svg';
 import { ReactComponent as UndoIcon } from '../../assets/images/icons/undo.svg';
+import { CONFIGURATION_OFF } from '../useNamespaceAccess';
 import { groupsOf, actionLabel, namesOf } from './rows';
 
 const shown = (value) => (typeof value === 'object' ? JSON.stringify(value) : String(value));
@@ -97,7 +98,8 @@ const Row = ({ row, driver, state, said, kept, onTake }) => {
 // goes with the next Apply. rows is its history without the shaping of its
 // links, which are ofLinks, and standing how each row stands with the draft, by
 // its id. kept says the pod keeps its configuration in the draft: with another
-// driver it starts with none. onTake marks rows to go, or keeps them.
+// driver it starts with none. off says the namespace has configuring turned
+// off, and the rows are only read. onTake marks rows to go, or keeps them.
 const Configuration = ({
   pod,
   called,
@@ -106,11 +108,13 @@ const Configuration = ({
   ofLinks,
   driver,
   kept,
+  off = false,
   standing,
   open,
   onTake,
 }) => {
-  const going = rows.filter((r) => standing.has(r.id)).length;
+  const taken = kept && !off;
+  const going = off ? 0 : rows.filter((r) => standing.has(r.id)).length;
   const byId = new Map(rows.map((r) => [r.id, r]));
   const saidOf = (row) => {
     const state = standing.get(row.id);
@@ -131,9 +135,16 @@ const Configuration = ({
         </span>
       </summary>
       {rows.length === 0 && (
-        <p className="dlg-hint">Nothing applied on it. Configuration is loaded from Operate.</p>
+        <p className="dlg-hint">
+          {off
+            ? `Nothing applied on it. ${CONFIGURATION_OFF}.`
+            : 'Nothing applied on it. Configuration is loaded from Operate.'}
+        </p>
       )}
-      {!kept && rows.length > 0 && (
+      {off && rows.length > 0 && (
+        <p className="dlg-hint">{`${CONFIGURATION_OFF}. What is applied stays as it is.`}</p>
+      )}
+      {!kept && !off && rows.length > 0 && (
         <p className="dlg-hint">With another driver it starts with none of this.</p>
       )}
       {groupsOf(rows, driver).map((group) => {
@@ -143,7 +154,7 @@ const Configuration = ({
           <section key={group.id} className="editor-conf-group" aria-label={group.label}>
             <div className="editor-conf-head">
               <span>{group.label}</span>
-              {kept && group.entries.length > 1 && (free.length > 0 || asked.length > 0) && (
+              {taken && group.entries.length > 1 && (free.length > 0 || asked.length > 0) && (
                 <button
                   type="button"
                   className="editor-link-btn"
@@ -159,9 +170,9 @@ const Configuration = ({
                   key={row.id}
                   row={row}
                   driver={driver}
-                  state={kept ? standing.get(row.id) : null}
+                  state={taken ? standing.get(row.id) : null}
                   said={saidOf(row)}
-                  kept={kept}
+                  kept={taken}
                   onTake={onTake}
                 />
               ))}

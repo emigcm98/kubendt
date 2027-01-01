@@ -1802,7 +1802,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Creates a new Kubernetes namespace and labels it for KubeNDT.",
+                "description": "Creates a new Kubernetes namespace and labels it for KubeNDT, owned by the account that asks. It may name the guests it starts with, as ` + "`" + `PUT /namespaces/access` + "`" + ` takes them, and its options: ` + "`" + `configuration` + "`" + ` false turns configuring through KubeNDT off, and ` + "`" + `external` + "`" + `, which only an admin may send, sets its external network.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1837,6 +1837,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/types.ErrorResponse"
                         }
                     },
+                    "403": {
+                        "description": "Over the account's quota, or ` + "`" + `external` + "`" + ` sent by an account that is no admin",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
                     "409": {
                         "description": "Namespace name already exists (empty or with resources)",
                         "schema": {
@@ -1854,7 +1860,7 @@ const docTemplate = `{
         },
         "/namespaces/access/{namespace}": {
             "get": {
-                "description": "The owner and the guests with their level, viewer, operator or editor, and whether its nodes may link to the external network.",
+                "description": "The owner and the guests with their level, viewer, operator or editor, and the options of the lab: whether its nodes may link to the external network, whether they are configured through KubeNDT, and the private registries it may use, by name.",
                 "produces": [
                     "application/json"
                 ],
@@ -1921,6 +1927,65 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/types.NamespaceAccessDoc"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/namespaces/configuration/{namespace}": {
+            "put": {
+                "description": "Off, ` + "`" + `POST /network/configure` + "`" + ` answers 403 with the code ` + "`" + `CONFIGURATION_OFF` + "`" + ` to a driver's action or a custom command, whoever asks, and so does ` + "`" + `POST /network/undo-conf` + "`" + `. An interface taken down or brought up, the shaping of a link and its ` + "`" + `links` + "`" + ` section go on, as do deploy, modify and restart. What was applied before stays in the history and is put back by a restart. The namespace's owner or an admin.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "namespaces"
+                ],
+                "summary": "Turn configuring through KubeNDT on or off in a namespace",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Namespace name",
+                        "name": "namespace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Whether it is on",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.NamespaceConfigurationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.NamespaceConfigurationResponse"
                         }
                     },
                     "400": {
@@ -2422,7 +2487,7 @@ const docTemplate = `{
         },
         "/network/configure/{namespace}": {
             "post": {
-                "description": "Applies driver-based configuration actions (routes, bridges, NAT, TC, etc.) to pods concurrently. A ` + "`" + `links` + "`" + ` section shapes links by one end: the peer comes from the topology, ` + "`" + `symmetric` + "`" + ` repeats the shaping on the peer's interface, ` + "`" + `reverse` + "`" + ` puts a different one there, ` + "`" + `remove` + "`" + ` clears both ends. Each entry expands to add_qdisc or del_qdisc actions on the two interfaces. Each action can include options: {\"persist_history\": false, \"capture_output\": true}. The response includes a sequential_equivalent time (sum of per-pod durations) and a speedup factor vs the concurrent wall time.",
+                "description": "Applies driver-based configuration actions (routes, bridges, NAT, TC, etc.) to pods concurrently. A ` + "`" + `links` + "`" + ` section shapes links by one end: the peer comes from the topology, ` + "`" + `symmetric` + "`" + ` repeats the shaping on the peer's interface, ` + "`" + `reverse` + "`" + ` puts a different one there, ` + "`" + `remove` + "`" + ` clears both ends. Each entry expands to add_qdisc or del_qdisc actions on the two interfaces. Each action can include options: {\"persist_history\": false, \"capture_output\": true}. The response includes a sequential_equivalent time (sum of per-pod durations) and a speedup factor vs the concurrent wall time. In a namespace with configuring turned off, a request with any action but ` + "`" + `link_up` + "`" + `, ` + "`" + `link_down` + "`" + `, ` + "`" + `add_qdisc` + "`" + ` and ` + "`" + `del_qdisc` + "`" + ` answers 403 with the code ` + "`" + `CONFIGURATION_OFF` + "`" + ` and nothing of it is applied.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2460,6 +2525,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/types.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Configuring is turned off in the namespace",
                         "schema": {
                             "$ref": "#/definitions/types.ErrorResponse"
                         }
@@ -3211,7 +3282,7 @@ const docTemplate = `{
         },
         "/network/undo-conf/{namespace}": {
             "post": {
-                "description": "Takes rows of the namespace's histories, each by its pod and id, and answers how they are taken away from their nodes. ` + "`" + `configure` + "`" + ` is the request for ` + "`" + `POST /network/configure` + "`" + ` with the action that undoes each row, a pod's last row first so what hangs from a row goes before it. A row nothing undoes, as a MAC or a custom command, is in ` + "`" + `forget` + "`" + ` and its pod in ` + "`" + `restart` + "`" + `: deleted from the history with ` + "`" + `DELETE /drivers/history/namespace/{namespace}/pod/{podName}/{id}` + "`" + ` and the pod restarted, its replay puts back all but that row. A row sent with ` + "`" + `restart` + "`" + ` goes that way though an action undoes it, for an undo the node refuses. ` + "`" + `takes` + "`" + ` is what leaves without being asked, as the interfaces of a routing process. Nothing is run or changed.",
+                "description": "Takes rows of the namespace's histories, each by its pod and id, and answers how they are taken away from their nodes. ` + "`" + `configure` + "`" + ` is the request for ` + "`" + `POST /network/configure` + "`" + ` with the action that undoes each row, a pod's last row first so what hangs from a row goes before it. A row nothing undoes, as a MAC or a custom command, is in ` + "`" + `forget` + "`" + ` and its pod in ` + "`" + `restart` + "`" + `: deleted from the history with ` + "`" + `DELETE /drivers/history/namespace/{namespace}/pod/{podName}/{id}` + "`" + ` and the pod restarted, its replay puts back all but that row. A row sent with ` + "`" + `restart` + "`" + ` goes that way though an action undoes it, for an undo the node refuses. ` + "`" + `takes` + "`" + ` is what leaves without being asked, as the interfaces of a routing process. Nothing is run or changed. In a namespace with configuring turned off it answers 403 with the code ` + "`" + `CONFIGURATION_OFF` + "`" + `.",
                 "consumes": [
                     "application/json"
                 ],
@@ -6089,6 +6160,27 @@ const docTemplate = `{
         "types.CreateNamespaceRequest": {
             "type": "object",
             "properties": {
+                "configuration": {
+                    "description": "Configuration false turns configuring through KubeNDT off in it.",
+                    "type": "boolean",
+                    "example": false
+                },
+                "external": {
+                    "description": "External says whether its nodes may link to the external network, for\nan admin to send. Left out it is what KUBENDT_EXTERNAL_LINKS says.",
+                    "type": "boolean",
+                    "example": true
+                },
+                "guests": {
+                    "description": "Guests are the accounts let in from the start, each with its level.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "example": {
+                        "bob": "editor",
+                        "carol": "viewer"
+                    }
+                },
                 "namespace": {
                     "type": "string",
                     "example": "prueba"
@@ -8012,6 +8104,11 @@ const docTemplate = `{
         "types.NamespaceAccessDoc": {
             "type": "object",
             "properties": {
+                "configuration": {
+                    "description": "Configuration says whether its nodes are configured through KubeNDT.",
+                    "type": "boolean",
+                    "example": true
+                },
                 "external": {
                     "description": "External says whether its nodes may link to the external network.",
                     "type": "boolean",
@@ -8034,6 +8131,16 @@ const docTemplate = `{
                 "owner": {
                     "type": "string",
                     "example": "alice"
+                },
+                "registries": {
+                    "description": "Registries names the private registries it may use.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "lab-images"
+                    ]
                 }
             }
         },
@@ -8053,6 +8160,28 @@ const docTemplate = `{
                 "owner": {
                     "type": "string",
                     "example": "alice"
+                }
+            }
+        },
+        "types.NamespaceConfigurationRequest": {
+            "type": "object",
+            "properties": {
+                "configuration": {
+                    "type": "boolean",
+                    "example": false
+                }
+            }
+        },
+        "types.NamespaceConfigurationResponse": {
+            "type": "object",
+            "properties": {
+                "configuration": {
+                    "type": "boolean",
+                    "example": false
+                },
+                "namespace": {
+                    "type": "string",
+                    "example": "lab"
                 }
             }
         },

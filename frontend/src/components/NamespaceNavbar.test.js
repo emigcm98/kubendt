@@ -5,45 +5,37 @@ import { useNamespaceAccess } from './useNamespaceAccess';
 
 jest.mock('react-router-dom', () => ({ useNavigate: () => () => {} }));
 
-const Page = () => {
-  const { access, readAccess, turnExternal } = useNamespaceAccess('lab');
+const Page = ({ level }) => {
+  const { access, readAccess } = useNamespaceAccess('lab');
   return (
-    <NamespaceNavbar
-      namespace="lab"
-      level="owner"
-      access={access}
-      onReadAccess={readAccess}
-      onExternal={turnExternal}
-    />
+    <NamespaceNavbar namespace="lab" level={level} access={access} onReadAccess={readAccess} />
   );
 };
 
-const show = async (isAdmin) => {
+const show = async (level = 'owner', isAdmin = false) => {
   render(
-    <AuthContext.Provider value={{ isAdmin }}>
-      <Page />
+    <AuthContext.Provider value={{ enabled: true, isAdmin }}>
+      <Page level={level} />
     </AuthContext.Provider>
   );
   fireEvent.click(screen.getByRole('button', { name: /Namespace/ }));
   await screen.findByText('ana');
 };
 
-describe('the external network in the namespace menu', () => {
+describe('the options of a namespace from its menu', () => {
   let state;
   beforeEach(() => {
-    state = { external: true, refuse: '' };
+    state = { external: true, configuration: true };
     jest.spyOn(global, 'fetch').mockImplementation(async (url, opts) => {
       if (opts?.method === 'PUT') {
-        if (state.refuse)
-          return { ok: false, status: 500, json: async () => ({ error: state.refuse }) };
-        state.external = JSON.parse(opts.body).external;
-        return { ok: true, status: 200, json: async () => ({ external: state.external }) };
+        Object.assign(state, JSON.parse(opts.body));
+        return { ok: true, status: 200, json: async () => JSON.parse(opts.body) };
       }
       if (url.includes('/namespaces/access/')) {
         return {
           ok: true,
           status: 200,
-          json: async () => ({ owner: 'ana', guests: {}, external: state.external }),
+          json: async () => ({ owner: 'ana', guests: {}, registries: [], ...state }),
         };
       }
       return { ok: false, status: 404, json: async () => ({}) };
@@ -51,30 +43,42 @@ describe('the external network in the namespace menu', () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
-  test('an admin turns it off and on', async () => {
-    await show(true);
-    const item = screen.getByRole('menuitemcheckbox', { name: /External network/ });
-    expect(item).toBeChecked();
-    fireEvent.click(item);
-    await waitFor(() => expect(item).not.toBeChecked());
-    expect(state.external).toBe(false);
-    expect(item).toHaveTextContent('off');
-    fireEvent.click(item);
-    await waitFor(() => expect(item).toBeChecked());
-    expect(state.external).toBe(true);
-  });
-
-  test('nobody else is offered it, the owner of the namespace neither', async () => {
-    await show(false);
+  test('one entry opens them, where sharing and the external network were', async () => {
+    await show();
     expect(screen.queryByRole('menuitemcheckbox')).toBeNull();
+    expect(screen.queryByText(/Share or hand over|Who is in/)).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Options/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Namespace options' });
+    expect(dialog).toHaveTextContent('Options of lab');
+    expect(screen.queryByRole('menu')).toBeNull();
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'Configuration through KubeNDT' })).toBeEnabled()
+    );
   });
 
-  test('one that is not changed stays as it was and says why', async () => {
-    state.refuse = 'the cluster does not answer';
-    await show(true);
-    const item = screen.getByRole('menuitemcheckbox');
-    fireEvent.click(item);
-    await screen.findByText('the cluster does not answer');
-    expect(item).toBeChecked();
+  test('configuring turned off there is told in the menu once it is read again', async () => {
+    await show();
+    expect(screen.getByRole('menuitem', { name: /Options/ })).not.toHaveTextContent('off');
+    fireEvent.click(screen.getByRole('menuitem', { name: /Options/ }));
+    const option = await screen.findByRole('switch', { name: 'Configuration through KubeNDT' });
+    await waitFor(() => expect(option).toBeEnabled());
+    fireEvent.click(option);
+    await waitFor(() => expect(state.configuration).toBe(false));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1));
+    fireEvent.click(screen.getByRole('button', { name: /Namespace/ }));
+    await waitFor(() =>
+      expect(screen.getByRole('menuitem', { name: /Options/ })).toHaveTextContent(
+        'configuration off'
+      )
+    );
+  });
+
+  test('a guest opens them too, to read', async () => {
+    await show('viewer');
+    fireEvent.click(screen.getByRole('menuitem', { name: /Options/ }));
+    const option = await screen.findByRole('switch', { name: 'Configuration through KubeNDT' });
+    await waitFor(() => expect(option).toBeChecked());
+    expect(option).toBeDisabled();
+    expect(screen.queryByLabelText('Account to invite')).toBeNull();
   });
 });

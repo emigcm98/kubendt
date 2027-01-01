@@ -32,6 +32,11 @@ func ConfigureNetwork(c *gin.Context) {
 		return
 	}
 
+	// Asked before anything of the request is kept.
+	if configurationRefused(c, namespace, req.Targets) {
+		return
+	}
+
 	// A link entry is shorthand for actions on the interfaces of its two ends.
 	// It is resolved against the topology up front, so a wrong link is a 400
 	// instead of a half-applied request.
