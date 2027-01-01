@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	drivers "kubendt/drivers"
@@ -75,5 +76,27 @@ func TestDriverActionsSayTheirUndo(t *testing.T) {
 	}
 	if !methods["remove_ip"].IsUndo || methods["set_ip"].IsUndo {
 		t.Errorf("which ones undo: remove_ip %v, set_ip %v", methods["remove_ip"].IsUndo, methods["set_ip"].IsUndo)
+	}
+}
+
+// The listing says of a driver's image what no registry does, and nothing of
+// one that comes from a registry.
+func TestDriversSayWhereASiteBuiltImageComesFrom(t *testing.T) {
+	drivers.RegisterAllDrivers()
+	listed := func(name string) *ImageSourceInfo {
+		caps, err := helpers.ResolveDriverCaps(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return driverCapsToResponse(caps).ImageSource
+	}
+	if s := listed("XRDRouterDriver"); s == nil || s.Built != "deploy/custom_images/xrd" || !strings.Contains(s.Terms, "Cisco's") {
+		t.Errorf("XRd: %+v", s)
+	}
+	if s := listed("VyOSRouterDriver"); s == nil || s.Built != "deploy/custom_images/vyos" || s.Terms != "" {
+		t.Errorf("VyOS: %+v", s)
+	}
+	if s := listed("FRRRouterDriver"); s != nil {
+		t.Errorf("FRR comes from a registry: %+v", s)
 	}
 }

@@ -2764,3 +2764,11 @@ var _ drivers_meta.KnownImagesProvider = (*VyOSRouterDriver)(nil)
 func (VyOSRouterDriver) KnownImages() []string {
 	return []string{"localhost/vyos-router:dev"}
 }
+
+var _ drivers_meta.ImageSourceProvider = (*VyOSRouterDriver)(nil)
+
+// ImageSource: VyOS publishes its rolling as an ISO, and KubeNDT no image
+// of it.
+func (VyOSRouterDriver) ImageSource() drivers_meta.ImageSource {
+	return drivers_meta.ImageSource{Built: "deploy/custom_images/vyos"}
+}

@@ -98,6 +98,45 @@ const missingNote = (found, image, from) => {
   return `${who} does not have it${found.registry ? '' : ', or it is private'}.`;
 };
 
+const named = (names) =>
+  names.length < 2
+    ? names.join('')
+    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+
+// Where an image built on site is, as far as the workers say. Each lists its
+// largest images, so one that is not listed may still be there.
+const OnWorkers = ({ found }) => {
+  const { have = [], lack = [] } = found.workers || {};
+  if (have.length === 0 && lack.length === 0) {
+    return (
+      <Line icon={InfoIcon}>
+        Built on site and imported on each worker, so it cannot be looked up from here.
+      </Line>
+    );
+  }
+  if (lack.length === 0) {
+    return (
+      <Line icon={SuccessIcon} tone="ok">
+        Built on site, and every worker has it.
+      </Line>
+    );
+  }
+  if (have.length > 0) {
+    return (
+      <Line icon={WarningIcon} tone="warn">
+        {`Built on site, and only ${named(have)} ${have.length > 1 ? 'report' : 'reports'} having it. A pod placed on ${lack.join(' or ')} does not start.`}
+      </Line>
+    );
+  }
+  return (
+    <Line icon={WarningIcon} tone="warn">
+      {`Built on site, and no worker reports having it. ${
+        found.built ? `Build it from ${found.built} and import it` : 'Import it'
+      } on each worker, or push it to a private registry.`}
+    </Line>
+  );
+};
+
 // What is known of the image in the field, whether it is there first.
 const Found = ({ text, found, driver, drivers, onVersion }) => {
   if (!text) return <Line icon={InfoIcon}>Pick one, or write any other.</Line>;
@@ -141,11 +180,7 @@ const Found = ({ text, found, driver, drivers, onVersion }) => {
           {`It is in the private registry ${found.registry}, which this namespace may not use. An admin gives access to it.`}
         </Line>
       )}
-      {found.state === 'workers' && (
-        <Line icon={InfoIcon}>
-          Built on site and imported on each worker, so it cannot be looked up from here.
-        </Line>
-      )}
+      {found.state === 'workers' && <OnWorkers found={found} />}
       {found.state === 'unknown' && (
         <Line icon={InfoIcon}>{`It could not be looked up: ${found.detail}.`}</Line>
       )}
@@ -154,6 +189,7 @@ const Found = ({ text, found, driver, drivers, onVersion }) => {
           {note || `It is an image of ${others.join(', ')}.`}
         </Line>
       )}
+      {found.terms && <Line icon={InfoIcon}>{found.terms}</Line>}
       {found.versions?.length > 0 && (
         <div className="image-versions">
           <span>

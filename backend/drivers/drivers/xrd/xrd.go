@@ -66,6 +66,13 @@ func (XRDRouterDriver) KnownImages() []string {
 	return []string{"localhost/xrd-router:24.4.2-4"}
 }
 
+var _ drivers_meta.ImageSourceProvider = (*XRDRouterDriver)(nil)
+
+func (XRDRouterDriver) ImageSource() drivers_meta.ImageSource {
+	return drivers_meta.ImageSource{Built: "deploy/custom_images/xrd",
+		Terms: "XRd is Cisco's software under Cisco's terms. Each site gets it from Cisco under its own agreement, and its licence is the site's to settle."}
+}
+
 // Console: the pod's terminal is the router's own console line, with its
 // login, as a serial port would be.
 func (XRDRouterDriver) Console() bool { return true }

@@ -141,7 +141,7 @@ func WaitForPodsReadyTimeline(namespace string, podNames []string, requestStart 
 		// Fail fast on unrecoverable image errors instead of waiting out
 		// the whole timeout.
 		if reason, detail, bad := fatalPodImageError(pod); bad {
-			return fmt.Errorf("pod '%s' cannot start due to an image error (%s)%s", pod.Name, reason, detail)
+			return fmt.Errorf("pod '%s' cannot start due to an image error (%s)%s%s", pod.Name, reason, detail, siteImageHint(pod))
 		}
 		if exit, code, exited := mainContainerExited(pod, requestStart); exited && code == 0 {
 			return fmt.Errorf("pod %s exited (%s); %s", pod.Name, exit, exitedHint)

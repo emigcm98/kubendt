@@ -1299,6 +1299,15 @@ definitions:
           $ref: '#/definitions/types.WarningDoc'
         type: array
     type: object
+  types.DriverImageSourceDoc:
+    properties:
+      built:
+        example: deploy/custom_images/xrd
+        type: string
+      terms:
+        example: XRd is Cisco's software under Cisco's terms.
+        type: string
+    type: object
   types.DriverInfo:
     properties:
       aliases:
@@ -1314,6 +1323,10 @@ definitions:
       executor:
         example: kubectl
         type: string
+      imageSource:
+        allOf:
+        - $ref: '#/definitions/types.DriverImageSourceDoc'
+        description: ImageSource is there for a driver whose image each site builds.
       interfaceNameConstraints:
         $ref: '#/definitions/types.InterfaceNameConstraintsDoc'
       isDefault:
@@ -1622,6 +1635,12 @@ definitions:
     type: object
   types.ImageLookup:
     properties:
+      built:
+        description: |-
+          Built is the folder of the repository an image built on site comes from
+          and Terms whose software it is, as its driver says them.
+        example: deploy/custom_images/vyos
+        type: string
       detail:
         example: quay.io did not answer
         type: string
@@ -1651,9 +1670,10 @@ definitions:
         type: string
       state:
         description: |-
-          State is workers for one built on site, which no registry has, and refused
-          for one of a private registry the namespace may not use. A missing one may
-          be somebody's private one. Detail says why it is unknown.
+          State is workers for one built on site, which no registry has and whose
+          Workers says where it is, and refused for one of a private registry the
+          namespace may not use. A missing one may be somebody's private one.
+          Detail says why it is unknown.
         enum:
         - found
         - missing
@@ -1661,6 +1681,9 @@ definitions:
         - workers
         - refused
         example: found
+        type: string
+      terms:
+        example: XRd is Cisco's software under Cisco's terms.
         type: string
       tried:
         items:
@@ -1671,6 +1694,27 @@ definitions:
           one is missing.
         example:
         - 10.7.1
+        items:
+          type: string
+        type: array
+      workers:
+        allOf:
+        - $ref: '#/definitions/types.ImageWorkers'
+        description: |-
+          Workers is, for an image built on site, the workers that report having
+          it and the ones that do not. Left out when the cluster cannot be asked.
+    type: object
+  types.ImageWorkers:
+    properties:
+      have:
+        example:
+        - k8s-worker1
+        items:
+          type: string
+        type: array
+      lack:
+        example:
+        - k8s-worker2
         items:
           type: string
         type: array
@@ -6839,10 +6883,13 @@ paths:
       - network
   /network/image/{namespace}:
     get:
-      description: What an image is and whether its registry has it, from its name
+      description: 'What an image is and whether its registry has it, from its name
         or the address of its page on Docker Hub, Quay, GitHub and others. Only the
         well-known public registries and the private ones the namespace may use are
-        asked. Any other image is answered unknown.
+        asked. Any other image is answered unknown. One built on site (`localhost/...`)
+        is on no registry: `workers` names the workers that report having it and the
+        ones that do not, as far as they say, since each lists only its largest images.
+        `built` and `terms` are what its driver says of it.'
       parameters:
       - description: Namespace name
         in: path

@@ -7,3 +7,19 @@ package drivers_meta
 type KnownImagesProvider interface {
 	KnownImages() []string
 }
+
+// ImageSource says of a driver's image what no registry does: where a site
+// builds it from, and whose software it is when that is not KubeNDT's to hand
+// out.
+type ImageSource struct {
+	// Built is the folder of the repository each site builds the image from,
+	// for one no registry of KubeNDT's carries.
+	Built string
+	// Terms names whose software it is and what that leaves to the site.
+	Terms string
+}
+
+// ImageSourceProvider is a driver whose image each site builds for itself.
+type ImageSourceProvider interface {
+	ImageSource() ImageSource
+}

@@ -107,11 +107,19 @@ type DriverWithCapabilities struct {
 	// The images the driver was tried with; a node on another one deploys
 	// with an image_untested warning. Empty for a driver that takes any.
 	KnownImages []string `json:"knownImages"`
+	// For a driver whose image each site builds: the folder of the repository
+	// it is built from, and whose software it is.
+	ImageSource *ImageSourceInfo `json:"imageSource,omitempty"`
 	// The shells its nodes open: the pod shell, the serial console of a
 	// guest VM and what the driver declares.
 	Shells []ShellInfo `json:"shells"`
 	// Names kept from an earlier version that resolve to this driver.
 	Aliases []string `json:"aliases"`
+}
+
+type ImageSourceInfo struct {
+	Built string `json:"built,omitempty"`
+	Terms string `json:"terms,omitempty"`
 }
 
 type ShellInfo struct {
@@ -240,6 +248,11 @@ func driverCapsToResponse(d helpers.DriverCaps) DriverWithCapabilities {
 		shells = append(shells, ShellInfo{Mode: s.Mode, Label: s.Label})
 	}
 
+	var source *ImageSourceInfo
+	if d.ImageSource != nil {
+		source = &ImageSourceInfo{Built: d.ImageSource.Built, Terms: d.ImageSource.Terms}
+	}
+
 	return DriverWithCapabilities{
 		Name:                     d.Name,
 		Type:                     d.Type,
@@ -249,6 +262,7 @@ func driverCapsToResponse(d helpers.DriverCaps) DriverWithCapabilities {
 		InterfaceNameConstraints: constraints,
 		Tools:                    d.Tools,
 		KnownImages:              append([]string{}, d.KnownImages...),
+		ImageSource:              source,
 		Shells:                   shells,
 		Aliases:                  append([]string{}, d.Aliases...),
 	}

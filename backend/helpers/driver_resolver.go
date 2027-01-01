@@ -79,6 +79,9 @@ func ResolveDriversForNodes(requestNodes []types.NodeSpec) ([]types.Warning, err
 			if w := untestedImage(n.Name, n.Image, requestNodes[i].Driver, inst); w != nil {
 				warnings = append(warnings, *w)
 			}
+			if w := missingImage(requestNodes[i]); w != nil {
+				warnings = append(warnings, *w)
+			}
 		}
 	}
 	return warnings, nil

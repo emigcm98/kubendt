@@ -587,8 +587,17 @@ type DriverInfo struct {
 	InterfaceNameConstraints *InterfaceNameConstraintsDoc `json:"interfaceNameConstraints,omitempty"`
 	Tools                    []string                     `json:"tools" example:"trace,iperf"`
 	KnownImages              []string                     `json:"knownImages" example:"quay.io/frrouting/frr:10.7.1"`
-	Shells                   []DriverShellEntry           `json:"shells"`
-	Aliases                  []string                     `json:"aliases" example:"BasicHostDriver"`
+	// ImageSource is there for a driver whose image each site builds.
+	ImageSource *DriverImageSourceDoc `json:"imageSource,omitempty"`
+	Shells      []DriverShellEntry    `json:"shells"`
+	Aliases     []string              `json:"aliases" example:"BasicHostDriver"`
+}
+
+// DriverImageSourceDoc is what a driver says of an image no registry carries:
+// the folder of the repository it is built from and whose software it is.
+type DriverImageSourceDoc struct {
+	Built string `json:"built,omitempty" example:"deploy/custom_images/xrd"`
+	Terms string `json:"terms,omitempty" example:"XRd is Cisco's software under Cisco's terms."`
 }
 
 // DriverShellEntry is one shell a driver's nodes open, by its mode.

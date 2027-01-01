@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	v1 "k8s.io/api/core/v1"
 )
 
 func TestAnImageIsReadFromWhatIsPasted(t *testing.T) {
@@ -119,6 +121,30 @@ func TestLookUpImage(t *testing.T) {
 	got, _ = LookUpImage(context.Background(), "alices", private+"/net/xrd-router:24.4.2-4")
 	if !slices.Equal(got.Drivers, []string{"XRDRouterDriver"}) {
 		t.Errorf("the drivers of a known one: %+v", got)
+	}
+	// Whose software it is goes with it in a registry too, and no worker is asked.
+	if !strings.Contains(got.Terms, "Cisco's software") || got.Built != "deploy/custom_images/xrd" || got.Workers != nil {
+		t.Errorf("what its driver says of it: %+v", got)
+	}
+
+	// One built on site is where the workers say, and says nothing with no cluster to ask.
+	got, _ = LookUpImage(context.Background(), "alices", "localhost/vyos-router:dev")
+	if got.Workers != nil || got.Built != "deploy/custom_images/vyos" || got.Terms != "" {
+		t.Errorf("with nobody to ask: %+v", got)
+	}
+	prev := clusterNodes
+	clusterNodes = func(context.Context) ([]v1.Node, error) {
+		return []v1.Node{holding("w1", "localhost/vyos-router:dev"), holding("w2")}, nil
+	}
+	forgetWorkers()
+	t.Cleanup(func() { clusterNodes = prev; forgetWorkers() })
+	got, _ = LookUpImage(context.Background(), "alices", "localhost/vyos-router:dev")
+	if got.State != ImageOnWorkers || got.Workers == nil || !slices.Equal(got.Workers.Have, []string{"w1"}) || !slices.Equal(got.Workers.Lack, []string{"w2"}) {
+		t.Errorf("on one of two workers: %+v %+v", got, got.Workers)
+	}
+	got, _ = LookUpImage(context.Background(), "alices", "localhost/mine:2")
+	if got.Workers == nil || len(got.Workers.Have) != 0 || len(got.Workers.Lack) != 2 || got.Built != "" {
+		t.Errorf("somebody's own on none: %+v %+v", got, got.Workers)
 	}
 	if _, err := LookUpImage(context.Background(), "alices", "no image"); !errors.Is(err, ErrNoImage) {
 		t.Errorf("no image: %v", err)

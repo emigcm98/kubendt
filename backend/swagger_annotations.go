@@ -1205,7 +1205,7 @@ func swaggerNamespaceImages() {}
 // swaggerImage godoc
 //
 //	@Summary      Look an image up
-//	@Description  What an image is and whether its registry has it, from its name or the address of its page on Docker Hub, Quay, GitHub and others. Only the well-known public registries and the private ones the namespace may use are asked. Any other image is answered unknown.
+//	@Description  What an image is and whether its registry has it, from its name or the address of its page on Docker Hub, Quay, GitHub and others. Only the well-known public registries and the private ones the namespace may use are asked. Any other image is answered unknown. One built on site (`localhost/...`) is on no registry: `workers` names the workers that report having it and the ones that do not, as far as they say, since each lists only its largest images. `built` and `terms` are what its driver says of it.
 //	@Tags         network
 //	@Produce      json
 //	@Param        namespace  path      string  true  "Namespace name"

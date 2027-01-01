@@ -310,6 +310,8 @@ def deploy(ex, topo_path, label="deploy"):
         if r.get("warnings"): ex.note(f"deploy warnings: {r['warnings']}")
         untested = [w for w in (r.get("warnings") or []) if w.get("kind") == "image_untested"]
         ex.check("every image is one its driver was tried with", not untested, untested)
+        absent = [w for w in (r.get("warnings") or []) if w.get("kind") == "image_not_on_workers"]
+        ex.check("and the workers report the ones built on site", not absent, absent)
         reads_back(ex, C.load_topology(topo_path), "the topology reads back as it was sent")
         stamped(ex, label)
     return ok
@@ -1716,6 +1718,16 @@ def checks():
             avg = float(m.group(1)) if (m := re.search(r"= [\d.]+/([\d.]+)/", out)) else -1
             return out.split()[:1] == [str(mtu)] and (not second or second in out) and avg >= 0 and (avg >= 25) == delayed, out[-300:]
         return f
+
+    # An image built on site that no worker has is told before anything is made, and a driver says where its own comes from.
+    nowhere = "localhost/kubendt-regression-nothing:1"
+    st, r = api("GET", f"/network/image/{ns}?image={nowhere}"); w = r.get("workers") if isinstance(r, dict) else None
+    ex.check("an image built on site that nobody imported is on no worker", st == 200 and r.get("state") == "workers" and isinstance(w, dict) and w.get("have") == [] and len(w.get("lack") or []) > 0, r)
+    st, r = api("POST", f"/network/diff-network/{ns}", body={"nodes": [{"name": "v1", "image": nowhere, "driver": "VyOSRouterDriver"}], "links": []})
+    told = [w.get("detail", "") for w in (r.get("warnings") or []) if w.get("kind") == "image_not_on_workers"] if isinstance(r, dict) else []
+    ex.check("a node on it is warned of, with the folder its driver builds it from", st == 200 and len(told) == 1 and "no worker reports having it. Build it from deploy/custom_images/vyos" in told[0], r)
+    st, r = api("GET", "/drivers/"); source = {d["name"]: d.get("imageSource") for d in (r.get("drivers") or [])} if isinstance(r, dict) else {}
+    ex.check("the drivers of images built on site say so, and whose software XRd is", (source.get("VyOSRouterDriver") or {}).get("built") == "deploy/custom_images/vyos" and "Cisco" in (source.get("XRDRouterDriver") or {}).get("terms", "") and source.get("FRRRouterDriver") is None, source)
 
     st, r = deploy_({"nodes": [host("h1")], "links": [link("h1", "eth1", "ghost", "eth1", 1)]})
     ex.check("a deploy with a link to a node it does not have is refused", st == 400 and says(r, "does not exist"), r)

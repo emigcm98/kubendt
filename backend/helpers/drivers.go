@@ -22,6 +22,7 @@ type DriverCaps struct {
 	InterfaceNameConstraints *drivers_meta.InterfaceNameConstraints
 	Tools                    []string
 	KnownImages              []string
+	ImageSource              *drivers_meta.ImageSource
 	Shells                   []drivers_meta.ShellSpec
 	Aliases                  []string
 	Examples                 map[string]ActionExample
@@ -58,6 +59,7 @@ func ResolveDriverCaps(name string) (DriverCaps, error) {
 		InterfaceNameConstraints: constraints,
 		Tools:                    DriverTools(inst),
 		KnownImages:              knownImages(inst),
+		ImageSource:              imageSource(inst),
 		Shells:                   shellsFor(inst, drivers_meta.IsGuestVM(inst) || drivers_meta.HasConsole(inst), drivers_meta.IsGuest(inst)),
 		Aliases:                  drvreg.AliasesOf(name),
 		Examples:                 ActionExamples(name, inst),
@@ -77,6 +79,16 @@ func ListAllDriversCaps() ([]DriverCaps, error) {
 		out = append(out, dc)
 	}
 	return out, nil
+}
+
+// imageSource is what a driver says of an image each site builds, nil for
+// one whose image a registry carries.
+func imageSource(inst any) *drivers_meta.ImageSource {
+	if p, ok := inst.(drivers_meta.ImageSourceProvider); ok {
+		s := p.ImageSource()
+		return &s
+	}
+	return nil
 }
 
 // knownImages is what the driver was tried with, empty for one that takes

@@ -2782,7 +2782,7 @@ const docTemplate = `{
         },
         "/network/image/{namespace}": {
             "get": {
-                "description": "What an image is and whether its registry has it, from its name or the address of its page on Docker Hub, Quay, GitHub and others. Only the well-known public registries and the private ones the namespace may use are asked. Any other image is answered unknown.",
+                "description": "What an image is and whether its registry has it, from its name or the address of its page on Docker Hub, Quay, GitHub and others. Only the well-known public registries and the private ones the namespace may use are asked. Any other image is answered unknown. One built on site (` + "`" + `localhost/...` + "`" + `) is on no registry: ` + "`" + `workers` + "`" + ` names the workers that report having it and the ones that do not, as far as they say, since each lists only its largest images. ` + "`" + `built` + "`" + ` and ` + "`" + `terms` + "`" + ` are what its driver says of it.",
                 "produces": [
                     "application/json"
                 ],
@@ -6552,6 +6552,19 @@ const docTemplate = `{
                 }
             }
         },
+        "types.DriverImageSourceDoc": {
+            "type": "object",
+            "properties": {
+                "built": {
+                    "type": "string",
+                    "example": "deploy/custom_images/xrd"
+                },
+                "terms": {
+                    "type": "string",
+                    "example": "XRd is Cisco's software under Cisco's terms."
+                }
+            }
+        },
         "types.DriverInfo": {
             "type": "object",
             "properties": {
@@ -6573,6 +6586,14 @@ const docTemplate = `{
                 "executor": {
                     "type": "string",
                     "example": "kubectl"
+                },
+                "imageSource": {
+                    "description": "ImageSource is there for a driver whose image each site builds.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.DriverImageSourceDoc"
+                        }
+                    ]
                 },
                 "interfaceNameConstraints": {
                     "$ref": "#/definitions/types.InterfaceNameConstraintsDoc"
@@ -7005,6 +7026,11 @@ const docTemplate = `{
         "types.ImageLookup": {
             "type": "object",
             "properties": {
+                "built": {
+                    "description": "Built is the folder of the repository an image built on site comes from\nand Terms whose software it is, as its driver says them.",
+                    "type": "string",
+                    "example": "deploy/custom_images/vyos"
+                },
                 "detail": {
                     "type": "string",
                     "example": "quay.io did not answer"
@@ -7039,7 +7065,7 @@ const docTemplate = `{
                     "example": "campus"
                 },
                 "state": {
-                    "description": "State is workers for one built on site, which no registry has, and refused\nfor one of a private registry the namespace may not use. A missing one may\nbe somebody's private one. Detail says why it is unknown.",
+                    "description": "State is workers for one built on site, which no registry has and whose\nWorkers says where it is, and refused for one of a private registry the\nnamespace may not use. A missing one may be somebody's private one.\nDetail says why it is unknown.",
                     "type": "string",
                     "enum": [
                         "found",
@@ -7049,6 +7075,10 @@ const docTemplate = `{
                         "refused"
                     ],
                     "example": "found"
+                },
+                "terms": {
+                    "type": "string",
+                    "example": "XRd is Cisco's software under Cisco's terms."
                 },
                 "tried": {
                     "type": "array",
@@ -7064,6 +7094,37 @@ const docTemplate = `{
                     },
                     "example": [
                         "10.7.1"
+                    ]
+                },
+                "workers": {
+                    "description": "Workers is, for an image built on site, the workers that report having\nit and the ones that do not. Left out when the cluster cannot be asked.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ImageWorkers"
+                        }
+                    ]
+                }
+            }
+        },
+        "types.ImageWorkers": {
+            "type": "object",
+            "properties": {
+                "have": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "k8s-worker1"
+                    ]
+                },
+                "lack": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "k8s-worker2"
                     ]
                 }
             }
