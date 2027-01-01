@@ -83,7 +83,7 @@ KubeNDT bundles a small set of third-party SVG icons in its frontend. See [ATTRI
 
 - **Multi-namespace support** - a lab per namespace, each with its own files, history, layout and access
 - **Authentication** - password login, optional sign-in with an OpenID Connect provider, browser sessions and revocable API tokens
-- **Users and workspaces** - accounts with a role, namespaces owned and shared by level (viewer, operator, editor), quotas per account
+- **Users and workspaces** - accounts with a role, namespaces owned and shared by level (viewer, operator, editor), quotas per account, and options of each namespace (configuring through KubeNDT turned off, the external network)
 - **Private registries** - images that need a credential, given to some accounts or namespaces, with nothing to set on the workers
 - **State browser** - every Kubernetes object KubeNDT keeps in the cluster, told for what it is, per namespace or cluster-wide, with the orphans marked
 - **Horizontal scaling** - support for large clusters with many pods

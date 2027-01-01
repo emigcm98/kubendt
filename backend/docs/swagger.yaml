@@ -1002,6 +1002,26 @@ definitions:
     type: object
   types.CreateNamespaceRequest:
     properties:
+      configuration:
+        description: Configuration false turns configuring through KubeNDT off in
+          it.
+        example: false
+        type: boolean
+      external:
+        description: |-
+          External says whether its nodes may link to the external network, for
+          an admin to send. Left out it is what KUBENDT_EXTERNAL_LINKS says.
+        example: true
+        type: boolean
+      guests:
+        additionalProperties:
+          type: string
+        description: Guests are the accounts let in from the start, each with its
+          level.
+        example:
+          bob: editor
+          carol: viewer
+        type: object
       namespace:
         example: prueba
         type: string
@@ -2457,6 +2477,10 @@ definitions:
     type: object
   types.NamespaceAccessDoc:
     properties:
+      configuration:
+        description: Configuration says whether its nodes are configured through KubeNDT.
+        example: true
+        type: boolean
       external:
         description: External says whether its nodes may link to the external network.
         example: true
@@ -2474,6 +2498,13 @@ definitions:
       owner:
         example: alice
         type: string
+      registries:
+        description: Registries names the private registries it may use.
+        example:
+        - lab-images
+        items:
+          type: string
+        type: array
     type: object
   types.NamespaceAccessRequest:
     properties:
@@ -2486,6 +2517,21 @@ definitions:
         type: object
       owner:
         example: alice
+        type: string
+    type: object
+  types.NamespaceConfigurationRequest:
+    properties:
+      configuration:
+        example: false
+        type: boolean
+    type: object
+  types.NamespaceConfigurationResponse:
+    properties:
+      configuration:
+        example: false
+        type: boolean
+      namespace:
+        example: lab
         type: string
     type: object
   types.NamespaceDriverHistoryResponseDoc:
@@ -6079,7 +6125,11 @@ paths:
     post:
       consumes:
       - application/json
-      description: Creates a new Kubernetes namespace and labels it for KubeNDT.
+      description: 'Creates a new Kubernetes namespace and labels it for KubeNDT,
+        owned by the account that asks. It may name the guests it starts with, as
+        `PUT /namespaces/access` takes them, and its options: `configuration` false
+        turns configuring through KubeNDT off, and `external`, which only an admin
+        may send, sets its external network.'
       parameters:
       - description: Namespace to create
         in: body
@@ -6096,6 +6146,11 @@ paths:
             $ref: '#/definitions/types.MessageResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "403":
+          description: Over the account's quota, or `external` sent by an account
+            that is no admin
           schema:
             $ref: '#/definitions/types.ErrorResponse'
         "409":
@@ -6142,8 +6197,10 @@ paths:
       - namespaces
   /namespaces/access/{namespace}:
     get:
-      description: The owner and the guests with their level, viewer, operator or
-        editor, and whether its nodes may link to the external network.
+      description: 'The owner and the guests with their level, viewer, operator or
+        editor, and the options of the lab: whether its nodes may link to the external
+        network, whether they are configured through KubeNDT, and the private registries
+        it may use, by name.'
       parameters:
       - description: Namespace name
         in: path
@@ -6201,6 +6258,50 @@ paths:
           schema:
             $ref: '#/definitions/types.ErrorResponse'
       summary: Set who may do what in a namespace
+      tags:
+      - namespaces
+  /namespaces/configuration/{namespace}:
+    put:
+      consumes:
+      - application/json
+      description: Off, `POST /network/configure` answers 403 with the code `CONFIGURATION_OFF`
+        to a driver's action or a custom command, whoever asks, and so does `POST
+        /network/undo-conf`. An interface taken down or brought up, the shaping of
+        a link and its `links` section go on, as do deploy, modify and restart. What
+        was applied before stays in the history and is put back by a restart. The
+        namespace's owner or an admin.
+      parameters:
+      - description: Namespace name
+        in: path
+        name: namespace
+        required: true
+        type: string
+      - description: Whether it is on
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/types.NamespaceConfigurationRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/types.NamespaceConfigurationResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+      summary: Turn configuring through KubeNDT on or off in a namespace
       tags:
       - namespaces
   /namespaces/edit/{namespace}:
@@ -6519,7 +6620,10 @@ paths:
         Each entry expands to add_qdisc or del_qdisc actions on the two interfaces.
         Each action can include options: {"persist_history": false, "capture_output":
         true}. The response includes a sequential_equivalent time (sum of per-pod
-        durations) and a speedup factor vs the concurrent wall time.'
+        durations) and a speedup factor vs the concurrent wall time. In a namespace
+        with configuring turned off, a request with any action but `link_up`, `link_down`,
+        `add_qdisc` and `del_qdisc` answers 403 with the code `CONFIGURATION_OFF`
+        and nothing of it is applied.'
       parameters:
       - description: Namespace name
         in: path
@@ -6541,6 +6645,10 @@ paths:
             $ref: '#/definitions/types.ConfigureNetworkResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/types.ErrorResponse'
+        "403":
+          description: Configuring is turned off in the namespace
           schema:
             $ref: '#/definitions/types.ErrorResponse'
         "409":
@@ -7097,7 +7205,8 @@ paths:
         and the pod restarted, its replay puts back all but that row. A row sent with
         `restart` goes that way though an action undoes it, for an undo the node refuses.
         `takes` is what leaves without being asked, as the interfaces of a routing
-        process. Nothing is run or changed.'
+        process. Nothing is run or changed. In a namespace with configuring turned
+        off it answers 403 with the code `CONFIGURATION_OFF`.'
       parameters:
       - description: Namespace name
         in: path

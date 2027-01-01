@@ -1,12 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE_URL } from '../config';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../auth/AuthContext';
 import BrandMark from './BrandMark';
 import './NamespaceNavbar.css';
 import AlertModal from './AlertModal';
 import DeleteExtrasCheckboxes from './DeleteExtrasCheckboxes';
-import ShareNamespaceModal from './ShareNamespaceModal';
+import NamespaceOptionsModal from './NamespaceOptionsModal';
 import { ReactComponent as RefreshIcon } from '../assets/images/icons/refresh.svg';
 import { ReactComponent as FolderIcon } from '../assets/images/icons/folder.svg';
 import { ReactComponent as ClusterIcon } from '../assets/images/icons/cluster.svg';
@@ -14,9 +13,7 @@ import { ReactComponent as TopologyIcon } from '../assets/images/icons/topology.
 import { ReactComponent as TrashIcon } from '../assets/images/icons/trash.svg';
 import { ReactComponent as ClockIcon } from '../assets/images/icons/clock.svg';
 import { ReactComponent as ChevronDownIcon } from '../assets/images/icons/chevron-down.svg';
-import { ReactComponent as UsersIcon } from '../assets/images/icons/users.svg';
-import { ReactComponent as EyeIcon } from '../assets/images/icons/eye.svg';
-import { ReactComponent as GlobeIcon } from '../assets/images/icons/globe.svg';
+import { ReactComponent as SlidersIcon } from '../assets/images/icons/sliders.svg';
 import ThemeToggle from './ThemeToggle';
 
 const plural = (type) => (type === 'switch' ? 'switches' : `${type}s`);
@@ -28,14 +25,12 @@ function NamespaceNavbar({
   level,
   access,
   onReadAccess,
-  onExternal,
   onRefresh,
   disabled = false,
   beingEdited = false,
   stats = null,
 }) {
   const navigate = useNavigate();
-  const { isAdmin } = useAuth();
 
   // What the namespace uses, from metrics-server through the backend: read
   // every 15 s, its own resolution, and dropped for good when it answers
@@ -91,26 +86,17 @@ function NamespaceNavbar({
   const [deletePositionsChecked, setDeletePositionsChecked] = useState(false);
   const [deleteFilesChecked, setDeleteFilesChecked] = useState(false);
 
-  // The namespace menu: whose it is, who is in, sharing and the deletions,
-  // each by the account's level. No level means auth is off, so everything.
-  // It closes on a click elsewhere or Esc.
+  // The namespace menu: whose it is, who is in, its options and the
+  // deletions, each by the account's level. No level means auth is off, so
+  // everything. It closes on a click elsewhere or Esc.
   const isOwner = !level || level === 'owner';
   const canEdit = isOwner || level === 'editor';
   const [menuOpen, setMenuOpen] = useState(false);
-  const [shareOpen, setShareOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const menuRef = useRef(null);
   useEffect(() => {
     if (menuOpen) onReadAccess();
   }, [menuOpen, onReadAccess]);
-
-  // The external network of the namespace, an admin's to turn on and off.
-  const [turning, setTurning] = useState(false);
-  const [notTurned, setNotTurned] = useState('');
-  const turnExternal = async () => {
-    setTurning(true);
-    setNotTurned(await onExternal(!access.external));
-    setTurning(false);
-  };
 
   useEffect(() => {
     if (!menuOpen) return undefined;
@@ -224,7 +210,7 @@ function NamespaceNavbar({
               onClick={() => setMenuOpen((v) => !v)}
               aria-haspopup="menu"
               aria-expanded={menuOpen}
-              title="Owner, guests and actions"
+              title="Owner, guests, options and actions"
             >
               <TopologyIcon className="app-icon" aria-hidden="true" />
               <span className="navbar-button-label">Namespace</span>
@@ -267,33 +253,16 @@ function NamespaceNavbar({
                   role="menuitem"
                   onClick={() => {
                     setMenuOpen(false);
-                    setShareOpen(true);
+                    setOptionsOpen(true);
                   }}
+                  title="Who is in it, and what the lab lets anybody do"
                 >
-                  {isOwner ? (
-                    <UsersIcon className="app-icon" aria-hidden="true" />
-                  ) : (
-                    <EyeIcon className="app-icon" aria-hidden="true" />
+                  <SlidersIcon className="app-icon" aria-hidden="true" />
+                  Options
+                  {access && access.configuration === false && (
+                    <span className="navbar-menu-sub">configuration off</span>
                   )}
-                  {isOwner ? 'Share or hand over' : 'Who is in'}
                 </button>
-                {isAdmin && (
-                  <button
-                    type="button"
-                    className="navbar-menu-item"
-                    role="menuitemcheckbox"
-                    aria-checked={!!access?.external}
-                    disabled={!access || turning}
-                    onClick={turnExternal}
-                    title="Whether new links may go to an interface of the worker. The ones there are stay."
-                  >
-                    <GlobeIcon className="app-icon" aria-hidden="true" />
-                    External network
-                    <span className="navbar-menu-sub">
-                      {access ? (access.external ? 'on' : 'off') : '…'}
-                    </span>
-                  </button>
-                )}
                 {canEdit && (
                   <button
                     type="button"
@@ -328,23 +297,14 @@ function NamespaceNavbar({
         </div>
       </div>
 
-      {shareOpen && (
-        <ShareNamespaceModal
+      {optionsOpen && (
+        <NamespaceOptionsModal
           namespace={namespace}
           readOnly={!isOwner}
-          onClose={() => setShareOpen(false)}
+          onClose={() => setOptionsOpen(false)}
           onChanged={onReadAccess}
         />
       )}
-
-      <AlertModal
-        isOpen={!!notTurned}
-        type="error"
-        title="External network not changed"
-        message={notTurned}
-        onConfirm={() => setNotTurned('')}
-        onCancel={() => setNotTurned('')}
-      />
 
       <AlertModal
         isOpen={showDeleteConfirmModal}

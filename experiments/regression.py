@@ -1856,9 +1856,10 @@ def users():
     code = lambda r: r.get("code") if isinstance(r, dict) else None
 
     # Leftovers of a broken run.
-    if ns in client.namespaces():
-        api("DELETE", f"/network/clear-topology/{ns}"); api("DELETE", f"/namespaces/{ns}?deletePositions=true&deleteFiles=true")
-        retry(lambda: (ns not in client.namespaces(), "still terminating"), 120)
+    for left in (ns, ns + "-opt"):
+        if left in client.namespaces():
+            api("DELETE", f"/network/clear-topology/{left}"); api("DELETE", f"/namespaces/{left}?deletePositions=true&deleteFiles=true")
+            retry(lambda: (left not in client.namespaces(), "still terminating"), 120)
     for u in (alice, bob):
         api("DELETE", f"/users/{u}")
 
@@ -1990,6 +1991,47 @@ def users():
         st, r = b.api("DELETE", f"/namespaces/{ns}"); ex.check("nor deletes it", st == 403, r)
         st, r = b.api("GET", f"/state/{ns}"); ex.check("nor opens its state", st == 403, r)
         st, r = a.api("GET", f"/state/{ns}"); ex.check("its owner does", st == 200, r if st != 200 else "")
+
+        # The lab's options: its owner turns configuring through KubeNDT off, and then nobody configures it, an admin neither.
+        turn = lambda c, on: c.api("PUT", f"/namespaces/configuration/{ns}", body={"configuration": on})
+        configures = lambda c, body: c.api("POST", f"/network/configure/{ns}", body=body)
+        is_off = lambda st, r: st == 403 and code(r) == "CONFIGURATION_OFF"
+        link = lambda state: {"type": f"link_{state}", "iface": "eth1", "options": {"persist_history": False}}
+        on_pc0 = lambda *actions: {"targets": [{"pod": "pc-0", "actions": list(actions)}]}
+        st, r = configures(a, route); ex.check("alice puts the route back", st == 200 and r.get("failures") == 0 and len(rows(a)) == 1, r if st != 200 else rows(a))
+        st, r = turn(b, False); ex.check("an editor does not turn configuring off", st == 403, r)
+        st, r = turn(a, False); ex.check("its owner does", st == 200 and r.get("configuration") is False, r)
+        st, r = b.api("GET", f"/namespaces/access/{ns}"); ex.check("which a guest reads", st == 200 and r.get("configuration") is False and r.get("external") is True, r)
+        got = {"its owner": configures(a, route), "an editor": configures(b, conf), "an admin": configures(client, route),
+               "a plan": a.api("POST", f"/network/undo-conf/{ns}", body={"rows": [{"pod": "pc-0", "id": (rows(a) or [{}])[0].get("id")}]})}
+        ex.check("nobody configures it then, an admin neither, nor plans a removal", all(is_off(*v) for v in got.values()), {k: v for k, v in got.items() if not is_off(*v)})
+        st, r = configures(a, on_pc0(link("down"), conf["targets"][0]["actions"][0])); ok, det, w = retry(ping(ns, "pc-0", "10.9.0.2"), 30)
+        ex.check("a request is refused whole for one action that configures", is_off(st, r) and ok, r if ok else det)
+        st, r = configures(b, on_pc0(link("down"))); ok, det, w = retry(lambda: (not ping(ns, "pc-0", "10.9.0.2", 1)()[0], "pc-0 still reaches pc-1"), 30)
+        ex.check("an interface is still taken down", st == 200 and r.get("failures") == 0 and ok, r if st != 200 else det)
+        st, r = configures(b, on_pc0(link("up"))); ok, det, w = retry(ping(ns, "pc-0", "10.9.0.2"), 60); ex.check("and brought up", st == 200 and ok, r if st != 200 else det, w)
+        st, r = configures(b, {"links": [{"node": "pc-0", "localIntf": "eth1", "shaping": {"delay": "20ms"}, "symmetric": True}]})
+        q = (client.qdisc(ns, "pc-0", "eth1") or {}).get("tcparams") or {}
+        ex.check("and a link shaped", st == 200 and r.get("failures") == 0 and q.get("delay") == "20ms", r if st != 200 else q)
+        configures(b, {"links": [{"node": "pc-0", "localIntf": "eth1", "remove": True}]})
+        st, r = a.api("PATCH", f"/pods/restart/{ns}/pc-0", timeout=300)
+        ok, det, w = retry(lambda: ("10.77.0.0/16" in kexec(ns, "pc-0", "ip route")[1], "no route on pc-0"), 90)
+        ex.check("a restart puts back what was applied before", st == 200 and ok and len(rows(a)) == 1, r if st != 200 else det, w)
+        st, r = turn(a, True); ex.check("on again", st == 200 and r.get("configuration") is True, r)
+        st, r = configures(b, conf); ex.check("an editor configures again", st == 200 and r.get("failures") == 0, r if st != 200 else "")
+
+    # A namespace made with who is in it and its options, which its maker may set.
+    opt = ns + "-opt"
+    st, r = a.api("POST", "/namespaces/", body={"namespace": opt, "external": False}); ex.check("alice does not say whether a new namespace links outside", st == 403 and code(r) == "FORBIDDEN", r)
+    st, r = api("POST", "/namespaces/", body={"namespace": opt, "guests": {bob: "boss"}}); ex.check("a guest with a level that is none is refused", st == 400, r)
+    st, r = api("POST", "/namespaces/", body={"namespace": opt, "guests": {"reg-nobody": "viewer"}}); ex.check("and so is one that is no account", st == 400 and "no such user" in str(r), r)
+    ex.check("and nothing was made", opt not in client.namespaces(), client.namespaces())
+    st, r = api("POST", "/namespaces/", body={"namespace": opt, "guests": {alice: "editor", bob: "viewer"}, "configuration": False, "external": False})
+    ex.check("an admin makes one with its guests and both options off", st == 200, r)
+    st, r = a.api("GET", f"/namespaces/access/{opt}")
+    ex.check("which it says from the start", st == 200 and r.get("guests") == {alice: "editor", bob: "viewer"} and r.get("configuration") is False and r.get("external") is False and isinstance(r.get("registries"), list), r)
+    st, r = a.api("PUT", f"/namespaces/configuration/{opt}", body={"configuration": True}); ex.check("a guest there turns nothing on", st == 403, r)
+    st, r = api("DELETE", f"/namespaces/{opt}?deletePositions=true&deleteFiles=true"); ex.check("and it is deleted", st == 200, r if st != 200 else "")
 
     st, r = a.api("POST", "/auth/tokens", body={"name": "regression"}); tok = r.get("token") if isinstance(r, dict) else None
     ex.check("alice mints a token", st in (200, 201) and bool(tok), r)

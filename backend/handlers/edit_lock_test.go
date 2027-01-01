@@ -24,6 +24,7 @@ func TestWhatWaitsForAnEdit(t *testing.T) {
 		"DELETE /namespaces/edit/:namespace":                            true,
 		"PUT /namespaces/access/:namespace":                             true,
 		"PUT /namespaces/external/:namespace":                           true,
+		"PUT /namespaces/configuration/:namespace":                      true,
 		"DELETE /state/:namespace/:kind/:name":                          true,
 		"POST /capture/clear/:namespace/:podName/:container":            true,
 		"DELETE /drivers/history/:id":                                   false,

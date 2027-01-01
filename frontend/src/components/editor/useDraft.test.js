@@ -179,6 +179,20 @@ test('the rows that went meanwhile are no marks, in any step of the undo', () =>
   expect(storedDraft('lab')).toBeNull();
 });
 
+test('a lab whose configuration is not to be touched leaves no mark', () => {
+  const { result } = renderHook(() => useDraft('lab'));
+  act(() => result.current.open(labWith(1, 2)));
+  act(() => result.current.change(mark(1)));
+  act(() => result.current.change(mark(2)));
+  expect(result.current.changed).toBe(true);
+  // Configuring was turned off meanwhile: the rows are there, the marks go.
+  act(() => result.current.open({ ...labWith(1, 2), fixed: true }));
+  expect(result.current.draft.removed).toEqual([]);
+  expect(result.current.changed).toBe(false);
+  act(() => result.current.undo());
+  expect(result.current.draft.removed).toEqual([]);
+});
+
 test('a draft kept before there were marks has none, and odd ones are left out', () => {
   const kept = { ...labWith(1).draft, nodes: [{ name: 'r1', image: 'x:2' }] };
   delete kept.removed;

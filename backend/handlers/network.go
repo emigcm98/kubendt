@@ -16,6 +16,7 @@ import (
 	"kubendt/types"
 
 	"github.com/gin-gonic/gin"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
 
 func writeOperationLockConflict(c *gin.Context, namespace string, lock *helpers.NamespaceOperationLock) {
@@ -1342,6 +1343,31 @@ func externalRefused(c *gin.Context, namespace string, links []types.LinkSpec) b
 		c.JSON(http.StatusForbidden, gin.H{"error": err.Error(), "code": "EXTERNAL_REFUSED"})
 	default:
 		applog.Errorf("Could not tell whether '%s' may use the external network: %v", namespace, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	}
+	return true
+}
+
+// What a namespace says of being configured, variables so the tests can
+// answer without a cluster.
+var (
+	checkConfiguration = helpers.CheckConfiguration
+	configurationOn    = helpers.ConfigurationOn
+)
+
+// configurationRefused answers the request whose actions configure a node
+// where the namespace's owner turned that off, for the owner too. A namespace
+// that is not there is left to the rest of the request to say.
+func configurationRefused(c *gin.Context, namespace string, targets []types.PodConfig) bool {
+	err := checkConfiguration(namespace, targets)
+	switch {
+	case err == nil, apierrors.IsNotFound(err):
+		return false
+	case errors.Is(err, helpers.ErrConfigurationOff):
+		applog.Warnf("%s: %v", namespace, err)
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error(), "code": "CONFIGURATION_OFF"})
+	default:
+		applog.Errorf("Could not tell whether '%s' may be configured: %v", namespace, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 	}
 	return true

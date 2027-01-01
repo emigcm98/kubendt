@@ -60,13 +60,14 @@ func swaggerListNamespaces() {}
 // swaggerCreateNamespace godoc
 //
 //	@Summary      Create namespace
-//	@Description  Creates a new Kubernetes namespace and labels it for KubeNDT.
+//	@Description  Creates a new Kubernetes namespace and labels it for KubeNDT, owned by the account that asks. It may name the guests it starts with, as `PUT /namespaces/access` takes them, and its options: `configuration` false turns configuring through KubeNDT off, and `external`, which only an admin may send, sets its external network.
 //	@Tags         namespaces
 //	@Accept       json
 //	@Produce      json
 //	@Param        body  body      types.CreateNamespaceRequest  true  "Namespace to create"
 //	@Success      200   {object}  types.MessageResponse
 //	@Failure      400   {object}  types.ErrorResponse
+//	@Failure      403   {object}  types.ErrorResponse  "Over the account's quota, or `external` sent by an account that is no admin"
 //	@Failure      409   {object}  types.ErrorResponse  "Namespace name already exists (empty or with resources)"
 //	@Failure      500   {object}  types.ErrorResponse
 //	@Router       /namespaces/ [post]
@@ -391,7 +392,7 @@ func swaggerDiffNetwork() {}
 // swaggerUndoConf godoc
 //
 //	@Summary      Plan the removal of applied configuration
-//	@Description  Takes rows of the namespace's histories, each by its pod and id, and answers how they are taken away from their nodes. `configure` is the request for `POST /network/configure` with the action that undoes each row, a pod's last row first so what hangs from a row goes before it. A row nothing undoes, as a MAC or a custom command, is in `forget` and its pod in `restart`: deleted from the history with `DELETE /drivers/history/namespace/{namespace}/pod/{podName}/{id}` and the pod restarted, its replay puts back all but that row. A row sent with `restart` goes that way though an action undoes it, for an undo the node refuses. `takes` is what leaves without being asked, as the interfaces of a routing process. Nothing is run or changed.
+//	@Description  Takes rows of the namespace's histories, each by its pod and id, and answers how they are taken away from their nodes. `configure` is the request for `POST /network/configure` with the action that undoes each row, a pod's last row first so what hangs from a row goes before it. A row nothing undoes, as a MAC or a custom command, is in `forget` and its pod in `restart`: deleted from the history with `DELETE /drivers/history/namespace/{namespace}/pod/{podName}/{id}` and the pod restarted, its replay puts back all but that row. A row sent with `restart` goes that way though an action undoes it, for an undo the node refuses. `takes` is what leaves without being asked, as the interfaces of a routing process. Nothing is run or changed. In a namespace with configuring turned off it answers 403 with the code `CONFIGURATION_OFF`.
 //	@Tags         network
 //	@Accept       json
 //	@Produce      json
@@ -522,7 +523,7 @@ func swaggerGetNodePositions() {}
 // swaggerConfigureNetwork godoc
 //
 //	@Summary      Configure network (drivers)
-//	@Description  Applies driver-based configuration actions (routes, bridges, NAT, TC, etc.) to pods concurrently. A `links` section shapes links by one end: the peer comes from the topology, `symmetric` repeats the shaping on the peer's interface, `reverse` puts a different one there, `remove` clears both ends. Each entry expands to add_qdisc or del_qdisc actions on the two interfaces. Each action can include options: {"persist_history": false, "capture_output": true}. The response includes a sequential_equivalent time (sum of per-pod durations) and a speedup factor vs the concurrent wall time.
+//	@Description  Applies driver-based configuration actions (routes, bridges, NAT, TC, etc.) to pods concurrently. A `links` section shapes links by one end: the peer comes from the topology, `symmetric` repeats the shaping on the peer's interface, `reverse` puts a different one there, `remove` clears both ends. Each entry expands to add_qdisc or del_qdisc actions on the two interfaces. Each action can include options: {"persist_history": false, "capture_output": true}. The response includes a sequential_equivalent time (sum of per-pod durations) and a speedup factor vs the concurrent wall time. In a namespace with configuring turned off, a request with any action but `link_up`, `link_down`, `add_qdisc` and `del_qdisc` answers 403 with the code `CONFIGURATION_OFF` and nothing of it is applied.
 //	@Tags         network
 //	@Accept       json
 //	@Produce      json
@@ -530,6 +531,7 @@ func swaggerGetNodePositions() {}
 //	@Param        body       body      types.ConfigureNetworkRequest  true  "Configuration request"
 //	@Success      200        {object}  types.ConfigureNetworkResponse
 //	@Failure      400        {object}  types.ErrorResponse
+//	@Failure      403        {object}  types.ErrorResponse  "Configuring is turned off in the namespace"
 //	@Failure      409        {object}  types.NamespaceOperationConflictResponse  "A target pod is being restarted or recovered"
 //	@Failure      500        {object}  types.ErrorResponse
 //	@Router       /network/configure/{namespace} [post]
@@ -1276,7 +1278,7 @@ func swaggerDeleteUser() {}
 // swaggerGetNamespaceAccess godoc
 //
 //	@Summary      Who may do what in a namespace
-//	@Description  The owner and the guests with their level, viewer, operator or editor, and whether its nodes may link to the external network.
+//	@Description  The owner and the guests with their level, viewer, operator or editor, and the options of the lab: whether its nodes may link to the external network, whether they are configured through KubeNDT, and the private registries it may use, by name.
 //	@Tags         namespaces
 //	@Produce      json
 //	@Param        namespace  path  string  true  "Namespace name"
@@ -1316,6 +1318,22 @@ func swaggerPutNamespaceAccess() {}
 //	@Failure      404  {object}  types.ErrorResponse
 //	@Router       /namespaces/external/{namespace} [put]
 func swaggerPutNamespaceExternal() {}
+
+// swaggerPutNamespaceConfiguration godoc
+//
+//	@Summary      Turn configuring through KubeNDT on or off in a namespace
+//	@Description  Off, `POST /network/configure` answers 403 with the code `CONFIGURATION_OFF` to a driver's action or a custom command, whoever asks, and so does `POST /network/undo-conf`. An interface taken down or brought up, the shaping of a link and its `links` section go on, as do deploy, modify and restart. What was applied before stays in the history and is put back by a restart. The namespace's owner or an admin.
+//	@Tags         namespaces
+//	@Accept       json
+//	@Produce      json
+//	@Param        namespace  path  string  true  "Namespace name"
+//	@Param        body  body  types.NamespaceConfigurationRequest  true  "Whether it is on"
+//	@Success      200  {object}  types.NamespaceConfigurationResponse
+//	@Failure      400  {object}  types.ErrorResponse
+//	@Failure      403  {object}  types.ErrorResponse
+//	@Failure      404  {object}  types.ErrorResponse
+//	@Router       /namespaces/configuration/{namespace} [put]
+func swaggerPutNamespaceConfiguration() {}
 
 // swaggerResetUserPassword godoc
 //

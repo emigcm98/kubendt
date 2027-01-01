@@ -551,6 +551,8 @@ test('a mark counts while its row is there and its pod keeps its configuration',
   expect(takenOf(marked, start, drivers)).toEqual([marks[0], marks[3]]);
   expect(takenOf(start.draft, start, drivers)).toEqual([]);
   expect(takenOf(marked, null, drivers)).toEqual([]);
+  // Nor where the namespace has configuring turned off.
+  expect(takenOf(marked, { ...start, fixed: true }, drivers)).toEqual([]);
   expect(keepsRows(marked, start, 'r1-0', drivers)).toBe(true);
 
   // Another driver starts with none, and back to its own it keeps them again.

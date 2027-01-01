@@ -57,7 +57,16 @@ func isNamespaceNonEmpty(namespace string) (bool, error) {
 	return false, nil
 }
 
-func CreateNamespace(namespace, owner string) error {
+// NamespaceStart is what a namespace is made with besides its name. External
+// and Configuration are nil for what a namespace has when nobody says.
+type NamespaceStart struct {
+	Owner         string
+	Guests        map[string]string
+	External      *bool
+	Configuration *bool
+}
+
+func CreateNamespace(namespace string, start NamespaceStart) error {
 	// Check if the namespace already exists
 	_, err := kubeclient.Clientset.CoreV1().Namespaces().Get(context.TODO(), namespace, metav1.GetOptions{})
 	if err == nil {
@@ -72,7 +81,7 @@ func CreateNamespace(namespace, owner string) error {
 		return fmt.Errorf("%s: %w", namespace, ErrNamespaceExistsEmpty)
 	}
 
-	_, err = kubeclient.Clientset.CoreV1().Namespaces().Create(context.TODO(), newNamespace(namespace, owner), metav1.CreateOptions{})
+	_, err = kubeclient.Clientset.CoreV1().Namespaces().Create(context.TODO(), newNamespace(namespace, start), metav1.CreateOptions{})
 	if err != nil {
 		return fmt.Errorf("could not create namespace %s: %w", namespace, err)
 	}
@@ -99,7 +108,7 @@ func CreateNamespace(namespace, owner string) error {
 }
 
 // newNamespace is a lab's namespace as it is made, owned by whoever asked for it.
-func newNamespace(name, owner string) *v1.Namespace {
+func newNamespace(name string, start NamespaceStart) *v1.Namespace {
 	ns := &v1.Namespace{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: name,
@@ -111,11 +120,21 @@ func newNamespace(name, owner string) *v1.Namespace {
 	// Every pod this namespace gets is stamped by the operation that makes
 	// it, so there is nothing to adopt: a pod without a stamp was recreated.
 	ns.Annotations = map[string]string{RecoveryAdoptedAnnotation: time.Now().UTC().Format(time.RFC3339)}
-	if owner != "" {
-		ns.Annotations[OwnerAnnotation] = owner
+	if start.Owner != "" {
+		ns.Annotations[OwnerAnnotation] = start.Owner
 	}
-	if !externalByDefault() {
+	if guests := formatGuests(start.Guests); guests != "" {
+		ns.Annotations[AccessAnnotation] = guests
+	}
+	external := externalByDefault()
+	if start.External != nil {
+		external = *start.External
+	}
+	if !external {
 		ns.Annotations[ExternalAnnotation] = externalOff
+	}
+	if start.Configuration != nil && !*start.Configuration {
+		ns.Annotations[ConfigurationAnnotation] = configurationOff
 	}
 	return ns
 }

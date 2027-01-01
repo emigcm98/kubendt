@@ -34,12 +34,15 @@ type NamespaceAccess struct {
 	Registries []string `json:"-"`
 	// External says whether its nodes may link to the external network.
 	External bool `json:"external"`
+	// Configuration says whether its nodes are configured through KubeNDT.
+	Configuration bool `json:"configuration"`
 }
 
 // ParseNamespaceAccess reads the owner and guests off a Namespace object.
 func ParseNamespaceAccess(ns metav1.Object) NamespaceAccess {
 	a := NamespaceAccess{Owner: ns.GetAnnotations()[OwnerAnnotation], Guests: map[string]string{}, Registries: splitList([]byte(ns.GetAnnotations()[RegistriesAnnotation])),
-		External: ns.GetAnnotations()[ExternalAnnotation] != externalOff}
+		External:      ns.GetAnnotations()[ExternalAnnotation] != externalOff,
+		Configuration: ns.GetAnnotations()[ConfigurationAnnotation] != configurationOff}
 	for _, pair := range strings.Split(ns.GetAnnotations()[AccessAnnotation], ",") {
 		name, level, ok := strings.Cut(strings.TrimSpace(pair), "=")
 		if ok && name != "" && auth.ValidLevel(level) {

@@ -138,7 +138,15 @@ const asSeen = ({ draft }, { positions, moved, annotations }) => ({
   annotations: annotations || draft.annotations,
 });
 
-const Editor = ({ namespace, outside, seen, onLeave, onDeploy, onApplied }) => {
+const Editor = ({
+  namespace,
+  outside,
+  configurable = true,
+  seen,
+  onLeave,
+  onDeploy,
+  onApplied,
+}) => {
   const catalogue = useCatalogue(namespace);
   const { drivers, images, kinds } = catalogue;
   const edit = useEdit(namespace);
@@ -162,8 +170,12 @@ const Editor = ({ namespace, outside, seen, onLeave, onDeploy, onApplied }) => {
     [runs, start]
   );
   const wanted = useMemo(() => start && wantedOf(draft, start), [draft, start]);
-  // The rows of the pods' configuration that go with the next Apply.
-  const taking = useMemo(() => takenOf(draft, start, drivers), [draft, start, drivers]);
+  // The rows of the pods' configuration that go with the next Apply, none
+  // where the namespace has configuring turned off.
+  const taking = useMemo(
+    () => (configurable ? takenOf(draft, start, drivers) : []),
+    [configurable, draft, start, drivers]
+  );
   const { applying, step, failure, apply, forget } = useApply(namespace, edit);
   const { fitView, screenToFlowPosition } = useReactFlow();
 
@@ -194,12 +206,16 @@ const Editor = ({ namespace, outside, seen, onLeave, onDeploy, onApplied }) => {
         if (over) return;
         // What has no place saved is where the graph has it, and a change if
         // somebody put it there.
-        const lab = startOf(
-          topology,
-          drivers,
-          seen?.moved ? {} : seen?.positions,
-          history?.operations || []
-        );
+        const lab = {
+          ...startOf(
+            topology,
+            drivers,
+            seen?.moved ? {} : seen?.positions,
+            history?.operations || []
+          ),
+          // What is applied is not taken away where configuring is off.
+          fixed: !configurable,
+        };
         open(lab, lab.runs && seen ? asSeen(lab, seen) : lab.draft);
         if (ours.current) adopt();
         ours.current = false;
@@ -212,7 +228,7 @@ const Editor = ({ namespace, outside, seen, onLeave, onDeploy, onApplied }) => {
       over = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [namespace, edit.phase, loaded, reading, open, adopt]);
+  }, [namespace, edit.phase, loaded, reading, open, adopt, configurable]);
 
   // The link being made: waiting for its first node, from a node to the pointer,
   // or between two and waiting for its kind, with where the second was clicked.
@@ -529,6 +545,7 @@ const Editor = ({ namespace, outside, seen, onLeave, onDeploy, onApplied }) => {
               ofLinks: applied.ofLinks,
               driver: driverRunning(pod),
               kept: keepsRows(draft, start, pod, drivers),
+              off: !configurable,
               standing: standingOf(pod, applied.rows, taking, check.undo),
               open: unfolded.current === pod,
               onTake: (rows, on) =>
@@ -984,7 +1001,8 @@ const Editor = ({ namespace, outside, seen, onLeave, onDeploy, onApplied }) => {
 };
 
 // Where a lab is drawn, before anything of it exists or over the one that runs.
-// outside says whether its nodes may link to the external network, seen how the
+// outside says whether its nodes may link to the external network,
+// configurable whether what is applied on them may be taken away, seen how the
 // graph showed the lab, {positions, moved, annotations}, the last two what was
 // not saved. onDeploy gets the topology once the edit is over, and onApplied
 // what the backend answered to a change of a lab that runs.

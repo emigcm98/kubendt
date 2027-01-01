@@ -97,7 +97,8 @@ export const useDraft = (namespace) => {
         put({ start, base: start.base, past: [], now: first, future: [] });
         return;
       }
-      const left = (draft) => withRowsOf(draft, start.rows);
+      // Where configuring is off nothing is taken away, so no mark is left.
+      const left = (draft) => withRowsOf(draft, start.fixed ? [] : start.rows);
       const steps = { past: past.map(left), now: left(now), future: future.map(left) };
       if (!start.runs || sameDraft(steps.now, start.draft))
         put({ start, base: start.base, ...steps });

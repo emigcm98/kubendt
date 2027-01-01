@@ -13,10 +13,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `POST /network/undo-conf/{namespace}` takes rows of the history and answers how they leave their nodes: the configure request with their undos, and what only goes with a restart. `GET /drivers/history` says it per row.
 - `DELETE /drivers/history/namespace/{namespace}/pod/{pod}/{id}` deletes one row of a pod's history.
 - **Edit** lists the configuration applied on each running pod and takes away what is marked with Apply, by its undo or by a restart of the pod.
+- The owner of a namespace can turn configuring through KubeNDT off in it, with `PUT /namespaces/configuration/{namespace}`. Driver actions and custom commands are then refused to everybody, shaping and the tools go on.
+- `POST /namespaces/` takes the guests and the options a namespace starts with.
 
 ### Changed
 
 - The **Config** tab of a node in **Operate** only reads. What it deleted from the history is now taken away in **Edit**, from the node too.
+- Sharing a namespace and its external network are in one **Options** dialog, at its creation too. `GET /namespaces/access` also answers `configuration` and `registries`.
 
 ### Fixed
 

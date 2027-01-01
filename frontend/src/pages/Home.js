@@ -8,10 +8,25 @@ import ErrorModal from '../components/ErrorModal';
 import HomeSide from '../components/HomeSide';
 import HoverCard from '../components/HoverCard';
 import K8sNodeInfoPanel from '../components/K8sNodeInfoPanel';
-import ShareNamespaceModal from '../components/ShareNamespaceModal';
+import NamespaceOptionsModal, {
+  CONFIGURATION_NOTE,
+  EXTERNAL_NOTE,
+  GuestInvite,
+  GuestRows,
+  LEVELS_HINT,
+  OptionSwitch,
+} from '../components/NamespaceOptionsModal';
 import { useAuth } from '../auth/AuthContext';
 import { API_BASE_URL } from '../config';
-import { LEVEL_ORDER, age, createdDate, matchesFilter, peopleOf, shortDate } from './homeRows';
+import {
+  LEVEL_ORDER,
+  age,
+  createdDate,
+  matchesFilter,
+  namespaceStart,
+  peopleOf,
+  shortDate,
+} from './homeRows';
 import { ReactComponent as WarningIcon } from '../assets/images/icons/warning.svg';
 import { ReactComponent as LoadingIcon } from '../assets/images/icons/loading.svg';
 import { ReactComponent as SearchIcon } from '../assets/images/icons/search.svg';
@@ -22,7 +37,7 @@ import { ReactComponent as GaugeIcon } from '../assets/images/icons/gauge.svg';
 import { ReactComponent as TopologyIcon } from '../assets/images/icons/topology.svg';
 import { ReactComponent as ChevronIcon } from '../assets/images/icons/chevron-right.svg';
 import { ReactComponent as MoreIcon } from '../assets/images/icons/more.svg';
-import { ReactComponent as ShareIcon } from '../assets/images/icons/users.svg';
+import { ReactComponent as SlidersIcon } from '../assets/images/icons/sliders.svg';
 import { ReactComponent as FolderIcon } from '../assets/images/icons/folder.svg';
 import { ReactComponent as TrashIcon } from '../assets/images/icons/trash.svg';
 import '../components/Dialog.css';
@@ -119,7 +134,7 @@ const People = ({ ns, me }) => {
       ) : (
         <span
           className="ns-person ns-person-none"
-          title="Made before there were accounts. Give it an owner with Share or hand over."
+          title="Made before there were accounts. Give it an owner in its options."
         >
           no owner
         </span>
@@ -189,7 +204,13 @@ const Home = () => {
   const [deletePositionsChecked, setDeletePositionsChecked] = useState(false);
   const [deleteFilesChecked, setDeleteFilesChecked] = useState(false);
   const [deletingNamespace, setDeletingNamespace] = useState(false);
-  const [shareTarget, setShareTarget] = useState('');
+  const [optionsTarget, setOptionsTarget] = useState('');
+  // What a new namespace starts with besides its name. Its external network
+  // is null where the site's word is not known, and then nothing is sent.
+  const [newGuests, setNewGuests] = useState({});
+  const [newConfiguration, setNewConfiguration] = useState(true);
+  const [newExternal, setNewExternal] = useState(null);
+  const [siteExternal, setSiteExternal] = useState(null);
   const [nodeOpen, setNodeOpen] = useState(null);
 
   // Kubernetes RFC 1123 label rules: lowercase alphanumeric and '-',
@@ -295,7 +316,21 @@ const Home = () => {
   const openCreate = () => {
     setNsNameValidation(null);
     setNewNamespaceName('');
+    setNewGuests({});
+    setNewConfiguration(true);
+    setNewExternal(null);
+    setSiteExternal(null);
     setIsModalOpen(true);
+    // An admin says whether it links outside, starting from the site's word.
+    if (auth.isAdmin) {
+      fetch(`${API_BASE_URL}/settings`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          const said = (data?.settings || []).find((s) => s.key === 'KUBENDT_EXTERNAL_LINKS');
+          if (said) setSiteExternal(said.value !== 'off');
+        })
+        .catch(() => {});
+    }
   };
 
   const handleCreateNamespace = async () => {
@@ -309,7 +344,14 @@ const Home = () => {
       const res = await fetch(`${API_BASE_URL}/namespaces/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ namespace: ns }),
+        body: JSON.stringify(
+          namespaceStart(ns, {
+            guests: newGuests,
+            configuration: newConfiguration,
+            external: newExternal,
+            site: siteExternal,
+          })
+        ),
       });
       if (res.ok) {
         setIsModalOpen(false);
@@ -387,19 +429,16 @@ const Home = () => {
         <button type="button" disabled={terminating} onClick={() => navigate(`/${ns.name}/files`)}>
           <FolderIcon className="app-icon" aria-hidden="true" /> Files
         </button>
-        {auth.enabled && (
-          <button
-            type="button"
-            disabled={terminating}
-            onClick={() => {
-              close();
-              setShareTarget(ns.name);
-            }}
-          >
-            <ShareIcon className="app-icon" aria-hidden="true" />
-            {ns.level === 'owner' ? 'Share or hand over' : 'Who is in'}
-          </button>
-        )}
+        <button
+          type="button"
+          disabled={terminating}
+          onClick={() => {
+            close();
+            setOptionsTarget(ns.name);
+          }}
+        >
+          <SlidersIcon className="app-icon" aria-hidden="true" /> Options
+        </button>
         {canOwn(ns) && (
           <button
             type="button"
@@ -622,11 +661,11 @@ const Home = () => {
       </main>
 
       {nodeOpen && <K8sNodeInfoPanel nodeName={nodeOpen} onClose={() => setNodeOpen(null)} />}
-      {shareTarget && (
-        <ShareNamespaceModal
-          namespace={shareTarget}
-          readOnly={namespaces.find((n) => n.name === shareTarget)?.level !== 'owner'}
-          onClose={() => setShareTarget('')}
+      {optionsTarget && (
+        <NamespaceOptionsModal
+          namespace={optionsTarget}
+          readOnly={!canOwn(namespaces.find((n) => n.name === optionsTarget) || {})}
+          onClose={() => setOptionsTarget('')}
           onChanged={() => fetchNamespaces()}
         />
       )}
@@ -712,6 +751,53 @@ const Home = () => {
                 already exists, pick another name.
               </p>
             )}
+
+          <details className="nsopt-start">
+            <summary>Options</summary>
+            {auth.enabled && (
+              <>
+                <div className="dlg-label">Guests</div>
+                <GuestRows
+                  guests={newGuests}
+                  onLevel={(name, level) => setNewGuests((g) => ({ ...g, [name]: level }))}
+                  onRemove={(name) =>
+                    setNewGuests((g) => {
+                      const next = { ...g };
+                      delete next[name];
+                      return next;
+                    })
+                  }
+                  busy={creatingNamespace}
+                  empty="Nobody else will see it."
+                />
+                <GuestInvite
+                  disabled={creatingNamespace}
+                  onAdd={(name, level) => {
+                    if (name !== me) setNewGuests((g) => ({ ...g, [name]: level }));
+                    return true;
+                  }}
+                />
+                <p className="dlg-hint">{LEVELS_HINT}</p>
+              </>
+            )}
+            <div className="dlg-label">Lab</div>
+            <OptionSwitch
+              label="Configuration through KubeNDT"
+              note={CONFIGURATION_NOTE}
+              on={newConfiguration}
+              onTurn={setNewConfiguration}
+              busy={creatingNamespace}
+            />
+            {auth.isAdmin && siteExternal !== null && (
+              <OptionSwitch
+                label="External network"
+                note={EXTERNAL_NOTE}
+                on={newExternal ?? siteExternal}
+                onTurn={setNewExternal}
+                busy={creatingNamespace}
+              />
+            )}
+          </details>
         </div>
 
         <div className="dlg-foot">

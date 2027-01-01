@@ -51,6 +51,7 @@ import { API_BASE_URL } from '../config';
 import { specType } from './nodeIcons';
 import { storedDraft } from './editor/useDraft';
 import { editQuestion } from './editQuestion';
+import { CONFIGURATION_OFF } from './useNamespaceAccess';
 import { fitsNaming, namingText } from './linkForm';
 
 Modal.setAppElement('#root');
@@ -614,6 +615,7 @@ const NetworkGraph = ({
   onTopologyStats,
   level,
   beingEdited = false,
+  configurable = true, // whether the namespace lets its nodes be configured
   onEdit, // opens the editor, told how the graph shows the lab
   drawn = null, // a topology from it, deployed as soon as the graph is there
   onDrawnDeployed,
@@ -3768,7 +3770,7 @@ const NetworkGraph = ({
             onOpenTrafficControl={openTC}
             onStartCapture={openCapture}
             onEdit={canEdit && onEdit ? askToEdit : null}
-            editNote={editNote}
+            editNote={configurable ? editNote : CONFIGURATION_OFF}
           />
         ))}
 
@@ -3956,6 +3958,7 @@ const NetworkGraph = ({
                 className="topbar-btn"
                 disabled={
                   !canEdit ||
+                  !configurable ||
                   !hasGraph ||
                   clearingTopology ||
                   loadingConfig ||
@@ -3964,7 +3967,11 @@ const NetworkGraph = ({
                   topologyInputKind !== null
                 }
                 onClick={handleLoadNetworkConfClick}
-                title="Apply a network configuration JSON (targets and actions)"
+                title={
+                  configurable
+                    ? 'Apply a network configuration JSON (targets and actions)'
+                    : CONFIGURATION_OFF
+                }
               >
                 <SlidersIcon className="app-icon" aria-hidden="true" />
                 Load network conf
@@ -4170,7 +4177,7 @@ const NetworkGraph = ({
             onOpenLogs={openPodLogs}
             onRestartPod={beingEdited ? null : handleRestartPod}
             onEdit={canEdit && onEdit ? askToEdit : null}
-            editNote={editNote}
+            editNote={configurable ? editNote : CONFIGURATION_OFF}
             onShowError={(msg) => showError('Operation failed', msg)}
             searchQuery={graphSearchQuery}
             isBusy={isBusy}

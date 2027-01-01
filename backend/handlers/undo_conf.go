@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"kubendt/applog"
 	helpers "kubendt/helpers"
 	"kubendt/types"
 
@@ -40,6 +41,13 @@ func UndoConf(c *gin.Context) {
 	}
 	if len(req.Rows) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "rows names no row of the history"})
+		return
+	}
+	// A plan is a configure to send, and that is refused there. A namespace
+	// that cannot be read is said next.
+	if on, err := configurationOn(namespace); err == nil && !on {
+		applog.Warnf("%s: %v", namespace, helpers.ErrConfigurationOff)
+		c.JSON(http.StatusForbidden, gin.H{"error": helpers.ErrConfigurationOff.Error() + ". Its owner can turn it on", "code": "CONFIGURATION_OFF"})
 		return
 	}
 	if namespaceRefused(c, namespace) {

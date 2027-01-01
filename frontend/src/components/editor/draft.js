@@ -718,7 +718,7 @@ export const keepsRows = (draft, start, pod, drivers) => {
 // The marks of a draft that count: of rows that are there, on pods that keep
 // their configuration.
 export const takenOf = (draft, start, drivers) => {
-  if (!start?.runs || !draft.removed?.length) return [];
+  if (!start?.runs || start.fixed || !draft.removed?.length) return [];
   const there = new Set(
     podsOf(start.draft).flatMap((p) => rowsOf(start, p.name).rows.map((r) => rowKey(rowOf(r))))
   );

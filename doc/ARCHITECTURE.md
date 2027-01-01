@@ -80,7 +80,7 @@ An image written in the editor is looked up with `GET /network/image/{namespace}
 
 **Configure** (`POST /network/configure/{namespace}`) applies actions to running pods. It takes no lock of the namespace.
 
-1. The request names `targets`, each a pod with its actions in order, and `links`, the shaping, MTU and kind of running links. An unknown field is a 400, and a pod that a Restart or the recovery is working on a 409.
+1. The request names `targets`, each a pod with its actions in order, and `links`, the shaping, MTU and kind of running links. An unknown field is a 400, and a pod that a Restart or the recovery is working on a 409. In a namespace whose owner turned configuring off (`doc/USERS.md`), a request with any action but `link_up`, `link_down`, `add_qdisc` and `del_qdisc` is a 403 with the code `CONFIGURATION_OFF`, and none of it is applied.
 2. Per pod, several pods at once, the driver comes from the pod's `kubendt/driver` label and the pod's history is opened.
 3. Every action is planned before any runs: its parameters checked against the declaration, the driver asked whether it implements or declines it, the interface names mapped to the guest's, its commands built. One the history already holds with the same payload since the pod was made is skipped as already applied.
 4. The plan runs in order, consecutive actions sharing one exec or one commit where the executor takes it. After a `link_up`, what the kernel dropped from that interface is put back.
@@ -88,7 +88,7 @@ An image written in the editor is looked up with `GET /network/image/{namespace}
 6. With KubeNDT Meshnet the shaping and the kind of a link are declared in the Topologies, and the request waits for the daemon to show them. An MTU that changed goes through the link pass.
 7. The answer is a 200 with one result per action, `completed_with_errors` when some failed.
 
-**Taking configuration away** (`POST /network/undo-conf/{namespace}`) answers how rows of the history leave their nodes. It changes nothing.
+**Taking configuration away** (`POST /network/undo-conf/{namespace}`) answers how rows of the history leave their nodes. It changes nothing, and is refused like Configure where configuring is off.
 
 1. A row of `GET /drivers/history/{namespace}` carries the action that undoes it, the rows that leave with it and whether that undo is kept as a row, as for the cluster's default route. The undo of an address stays only when the pod's link declares that address.
 2. The request names rows, each by its pod and its id there. Its answer has `configure`, the request for Configure with their undos, a pod's last row first, so what hangs from a row goes before it.
