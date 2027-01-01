@@ -71,10 +71,11 @@ The FRR and VyOS routers establish an OSPF adjacency over the transit link and a
 - `network_conf-phase6.json`: post-add configuration. Adds the new port to `switch-0`'s bridge, makes a VRRP group for `10.0.1.254` on both routers and sets it as the default route of `ubuntu-host-0`.
 - `modify-phase8-update.json`: gives `frr-router` the image of another FRR release and its transit link a delay.
 - `network_conf-phase9.json`: configuration after the changes made by hand. Adds the new host's port to `switch-0`'s bridge and sets its default route.
+- `network_conf-phase10.json`: puts back the OSPF network that phase 10 takes away from `frr-router-0`.
 
 ## Lifecycle Phases
 
-The scenario is organized as nine sequential phases. Each phase has a clear KubeNDT mechanism under test:
+The scenario is organized as ten sequential phases. Each phase has a clear KubeNDT mechanism under test:
 
 | Phase | Action | Mechanism exercised |
 | --- | --- | --- |
@@ -87,6 +88,7 @@ The scenario is organized as nine sequential phases. Each phase has a clear Kube
 | 7 | Force `vyos-router-0` (or `frr-router-0`) pod restart | Replay-based recovery: OSPF, IPs, routes and the VRRP group restored automatically from per-pod operation history |
 | 8 | Apply `modify-phase8-update.json` | Update phase of dynamic modification: a node changed in place, its links and its configuration kept |
 | 9 | Draw the changes in **Edit** + apply `network_conf-phase9.json` | The editor on a running lab: an add, a delete and an update in one modify that nobody writes |
+| 10 | Take an OSPF network away in **Edit** + apply `network_conf-phase10.json` | Applied configuration as the history keeps it: a row taken away from a running node with the action that undoes it, and put back |
 
 ## Notable Characteristics
 
@@ -264,6 +266,26 @@ ping -c 3 10.0.254.2               # under a few ms, the delay is gone
 
 Going back to **Operate** before applying leaves the lab as it is and keeps the changes in the browser, with a red dot on **Edit**.
 
+### 11. Phase 10: configuration taken away
+
+What the phases applied is kept per pod, and **Edit** takes it away from the node as well as from that record. Here LAN A leaves OSPF on `frr-router-0`.
+
+- Click **Edit**, then `frr-router-0`, and open **Configuration** at the bottom of its panel. It lists what is applied on the pod by capability: its OSPF networks, its router id, the VRRP group of phase 6.
+- On `Advertise network 10.0.1.0/24 · ospf area 0`, the eye shows the command that set it and the action that takes it away. Click its bin: the row is struck through and says **Goes on Apply**.
+- Click **Apply**. The summary has one line, the row that goes, and no pod starts again. Apply it.
+
+```bash
+# From alpine-host-0, in LAN B
+ping -c 3 10.0.1.11                # no answer: vyos-router lost its route to LAN A
+
+# inside frr-router-0
+vtysh -c "show running-config"     # router ospf keeps 10.0.254.0/30 alone
+```
+
+- Back in **Operate**, click **Load network conf** and select `network_conf-phase10.json`. The ping answers again once OSPF has the network back.
+
+A row with no action to undo it, a MAC or a custom command, says that taking it away starts its pod again: the pod is made anew and everything but that row is put back. The same goes through the API with `POST /network/undo-conf/{namespace}`, which answers the configure request to send.
+
 ## Troubleshooting
 
 - If `frr-router` and `vyos-router` never reach the `Full` OSPF state, verify that the transit link is up on both ends (`ip a show eth2` on FRR; `show interfaces` on VyOS) and that the `ospf_add_network` actions were applied successfully on both routers. On FRR, `vtysh -c "show running-config"` should show the `network` statements under `router ospf`; on VyOS, `show configuration commands | match ospf`. Both ends of the link get the same MTU from the platform, so an adjacency stuck in `ExStart` or `Exchange` points at the configuration, not at an MTU mismatch.
@@ -272,4 +294,4 @@ Going back to **Operate** before applying leaves the lab as it is and keeps the 
 - If `alpine-host-1` or `alpine-host-2` does not get an IP on `eth1`, verify that the corresponding link entry exists in `modify-phase2-scaleup.json` and that `switch-1` bridge includes the new interface.
 - If after deleting a router pod the OSPF neighbor never returns to `Full`, check the KubeNDT backend logs for replay results. The expected sequence after restart is: IP assignment on `eth1` and `eth2`, then the `ospf_*` actions on both LAN and transit subnets.
 
-> Last reviewed: 29 Dec 2026
+> Last reviewed: 1 Jan 2027

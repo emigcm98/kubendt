@@ -631,6 +631,18 @@ def ex3():
                 ok, det, w = retry(inspect_has(ex.ns, "frr-router-0", "ospf_neighbors", "state", "Full"), 300); ex.check("frr OSPF Full again", ok, det, w)
                 ok, det, w = retry(ping(ex.ns, "ubuntu-host-0", "10.0.2.11"), 90); ex.check("ubuntu-host reaches LAN B", ok, det, w)
                 ok, det, w = retry(ping(ex.ns, "client-0", "10.0.2.11"), 60); ex.check("and so does the new host", ok, det, w)
+                # Phase 10 as the editor sends it: LAN A's row of frr-router's history, the plan of its removal, the undo, and the network back.
+                rows = [o for o in (api("GET", f"/drivers/history/{ex.ns}/frr-router-0")[1] or {}).get("operations") or [] if o["action_type"] == "ospf_add_network" and (o.get("action") or {}).get("cidr") == "10.0.1.0/24"]
+                ex.check("phase10 frr-router's history has LAN A in OSPF and what undoes it", len(rows) == 1 and (rows[0].get("undo") or {}).get("type") == "ospf_remove_network", rows)
+                st, plan = api("POST", f"/network/undo-conf/{ex.ns}", body={"rows": [{"pod": "frr-router-0", "id": rows[0]["id"]}]}) if rows else (0, {})
+                planned = [a["type"] for t in (plan.get("configure") or {}).get("targets") or [] for a in t["actions"]] if isinstance(plan, dict) else []
+                if ex.check("phase10 its removal is one undo and no restart", st == 200 and planned == ["ospf_remove_network"] and not plan.get("restart"), plan):
+                    configure(ex, label="phase10 the network taken away", body=plan["configure"])
+                    ok, det, w = retry(lambda: (not ping(ex.ns, "alpine-host-0", "10.0.1.11", 1)()[0], "LAN B still reaches LAN A"), 90); ex.check("LAN B no longer reaches LAN A", ok, det, w)
+                    left = [o["action_type"] for o in (api("GET", f"/drivers/history/{ex.ns}/frr-router-0")[1] or {}).get("operations") or [] if (o.get("action") or {}).get("cidr") == "10.0.1.0/24"]
+                    ex.check("and the row is out of the history", left == [], left)
+                    configure(ex, f"{d}/network_conf-phase10.json", "phase10 the network put back")
+                    ok, det, w = retry(ping(ex.ns, "alpine-host-0", "10.0.1.11"), 120); ex.check("LAN B reaches LAN A again", ok, det, w)
     teardown(ex); return ex
 
 def ex4_firewall(ex, d):

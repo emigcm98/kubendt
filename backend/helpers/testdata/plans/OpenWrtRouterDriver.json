@@ -320,7 +320,7 @@
   "isis_remove_bfd": {
     "executor": "kubectl",
     "commands": [
-      ["vtysh","-c","configure terminal","-c","interface eth1","-c","no isis bfd"]
+      ["vtysh","-c","configure terminal","-c","interface eth1","-c","no isis bfd profile kubendt-if-eth1","-c","no isis bfd"]
     ]
   },
   "isis_remove_interface": {

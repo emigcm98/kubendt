@@ -208,7 +208,7 @@
   "remove_controller": {
     "executor": "kubectl",
     "commands": [
-      ["ovs-vsctl","del-controller","br0"]
+      ["ovs-vsctl","del-controller","br0","--","clear","bridge","br0","protocols"]
     ]
   },
   "remove_default_route": { "unsupported": true },

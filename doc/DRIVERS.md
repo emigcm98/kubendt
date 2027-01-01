@@ -113,6 +113,8 @@ A parameter that takes one of a few words or a number in a range says so where t
 
 An action that writes a state is taken back by the one that clears it: the registry pairs them by the state and the key both name and builds the undo from the action's own fields, which `GET /drivers` gives as `undo`. When those fields do not say it, as the family of a default route that is in its gateway, the action builds it itself with `Undo`. A test holds every setter to an undo that validates, names the same piece of state and plans on each driver that takes it, or to the short list of what is replaced and never removed.
 
+An undo takes back every line its action wrote: a profile line set beside a switch goes with the switch, and so does a setting that action alone writes, as the protocols of a controller. What an action turns on so that the node takes it, and others of its kind share, is left on: the process a first network starts, VLAN filtering on a bridge, MPLS in the kernel. A node with nothing left in its history may so hold an empty `router ospf` until its pod starts again.
+
 ## Tests and the rest
 
 - `go test ./drivers/...` runs the contract test: the registry refuses a driver that lacks the capabilities of its type.

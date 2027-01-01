@@ -120,15 +120,41 @@ func TestPlanUndo(t *testing.T) {
 		t.Errorf("what leaves with the process: %v, want %v", taken, want)
 	}
 
-	// An interface asked with its process: undone first, last row first.
-	p = plan(id("isis_set_router", ""), id("isis_add_interface", "eth2"))
-	if got, want := undos(p), []string{"r1-0 isis_remove_interface eth2", "r1-0 isis_remove_router "}; !slices.Equal(got, want) {
-		t.Errorf("what hangs goes first: %v, want %v", got, want)
+	// An interface asked with its process goes with it and has no undo of
+	// its own: a node may refuse a process left with no interface.
+	with := func(p helpers.UndoPlan) map[int64]int64 {
+		out := map[int64]int64{}
+		for _, row := range p.Rows {
+			if row.With != 0 {
+				out[row.ID] = row.With
+			}
+			if row.With != 0 && (row.Undo != nil || row.Restart) {
+				t.Errorf("a row that goes with another has nothing of its own: %+v", row)
+			}
+		}
+		return out
 	}
-	// And a row its own interface already took goes with it, nothing sent.
-	p = plan(id("isis_add_interface", "eth2"), id("isis_set_metric", "eth2"))
-	if got, want := undos(p), []string{"r1-0 isis_remove_metric eth2", "r1-0 isis_remove_interface eth2"}; !slices.Equal(got, want) {
-		t.Errorf("a metric and its interface: %v, want %v", got, want)
+	router, eth2, metric := id("isis_set_router", ""), id("isis_add_interface", "eth2"), id("isis_set_metric", "eth2")
+	p = plan(router, eth2)
+	if got := undos(p); !slices.Equal(got, []string{"r1-0 isis_remove_router "}) || with(p)[eth2] != router || len(p.Rows) != 2 {
+		t.Errorf("the process alone is sent for both: %v, %v", got, with(p))
+	}
+	if len(p.Takes) != 2 {
+		t.Errorf("what nobody asked for is still told as taken: %+v", p.Takes)
+	}
+	// So does a metric asked with its interface, and all three with the process.
+	p = plan(eth2, metric)
+	if got := undos(p); !slices.Equal(got, []string{"r1-0 isis_remove_interface eth2"}) || with(p)[metric] != eth2 {
+		t.Errorf("a metric and its interface: %v, %v", got, with(p))
+	}
+	p = plan(metric, eth2, router)
+	if got := undos(p); !slices.Equal(got, []string{"r1-0 isis_remove_router "}) || with(p)[metric] != router || with(p)[eth2] != router {
+		t.Errorf("the three of them: %v, %v", got, with(p))
+	}
+	// Two rows that hang from nothing of each other keep their own, last first.
+	p = plan(id("isis_add_interface", "eth1"), eth2)
+	if got, want := undos(p), []string{"r1-0 isis_remove_interface eth2", "r1-0 isis_remove_interface eth1"}; !slices.Equal(got, want) || len(with(p)) != 0 {
+		t.Errorf("two interfaces: %v, want %v", got, want)
 	}
 
 	// A default route removed leaves its undo as a row.

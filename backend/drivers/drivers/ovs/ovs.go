@@ -327,8 +327,10 @@ func (OpenVSwitchDriver) SetController(bridge string, targets []string, protocol
 	return [][]string{cmd}
 }
 
+// With the controller go the protocols it was spoken in, which only
+// SetController writes.
 func (OpenVSwitchDriver) RemoveController(bridge string) [][]string {
-	return [][]string{{"ovs-vsctl", "del-controller", bridge}}
+	return [][]string{{"ovs-vsctl", "del-controller", bridge, "--", "clear", "bridge", bridge, "protocols"}}
 }
 
 func (OpenVSwitchDriver) SetFailMode(bridge, mode string) [][]string {
