@@ -333,6 +333,10 @@ The image is of a private registry the namespace may not use. An admin gives acc
 
 The topology links a node to the external network, which is turned off in this namespace. An admin turns it on in the namespace's **Options**, or the link comes out of the topology. See [USERS.md](USERS.md#the-external-network).
 
+## A configure warns `configuration_not_tidied`
+
+The actions ran and what they took away is gone. What did not go is the second step on a VyOS node, the commit that deletes the config nodes those actions left empty, such as a static route with no next hop. They change nothing of how the router forwards. The detail carries VyOS's own words, and the next configure that takes something back tries again.
+
 ## A configure is refused with `CONFIGURATION_OFF`
 
 The owner of the namespace turned configuring through KubeNDT off, so a driver's action or a custom command is refused to everybody, and the whole request with it. The nodes are configured on their own command lines, or the owner turns it on in the namespace's **Options**. See [USERS.md](USERS.md#configuring-through-kubendt).

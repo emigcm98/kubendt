@@ -1254,3 +1254,58 @@ func TestVyOSSNATInterfaces(t *testing.T) {
 		t.Errorf("no NAT: %v", got)
 	}
 }
+
+// What a delete emptied goes, the outermost of it, and what an action left
+// empty on purpose or holds a value stays.
+func TestVyOSHollowNodes(t *testing.T) {
+	cfg := func(text string) map[string]interface{} {
+		var out map[string]interface{}
+		if err := json.Unmarshal([]byte(text), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	for name, tc := range map[string]struct {
+		cfg  string
+		want []string
+	}{
+		"a route with no next hop left": {`{"protocols": {"static": {"route": {"10.1.0.0/16": {}, "0.0.0.0/0": {"next-hop": {"10.244.1.1": {}}}}}}}`,
+			[]string{"delete protocols static route 10.1.0.0/16"}},
+		"the last route takes the block with it": {`{"protocols": {"static": {"route": {"10.1.0.0/16": {}}}}, "interfaces": {"ethernet": {"eth1": {}}}}`,
+			[]string{"delete protocols static"}},
+		"a blackhole is a route": {`{"protocols": {"static": {"route": {"10.9.0.0/16": {"blackhole": {}}}}}}`, nil},
+		"a static neighbour's interface, and the table with it": {`{"protocols": {"static": {"arp": {"interface": {"eth1": {}}}, "route": {"10.1.0.0/16": {"next-hop": {"10.0.0.2": {}}}}}}}`,
+			[]string{"delete protocols static arp"}},
+		"an OSPF with nothing but what the driver wrote": {`{"protocols": {"ospf": {"capability": {"opaque": {}}, "area": {"0": {}}, "interface": {"eth1": {}}}}}`,
+			[]string{"delete protocols ospf"}},
+		"an OSPF that keeps its router id loses the empty area alone": {`{"protocols": {"ospf": {"capability": {"opaque": {}}, "parameters": {"router-id": "10.255.0.1"}, "area": {"0": {}, "1": {"network": ["10.0.1.0/24"]}}}}}`,
+			[]string{"delete protocols ospf area 0"}},
+		"a passive interface is a setting": {`{"protocols": {"ospf": {"interface": {"eth1": {"passive": {}}}, "default-information": {"originate": {"always": {}}}}}}`, nil},
+		"OSPFv3, its parts and then itself": {`{"protocols": {"ospfv3": {"parameters": {}, "interface": {"eth1": {}}, "redistribute": {}, "default-information": {}, "area": {"2": {}}}}}`,
+			[]string{"delete protocols ospfv3"}},
+		"what IS-IS redistributed and originated": {`{"protocols": {"isis": {"net": "49.0001.0000.0000.0001.00", "interface": {"eth1": {}}, "redistribute": {"ipv6": {}}, "default-information": {"originate": {"ipv6": {}}}}}}`,
+			[]string{"delete protocols isis default-information", "delete protocols isis redistribute"}},
+		"an interface in IS-IS or PIM is one with nothing under it": {`{"protocols": {"isis": {"net": "49.0001.0000.0000.0001.00", "interface": {"eth1": {}}}, "pim": {"interface": {"lo": {}}}}}`, nil},
+		"a BFD profile is kept empty for its sessions":              {`{"protocols": {"bfd": {"profile": {"kubendt-if-eth1": {}}}}}`, nil},
+		"BGP: a family of the process, a neighbour's maps, not the family it is active in": {`{"protocols": {"bgp": {"system-as": "65001", "address-family": {"ipv4-unicast": {}, "ipv6-unicast": {"redistribute": {}}},
+			"neighbor": {"10.0.0.2": {"remote-as": "65001", "address-family": {"ipv4-unicast": {"route-map": {}}, "ipv6-unicast": {}}}}}}, "policy": {}}`,
+			[]string{"delete policy", "delete protocols bgp address-family", "delete protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast route-map"}},
+		"a policy with a map in it stays": {`{"policy": {"route-map": {"kubendt-lab": {"rule": {"10": {"action": "deny"}}}}, "prefix-list": {}}}`,
+			[]string{"delete policy prefix-list"}},
+		"RIP with nothing, RIPng that redistributes": {`{"protocols": {"rip": {}, "ripng": {"redistribute": {"connected": {}}}}}`, []string{"delete protocols rip"}},
+		"the services": {`{"service": {"dns": {}, "router-advert": {"interface": {}}, "ssh": {}}, "system": {"static-host-mapping": {}, "host-name": "n-0"}, "high-availability": {"vrrp": {}}}`,
+			[]string{"delete high-availability", "delete service dns", "delete service router-advert", "delete system static-host-mapping"}},
+		"the firewall and the NAT": {`{"firewall": {"ipv4": {"forward": {"filter": {}}, "input": {"filter": {"default-action": "drop"}}}}, "nat": {"source": {}, "destination": {"rule": {"10": {"destination": {"port": "80"}}}}}}`,
+			[]string{"delete firewall ipv4 forward", "delete nat source"}},
+		"a firewall with nothing at all": {`{"firewall": {"ipv4": {"forward": {"filter": {}}}}, "nat": {"source": {}, "destination": {}}}`, []string{"delete firewall", "delete nat"}},
+		"a config with nothing of it":    {`{"interfaces": {"ethernet": {"eth1": {"address": ["10.0.0.3/24"]}}, "loopback": {"lo": {}}}, "service": {"ssh": {}}}`, nil},
+	} {
+		var got []string
+		for _, row := range vyosHollow(cfg(tc.cfg)) {
+			got = append(got, strings.Join(row, " "))
+		}
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s:\n got %q\nwant %q", name, got, tc.want)
+		}
+	}
+}

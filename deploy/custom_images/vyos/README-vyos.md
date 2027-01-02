@@ -548,6 +548,8 @@ The SSH executors route through `ssh_qemu`, ssh over the guest's management port
 
 When the `network_conf.json` for a pod triggers multiple configure-mode actions in sequence (e.g. `set_default_route` + `enable_snat`), the backend merges them into a **single `vyos_api_apply` invocation**, one atomic `POST /configure` request (and therefore one commit) for the whole batch. This avoids redundant commit overhead.
 
+A request that takes configuration away may end with one more commit. VyOS keeps a node whose last child a delete took, a static route with no next hop, and shows it in its configuration. The driver reads the config once the undos are in and deletes the nodes that say nothing when empty, and a protocol with them when only what the driver itself wrote beside it is left. Nodes that are empty on purpose stay: an interface in IS-IS, the BFD profile of an interface.
+
 ### Available `network_conf.json` actions
 
 | Action type | Description |
