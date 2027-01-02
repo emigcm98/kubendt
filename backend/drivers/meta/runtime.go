@@ -132,6 +132,16 @@ type LeftoverSweeper interface {
 	LeftoverCommands(namespace, pod string, a types.ActionEntry) [][]string
 }
 
+// Tidier is implemented by a driver whose node keeps, once configuration was
+// taken away from it, what no action names and only the node can tell: a
+// guest that leaves in its config the node a delete emptied. The commands go
+// once, through the driver's executor, after the last action of a request
+// that cleared something. Nothing when the node holds nothing of the kind or
+// cannot be read.
+type Tidier interface {
+	TidyCommands(namespace, pod string) [][]string
+}
+
 // NodeReader is implemented by a driver whose node keeps one value where an
 // action names one of several, an interface's own address or a list written
 // whole: what such an action sends depends on what the node holds. Its

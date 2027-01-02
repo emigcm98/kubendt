@@ -84,7 +84,7 @@ An image written in the editor is looked up with `GET /network/image/{namespace}
 2. Per pod, several pods at once, the driver comes from the pod's `kubendt/driver` label and the pod's history is opened.
 3. Every action is planned before any runs: its parameters checked against the declaration, the driver asked whether it implements or declines it, the interface names mapped to the guest's, its commands built. One the history already holds with the same payload since the pod was made is skipped as already applied.
 4. The plan runs in order, consecutive actions sharing one exec or one commit where the executor takes it. After a `link_up`, what the kernel dropped from that interface is put back.
-5. What succeeded is saved to the history, one write per pod.
+5. What succeeded is saved to the history, one write per pod. When one of the pod's actions took something back, a driver that says so takes out what that left empty on the node, which on VyOS is one more commit. A failure there is a `configuration_not_tidied` warning.
 6. With KubeNDT Meshnet the shaping and the kind of a link are declared in the Topologies, and the request waits for the daemon to show them. An MTU that changed goes through the link pass.
 7. The answer is a 200 with one result per action, `completed_with_errors` when some failed.
 
@@ -94,7 +94,7 @@ An image written in the editor is looked up with `GET /network/image/{namespace}
 2. The request names rows, each by its pod and its id there. Its answer has `configure`, the request for Configure with their undos, a pod's last row first. A row that the undo of another asked row takes has none of its own and goes with that one, so a process asked with its interfaces is one action: some nodes refuse a process left with none.
 3. A row nothing undoes, a MAC or a custom command, is in `forget` with its pod in `restart`: deleted from the history by its pod (`DELETE /drivers/history/namespace/{namespace}/pod/{pod}/{id}`) and the pod restarted, the replay puts back all but that row. A row sent with `restart` goes that way too, with what stands on it, for an undo its node refuses.
 4. `takes` is what leaves though nobody asked, the interfaces of a routing process removed.
-5. An undo takes back what its action wrote. What a first action of a kind turned on to be taken, an empty routing process or VLAN filtering on a bridge, stays on the node until its pod starts again.
+5. An undo takes back what its action wrote. What a first action of a kind turned on to be taken, an empty routing process or VLAN filtering on a bridge, stays on the node until its pod starts again. VyOS is the exception: what a delete emptied is taken out of its config, an emptied protocol with it.
 5. An id is the backend's to give, so no two pods share one. Histories written before v1.24 may, and a delete by the id alone of such a row answers 409 `HISTORY_ID_AMBIGUOUS`.
 
 **Restart** (`PATCH /pods/restart/{namespace}/{pod}`) recreates one pod and puts back what it carried.

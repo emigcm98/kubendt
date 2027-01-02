@@ -68,6 +68,7 @@ Everything beyond the minimum is an optional interface, in `backend/drivers/meta
 | `StaticRouteKeeper` | `KeepsStaticRoutes() bool` | Static routes go with their interface | FRR, VyOS, freeRtr |
 | `PortSettingsKeeper` | `KeepsPortSettings() bool` | A port's VLAN and spanning tree settings go with its bridge | EXOS |
 | `LeftoverSweeper` | `LeavesLeftovers(action)`, `LeftoverCommands(ns, pod, action)` | An action leaves nothing its own commands cannot name | VyOS |
+| `Tidier` | `TidyCommands(ns, pod)` | The node keeps nothing of what was taken away from it | VyOS |
 | `RestartKeeper` | `KeepsStateOnRestart() bool` | A container restarted in place lost what was applied | Host, Linux switch and router |
 | `LinkBandwidthSetter` | `LinkBandwidthCommands(kbit)` | The node is not told the speed of its links | FRR |
 | `PodBoundPlanner` | `PlansFromPod() bool` | The driver plans without a pod and has expected plans | None |
@@ -114,6 +115,8 @@ A parameter that takes one of a few words or a number in a range says so where t
 An action that writes a state is taken back by the one that clears it: the registry pairs them by the state and the key both name and builds the undo from the action's own fields, which `GET /drivers` gives as `undo`. When those fields do not say it, as the family of a default route that is in its gateway, the action builds it itself with `Undo`. A test holds every setter to an undo that validates, names the same piece of state and plans on each driver that takes it, or to the short list of what is replaced and never removed.
 
 An undo takes back every line its action wrote: a profile line set beside a switch goes with the switch, and so does a setting that action alone writes, as the protocols of a controller. What an action turns on so that the node takes it, and others of its kind share, is left on: the process a first network starts, VLAN filtering on a bridge, MPLS in the kernel. A node with nothing left in its history may so hold an empty `router ospf` until its pod starts again.
+
+`Tidier` is for a node that keeps what only it can tell once an undo ran: VyOS leaves in its config the node a delete emptied, `protocols static route 10.1.0.0/16` with no next hop. Its commands go once, through the driver's executor, after the last action of a configure that took something back. The VyOS driver lists the nodes that say nothing when empty and deletes the ones it finds, a protocol with them when only what the driver itself wrote is left, and leaves the ones an action makes empty on purpose.
 
 ## Tests and the rest
 

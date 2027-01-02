@@ -287,6 +287,7 @@ func ConfigureNetwork(c *gin.Context) {
 		// kernel dropped when it went down before the next action runs, which
 		// may be a route through it, and with the history as the actions
 		// before it left it.
+		cleared := false
 		for start := 0; start < len(plans); {
 			end := start
 			for end < len(plans) && !helpers.RestoresInterface(plans[end]) {
@@ -299,12 +300,16 @@ func ConfigureNetwork(c *gin.Context) {
 			outcomes, _ := helpers.RunPlannedActions(namespace, podName, plans[start:end], helpers.RunOptions{})
 			for i, o := range outcomes {
 				record(plans[start+i], o)
+				cleared = cleared || (o.Ran && o.Err == nil && helpers.ClearsState(plans[start+i].Action.Type))
 			}
 			if last := outcomes[len(outcomes)-1]; up && last.Ran && last.Err == nil {
 				result.warnings = append(result.warnings, helpers.RestoreInterface(namespace, podName, driver, plans[end-1].Action.Iface, history.Operations())...)
 			}
 			start = end
 		}
+		// What the undos emptied and only the node can tell goes once, after
+		// the pod's last action.
+		result.warnings = append(result.warnings, helpers.Tidy(namespace, podName, driver, cleared)...)
 		// An action that ran but is not in the history would not survive a
 		// restart, so it is reported as failed, as it always was.
 		if len(persisted) > 0 {

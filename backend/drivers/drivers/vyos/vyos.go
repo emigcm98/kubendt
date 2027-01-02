@@ -70,6 +70,7 @@ var _ drivers_meta.GuestToolProvider = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.GuestMTUSetter = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.InterfaceForgetter = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.LeftoverSweeper = (*VyOSRouterDriver)(nil)
+var _ drivers_meta.Tidier = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.StaticRouteKeeper = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.DeviceProvider = (*VyOSRouterDriver)(nil)
 var _ drivers_meta.ShellProvider = (*VyOSRouterDriver)(nil)
@@ -364,6 +365,100 @@ func (d VyOSRouterDriver) LeftoverCommands(namespace, pod string, a types.Action
 		return vyosPIMLeftovers(cfg, rp, groups)
 	}
 	return vyosDefaultRouteLeftovers(cfg, a)
+}
+
+// vyosHollowNodes are the nodes that say nothing with nothing under them.
+// VyOS keeps the one a delete emptied and shows it in its configuration, so
+// taking a route away leaves `protocols static route <prefix>` behind. A "*"
+// is any name. A node some action makes empty on purpose is none of them:
+// an interface in IS-IS or in PIM, a BFD profile left for its sessions, a
+// family a BGP neighbour is active in.
+var vyosHollowNodes = [][]string{
+	{"protocols", "static", "route", "*"}, {"protocols", "static", "route"},
+	{"protocols", "static", "route6", "*"}, {"protocols", "static", "route6"},
+	{"protocols", "static", "arp", "interface", "*"}, {"protocols", "static", "arp", "interface"}, {"protocols", "static", "arp"},
+	{"protocols", "static"},
+	{"policy", "route-map"}, {"policy", "prefix-list"}, {"policy", "prefix-list6"}, {"policy"},
+	{"protocols", "bgp", "neighbor", "*", "address-family", "*", "route-map"},
+	{"protocols", "bgp", "neighbor", "*", "address-family", "*", "prefix-list"},
+	{"protocols", "bgp", "address-family", "*", "redistribute"}, {"protocols", "bgp", "address-family", "*"}, {"protocols", "bgp", "address-family"},
+	{"protocols", "isis", "redistribute", "*"}, {"protocols", "isis", "redistribute"},
+	{"protocols", "isis", "default-information", "originate", "*"}, {"protocols", "isis", "default-information", "originate"}, {"protocols", "isis", "default-information"},
+	{"protocols", "ospf", "area", "*"}, {"protocols", "ospf", "area"}, {"protocols", "ospf", "interface", "*"}, {"protocols", "ospf", "interface"},
+	{"protocols", "ospf", "redistribute"}, {"protocols", "ospf", "default-information"}, {"protocols", "ospf", "parameters"}, {"protocols", "ospf"},
+	{"protocols", "ospfv3", "area", "*"}, {"protocols", "ospfv3", "area"}, {"protocols", "ospfv3", "interface", "*"}, {"protocols", "ospfv3", "interface"},
+	{"protocols", "ospfv3", "redistribute"}, {"protocols", "ospfv3", "default-information"}, {"protocols", "ospfv3", "parameters"}, {"protocols", "ospfv3"},
+	{"protocols", "rip", "redistribute"}, {"protocols", "rip"}, {"protocols", "ripng", "redistribute"}, {"protocols", "ripng"},
+	{"service", "dns", "forwarding"}, {"service", "dns"},
+	{"system", "static-host-mapping", "host-name"}, {"system", "static-host-mapping"},
+	{"service", "router-advert", "interface"}, {"service", "router-advert"},
+	{"high-availability", "vrrp", "group"}, {"high-availability", "vrrp"}, {"high-availability"},
+	{"firewall", "ipv4", "*", "filter", "rule"}, {"firewall", "ipv4", "*", "filter"}, {"firewall", "ipv4", "*"}, {"firewall", "ipv4"},
+	{"firewall", "ipv6", "*", "filter", "rule"}, {"firewall", "ipv6", "*", "filter"}, {"firewall", "ipv6", "*"}, {"firewall", "ipv6"},
+	{"firewall"},
+	{"nat", "source", "rule"}, {"nat", "source"}, {"nat", "destination", "rule"}, {"nat", "destination"}, {"nat"},
+}
+
+// vyosOwnLines is what the driver writes beside a protocol's first action,
+// which alone does not keep the protocol: OSPF's opaque capability.
+var vyosOwnLines = map[string][]string{"protocols ospf": {"capability"}}
+
+// vyosHollowAt says whether a path is one of the nodes, and whether one of
+// them lies under it.
+func vyosHollowAt(path []string) (is, under bool) {
+	for _, node := range vyosHollowNodes {
+		if len(node) < len(path) {
+			continue
+		}
+		fits := true
+		for i, name := range path {
+			fits = fits && (node[i] == "*" || node[i] == name)
+		}
+		if fits {
+			is, under = is || len(node) == len(path), under || len(node) > len(path)
+		}
+	}
+	return is, under
+}
+
+// vyosHollow is the deletes of the nodes of that list the config holds with
+// nothing under them, the outermost of each: a node whose last child goes
+// with this goes too.
+func vyosHollow(cfg map[string]interface{}) [][]string {
+	var walk func(node map[string]interface{}, path []string) ([][]string, bool)
+	walk = func(node map[string]interface{}, path []string) ([][]string, bool) {
+		var deletes [][]string
+		var kept []string
+		for _, name := range slices.Sorted(maps.Keys(node)) {
+			at := append(slices.Clone(path), name)
+			is, under := vyosHollowAt(at)
+			child, isNode := node[name].(map[string]interface{})
+			if !isNode || (!is && !under) {
+				kept = append(kept, name)
+				continue
+			}
+			inner, empty := walk(child, at)
+			if is && empty {
+				deletes = append(deletes, []string{"delete " + strings.Join(at, " ")})
+				continue
+			}
+			deletes = append(deletes, inner...)
+			kept = append(kept, name)
+		}
+		own := vyosOwnLines[strings.Join(path, " ")]
+		return deletes, !slices.ContainsFunc(kept, func(name string) bool { return !slices.Contains(own, name) })
+	}
+	deletes, _ := walk(cfg, nil)
+	return deletes
+}
+
+// TidyCommands takes out what the undos of a request left empty.
+func (VyOSRouterDriver) TidyCommands(namespace, pod string) [][]string {
+	cfg, err := vyosFetchConfig(namespace, pod)
+	if err != nil {
+		return nil
+	}
+	return vyosHollow(cfg)
 }
 
 // vyosDefaultRouteLeftovers keeps set_default_route and remove_default_route
