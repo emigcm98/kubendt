@@ -559,6 +559,7 @@ test('where configuring is off what is applied is only read', () => {
   expect(screen.queryByText('Take all away')).toBeNull();
   expect(screen.queryByText('Goes on Apply.')).toBeNull();
   expect(screen.queryByText('With another driver it starts with none of this.')).toBeNull();
+  expect(screen.queryByText(/is loaded from Operate/)).toBeNull();
   // What each runs is still there to read.
   expect(screen.getAllByRole('button', { name: /^What .* runs$/ })).toHaveLength(5);
 });
@@ -579,6 +580,10 @@ test('what is applied on a pod is listed by capability, each with what it names'
   ).toEqual(['Level 3: IP addressing', 'IS-IS Routing', 'Level 2: links']);
   expect(rowOf('eth2 · 10.0.3.1/24').textContent).toBe('Add IP addresseth2 · 10.0.3.1/24');
   expect(screen.getByText('The shaping of its links is set on each link.')).toBeInTheDocument();
+  // The editor adds none: it says where more comes from.
+  expect(
+    screen.getByText('More is loaded from Operate, with Load network conf.')
+  ).toBeInTheDocument();
   // Its eye shows the parameters, what it runs and how it goes.
   fireEvent.click(screen.getByLabelText('What Set MAC eth1 · 02:00:00:00:00:01 runs'));
   expect(rowOf('eth1 · 02:00:00:00:00:01').textContent).toContain('ip link set eth1 x');
@@ -635,7 +640,7 @@ test('a pod with none says so, a replica says whose it is, and another driver st
   const { container, rerender, onTake } = configuration({ rows: [], ofLinks: 1 });
   expect(container.querySelector('details').open).toBe(false);
   expect(container.textContent).toBe(
-    'ConfigurationNothing applied on it. Configuration is loaded from Operate.The shaping of its links is set on each link.'
+    'ConfigurationNothing applied on it. Configuration is loaded from Operate, with Load network conf.The shaping of its links is set on each link.'
   );
   rerender(
     <Configuration

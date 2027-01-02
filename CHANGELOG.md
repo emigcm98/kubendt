@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.24.0] - 2027-01-02
+
 ### Added
 
 - `GET /drivers` says what each parameter of an action takes: its closed set of words or the range of its number. The Catalog shows it.
@@ -852,7 +854,8 @@ Initial public release. KubeNDT deploys and operates virtual network topologies 
 - Health, readiness and version endpoints, and Swagger docs at `/swagger`.
 - Container images published to GHCR and a Docker Compose deployment.
 
-[Unreleased]: https://github.com/emigcm98/kubendt/compare/v1.23.0...HEAD
+[Unreleased]: https://github.com/emigcm98/kubendt/compare/v1.24.0...HEAD
+[1.24.0]: https://github.com/emigcm98/kubendt/compare/v1.23.0...v1.24.0
 [1.23.0]: https://github.com/emigcm98/kubendt/compare/v1.22.0...v1.23.0
 [1.22.0]: https://github.com/emigcm98/kubendt/compare/v1.21.0...v1.22.0
 [1.21.0]: https://github.com/emigcm98/kubendt/compare/v1.20.0...v1.21.0

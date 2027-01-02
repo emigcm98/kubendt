@@ -5,6 +5,9 @@ import { ReactComponent as UndoIcon } from '../../assets/images/icons/undo.svg';
 import { CONFIGURATION_OFF } from '../useNamespaceAccess';
 import { groupsOf, actionLabel, namesOf } from './rows';
 
+// Where what is listed here comes from: the editor takes it away and adds none.
+const LOADED = 'is loaded from Operate, with Load network conf.';
+
 const shown = (value) => (typeof value === 'object' ? JSON.stringify(value) : String(value));
 
 // What a row says of itself past its line: its parameters, what it runs and
@@ -138,7 +141,7 @@ const Configuration = ({
         <p className="dlg-hint">
           {off
             ? `Nothing applied on it. ${CONFIGURATION_OFF}.`
-            : 'Nothing applied on it. Configuration is loaded from Operate.'}
+            : `Nothing applied on it. Configuration ${LOADED}`}
         </p>
       )}
       {off && rows.length > 0 && (
@@ -180,6 +183,7 @@ const Configuration = ({
           </section>
         );
       })}
+      {rows.length > 0 && !off && <p className="dlg-hint">{`More ${LOADED}`}</p>}
       {ofLinks > 0 && <p className="dlg-hint">The shaping of its links is set on each link.</p>}
     </details>
   );
